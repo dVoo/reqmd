@@ -101,10 +101,12 @@ class Item:
 class Requirement(Item):
     """One imported requirement, identified by the source tool's own stable id.
 
-    ``key`` is required: the rendered reqmd ID is the owning document's
-    ``id-prefix`` + ``key``. ``links`` name other items by key (``"17"`` in the
-    same document, ``"brakes/17"`` across documents). ``refs`` hold external
-    requirement IDs and are passed through verbatim.
+    ``key`` and ``title`` are required: the rendered reqmd ID is the owning
+    document's ``id-prefix`` + ``key``, and the block belongs to a heading, so a
+    titleless requirement is rejected. ``links`` name other items by key
+    (``"17"`` in the same document, ``"brakes/17"`` across documents). ``refs``
+    hold external requirement IDs; they are passed through verbatim but must be
+    valid reqmd IDs, because they land in the rendered trace list.
     """
 
     kind: str = KIND_REQUIREMENT
@@ -114,8 +116,9 @@ class Requirement(Item):
 class Section(Item):
     """Structure: a heading with prose and children, never a reqmd block.
 
-    A section carries no ``fields`` and no ``status``; both are rejected by the
-    renderer. An untitled section renders as a plain prose block.
+    A section carries no ``fields``, ``status``, ``links`` or ``refs``; all are
+    rejected by the renderer, which has no block to put them in. An untitled
+    section renders as a plain prose block.
     """
 
     kind: str = KIND_SECTION

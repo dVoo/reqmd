@@ -13,12 +13,26 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 )
 
 // SchemaURL is the value a bundle must declare in its "$schema" field. It is
 // also the identity of the format: a breaking change moves to a new URL
 // instead of growing an in-place version.
 const SchemaURL = "https://reqmd.dev/exchange/v1/schema.json"
+
+// TraceRefPattern is the grammar reqmd requires of every trace ref, including
+// the ones this renderer derives from a link. It is duplicated from
+// github.com/dVoo/reqmd/internal/schema (builtin.go) because reqmd-import is a
+// separate module that must not link reqmd core; internal/schema's test asserts
+// both patterns are the same string, so a change there fails loudly there.
+var TraceRefPattern = regexp.MustCompile(`^([a-z0-9_-]+/)?([A-Z][A-Z0-9]*(-[A-Z0-9]+)*-[A-Z]*[0-9]+|[A-Z][A-Z0-9]*(-[A-Za-z0-9_]+){2,}-[0-9a-f]{7})(~[0-9]+)?$`)
+
+// IsTraceRef reports whether s is a trace ref reqmd accepts. Refs and resolved
+// links are checked against it before anything is written: a ref outside the
+// grammar makes the rendered tree invalid, and reqmd would only say so after
+// the import had already "succeeded".
+func IsTraceRef(s string) bool { return TraceRefPattern.MatchString(s) }
 
 // Item kinds. A requirement renders a heading plus a reqmd block and takes part
 // in validation, tracing and coverage; a section renders structure only.
@@ -111,8 +125,10 @@ type Item struct {
 	// Links names other items by key ("17" in this document, "brakes/17"
 	// across documents). Every entry must resolve to a requirement.
 	Links []string `json:"links,omitempty"`
-	// Refs are external requirement IDs passed through verbatim. They are never
-	// resolved or validated.
+	// Refs are external requirement IDs written out verbatim. The renderer never
+	// resolves them against the bundle, but it does check each one against
+	// reqmd's trace-ref grammar: they land in the rendered trace list, which
+	// reqmd validates as a whole.
 	Refs []string `json:"refs,omitempty"`
 	// Children are nested items, in document order.
 	Children []Item `json:"children,omitempty"`

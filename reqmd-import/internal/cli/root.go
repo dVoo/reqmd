@@ -67,18 +67,21 @@ type runOptions struct {
 	validateOnly bool
 }
 
-// parseStatusMap turns "Source=reqmd" pairs into a lookup table.
+// parseStatusMap turns "Source=reqmd" pairs into a lookup table. The flag is
+// repeatable and also accepts the comma-separated form the docs show.
 func parseStatusMap(pairs []string) (map[string]string, error) {
 	if len(pairs) == 0 {
 		return nil, nil
 	}
 	out := make(map[string]string, len(pairs))
 	for _, p := range pairs {
-		from, to, ok := strings.Cut(p, "=")
-		if !ok || from == "" || to == "" {
-			return nil, fmt.Errorf("invalid --status-map %q, want \"Source=reqmd\"", p)
+		for pair := range strings.SplitSeq(p, ",") {
+			from, to, ok := strings.Cut(pair, "=")
+			if !ok || from == "" || to == "" {
+				return nil, fmt.Errorf("invalid --status-map %q, want \"Source=reqmd\"", pair)
+			}
+			out[from] = to
 		}
-		out[from] = to
 	}
 	return out, nil
 }
@@ -103,7 +106,12 @@ func run(cmd *cobra.Command, opts runOptions) error {
 	if err != nil {
 		return err
 	}
-	files, err := bundle.BuildWith(exchange.Options{StatusMap: statusMap})
+	files, err := bundle.BuildWith(exchange.Options{
+		StatusMap: statusMap,
+		Warn: func(msg string) {
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "reqmd-import: warning: %s\n", msg)
+		},
+	})
 	if err != nil {
 		return err
 	}

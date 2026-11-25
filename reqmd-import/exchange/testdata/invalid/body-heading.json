@@ -1,0 +1,17 @@
+{
+  "$schema": "https://reqmd.dev/exchange/v1/schema.json",
+  "documents": [
+    {
+      "key": "d",
+      "title": "D",
+      "items": [
+        {
+          "kind": "requirement",
+          "key": "1",
+          "title": "A",
+          "body": "Prose.\n\n## Injected: heading in a body\n"
+        }
+      ]
+    }
+  ]
+}

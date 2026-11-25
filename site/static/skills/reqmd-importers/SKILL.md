@@ -133,13 +133,13 @@ Item:
 | Field | Required | Meaning |
 | --- | --- | --- |
 | `kind` | yes | `"requirement"` or `"section"` |
-| `key` | requirements | Stable source ID, unique per document, no whitespace |
-| `title` | no | Heading text; omit for a prose block |
-| `body` | no | Markdown, **no headings** |
-| `fields` | no | Attr-block entries (rejected on sections) |
+| `key` | requirements | Stable source ID, unique per document, no `/`, `~` or whitespace |
+| `title` | requirements | Heading text (single line); required, because the block belongs to a heading |
+| `body` | no | Markdown, **no headings** (ATX or setext, outside a fence) |
+| `fields` | no | Attr-block entries (rejected on sections; no reqmd built-in names) |
 | `status` | no | Source vocabulary; map with `--status-map` |
 | `links` | no | Keys of other items, must resolve to requirements |
-| `refs` | no | External requirement IDs, verbatim |
+| `refs` | no | External requirement IDs, verbatim, in reqmd's ID grammar |
 | `children` | no | Nested items, document order |
 
 Bundle: `{"$schema": "https://reqmd.dev/exchange/v1/schema.json", "documents": [...]}`.
@@ -149,23 +149,33 @@ Unknown fields are rejected everywhere.
 
 All are reported together, addressed by item path (`brakes/Hydraulics/17`):
 
-- `kind` missing or unknown; a requirement without `key`; duplicate keys
-- `fields` on a section; an attribute not declared in `properties`; an
-  unsatisfied `required`; a nested object/list as an attribute value; an
+- `kind` missing or unknown; a requirement without `key` or without `title`;
+  duplicate keys; an item `key` containing `/`, `~` or whitespace
+- `fields`, `status`, `links` or `refs` on a section
+- an attribute not declared in `properties`, `fields` on a document that
+  declares no `properties`, or a name reqmd reserves (`status`, `trace`,
+  `disposition`, `disposition-reason`, `requires-trace-from`, `version`);
+  an unsatisfied `required`; a nested object/list as an attribute value; an
   attribute name outside `[A-Za-z0-9._-]`
 - a `link` that does not resolve, or resolves to a section
+- a `ref`, or the ID a `link` renders to, outside reqmd's requirement-ID grammar
+  (plain words and bare numbers: pick an `id-prefix` that makes your IDs fit)
+- a `body` containing a heading, in any item or in the document preamble
 - a title containing a line break; a document `key` containing `/`
+- two documents sharing an `id-prefix` or `document-id`, or two requirements
+  resolving to the same ID
 - nesting deeper than six heading levels (flatten in the producer)
-- two documents claiming the same output path
+- two documents claiming the same output path; a `dir` escaping the root
 
-`body` containing a heading is a **producer obligation, not checked**: it will
-silently re-parent the tree. Split structure into sections instead.
+Fence a Markdown example in a `body`: a fenced block is skipped by the check.
 
 ## Pitfalls
 
 - **Reusing keys across source modules.** Keys are document-scoped, so `17` in
   two documents is fine — but a cross-document `link` must say `doc-key/17`.
-- **`body` with Markdown headings.** The most common way to corrupt a tree.
+- **`body` with Markdown headings.** The renderer rejects it, because the
+  heading would steal the next item's block. Split structure into sections,
+  and fence examples.
 - **Numbers typed as strings.** `fields={"line": "12"}` renders as `"12"`; if
   the schema says integer, pass `12`.
 - **Sections with fields.** A source heading that carries its own metadata has

@@ -31,10 +31,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from reqmd_io import Bundle, Document, Requirement, Section  # noqa: E402
 
-# A fully-qualified reqmd ID (optionally doc-qualified, optionally version-pinned)
-# as written by hand in the spec tree. Anything else in a link column is treated
-# as a native id of another item in this import.
-REQMD_ID = re.compile(r"^(?:[a-z0-9_-]+/)?[A-Z][A-Z0-9-]+(?:~\d+)?$")
+# The one grammar reqmd accepts in a trace list: a rendered requirement ID,
+# optionally doc-qualified, optionally version-pinned. Kept identical to
+# site/static/exchange/v1/schema.json (refs.items.pattern) and to the renderer's
+# exchange.TraceRefPattern. Anything else in a link column is treated as a
+# native id of another item in this import.
+REQMD_ID = re.compile(
+    r"^(?:[a-z0-9_-]+/)?(?:[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-[A-Z]*[0-9]+"
+    r"|[A-Z][A-Z0-9]*(?:-[A-Za-z0-9_]+){2,}-[0-9a-f]{7})(?:~[0-9]+)?$"
+)
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -125,6 +130,11 @@ def main(argv: list[str] | None = None) -> int:
         if row_kind and row_kind in {args.section_value, args.info_value}:
             item = Section(key=native_id, title=title, body=body)
         else:
+            # A requirement needs a title: a row without a heading (common in
+            # DOORS object text) borrows its first line of body text instead of
+            # failing the import later.
+            if not title:
+                title = body.splitlines()[0].strip() if body else f"Imported item {native_id}"
             item = Requirement(
                 key=native_id,
                 title=title,

@@ -1,0 +1,21 @@
+{
+  "$schema": "https://reqmd.dev/exchange/v1/schema.json",
+  "documents": [
+    {
+      "key": "a",
+      "title": "A",
+      "x-reqmd": { "document-id": "shared" },
+      "items": [
+        { "kind": "requirement", "key": "1", "title": "A" }
+      ]
+    },
+    {
+      "key": "b",
+      "title": "B",
+      "x-reqmd": { "document-id": "shared" },
+      "items": [
+        { "kind": "requirement", "key": "2", "title": "B" }
+      ]
+    }
+  ]
+}

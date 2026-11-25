@@ -139,32 +139,42 @@ Key rules of the format:
 - **`kind`** is `"requirement"` (content: gets a `reqmd` block, is validated,
   traced and counted) or `"section"` (structure only). It is mandatory.
 - **`key`** is the source tool's own stable ID, unique within the document, and
-  required on requirements. The reqmd ID becomes `<x-reqmd.id-prefix><key>`.
+  required on a requirement — as is its **`title`**: a requirement without a
+  heading has nowhere to put its block. The reqmd ID becomes
+  `<x-reqmd.id-prefix><key>`, and a key may not contain `/`, `~` or whitespace.
   Re-imports never churn IDs.
 - **`links`** name other items by key — `"17"` in the same document,
   `"brakes/17"` across documents. They must resolve, and may only target
   requirements. **`refs`** hold requirement IDs owned elsewhere
-  (`SYS-BRAKE-001`) and are passed through verbatim.
+  (`SYS-BRAKE-001`) and are passed through verbatim. Both land in the rendered
+  `trace:` list, so both must be real reqmd IDs (`DOORS-17`, not `17`): pick an
+  `id-prefix` that makes your ids fit.
 - **`children`** nest items, in document order. A child cannot reference a
   missing parent, cannot come before it, and cannot form a cycle — the shape
   makes it unrepresentable.
 - **`fields`** are the reqmd-block attributes (requirements only; a section with
   `fields` is rejected). Values are scalars or flat lists. Names may contain
-  only letters, digits, `_`, `-` and `.`.
-- **`body`** is Markdown and must not contain headings. Structure belongs in
+  only letters, digits, `_`, `-` and `.`, and reqmd's built-ins (`status`,
+  `trace`, `disposition`, `disposition-reason`, `requires-trace-from`,
+  `version`) are reserved for the tool; declare the rest in `properties`.
+- **`body`** is Markdown and must not contain headings — the renderer rejects
+  one, because it would become a node of its own. Structure belongs in
   sections, where it can be nested and navigated.
 - **`properties`** / **`required`** declare the reqmd-block JSON Schema, so the
   generated `schema.yaml` accepts exactly the attributes you emit.
 - **`x-reqmd`** holds everything reqmd-specific (`id-prefix`, `level`,
   `document-id`, `upstream`, `requires-trace-from`, `external`, `dir`, `file`).
   A producer that is not reqmd-aware omits it, and requirement IDs become the
-  bare keys.
+  bare keys — which only works while nothing traces to them, because a trace ref
+  must be a real reqmd ID (`DOORS-17`, not `17`). Set an `id-prefix` as soon as
+  your items link to each other or to the rest of the spec.
 
-The renderer rejects a bundle it cannot render faithfully — an undeclared
-attribute, a dangling link, a section with fields, a title with a line break, a
-nesting deeper than six heading levels — and reports **all** violations at once,
-each addressed by item path (`brakes/Hydraulics/17`). It never silently
-normalizes, reorders or drops anything.
+The renderer rejects a bundle it cannot render faithfully — a requirement
+without a title, an undeclared attribute, a dangling link, a section with
+links, a body containing a heading, a ref outside reqmd's ID grammar, a nesting
+deeper than six heading levels — and reports **all** violations at once, each
+addressed by item path (`brakes/Hydraulics/17`). It never silently normalizes,
+reorders or drops anything.
 
 ## Validate
 

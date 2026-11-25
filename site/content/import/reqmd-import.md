@@ -70,12 +70,15 @@ The format deliberately keeps the *source tool's* stable IDs:
   are passed through verbatim. `reqmd-code` uses `links` for resolved
   `reqmd:trace <symbol>` targets and convention test links, and `refs` for
   requirement IDs written in source comments.
-- `fields` are the reqmd-block entries (sections never carry them). A JSON
-  string stays a string even when it reads like a number, `null` or `true`, so
-  send a real number or boolean when you mean one.
-- `body` is Markdown and **must not contain headings** — structure belongs in
-  sections. Doc comments with headings are split into sections by `reqmd-code`
-  for exactly this reason.
+- `fields` are the reqmd-block entries (sections never carry them), and the
+  names reqmd reserves — `status`, `trace`, `disposition`,
+  `disposition-reason`, `requires-trace-from`, `version` — belong to the tool.
+  A JSON string stays a string even when it reads like a number, `null` or
+  `true`, so send a real number or boolean when you mean one.
+- `body` is Markdown and **must not contain headings** — the renderer rejects
+  one, since it would become a node of its own. Structure belongs in sections.
+  Doc comments with headings are split into sections by `reqmd-code` for exactly
+  this reason.
 - `status` is your own vocabulary. `--status-map "In Review=review"` translates
   it; an unmapped value falls back to reqmd's default and is kept as
   `x-reqmd.source-status`.
@@ -85,9 +88,11 @@ The format deliberately keeps the *source tool's* stable IDs:
   elsewhere.
 
 The renderer never normalizes, reorders or drops: anything that would corrupt a
-document — a dangling link, a section with fields, an undeclared attribute, a
-line break in a title, a nesting deeper than six heading levels — is rejected,
-and every violation is reported in one run with an item path.
+document — a requirement without a title, a dangling link, a section with
+links, an undeclared attribute, a body with a heading, a `ref` outside reqmd's
+ID grammar, a duplicate ID or `id-prefix`, a line break in a title, a nesting
+deeper than six heading levels — is rejected, and every violation is reported
+in one run with an item path.
 
 ## Writing your own producer
 

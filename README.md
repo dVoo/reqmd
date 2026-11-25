@@ -974,7 +974,7 @@ flowchart TD
 ```
 
 > [!IMPORTANT]
-> **Producers only emit the bundle — `reqmd-import` is the only writer of Markdown/YAML**, so no importer formats a heading or a reqmd block itself. Every `body` must contain no headings, and the renderer does not check that, so a producer that copies headings into a body breaks the rendered tree.
+> **Producers only emit the bundle — `reqmd-import` is the only writer of Markdown/YAML**, so no importer formats a heading or a reqmd block itself. Every `body` must contain no headings, and the renderer rejects one: a heading in a body would become a node of its own and steal the next item's block. `refs` and resolved `links` must be legal reqmd requirement IDs, and a requirement needs a `title` — the renderer checks the invariants of the tree it is about to write, not only the shape of the JSON.
 
 **Source code.** `reqmd-code` extracts functions, types, and methods from C, C++,
 Go, Python, and Rust via tree-sitter and emits an exchange bundle; `reqmd-import`

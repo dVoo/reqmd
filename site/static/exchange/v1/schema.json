@@ -42,7 +42,7 @@
         },
         "body": {
           "type": "string",
-          "description": "Preamble prose rendered under the document title, before any item."
+          "description": "Preamble prose rendered under the document title, before any item. Must not contain headings: a heading here would become a node, so the renderer rejects it."
         },
         "items": {
           "type": "array",
@@ -129,19 +129,19 @@
         "key": {
           "type": "string",
           "minLength": 1,
-          "pattern": "^\\S+$",
-          "description": "Stable identity, unique within the document. Required on requirements; forbidden on sections."
+          "pattern": "^[^/~\\s]+$",
+          "description": "Stable identity, unique within the document. Required on requirements. May not contain '/', '~' or whitespace: '/' separates the cross-document qualifier and '~' starts a version pin. A section may carry one; the renderer accepts and deduplicates it but never renders it, because a section has no reqmd block."
         },
         "title": {
           "type": "string"
         },
         "body": {
           "type": "string",
-          "description": "Markdown prose. Must not contain headings."
+          "description": "Markdown prose. Must not contain headings (ATX or setext, outside a fenced block): the renderer rejects a body that would add structure."
         },
         "fields": {
           "type": "object",
-          "description": "Attr-block attributes. Requirements only. Scalars or flat lists of scalars."
+          "description": "Attr-block attributes. Requirements only. Scalars or flat lists of scalars. The document must declare matching 'properties'; reqmd's built-ins (status, trace, disposition, disposition-reason, requires-trace-from, version) and x-reqmd.source-status are reserved for the renderer."
         },
         "status": {
           "type": "string"
@@ -156,9 +156,10 @@
         "refs": {
           "type": "array",
           "items": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^([a-z0-9_-]+/)?([A-Z][A-Z0-9]*(-[A-Z0-9]+)*-[A-Z]*[0-9]+|[A-Z][A-Z0-9]*(-[A-Za-z0-9_]+){2,}-[0-9a-f]{7})(~[0-9]+)?$"
           },
-          "description": "External requirement IDs passed through verbatim. Never resolved or validated."
+          "description": "External requirement IDs, passed through verbatim into the rendered trace list. Never resolved or validated against the tree, but they must be valid reqmd requirement IDs: reqmd validates every trace entry."
         },
         "children": {
           "type": "array",
@@ -182,7 +183,8 @@
           },
           "then": {
             "required": [
-              "key"
+              "key",
+              "title"
             ]
           }
         },
@@ -208,6 +210,16 @@
                 {
                   "required": [
                     "status"
+                  ]
+                },
+                {
+                  "required": [
+                    "links"
+                  ]
+                },
+                {
+                  "required": [
+                    "refs"
                   ]
                 }
               ]

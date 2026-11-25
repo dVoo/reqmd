@@ -1,0 +1,21 @@
+{
+  "$schema": "https://reqmd.dev/exchange/v1/schema.json",
+  "documents": [
+    {
+      "key": "d",
+      "title": "D",
+      "properties": {
+        "priority": { "type": "string" },
+        "version": { "type": "integer" }
+      },
+      "items": [
+        {
+          "kind": "requirement",
+          "key": "1",
+          "title": "A",
+          "fields": { "priority": "High" }
+        }
+      ]
+    }
+  ]
+}

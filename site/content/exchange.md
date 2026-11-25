@@ -96,13 +96,13 @@ way to declare a tree level or a shared id-prefix.
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `kind` | `"requirement"` \| `"section"` | yes | See below. |
-| `key` | string | requirements | Stable identity, unique within the document, no whitespace. |
-| `title` | string | no | Heading text (a single line). An untitled section renders as plain prose with no heading. |
+| `key` | string | requirements | Stable identity, unique within the document. No `/`, `~` or whitespace. |
+| `title` | string | requirements | Heading text (a single line). An untitled section renders as plain prose with no heading; a requirement without a title is rejected, because its block has no heading to belong to. |
 | `body` | string | no | Markdown prose. **Must not contain headings** (see §6). |
 | `fields` | object | no | Attributes of the generated reqmd block. Requirements only. |
 | `status` | string | no | Free-form status; the renderer maps it (see §8). |
-| `links` | array of strings | no | Keys of other items. Must resolve. |
-| `refs` | array of strings | no | External requirement IDs, passed through verbatim. |
+| `links` | array of strings | no | Keys of other items. Must resolve. Requirements only. |
+| `refs` | array of strings | no | External requirement IDs, passed through verbatim. Requirements only. |
 | `children` | array | no | Nested items, in document order. |
 
 ### `kind`
@@ -111,7 +111,8 @@ way to declare a tree level or a shared id-prefix.
   part in validation, tracing, coverage and every export. Requires `key`.
 - **`section`** — structure. Renders as a heading with prose and children, and
   gets no `reqmd` block. Never validated, never traced to, never counted as
-  coverage. Rejects `fields` and `status`.
+  coverage. Rejects `fields`, `status`, `links` and `refs`: it has no block to
+  carry them, so accepting one would silently drop it.
 
 That is the whole difference. `kind` answers exactly one question — *does this
 item get a reqmd block* — and nothing else. Whether a section contains children
@@ -131,16 +132,45 @@ no rule to learn. Item order is document order.
 codeBeamer item ID, a database primary key. Keys are unique **within a
 document**, not across the bundle.
 
+A key becomes part of an ID, so it may not contain whitespace, `/`, or `~`: the
+first ends the heading, the second is the cross-document separator
+(`<document-key>/<key>`), and the third starts a version pin. A `key` is an
+opaque string otherwise — `"17"` is fine, and so is a GUID.
+
 - `links` entries name other items: a bare `key` refers to the same document,
   `doc-key/key` refers to an item in another document of the same bundle.
   Every entry must resolve to a requirement — linking to a section is an error.
 - `refs` entries are requirement IDs owned elsewhere, written out verbatim
-  (`SYS-BRAKE-001`). They are never resolved or validated by the importer; if
-  the target is missing from your reqmd tree, `reqmd check` reports it.
+  (`SYS-BRAKE-001`). They are never resolved against the bundle; if the target
+  is missing from your reqmd tree, `reqmd check` reports it.
 
 Use `links` for "the other end of this link is in this bundle". Use `refs` for
 "the other end lives in a document I am not importing". The renderer stamps
 `links` into full requirement IDs; `refs` pass through untouched.
+
+Both end up in the rendered `trace:` list, and reqmd validates every entry of
+that list, so both must be legal reqmd requirement IDs:
+
+```text
+^([a-z0-9_-]+/)?([A-Z][A-Z0-9]*(-[A-Z0-9]+)*-[A-Z]*[0-9]+|[A-Z][A-Z0-9]*(-[A-Za-z0-9_]+){2,}-[0-9a-f]{7})(~[0-9]+)?$
+```
+
+Plain words (`sys-001`), lowercase IDs, and bare numbers without a prefix do
+not match: they make the rendered document fail validation. Pick an
+`x-reqmd.id-prefix` (and, for another document's `document-id`) so the IDs you
+produce and reference land inside the grammar — `DOORS-` + `17` gives
+`DOORS-17`. The renderer rejects a `ref`, and a `link` whose rendered ID falls
+outside the grammar, before it writes anything.
+
+A requirement's *own* ID is not pattern-checked — reqmd does not constrain IDs,
+only trace refs. So a key that cannot form a valid ID still imports; the
+requirement simply cannot be traced to, because every ref naming it would be
+rejected. Setting an `id-prefix` is what keeps that from happening by accident.
+
+Empty values are absent: a `links: []`, an empty `fields: {}` or a `status: ""`
+means the same to the renderer as omitting the field, so omit them (the
+published JSON Schema is stricter about presence, and a producer that validates
+against it should just leave them out).
 
 ## 6. `body`
 
@@ -149,8 +179,10 @@ Use `links` for "the other end of this link is in this bundle". Use `refs` for
 Structure belongs in `kind: "section"` items, where it can be nested and
 navigated.
 
-The renderer does not verify this; it is a producer obligation. Markdown
-examples in a body must be fenced so they are not parsed as headings:
+The renderer rejects a body that would add structure, because the heading would
+become a node of its own — stealing the `reqmd` block of the item after it and
+fabricating a requirement nothing declared. Markdown examples in a body must be
+fenced so they are not headings; a fenced block is skipped by the check.
 
 `````text
 ````markdown
@@ -171,7 +203,13 @@ fields never needs to look at it.
 | `upstream` | `{ level, sources[] }` — where upstream requirements are expected from. |
 | `requires-trace-from` | Document default for the coverage expectation applied to every requirement. |
 | `external` | Marks the document as a mirror of content authored elsewhere. |
+| `dir` | Output directory relative to the output root (default: the document `key`). It may not escape the root. |
 | `file` | Output Markdown filename inside the document directory (default `requirements.md`). |
+
+A document whose requirements are rendered with an `id-prefix` must not share
+that prefix with another document, and two documents must not share a
+`document-id`: reqmd keys the tree by both, so a collision makes IDs duplicate
+and cross-document refs ambiguous. The renderer rejects either one.
 
 When `document-id` differs from `key`, `key` stays the bundle-internal
 qualifier and `document-id` is what appears in emitted trace references. A
@@ -189,27 +227,42 @@ document with neither emits dir-qualified references.
 - mapped values are added to the document's `x-reqmd.additional-status-values`,
   so the rendered tree still validates.
 
+The mapped and the fallback paths both leave the rendered document valid: an
+unmapped value is declared as `x-reqmd.source-status` in the generated
+`schema.yaml`, and the fallback is reported on stderr so it is not silent.
 Omit `status` entirely if the source has none.
 
 ## 9. Rules the renderer enforces
 
-All of these are hard errors, reported together (up to 20 at a time) and
-addressed by item path — `brakes/Brakes/17`, or the title path when a section
-has no key. The renderer never normalizes, reorders or drops anything.
+All of these are hard errors, reported together (up to 20 at a time, with a
+count when more were found, in a stable order) and addressed by item path —
+`brakes/Brakes/17`, or the title path when a section has no key. The renderer
+never normalizes, reorders or drops anything.
 
 - `$schema` is not exactly the v1 URL
 - `documents` is empty, or two documents share a `key`
 - a document `key` contains `/` or whitespace, or a `title` contains a line break
 - `kind` is missing or unknown
-- a requirement has no `key`; two items in one document share a `key`
-- a `section` carries `fields` or `status`
+- a requirement has no `key` or no `title`; two items in one document share a `key`
+- an item `key` contains `/`, `~` or whitespace
+- a `section` carries `fields`, `status`, `links` or `refs`
 - a `links` entry does not resolve, or resolves to a section
-- `fields` names an attribute the document's `properties` does not declare
+- a `fields` name is a reqmd built-in (`status`, `trace`, `disposition`,
+  `disposition-reason`, `requires-trace-from`, `version`) or the
+  renderer-owned `x-reqmd.source-status`
+- `fields` names an attribute the document's `properties` does not declare, or
+  the document declares no `properties` at all
 - a `required` field has no value on some requirement in the document
 - a `fields` value is a nested object or list, or an attribute name contains a
   character reqmd's attr scanner cannot read back
+- a `ref`, or the ID a `link` renders to, is outside the reqmd requirement-ID
+  grammar (§5)
+- two documents share an `id-prefix` or a `document-id`, or two requirements
+  anywhere in the bundle resolve to the same ID
+- a `body` contains a heading (ATX or setext, outside a fenced block)
 - nesting exceeds the decode depth limit (32)
 - an item nestles deeper than six heading levels (`######`); flatten in the producer
+- two documents would write the same file, or a `dir` escapes the output root
 
 ## 10. Two examples
 
@@ -273,11 +326,11 @@ to the external `SYS-BRAKE-001` and to sibling `DOORS-42`.
       "items": [
         {
           "kind": "requirement",
-          "key": "Parser-1a2b",
+          "key": "Parser-1a2b3c4",
           "title": "Parser",
           "body": "Parses a document.",
           "children": [
-            { "kind": "requirement", "key": "Parse-3c4d", "title": "Parse" }
+            { "kind": "requirement", "key": "Parse-5e6f7a8", "title": "Parse" }
           ]
         }
       ]

@@ -258,6 +258,111 @@ func TestBuild_StatusMapping(t *testing.T) {
 	if !ok || len(raw) != 1 || raw[0] != "review" {
 		t.Errorf("additional-status-values = %v, want [review]", xr["additional-status-values"])
 	}
+	// The fallback status leaves provenance on the requirement, so the closed
+	// schema must declare it or the rendered tree is invalid.
+	props, _ := schema["properties"].(map[string]any)
+	if _, declared := props[provenanceAttr]; !declared {
+		t.Errorf("schema must declare %q, got %v", provenanceAttr, schema["properties"])
+	}
+}
+
+// TestBuild_BodyFencesAreAllowed covers the other side of the heading rule: a
+// fenced Markdown example in a body is prose, not structure, including a fence
+// nested inside a longer one.
+func TestBuild_BodyFencesAreAllowed(t *testing.T) {
+	body := "Example:\n\n````markdown\n## Not a heading\n````\n\n~~~\n### nor this\n~~~\n" +
+		"\n````\n```\n## nested fence still code\n```\n````\n"
+	got := render(t, bundle(Document{
+		Key:   "d",
+		Title: "D",
+		Items: []Item{{Kind: KindRequirement, Key: "1", Title: "R", Body: body}},
+	}))
+	if !strings.Contains(got["d/requirements.md"], "## Not a heading") {
+		t.Error("fenced example should be rendered verbatim")
+	}
+}
+
+// TestBuild_BodyProseWithBreaks covers prose the heading rule must not touch: a
+// thematic break after a list item, after a blockquote, and after an indented
+// code block is not a setext underline.
+func TestBuild_BodyProseWithBreaks(t *testing.T) {
+	bodies := map[string]string{
+		"list":      "- one\n- two\n---\n",
+		"quote":     "> quoted\n---\n",
+		"code":      "text\n\n    code\n===\n",
+		"codeless":  "text\n\n---\n\nmore\n",
+		"crlf list": "- one\r\n- two\r\n---\r\n",
+	}
+	for name, body := range bodies {
+		t.Run(name, func(t *testing.T) {
+			if _, err := bundle(Document{
+				Key:   "d",
+				Title: "D",
+				Items: []Item{{Kind: KindRequirement, Key: "1", Title: "R", Body: body}},
+			}).Build(); err != nil {
+				t.Fatalf("legit prose rejected: %v", err)
+			}
+		})
+	}
+}
+
+// TestBuild_IsRepeatable pins that rendering does not mutate the bundle: the
+// provenance attribute it injects must not leak into the caller's fields, which
+// are reserved for producers.
+func TestBuild_IsRepeatable(t *testing.T) {
+	b := bundle(Document{
+		Key:   "d",
+		Title: "D",
+		Items: []Item{{Kind: KindRequirement, Key: "1", Title: "R", Status: "Obsolete"}},
+	})
+	for i := range 2 {
+		if _, err := b.Build(); err != nil {
+			t.Fatalf("build %d: %v", i+1, err)
+		}
+	}
+}
+
+// TestBuild_RequiredAcceptsWriterOwnedAttributes covers required: the renderer
+// always writes status and trace, so requiring them can never fail.
+func TestBuild_RequiredAcceptsWriterOwnedAttributes(t *testing.T) {
+	if _, err := bundle(Document{
+		Key:      "d",
+		Title:    "D",
+		Required: []string{"status", "trace"},
+		Items:    []Item{{Kind: KindRequirement, Key: "1", Title: "R"}},
+	}).Build(); err != nil {
+		t.Fatalf("required status/trace: %v", err)
+	}
+}
+
+// TestBuild_ReportsTruncation pins the cap's notice: a producer must learn that
+// the list it got is incomplete.
+func TestBuild_ReportsTruncation(t *testing.T) {
+	items := make([]Item, maxProblems+5)
+	for i := range items {
+		items[i] = Item{Kind: KindRequirement, Key: "1", Title: "R"}
+	}
+	got := renderErr(t, bundle(Document{Key: "d", Title: "D", Items: items}))
+	if !strings.Contains(got, "… and 4 more (only the first 20 violations are shown)") {
+		t.Errorf("truncated report must state the count:\n%s", got)
+	}
+}
+
+// TestBuild_ProblemOrderIsStable pins determinism: the same bundle must report
+// the same violations in the same order, or the cap hides a random subset.
+func TestBuild_ProblemOrderIsStable(t *testing.T) {
+	b := bundle(Document{
+		Key: "d", Title: "D",
+		Items: []Item{{Kind: KindRequirement, Key: "1", Title: "R", Fields: map[string]any{
+			"z bad": 1, "a bad": 2, "m bad": 3, "b bad": 4,
+		}}},
+	})
+	first := renderErr(t, b)
+	for i := 0; i < 5; i++ {
+		if got := renderErr(t, b); got != first {
+			t.Fatalf("problem order changed between runs:\n%s\n---\n%s", first, got)
+		}
+	}
 }
 
 // TestBuild_SchemaOnlyDocument covers a document without items.
@@ -438,6 +543,155 @@ func TestBuild_ValidationRules(t *testing.T) {
 				Document{Key: "b", Title: "B", XReqmd: &XReqmd{Dir: "same"}, Items: []Item{{Kind: KindRequirement, Key: "2", Title: "R"}}},
 			),
 			contains: "is claimed by both",
+		},
+		{
+			name: "requirement without title",
+			bundle: bundle(Document{
+				Key: "d", Title: "D",
+				Items: []Item{{Kind: KindRequirement, Key: "1"}},
+			}),
+			contains: "is a requirement without a title",
+		},
+		{
+			name: "reserved attribute",
+			bundle: bundle(Document{
+				Key: "d", Title: "D",
+				Properties: map[string]any{"trace": map[string]any{"type": "array"}},
+				Items:      []Item{{Kind: KindRequirement, Key: "1", Title: "R", Fields: map[string]any{"trace": []any{"X-1"}}}},
+			}),
+			contains: `attribute "trace" is reserved`,
+		},
+		{
+			name: "fields without properties",
+			bundle: bundle(Document{
+				Key: "d", Title: "D",
+				Items: []Item{{Kind: KindRequirement, Key: "1", Title: "R", Fields: map[string]any{"priority": "High"}}},
+			}),
+			contains: "declares no properties",
+		},
+		{
+			name: "section with links",
+			bundle: bundle(Document{
+				Key: "d", Title: "D",
+				Items: []Item{
+					{Kind: KindRequirement, Key: "1", Title: "R"},
+					{Kind: KindSection, Title: "S", Links: []string{"1"}},
+				},
+			}),
+			contains: "is a section and must not carry links",
+		},
+		{
+			name: "section with refs",
+			bundle: bundle(Document{
+				Key: "d", Title: "D",
+				Items: []Item{{Kind: KindSection, Title: "S", Refs: []string{"SYS-001"}}},
+			}),
+			contains: "is a section and must not carry refs",
+		},
+		{
+			name: "requirement key with a slash",
+			bundle: bundle(Document{
+				Key: "d", Title: "D",
+				Items: []Item{{Kind: KindRequirement, Key: "a/b", Title: "R"}},
+			}),
+			contains: "must not contain",
+		},
+		{
+			name: "section key with a slash",
+			bundle: bundle(Document{
+				Key: "d", Title: "D",
+				Items: []Item{{Kind: KindSection, Key: "a/b", Title: "S"}},
+			}),
+			contains: "must not contain",
+		},
+		{
+			name: "requirement key with a version pin",
+			bundle: bundle(Document{
+				Key: "d", Title: "D",
+				Items: []Item{{Kind: KindRequirement, Key: "1~3", Title: "R"}},
+			}),
+			contains: "must not contain",
+		},
+		{
+			name: "properties redeclare a built-in",
+			bundle: bundle(Document{
+				Key: "d", Title: "D",
+				Properties: map[string]any{"version": map[string]any{"type": "integer"}, "priority": map[string]any{"type": "string"}},
+			}),
+			contains: `properties must not declare the reqmd built-in attribute "version"`,
+		},
+		{
+			name: "heading in the document preamble",
+			bundle: bundle(Document{
+				Key: "d", Title: "D", Body: "Intro.\n\n## Not allowed\n",
+			}),
+			contains: "body must contain no headings",
+		},
+		{
+			name: "setext heading in a CRLF body",
+			bundle: bundle(Document{
+				Key: "d", Title: "D",
+				Items: []Item{{Kind: KindRequirement, Key: "1", Title: "R", Body: "Intro\r\n===\r\n"}},
+			}),
+			contains: "underlines a heading",
+		},
+		{
+			name: "ref outside the id grammar",
+			bundle: bundle(Document{
+				Key: "d", Title: "D", XReqmd: &XReqmd{IDPrefix: "DOORS-"},
+				Items: []Item{{Kind: KindRequirement, Key: "1", Title: "R", Refs: []string{"sys-001"}}},
+			}),
+			contains: `refs "sys-001", which is not a reqmd requirement ID`,
+		},
+		{
+			name: "link rendering an id outside the grammar",
+			bundle: bundle(Document{
+				Key: "d", Title: "D",
+				Items: []Item{
+					{Kind: KindRequirement, Key: "1", Title: "target"},
+					{Kind: KindRequirement, Key: "2", Title: "source", Links: []string{"1"}},
+				},
+			}),
+			contains: "which renders the trace ref",
+		},
+		{
+			name: "duplicate id-prefix",
+			bundle: bundle(
+				Document{Key: "a", Title: "A", XReqmd: &XReqmd{IDPrefix: "X-"}, Items: []Item{{Kind: KindRequirement, Key: "1", Title: "R"}}},
+				Document{Key: "b", Title: "B", XReqmd: &XReqmd{IDPrefix: "X-"}, Items: []Item{{Kind: KindRequirement, Key: "2", Title: "R"}}},
+			),
+			contains: "id-prefix \"X-\" is also used by",
+		},
+		{
+			name: "duplicate document-id",
+			bundle: bundle(
+				Document{Key: "a", Title: "A", XReqmd: &XReqmd{DocumentID: "same"}, Items: []Item{{Kind: KindRequirement, Key: "1", Title: "R"}}},
+				Document{Key: "b", Title: "B", XReqmd: &XReqmd{DocumentID: "same"}, Items: []Item{{Kind: KindRequirement, Key: "2", Title: "R"}}},
+			),
+			contains: "document-id \"same\" is also used by",
+		},
+		{
+			name: "duplicate derived id",
+			bundle: bundle(
+				Document{Key: "a", Title: "A", XReqmd: &XReqmd{IDPrefix: "X-"}, Items: []Item{{Kind: KindRequirement, Key: "1-2", Title: "R"}}},
+				Document{Key: "b", Title: "B", XReqmd: &XReqmd{IDPrefix: "X-1-"}, Items: []Item{{Kind: KindRequirement, Key: "2", Title: "R"}}},
+			),
+			contains: `produces the ID "X-1-2", which`,
+		},
+		{
+			name: "heading in a body",
+			bundle: bundle(Document{
+				Key: "d", Title: "D",
+				Items: []Item{{Kind: KindRequirement, Key: "1", Title: "R", Body: "prose\n\n## Injected\n"}},
+			}),
+			contains: "body must contain no headings",
+		},
+		{
+			name: "setext heading in a body",
+			bundle: bundle(Document{
+				Key: "d", Title: "D", Body: "Preamble\n---\n",
+			}),
+			contains: "underlines a heading",
 		},
 	}
 	for _, tc := range tests {

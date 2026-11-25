@@ -17,11 +17,15 @@ import (
 // internal link, an external ref, a declared schema and x-reqmd metadata.
 const bundleFixture = "../../reqmd-import/exchange/testdata/valid/doors-sections.json"
 
+// bundleFixtures are every bundle the shared corpus calls valid, plus the one
+// the structural test below uses.
+const bundleFixtureDir = "../../reqmd-import/exchange/testdata/valid"
+
 // renderBundle runs a bundle through the renderer and writes the files it
 // produces into dir, exactly as `reqmd-import` does.
-func renderBundle(t *testing.T, dir string) {
+func renderBundle(t *testing.T, dir, fixture string) {
 	t.Helper()
-	raw, err := os.ReadFile(bundleFixture)
+	raw, err := os.ReadFile(fixture)
 	if err != nil {
 		t.Fatalf("read bundle fixture: %v", err)
 	}
@@ -38,6 +42,34 @@ func renderBundle(t *testing.T, dir string) {
 	}
 }
 
+// TestE2E_ValidBundlesRenderAValidTree is the invariant the format promises and
+// the reason the renderer validates in the first place: a bundle the renderer
+// accepts must produce a tree `reqmd check` accepts. It runs the whole shared
+// corpus, so a fixture that only satisfies the JSON Schema cannot slip through.
+func TestE2E_ValidBundlesRenderAValidTree(t *testing.T) {
+	entries, err := os.ReadDir(bundleFixtureDir)
+	if err != nil {
+		t.Fatalf("read fixture dir: %v", err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		t.Run(entry.Name(), func(t *testing.T) {
+			root := t.TempDir()
+			renderBundle(t, root, filepath.Join(bundleFixtureDir, entry.Name()))
+
+			out, err := runCmd(t, NewRootCmd(""), "check", root)
+			if err != nil {
+				t.Fatalf("check failed: %v\n%s", err, out)
+			}
+			if !strings.Contains(out, "0 invalid") || !strings.Contains(out, "0 parse errors") {
+				t.Fatalf("rendered tree is not valid:\n%s", out)
+			}
+		})
+	}
+}
+
 // TestE2E_ExchangeBundleToCheckAndExports is the whole chain in one test: an
 // exchange bundle becomes reqmd documents, those documents validate, and the
 // exports carry the structure the bundle declared. It asserts behaviour across
@@ -45,7 +77,7 @@ func renderBundle(t *testing.T, dir string) {
 // single package, which is where the pipeline actually breaks.
 func TestE2E_ExchangeBundleToCheckAndExports(t *testing.T) {
 	root := t.TempDir()
-	renderBundle(t, root)
+	renderBundle(t, root, bundleFixture)
 
 	// 1. The rendered tree validates.
 	out, err := runCmd(t, NewRootCmd(""), "check", root)

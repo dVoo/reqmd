@@ -61,18 +61,22 @@ Key points:
 - `key` is the source tool's own stable ID (a DOORS object number, a codeBeamer
   item ID), unique per document. The reqmd ID becomes
   `<x_reqmd["id-prefix"]><key>`, so re-imports never churn IDs and
-  hand-authored `trace:` links keep resolving. It must not contain whitespace.
+  hand-authored `trace:` links keep resolving. It must not contain `/`, `~` or
+  whitespace, and the resulting ID must be a valid reqmd ID (so set an
+  `id-prefix`: a bare numeric key cannot be referenced).
 - `links` name other items by key (`"17"`, or `"brakes/17"` across documents)
   and are rewritten to full requirement IDs. `refs` hold IDs owned elsewhere
-  and are passed through verbatim.
+  and are passed through verbatim — but both end up in the rendered `trace:`
+  list, so both must be valid reqmd IDs.
 - `doc.add(item, parent=key)` nests by key, so a flat source table stays a flat
   loop. The parent must already have been added.
 - `fields` are the reqmd-block entries (sections never carry them). Values take
   strings, numbers, booleans or flat lists of those; a string stays a string
   even when it looks like a number or `null`, so pass a real number or boolean
   when you mean one. Names may only contain letters, digits, `_`, `-` and `.`.
-- `body` is Markdown and **must not contain headings** — structure belongs in
-  sections.
+- `title` is required on a requirement; `body` is Markdown and **must not
+  contain headings** — the renderer rejects one, because it would become a node
+  of its own. Structure belongs in sections.
 - `status` is your own vocabulary. `reqmd-import --status-map "In Review=review"`
   translates it; an unmapped value falls back to reqmd's default and is kept as
   `x-reqmd.source-status`.

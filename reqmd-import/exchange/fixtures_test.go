@@ -32,15 +32,25 @@ var validFixtures = []string{
 var invalidFixtures = []string{
 	"missing-kind.json",
 	"requirement-without-key.json",
+	"requirement-without-title.json",
 	"duplicate-key.json",
 	"unresolved-link.json",
 	"link-to-section.json",
+	"section-links.json",
 	"unknown-document-link.json",
 	"undeclared-field.json",
 	"missing-required.json",
+	"reserved-field.json",
+	"reserved-properties.json",
+	"fields-without-properties.json",
 	"nested-field-value.json",
 	"bad-attribute-name.json",
 	"title-line-break.json",
+	"body-heading.json",
+	"key-with-slash.json",
+	"ref-outside-id-grammar.json",
+	"duplicate-derived-id.json",
+	"duplicate-document-id.json",
 	"escaping-dir.json",
 	"duplicate-output-path.json",
 	"empty-documents.json",
@@ -109,6 +119,37 @@ func TestFixtures_InvalidBundlesAreRejected(t *testing.T) {
 				t.Fatalf("invalid fixture %s was accepted", name)
 			}
 		})
+	}
+}
+
+// TestFixtures_PublishedSchemaPinsTheTraceGrammar keeps the third copy of the
+// trace-ref grammar honest: the renderer's copy is bound to reqmd's built-in by
+// internal/schema's test, and the published schema is bound to the renderer's
+// copy here. Otherwise a producer validating against schema.json could be told
+// the opposite of what the renderer accepts.
+func TestFixtures_PublishedSchemaPinsTheTraceGrammar(t *testing.T) {
+	raw, err := os.ReadFile(schemaPath)
+	if err != nil {
+		t.Fatalf("read published schema: %v", err)
+	}
+	var spec struct {
+		Defs struct {
+			Item struct {
+				Properties struct {
+					Refs struct {
+						Items struct {
+							Pattern string `json:"pattern"`
+						} `json:"items"`
+					} `json:"refs"`
+				} `json:"properties"`
+			} `json:"item"`
+		} `json:"$defs"`
+	}
+	if err := json.Unmarshal(raw, &spec); err != nil {
+		t.Fatalf("parse published schema: %v", err)
+	}
+	if got, want := spec.Defs.Item.Properties.Refs.Items.Pattern, TraceRefPattern.String(); got != want {
+		t.Errorf("published schema refs pattern drifted from the renderer:\n  schema.json: %s\n  exchange:    %s", got, want)
 	}
 }
 

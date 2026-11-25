@@ -16,6 +16,7 @@ const bundleJSON = `{
     {"key": "root", "title": "Imported proxies", "x-reqmd": {"id-prefix": "IMP-", "level": "imported-requirements", "dir": "."}},
     {"key": "alpha", "title": "Package: alpha",
      "x-reqmd": {"id-prefix": "IMP-alpha-", "dir": "alpha", "file": "package.md"},
+     "properties": {"x-reqmd.imported": {"type": "boolean"}},
      "items": [{"kind": "requirement", "key": "Foo-abc1234", "title": "Foo",
                 "fields": {"x-reqmd.imported": true}}]}
   ]
@@ -105,18 +106,21 @@ func TestRunValidateOnly(t *testing.T) {
 	}
 }
 
-// TestRunStatusMap covers the renderer-side status mapping flag.
+// TestRunStatusMap covers the renderer-side status mapping flag: a mapped value
+// is rendered, the repeatable and the comma-separated forms both work, and an
+// unmapped value falls back with a warning on stderr.
 func TestRunStatusMap(t *testing.T) {
 	out := t.TempDir()
 	b := `{"$schema":"` + schemaURL + `","documents":[{"key":"d","title":"D","items":[
-	  {"kind":"requirement","key":"1","title":"R","status":"In Review"}]}]}`
+	  {"kind":"requirement","key":"1","title":"Mapped","status":"In Review"},
+	  {"kind":"requirement","key":"2","title":"Unmapped","status":"Obsolete"}]}]}`
 
 	var outBuf, errBuf bytes.Buffer
 	cmd := NewRootCmd("test")
 	cmd.SetIn(strings.NewReader(b))
 	cmd.SetOut(&outBuf)
 	cmd.SetErr(&errBuf)
-	cmd.SetArgs([]string{"-", "-o", out, "--status-map", "In Review=review"})
+	cmd.SetArgs([]string{"-", "-o", out, "--status-map", "In Review=review,Approved=approved"})
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("Execute: %v (stderr: %s)", err, errBuf.String())
 	}
@@ -126,6 +130,12 @@ func TestRunStatusMap(t *testing.T) {
 	}
 	if !strings.Contains(string(md), "status: review") {
 		t.Errorf("mapped status missing:\n%s", md)
+	}
+	if !strings.Contains(string(md), "x-reqmd.source-status: Obsolete") {
+		t.Errorf("unmapped status should keep its provenance:\n%s", md)
+	}
+	if !strings.Contains(errBuf.String(), `status "Obsolete"`) {
+		t.Errorf("an unmapped status should warn on stderr, got %q", errBuf.String())
 	}
 }
 

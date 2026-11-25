@@ -1,0 +1,21 @@
+{
+  "$schema": "https://reqmd.dev/exchange/v1/schema.json",
+  "documents": [
+    {
+      "key": "a",
+      "title": "A",
+      "x-reqmd": { "id-prefix": "X-" },
+      "items": [
+        { "kind": "requirement", "key": "1-2", "title": "A" }
+      ]
+    },
+    {
+      "key": "b",
+      "title": "B",
+      "x-reqmd": { "id-prefix": "X-1-" },
+      "items": [
+        { "kind": "requirement", "key": "2", "title": "B" }
+      ]
+    }
+  ]
+}
