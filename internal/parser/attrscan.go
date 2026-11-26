@@ -56,10 +56,10 @@ func decodeAttrs(src string) (map[string]any, error) {
 //   - list items → []any of strings
 //
 // Anything it cannot reproduce exactly — malformed input, nested maps, flow
-// mappings, duplicate keys, or a scalar yaml.v3 would retype (float,
-// timestamp, hex, big integer) — returns errUnsupported so decodeAttrs
-// re-parses the block with yaml.v3. Callers should use decodeAttrs, not this
-// function directly.
+// mappings, duplicate keys, a scalar yaml.v3 would retype (float,
+// timestamp, hex, big integer), or a quoted/flow value followed by a trailing
+// comment — returns errUnsupported so decodeAttrs re-parses the block with
+// yaml.v3. Callers should use decodeAttrs, not this function directly.
 func decodeAttrYAML(src string) (map[string]any, error) {
 	m := make(map[string]any, 8)
 	lines := strings.Split(src, "\n")
@@ -94,6 +94,11 @@ func decodeAttrYAML(src string) (map[string]any, error) {
 		}
 
 		if valuePart != "" {
+			// A quoted or flow value must close at end-of-line; anything after
+			// the closing token is a trailing comment, which yaml.v3 handles.
+			if !closedAtEOL(valuePart) {
+				return nil, errUnsupported
+			}
 			// Scalar value on the same line.
 			switch valuePart[0] {
 			case '"', '\'':
@@ -152,6 +157,9 @@ func decodeAttrYAML(src string) (map[string]any, error) {
 			if itemText == "" {
 				items = append(items, nil)
 			} else {
+				if !closedAtEOL(itemText) {
+					return nil, errUnsupported
+				}
 				switch itemText[0] {
 				case '"', '\'':
 					s, err := unquoteYAML(itemText)

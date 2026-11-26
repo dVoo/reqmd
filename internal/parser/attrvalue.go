@@ -129,6 +129,20 @@ func leadingSpaces(s string) int {
 	return n
 }
 
+// closedAtEOL reports whether a quoted or flow value ends with its closing
+// token. A value with anything after it — a trailing `# comment` — is outside
+// what the scanner models, so decodeAttrs re-parses the block with yaml.v3.
+// Values that are neither quoted nor flow always report true.
+func closedAtEOL(v string) bool {
+	switch v[0] {
+	case '"', '\'':
+		return v[len(v)-1] == v[0]
+	case '[':
+		return v[len(v)-1] == ']'
+	}
+	return true
+}
+
 // parseFlowSeq parses a YAML flow sequence [item1, item2, item3] into []any.
 // Items are parsed as scalars (same rules as parseScalar). Quoted items
 // are supported.

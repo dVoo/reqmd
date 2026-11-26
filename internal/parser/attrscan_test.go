@@ -180,6 +180,12 @@ func TestDecodeAttrYAML_ParityWithYAMLv3(t *testing.T) {
 		"inf: .inf\n",
 		// Not retyped by yaml.v3, must stay strings (fast path).
 		"label: v1.2\nhexish: 0xZZ\n",
+		// Trailing comments after a quoted or flow value (yaml.v3 fallback).
+		"title: \"Quoted title\" # why this title\n",
+		"trace: [A, B] # inline comment\n",
+		"trace:\n  - \"A\" # inline comment\n",
+		// A `#` inside quotes is a literal, not a comment.
+		"title: \"a # b\" # trailing\n",
 	}
 	for i, src := range cases {
 		got, err := decodeAttrs(src)
@@ -201,6 +207,22 @@ func TestDecodeAttrYAML_ParityWithYAMLv3(t *testing.T) {
 func TestDecodeAttrs_DuplicateKey(t *testing.T) {
 	if _, err := decodeAttrs("status: draft\nstatus: approved\n"); err == nil {
 		t.Fatal("expected error for duplicate key")
+	}
+}
+
+// TestDecodeAttrYAML_TrailingCommentIsUnsupported guards the fast path: a
+// comment after a quoted or flow value is outside what the scanner models, so
+// it must report errUnsupported (decodeAttrs then parses the block with
+// yaml.v3) instead of reading the comment as part of the value.
+func TestDecodeAttrYAML_TrailingCommentIsUnsupported(t *testing.T) {
+	for _, src := range []string{
+		"title: \"Quoted\" # why\n",
+		"trace: [A] # why\n",
+		"trace:\n  - \"A\" # why\n",
+	} {
+		if _, err := decodeAttrYAML(src); !errors.Is(err, errUnsupported) {
+			t.Errorf("%q: err = %v, want errUnsupported", src, err)
+		}
 	}
 }
 
