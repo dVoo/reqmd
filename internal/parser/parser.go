@@ -133,7 +133,7 @@ func Discover(root string) ([]model.Document, error) {
 					results[job.doc][job.file] = fileResult{err: fmt.Errorf("reading %s: %w", job.path, readErr)}
 					continue
 				}
-				nodes, title, fm, parseErr := parseMDFile(src, job.path, allowChunking)
+				nodes, title, fm, parseErr := parseMDFile(src, job.path, parseOptions{allowChunking: allowChunking})
 				if parseErr != nil {
 					results[job.doc][job.file] = fileResult{err: fmt.Errorf("parsing %s: %w", job.path, parseErr)}
 					continue
@@ -236,6 +236,23 @@ func findDocDirs(root string) ([]string, error) {
 	return docDirs, nil
 }
 
+// DocDirs returns every directory under root that contains a schema.yaml, in
+// walk order. The resident workspace calls it to detect added and removed
+// document directories without re-reading file contents.
+func DocDirs(root string) ([]string, error) { return findDocDirs(root) }
+
+// MDFiles returns the .md files of a document directory, sorted by name.
+func MDFiles(dir string) ([]string, error) { return mdFiles(dir) }
+
+// ParseSchema decodes a schema.yaml document.
+func ParseSchema(raw []byte) (map[string]any, error) {
+	var schema map[string]any
+	if err := yaml.Unmarshal(raw, &schema); err != nil {
+		return nil, fmt.Errorf("parsing schema: %w", err)
+	}
+	return schema, nil
+}
+
 // LoadSchema reads and parses the schema.yaml file from a document directory.
 // It returns the raw schema map before any x-reqmd extraction.
 func LoadSchema(docDir string) (map[string]any, error) {
@@ -243,11 +260,7 @@ func LoadSchema(docDir string) (map[string]any, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading schema: %w", err)
 	}
-	var schema map[string]any
-	if err := yaml.Unmarshal(schemaRaw, &schema); err != nil {
-		return nil, fmt.Errorf("parsing schema: %w", err)
-	}
-	return schema, nil
+	return ParseSchema(schemaRaw)
 }
 
 // parseParallelThreshold is the minimum file size (in bytes) for which the
@@ -276,14 +289,53 @@ const parseParallelThreshold = 256 << 10
 // points is a cheap line scan that replicates the stack logic without
 // building a goldmark AST.
 func parseMD(src []byte, sourcePath string) ([]*model.Node, string, map[string]any, error) {
-	return parseMDFile(src, sourcePath, true)
+	return parseMDFile(src, sourcePath, parseOptions{allowChunking: true})
 }
 
-// parseMDFile is parseMD with the intra-file chunking decision exposed: a
-// caller that already saturates every core with file-level work passes
-// allowChunking=false so the two pools never oversubscribe each other. The
-// produced tree is identical either way.
-func parseMDFile(src []byte, sourcePath string, allowChunking bool) ([]*model.Node, string, map[string]any, error) {
+// ParseOptions tunes a single-file parse.
+type ParseOptions struct {
+	// AllowChunking permits the nested intra-file chunk pool. A caller that
+	// fans out over many files itself leaves it false so the two pools never
+	// oversubscribe each other. The produced tree is identical either way.
+	AllowChunking bool
+	// DropBodies releases every node's prose body and rationale once the
+	// headings, reqmd blocks and suppression comments have been read. Callers
+	// that only validate (a resident `check --watch`) never render prose, so
+	// keeping it would roughly double resident memory on a large tree.
+	DropBodies bool
+}
+
+// ParseFile parses one .md file into its content tree with the given options.
+func ParseFile(path string, opts ParseOptions) ([]*model.Node, string, map[string]any, error) {
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return nil, "", nil, fmt.Errorf("reading %s: %w", path, err)
+	}
+	return ParseSrc(src, path, opts)
+}
+
+// ParseSrc parses one in-memory .md file into its content tree with the given
+// options. Callers that already hold the bytes (the resident workspace hashes
+// them to detect no-op events) avoid a second read.
+func ParseSrc(src []byte, path string, opts ParseOptions) ([]*model.Node, string, map[string]any, error) {
+	return parseMDFile(src, path, parseOptions{
+		allowChunking: opts.AllowChunking,
+		dropBodies:    opts.DropBodies,
+	})
+}
+
+// parseOptions are the internal knobs of a file parse.
+type parseOptions struct {
+	// allowChunking permits the nested intra-file chunk pool. A caller that
+	// already saturates every core with file-level work passes false so the
+	// two pools never oversubscribe each other. The produced tree is
+	// identical either way.
+	allowChunking bool
+	// dropBodies releases prose bodies and rationales after parsing.
+	dropBodies bool
+}
+
+func parseMDFile(src []byte, sourcePath string, opts parseOptions) ([]*model.Node, string, map[string]any, error) {
 	// A file that opens a frontmatter block and never closes it would have the
 	// rest of its content swallowed by the metadata extension, silently and with
 	// no diagnostic. Fail instead: this is the one shape where nothing else in
@@ -295,8 +347,8 @@ func parseMDFile(src []byte, sourcePath string, allowChunking bool) ([]*model.No
 	// Small files, and callers whose outer pool already keeps the cores busy:
 	// skip the root-split pre-scan entirely. The serial path produces the same
 	// tree (assembleTree on one flat stream).
-	if len(src) < parseParallelThreshold || !allowChunking {
-		nodes, title, fm, err := parseMDChunk(src, sourcePath)
+	if len(src) < parseParallelThreshold || !opts.allowChunking {
+		nodes, title, fm, err := parseMDChunk(src, sourcePath, opts)
 		if err != nil {
 			return nil, "", fm, err
 		}
@@ -308,7 +360,7 @@ func parseMDFile(src []byte, sourcePath string, allowChunking bool) ([]*model.No
 	// No splits or a single root → parse the whole file serially.
 	nRoots := len(splits)
 	if nRoots <= 1 {
-		nodes, title, fm, err := parseMDChunk(src, sourcePath)
+		nodes, title, fm, err := parseMDChunk(src, sourcePath, opts)
 		if err != nil {
 			return nil, "", fm, err
 		}
@@ -353,7 +405,7 @@ func parseMDFile(src []byte, sourcePath string, allowChunking bool) ([]*model.No
 		chunk := src[byteStart:byteEnd]
 		idx := c
 		wg.Go(func() {
-			nodes, chunkTitle, chunkMeta, err := parseMDChunk(chunk, sourcePath)
+			nodes, chunkTitle, chunkMeta, err := parseMDChunk(chunk, sourcePath, opts)
 			results[idx] = chunkResult{nodes: nodes, err: err, meta: chunkMeta}
 			// Frontmatter can only live in chunk 0: it is the file preamble.
 			if idx == 0 {
@@ -383,7 +435,7 @@ func parseMDFile(src []byte, sourcePath string, allowChunking bool) ([]*model.No
 // most recently opened node's Body. Nodes are NOT assembled into a tree here —
 // callers must assemble the concatenated streams so nesting across chunk
 // boundaries is preserved.
-func parseMDChunk(src []byte, sourcePath string) ([]*model.Node, string, map[string]any, error) {
+func parseMDChunk(src []byte, sourcePath string, opts parseOptions) ([]*model.Node, string, map[string]any, error) {
 	pc := parser.NewContext()
 	doc := mdParser.Parse(src, parser.WithContext(pc))
 
@@ -408,6 +460,9 @@ func parseMDChunk(src []byte, sourcePath string) ([]*model.Node, string, map[str
 			nodes = append(nodes, cur)
 		}
 	}
+	// dropBodies releases prose once headings, reqmd blocks and suppression
+	// comments have been read: a validation-only session never renders it.
+	keepBody := !opts.dropBodies
 	// closeNode flushes the open node's body and resets the cursor so the
 	// next content starts a fresh node.
 	closeNode := func() {
@@ -468,8 +523,10 @@ func parseMDChunk(src []byte, sourcePath string) ([]*model.Node, string, map[str
 			// An indented block is never a reqmd fence; store it as a fence so
 			// the body keeps its code semantics without its indentation.
 			if v.CodeBlockKind != ast.CodeBlockKindFenced {
-				ensureOpenNode()
-				appendBodyBlock(&bodyBuf, renderFence("", v, src))
+				if keepBody {
+					ensureOpenNode()
+					appendBodyBlock(&bodyBuf, renderFence("", v, src))
+				}
 				continue
 			}
 			if cur != nil && waitingForAttr && IsAttrFenceInfo(codeInfo(v, src)) {
@@ -490,13 +547,16 @@ func parseMDChunk(src []byte, sourcePath string) ([]*model.Node, string, map[str
 					delete(attrs, "reqmd-suppress")
 				}
 				waitingForAttr = false
-			} else {
+			} else if keepBody {
 				ensureOpenNode()
 				// Non-attr code block inside a node's body
 				appendBodyBlock(&bodyBuf, renderFence(codeInfo(v, src), v, src))
 			}
 
 		case *ast.Paragraph:
+			if !keepBody {
+				continue
+			}
 			text := paragraphText(v, src)
 			if text == "" {
 				continue
@@ -517,8 +577,10 @@ func parseMDChunk(src []byte, sourcePath string) ([]*model.Node, string, map[str
 
 		case *ast.ThematicBreak:
 			// Thematic breaks are content: keep them in the open node's body.
-			ensureOpenNode()
-			appendBodyBlock(&bodyBuf, "---")
+			if keepBody {
+				ensureOpenNode()
+				appendBodyBlock(&bodyBuf, "---")
+			}
 
 		case *ast.HTMLBlock:
 			// The generated-content marker is tool metadata, not content: it
@@ -526,7 +588,7 @@ func parseMDChunk(src []byte, sourcePath string) ([]*model.Node, string, map[str
 			// renderer writes. Both markers are recognized (the second is the
 			// pre-rename one). The renderer lives in another module, so the
 			// literals are duplicated here; TestE2E_* proves they still agree.
-			if isGeneratedMarker(v, src) {
+			if isGeneratedMarker(v, src) || !keepBody {
 				continue
 			}
 			ensureOpenNode()
@@ -535,6 +597,9 @@ func parseMDChunk(src []byte, sourcePath string) ([]*model.Node, string, map[str
 		default:
 			// Any other block (blockquote, list, table, raw HTML) → body text if
 			// inside a node.
+			if !keepBody {
+				continue
+			}
 			ensureOpenNode()
 			appendBodyBlock(&bodyBuf, renderBlock(src, n))
 		}

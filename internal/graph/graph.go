@@ -1025,6 +1025,20 @@ func (g *Graph) checkIDPrefixes() []CheckResult {
 	return results
 }
 
+// DemoteOutdatedVersionPins turns "outdated" version-pin findings into
+// WARNINGs, leaving "predated" findings at ERROR: a predated pin claims a
+// version the upstream does not have, which is a data-integrity error rather
+// than a re-verification reminder. Shared by the check command and the
+// resident workspace so `--relaxed-versions` means one thing.
+func DemoteOutdatedVersionPins(checks []CheckResult) {
+	for i := range checks {
+		c := &checks[i]
+		if c.Code == CodeVersionPin && c.Direction == DirOutdated && c.Level == LevelError {
+			c.Level = LevelWarning
+		}
+	}
+}
+
 // pinStatus classifies a single version pin against its target's
 // current version. Shared by checkVersionPins (which emits findings)
 // and RepinDeltas (which proposes edits). Returns the direction

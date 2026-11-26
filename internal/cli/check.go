@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 
+	"time"
+
 	"github.com/dVoo/reqmd/internal/filter"
 	"github.com/dVoo/reqmd/internal/graph"
 	"github.com/dVoo/reqmd/internal/model"
@@ -31,6 +33,8 @@ func newCheckCmd() *cobra.Command {
 	var disjointChecks []string
 	var ignoreUnboundResults bool
 	var strict bool
+	var watch bool
+	var debounce time.Duration
 
 	cmd := &cobra.Command{
 		Use:     "check <dir>",
@@ -47,10 +51,17 @@ With --results, loads ephemeral verification results (CTRF reports
 and/or manual markdown results from outside the spec root) and runs
 outcome-gated checks (missing-verdict, failing-verdict) in addition to
 the standard trace checks. Results are not persisted; they live for the
-duration of this run.`,
+duration of this run.
+
+With --watch, the whole tree stays resident in memory and is re-checked
+incrementally: an edit re-parses only the file that changed, but every
+check still runs against the complete tree, so trace references across
+documents resolve exactly as in a cold run. The process stays in the
+foreground until Ctrl-C.`,
 		Example: `  reqmd check spec/
   reqmd check path/to/file.md -s path/to/schema.yaml
-  reqmd check spec/ --results ./ci-out/ --results ./reviews/`,
+  reqmd check spec/ --results ./ci-out/ --results ./reviews/
+  reqmd check spec/ --watch --strict`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			path := args[0]
@@ -63,6 +74,13 @@ duration of this run.`,
 				disjointChecks:       disjointChecks,
 				ignoreUnboundResults: ignoreUnboundResults,
 				strict:               strict,
+			}
+
+			if watch {
+				if schemaPath != "" {
+					return fmt.Errorf("--watch cannot be combined with single-file mode (-s)")
+				}
+				return runWatch(path, opts, debounce, cmd.OutOrStdout())
 			}
 
 			// Single-file mode
@@ -91,6 +109,8 @@ duration of this run.`,
 	cmd.Flags().StringArrayVar(&disjointChecks, "disjoint-check", nil, "Check that trace-linked requirements have overlapping values for the named array-typed attribute (e.g. variant). Repeatable. Also settable via x-reqmd.disjoint-check in schema.yaml.")
 	cmd.Flags().BoolVar(&ignoreUnboundResults, "ignore-unbound-results", false, "Suppress unbound-result warnings for verification entries that declare x-reqmd but bind to nothing.")
 	cmd.Flags().BoolVar(&strict, "strict", false, "Exit 1 on any WARNING-level finding (broken references, missing coverage, dangling upstream sources, ...). Use this as the CI gate.")
+	cmd.Flags().BoolVarP(&watch, "watch", "w", false, "Stay resident and re-check incrementally on every file change (Ctrl-C to stop).")
+	cmd.Flags().DurationVar(&debounce, "debounce", 200*time.Millisecond, "Debounce window for file events in --watch mode.")
 	return cmd
 }
 
@@ -345,7 +365,7 @@ func runValidationPipeline(docs []model.Document, opts checkOptions) (string, er
 			}
 			report.GraphChecks = g.CheckResults()
 			if relaxedVersions {
-				demoteOutdatedVersionPins(report.GraphChecks)
+				graph.DemoteOutdatedVersionPins(report.GraphChecks)
 			}
 			// Surface result-loader warnings as WARNING graph checks so
 			// they appear in both text and JSON output. Unbound-result
@@ -368,19 +388,6 @@ func runValidationPipeline(docs []model.Document, opts checkOptions) (string, er
 		return formatReport(report, jsonOutput), &reporter.ExitCodeError{Code: code}
 	}
 	return formatReport(report, jsonOutput), nil
-}
-
-// demoteOutdatedVersionPins demotes Code=="version-pin" + Direction=="outdated"
-// findings from ERROR to WARNING. Predated findings (Direction=="predated")
-// are left at ERROR — they indicate a downstream pinning a version that
-// does not exist on the upstream and are a data integrity issue.
-func demoteOutdatedVersionPins(checks []graph.CheckResult) {
-	for i := range checks {
-		c := &checks[i]
-		if c.Code == graph.CodeVersionPin && c.Direction == graph.DirOutdated && c.Level == graph.LevelError {
-			c.Level = graph.LevelWarning
-		}
-	}
 }
 
 func validateDir(root string, opts checkOptions) (string, error) {

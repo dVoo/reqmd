@@ -873,7 +873,7 @@ func TestParseMD_ChunkedMatchesSerial(t *testing.T) {
 		t.Fatalf("parseMD (chunked): %v", err)
 	}
 	// The serial reference: one parse of the whole file, assembled the same way.
-	flat, serialTitle, _, err := parseMDChunk(src, "big.md")
+	flat, serialTitle, _, err := parseMDChunk(src, "big.md", parseOptions{allowChunking: true})
 	if err != nil {
 		t.Fatalf("parseMDChunk (serial reference): %v", err)
 	}

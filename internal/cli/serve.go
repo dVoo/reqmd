@@ -3,9 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
-	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
@@ -18,15 +16,10 @@ import (
 	"github.com/dVoo/reqmd/internal/exporter"
 	"github.com/dVoo/reqmd/internal/graph"
 	"github.com/dVoo/reqmd/internal/model"
-	"github.com/dVoo/reqmd/internal/parser"
-	"github.com/dVoo/reqmd/internal/verify"
+	"github.com/dVoo/reqmd/internal/workspace"
 
-	"github.com/fsnotify/fsnotify"
 	"github.com/spf13/cobra"
 )
-
-// pollInterval is the file polling interval used when fsnotify is unavailable.
-const pollInterval = 2 * time.Second
 
 func newServeCmd() *cobra.Command {
 	var (
@@ -43,11 +36,15 @@ func newServeCmd() *cobra.Command {
 		Long: `Watch a requirements directory tree and serve a live-reloading
 HTML preview via HTTP.
 
-Whenever a .md or schema.yaml file changes, reqmd re-parses, rebuilds the
-trace graph, re-checks graph-level invariants, and re-exports all documents.
 The root URL serves the project home (catalog, project-wide health, exception
 queues, and cross-document search); each document has Document, Table, Trace,
 and Coverage views. The browser auto-reloads via Server-Sent Events (SSE).
+
+serve keeps the whole tree resident and re-checks it incrementally on every
+save, running the same passes as ` + "`reqmd check`" + ` (schema validation, trace
+graph, coverage) and reporting the error and warning counts per cycle. Only the
+pages that actually changed are re-rendered, and each one lazily: saving a file
+in a large tree does not re-render the pages you are not looking at.
 
 The served preview always contains the whole tree: serve takes no attribute
 scoping flags. Narrowing happens in the viewer, whose toolbar and URL state
@@ -55,10 +52,7 @@ scope the rendered tables, trace, and coverage views client-side.
 
 With --results, verification results (CTRF or manual) are loaded and
 rendered as verdict badges on measure cards. Result file changes also
-trigger a rebuild.
-
-Note: serve runs graph-level checks (trace refs, cycles, coverage) but does
-not re-run JSON Schema validation. Use ` + "`reqmd check`" + ` for full validation.
+trigger a re-check.
 
 Use --headless for terminal-only re-check output without the HTTP server.`,
 		Example: `  reqmd serve spec/
@@ -84,14 +78,12 @@ func runServe(root string, addr string, debounce time.Duration, headless bool, n
 	if err != nil {
 		return fmt.Errorf("resolving root: %w", err)
 	}
-
-	// Ensure root exists.
 	if _, err := os.Stat(root); err != nil {
 		return fmt.Errorf("root %s does not exist: %w", root, err)
 	}
 
-	// Resolve results paths to absolute and validate existence.
-	var absResults []string
+	// Resolve results paths to absolute and warn about missing ones.
+	absResults := make([]string, 0, len(resultsPaths))
 	for _, rp := range resultsPaths {
 		abs, err := filepath.Abs(rp)
 		if err != nil {
@@ -103,52 +95,20 @@ func runServe(root string, addr string, debounce time.Duration, headless bool, n
 		absResults = append(absResults, abs)
 	}
 
-	// Watcher + HTTP server
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
 
-	srv := &serveData{
-		root:         root,
-		addr:         addr,
-		debounce:     debounce,
-		headless:     headless,
-		resultsPaths: absResults,
-	}
-
-	if err := srv.rebuild(); err != nil {
+	srv, res, err := newServeData(root, absResults, headless)
+	if err != nil {
 		return fmt.Errorf("initial build: %w", err)
 	}
+	srv.addr = addr
+	srv.logStatus("initial check", res)
 
 	if !headless {
-		// Start HTTP server
-		mux := http.NewServeMux()
-		mux.HandleFunc("/events", srv.sseHandler)
-		mux.HandleFunc("/", srv.fileHandler)
-
-		httpSrv := &http.Server{
-			Addr:              addr,
-			Handler:           mux,
-			ReadHeaderTimeout: 5 * time.Second,
+		if err := srv.startHTTP(ctx); err != nil {
+			return err
 		}
-		go func() {
-			<-ctx.Done()
-
-			// Shutdown must outlive the canceled parent, so derive a context
-			// that ignores the parent's cancellation.
-			shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
-			defer cancel()
-			_ = httpSrv.Shutdown(shutdownCtx)
-		}()
-
-		go func() {
-			fmt.Fprintf(os.Stderr, "Serving at http://%s\n", addr)
-			fmt.Fprintf(os.Stderr, "Press Ctrl+C to stop\n")
-			if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-				fmt.Fprintf(os.Stderr, "HTTP server error: %v\n", err)
-			}
-		}()
-
-		// Open browser on start
 		if !noOpen {
 			url := "http://" + addr
 			if err := openBrowser(url); err != nil {
@@ -160,370 +120,219 @@ func runServe(root string, addr string, debounce time.Duration, headless bool, n
 		fmt.Fprintf(os.Stderr, "Press Ctrl+C to stop\n")
 	}
 
-	return srv.watchLoop(ctx)
+	return srv.watch(ctx, debounce)
+}
+
+// serveSnapshot is the immutable view a request renders from. It is replaced
+// wholesale after every re-check, so a request never observes a half-patched
+// graph.
+type serveSnapshot struct {
+	docs       []model.Document
+	analysis   *exporter.Analysis
+	graph      *graph.Graph
+	rctx       *exporter.RenderContext
+	boundaries map[string]exporter.DocBoundary
+	titleMap   map[string]string
+	// byOutPath maps a served file name to the document directory behind it.
+	byOutPath map[string]string
+	reqs      int
 }
 
 // serveData holds shared state for the serve command.
 type serveData struct {
-	pages        map[string][]byte
-	sseClients   map[chan struct{}]struct{}
+	ws           *workspace.Workspace
 	root         string
 	addr         string
 	resultsPaths []string
-	debounce     time.Duration
+	pages        map[string][]byte
+	sseClients   map[chan struct{}]struct{}
+	dirty        map[string]bool
+	snap         *serveSnapshot
 	mu           sync.RWMutex
 	sseMu        sync.Mutex
 	headless     bool
 }
 
-func (s *serveData) rebuild() error {
-	docs, analysis, g, err := discoverAndBuildGraph(s.root, s.resultsPaths)
-	if err != nil {
-		return err
-	}
-
-	titleMap := exporter.BuildTitleMap(docs)
-
-	rctx, err := exporter.NewRenderContext(docs, s.root)
-	if err != nil {
-		return fmt.Errorf("building render context: %w", err)
-	}
-	boundaries := exporter.ComputeDocBoundaries(docs)
-
-	pages, totalReqs, results, err := exportServePages(docs, analysis, g, rctx, boundaries, titleMap)
-	if err != nil {
-		return err
-	}
-
-	publishPages(s, pages)
-
-	// Count ERROR/WARNING-level graph checks. serve does not run Pass 1
-	// schema validation, so a per-requirement "valid" count would be
-	// misleading (one req can yield multiple ERRORs, or none). Report
-	// check counts instead.
-	errCount := 0
-	warnCount := 0
-	for _, cr := range results {
-		switch cr.Level {
-		case graph.LevelError:
-			errCount++
-		case graph.LevelWarning:
-			warnCount++
-		}
-	}
-
-	// Print status
-	var status string
-	if errCount == 0 {
-		status = fmt.Sprintf("✅  no graph errors (%d reqs, %d warnings)", totalReqs, warnCount)
-	} else {
-		status = fmt.Sprintf("❌  %d reqs, %d errors, %d warnings", totalReqs, errCount, warnCount)
-	}
-	fmt.Fprintf(os.Stderr, "\r[%s] %s\n", time.Now().Format("15:04:05"), status)
-
-	return nil
-}
-
-// discoverAndBuildGraph runs Pass 0 document discovery, loads ephemeral
-// verification results (if any), synthesizes them into pseudo-requirements,
-// and builds the requirement graph from the combined document set.
-// Returns the original docs (without synthesized results), the verdicts
-// map for badge rendering, and the graph.
-func discoverAndBuildGraph(root string, resultsPaths []string) ([]model.Document, *exporter.Analysis, *graph.Graph, error) {
-	docs, err := parser.Discover(root)
-	if err != nil {
-		return nil, nil, nil, fmt.Errorf("discovering documents: %w", err)
-	}
-
-	graphDocs := docs
-	if len(resultsPaths) > 0 {
-		merged, _, loadErr := verify.LoadMerged(resultsPaths)
-		if loadErr != nil {
-			return nil, nil, nil, fmt.Errorf("loading results: %w", loadErr)
-		}
-		graphDocs = append(graphDocs, verify.Synthesize(merged))
-	}
-
-	g, err := graph.New(graphDocs)
-	if err != nil {
-		return nil, nil, nil, fmt.Errorf("building graph: %w", err)
-	}
-
-	return docs, exporter.NewAnalysis(g, exporter.BuildTitleMap(docs)), g, nil
-}
-
-// exportServePages renders every document to HTML and counts graph checks.
-// It returns the rendered pages, the total requirement count, and the graph
-// check results so the caller can report status.
-func exportServePages(docs []model.Document, analysis *exporter.Analysis, g *graph.Graph, rctx *exporter.RenderContext, boundaries map[string]exporter.DocBoundary, titleMap map[string]string) (map[string][]byte, int, []graph.CheckResult, error) {
-	var exp exporter.HTML
-	exp.SetAnalysis(analysis)
-
-	pages := make(map[string][]byte)
-	var totalReqs int
-	for _, doc := range docs {
-		props := doc.Properties
-		dirName := filepath.Base(doc.Path)
-		outPath := dirName + "-requirements.html"
-
-		exp.SetBoundary(boundaries[doc.Path])
-
-		var buf bytes.Buffer
-		chainGraph := rctx.BuildChainGraph(doc)
-		// In serve mode all files are served at HTTP root, so collapse
-		// every card path to its basename.
-		exporter.BasenameChainGraph(&chainGraph)
-		exp.SetDocChainGraph(chainGraph)
-
-		// ResolveLink uses filesystem-relative paths; convert to URL paths
-		// (just the filename) since all files are at HTTP root in serve mode.
-		absOutPath := filepath.Join(doc.Path, outPath)
-		rawResolveLink := rctx.ResolveLink(absOutPath)
-		exp.SetResolveLink(func(reqID string) string {
-			// Convert the filesystem-relative path to a URL path: every
-			// page is served at the HTTP root.
-			return filepath.Base(rawResolveLink(reqID))
-		})
-		if err := exp.Export(&buf, doc, props); err != nil {
-			return nil, 0, nil, fmt.Errorf("exporting %s: %w", doc.Path, err)
-		}
-		pages[outPath] = buf.Bytes()
-
-		totalReqs += len(doc.Requirements())
-	}
-
-	// Project home: / serves the catalog instead of redirecting to the
-	// first document.
-	project := exporter.NewProjectIndex(docs, analysis, titleMap, func(docPath string) string {
-		return filepath.Base(docPath) + "-requirements.html"
+// newServeData opens the resident workspace and builds the render snapshot.
+func newServeData(root string, resultsPaths []string, headless bool) (*serveData, workspace.Result, error) {
+	ws, res, err := workspace.Open(workspace.Options{
+		Root:         root,
+		ResultsPaths: resultsPaths,
+		KeepBodies:   true,
 	})
-	var index bytes.Buffer
-	if err := project.Export(&index); err != nil {
-		return nil, 0, nil, fmt.Errorf("exporting project index: %w", err)
+	if err != nil {
+		return nil, res, err
 	}
-	pages["index.html"] = index.Bytes()
-
-	return pages, totalReqs, g.CheckResults(), nil
+	s := &serveData{
+		ws:           ws,
+		root:         root,
+		resultsPaths: resultsPaths,
+		pages:        make(map[string][]byte),
+		dirty:        make(map[string]bool),
+		headless:     headless,
+	}
+	snap, err := buildServeSnapshot(ws, root)
+	if err != nil {
+		return nil, res, err
+	}
+	s.snap = snap
+	s.markAllDirty()
+	return s, res, nil
 }
 
-// publishPages atomically swaps the in-memory rendered pages.
-func publishPages(s *serveData, pages map[string][]byte) {
+// buildServeSnapshot derives every rendering input from the workspace.
+func buildServeSnapshot(ws *workspace.Workspace, root string) (*serveSnapshot, error) {
+	docs := ws.Documents()
+	titleMap := exporter.BuildTitleMap(docs)
+	rctx, err := exporter.NewRenderContext(docs, root)
+	if err != nil {
+		return nil, fmt.Errorf("building render context: %w", err)
+	}
+	snap := &serveSnapshot{
+		docs:       docs,
+		graph:      ws.Graph(),
+		rctx:       rctx,
+		boundaries: exporter.ComputeDocBoundaries(docs),
+		titleMap:   titleMap,
+		byOutPath:  make(map[string]string, len(docs)),
+	}
+	snap.analysis = exporter.NewAnalysis(snap.graph, titleMap)
+	for _, doc := range docs {
+		snap.byOutPath[outPathFor(doc.Path)] = doc.Path
+		snap.reqs += len(doc.Requirements())
+	}
+	return snap, nil
+}
+
+// outPathFor is the served file name of a document page.
+func outPathFor(docPath string) string {
+	return filepath.Base(docPath) + "-requirements.html"
+}
+
+// markAllDirty marks every page for re-render on first request.
+func (s *serveData) markAllDirty() {
 	s.mu.Lock()
-	s.pages = pages
-	s.mu.Unlock()
+	defer s.mu.Unlock()
+	for outPath := range s.snap.byOutPath {
+		s.dirty[outPath] = true
+	}
+	s.dirty["index.html"] = true
 }
 
-func (s *serveData) watchLoop(ctx context.Context) error {
-	// Try fsnotify first; fall back to polling if it fails.
-	if err := s.watchFsnotify(ctx); err != nil {
-		if errors.Is(err, errFsnotifyUnavailable) {
-			fmt.Fprintf(os.Stderr, "fsnotify unavailable, falling back to polling (every %v)\n", pollInterval)
-			return s.watchPolling(ctx)
-		}
-		return err
+// logStatus prints one cycle's check status.
+func (s *serveData) logStatus(label string, res workspace.Result) {
+	status := fmt.Sprintf("%d reqs, %d errors, %d warnings", res.Reqs, res.Errors, res.Warnings)
+	if res.Errors == 0 && res.Warnings == 0 {
+		status = "✅  " + status
+	} else if res.Errors > 0 {
+		status = "❌  " + status
+	} else {
+		status = "⚠  " + status
 	}
+	fmt.Fprintf(os.Stderr, "\r[%s] %s: %s (%s)\n", time.Now().Format("15:04:05"), label, status, formatMS(res.Duration))
+}
+
+// startHTTP starts the preview server.
+func (s *serveData) startHTTP(ctx context.Context) error {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/events", s.sseHandler)
+	mux.HandleFunc("/", s.fileHandler)
+
+	httpSrv := &http.Server{
+		Addr:              s.addr,
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	go func() {
+		<-ctx.Done()
+		// Shutdown must outlive the canceled parent, so derive a context that
+		// ignores the parent's cancellation.
+		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		defer cancel()
+		_ = httpSrv.Shutdown(shutdownCtx)
+	}()
+	go func() {
+		fmt.Fprintf(os.Stderr, "Serving at http://%s\n", s.addr)
+		fmt.Fprintf(os.Stderr, "Press Ctrl+C to stop\n")
+		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			fmt.Fprintf(os.Stderr, "HTTP server error: %v\n", err)
+		}
+	}()
 	return nil
 }
 
-// errFsnotifyUnavailable is returned when fsnotify cannot be used.
-var errFsnotifyUnavailable = fmt.Errorf("fsnotify unavailable")
-
-func (s *serveData) watchFsnotify(ctx context.Context) error {
-	watcher, err := fsnotify.NewWatcher()
+// watch applies change batches until Ctrl-C, notifying the browser after every
+// successful re-check.
+func (s *serveData) watch(ctx context.Context, debounce time.Duration) error {
+	changes, err := workspace.Watch(ctx, workspace.WatchOptions{
+		Root:         s.root,
+		ResultsPaths: s.resultsPaths,
+		Debounce:     debounce,
+		Logf: func(format string, args ...any) {
+			fmt.Fprintf(os.Stderr, "[%s] %s\n", time.Now().Format("15:04:05"), fmt.Sprintf(format, args...))
+		},
+	})
 	if err != nil {
-		return errFsnotifyUnavailable
+		return fmt.Errorf("watching %s: %w", s.root, err)
 	}
-	defer func() { _ = watcher.Close() }()
-
-	// Watch root + doc dirs. Recursive watching exhausts inotify limits.
-	docDirs := findDocDirsFlat(s.root)
-	watchDirs := append([]string{s.root}, docDirs...)
-	// Also watch directories containing results files.
-	for _, rp := range s.resultsPaths {
-		watchDirs = append(watchDirs, findResultWatchDirs(rp)...)
-	}
-	// Deduplicate watch dirs.
-	seen := make(map[string]bool)
-	uniqueDirs := watchDirs[:0]
-	for _, dir := range watchDirs {
-		if dir != "" && !seen[dir] {
-			seen[dir] = true
-			uniqueDirs = append(uniqueDirs, dir)
-		}
-	}
-	watchDirs = uniqueDirs
-	for _, dir := range watchDirs {
-		if err := watcher.Add(dir); err != nil {
-			return errFsnotifyUnavailable
-		}
-	}
-
-	rebuildAndNotify := s.makeRebuildAndNotify()
-
-	var debounceTimer *time.Timer
-	var debounceCh chan struct{}
 
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
-
-		case event, ok := <-watcher.Events:
+		case cs, ok := <-changes:
 			if !ok {
 				return nil
 			}
-			// If a new schema.yaml was created, add its parent dir
-			if event.Op&fsnotify.Create != 0 && filepath.Base(event.Name) == "schema.yaml" {
-				_ = watcher.Add(filepath.Dir(event.Name))
-			}
-			// If a new directory was created, check for schema.yaml
-			if event.Op&fsnotify.Create != 0 {
-				if fi, err := os.Stat(event.Name); err == nil && fi.IsDir() {
-					if _, err := os.Stat(filepath.Join(event.Name, "schema.yaml")); err == nil {
-						_ = watcher.Add(event.Name)
-					}
-				}
-			}
-			ext := filepath.Ext(event.Name)
-			// Accept .md/.yaml/.yml for spec files, .json for CTRF results.
-			if ext != ".md" && ext != ".yaml" && ext != ".yml" && ext != ".json" {
+			if err := s.apply(cs); err != nil {
+				fmt.Fprintf(os.Stderr, "[%s] re-check error: %v\n", time.Now().Format("15:04:05"), err)
 				continue
 			}
-			if event.Op&(fsnotify.Create|fsnotify.Write|fsnotify.Remove|fsnotify.Rename) == 0 {
-				continue
-			}
-
-			// Debounce
-			if debounceTimer != nil {
-				debounceTimer.Stop()
-			}
-			debounceTimer = time.NewTimer(s.debounce)
-			debounceCh = make(chan struct{}, 1)
-			go func() {
-				<-debounceTimer.C
-				close(debounceCh)
-			}()
-
-		case <-debounceCh:
-			debounceCh = nil
-			rebuildAndNotify()
-
-		case err, ok := <-watcher.Errors:
-			if !ok {
-				return nil
-			}
-			fmt.Fprintf(os.Stderr, "watcher error: %v\n", err)
 		}
 	}
 }
 
-func (s *serveData) watchPolling(ctx context.Context) error {
-	rebuildAndNotify := s.makeRebuildAndNotify()
-
-	// Track last modification time per doc dir
-	type docState struct {
-		paths map[string]time.Time // file → mtime
+// apply folds a change set into the workspace, republishes the snapshot, marks
+// the affected pages dirty and tells the browser to reload.
+func (s *serveData) apply(cs workspace.ChangeSet) error {
+	res, err := s.ws.Apply(cs)
+	if err != nil {
+		return err
 	}
-	state := make(map[string]*docState)
-
-	// Collect file mtimes for all watched dirs (spec dirs + result dirs).
-	// Result dirs also track .json files (CTRF reports).
-	snapshot := func() {
-		// Build the set of dirs to check: spec doc dirs + result watch dirs.
-		docDirs := findDocDirsFlat(s.root)
-		watchDirs := docDirs
-		for _, rp := range s.resultsPaths {
-			watchDirs = append(watchDirs, findResultWatchDirs(rp)...)
-		}
-		// Deduplicate.
-		seen := make(map[string]bool)
-		uniqueDirs := watchDirs[:0]
-		for _, dir := range watchDirs {
-			if dir != "" && !seen[dir] {
-				seen[dir] = true
-				uniqueDirs = append(uniqueDirs, dir)
-			}
-		}
-		watchDirs = uniqueDirs
-
-		for _, dir := range watchDirs {
-			entries, err := os.ReadDir(dir)
-			if err != nil {
-				continue
-			}
-			newState := &docState{paths: make(map[string]time.Time)}
-			for _, e := range entries {
-				if e.IsDir() {
-					continue
-				}
-				ext := filepath.Ext(e.Name())
-				if ext != ".md" && ext != ".yaml" && ext != ".yml" && ext != ".json" {
-					continue
-				}
-				info, err := e.Info()
-				if err != nil {
-					continue
-				}
-				newState.paths[filepath.Join(dir, e.Name())] = info.ModTime()
-			}
-			oldState := state[dir]
-			// Compare with old state: detect added/modified and deleted files.
-			if oldState == nil {
-				continue // first snapshot, no comparison
-			}
-			changed := false
-			for path, mtime := range newState.paths {
-				if oldMtime, ok := oldState.paths[path]; !ok || !mtime.Equal(oldMtime) {
-					changed = true
-					break
-				}
-			}
-			if !changed {
-				for path := range oldState.paths {
-					if _, ok := newState.paths[path]; !ok {
-						changed = true // file was deleted
-						break
-					}
-				}
-			}
-			if changed {
-				rebuildAndNotify()
-				return
-			}
-		}
+	if res.Changed == 0 {
+		return nil
+	}
+	snap, err := buildServeSnapshot(s.ws, s.root)
+	if err != nil {
+		return err
 	}
 
-	// Initial snapshot (no rebuild)
-	snapshot()
+	s.mu.Lock()
+	s.snap = snap
+	for _, dir := range res.Docs {
+		s.dirty[outPathFor(dir)] = true
+	}
+	// Every document page embeds cross-document chain data, and the project
+	// home aggregates all of them, so they are refreshed lazily on request.
+	s.dirty["index.html"] = true
+	s.mu.Unlock()
 
-	ticker := time.NewTicker(pollInterval)
-	defer ticker.Stop()
+	s.logStatus(fmt.Sprintf("%d file(s) changed", res.Changed), res)
+	s.notifyClients()
+	return nil
+}
 
-	for {
+// notifyClients signals every connected browser to reload.
+func (s *serveData) notifyClients() {
+	if s.headless {
+		return
+	}
+	s.sseMu.Lock()
+	defer s.sseMu.Unlock()
+	for client := range s.sseClients {
 		select {
-		case <-ctx.Done():
-			return nil
-		case <-ticker.C:
-			snapshot()
-		}
-	}
-}
-
-func (s *serveData) makeRebuildAndNotify() func() {
-	return func() {
-		if err := s.rebuild(); err != nil {
-			fmt.Fprintf(os.Stderr, "[%s] rebuild error: %v\n", time.Now().Format("15:04:05"), err)
-			return
-		}
-		if !s.headless {
-			s.sseMu.Lock()
-			for client := range s.sseClients {
-				select {
-				case client <- struct{}{}:
-				default:
-				}
-			}
-			s.sseMu.Unlock()
+		case client <- struct{}{}:
+		default:
 		}
 	}
 }
@@ -545,42 +354,6 @@ func openBrowser(url string) error {
 		return fmt.Errorf("opening browser: %w", err)
 	}
 	return nil
-}
-
-// findDocDirsFlat finds all directories under root that contain a schema.yaml.
-// Entry-level walk errors are skipped: a watcher that sees the readable part
-// of the tree is more useful than none.
-func findDocDirsFlat(root string) []string {
-	var dirs []string
-	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			// Best-effort discovery: skip the unreadable entry/subtree.
-			return fs.SkipDir
-		}
-		if !d.IsDir() && d.Name() == "schema.yaml" {
-			dirs = append(dirs, filepath.Dir(path))
-		}
-		return nil
-	})
-	return dirs
-}
-
-// findResultWatchDirs returns the directories that should be watched to
-// detect changes in the given results path. For a file path, the parent
-// directory is watched. For a directory path, the directory itself is
-// watched (for CTRF files) plus any subdirectories containing a schema.yaml
-// (manual-results dirs).
-func findResultWatchDirs(resultsPath string) []string {
-	info, err := os.Stat(resultsPath)
-	if err != nil {
-		return nil
-	}
-	if !info.IsDir() {
-		return []string{filepath.Dir(resultsPath)}
-	}
-	dirs := []string{resultsPath}
-	dirs = append(dirs, findDocDirsFlat(resultsPath)...)
-	return dirs
 }
 
 // sseHandler implements Server-Sent Events for live-reload.
@@ -624,26 +397,19 @@ func (s *serveData) sseHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// fileHandler serves the in-memory rendered HTML pages.
+// fileHandler serves rendered pages, rendering a dirty page on demand.
 func (s *serveData) fileHandler(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
 	if path == "/" || path == "" {
-		// The project home page: document catalog, project-wide health,
-		// actionable queues, and cross-document search.
 		path = "/index.html"
 	}
-
-	// Strip leading /
-	if path[0] == '/' {
+	if len(path) > 0 && path[0] == '/' {
 		path = path[1:]
 	}
 
-	s.mu.RLock()
-	content, ok := s.pages[path]
-	s.mu.RUnlock()
-
-	if !ok {
-		http.Error(w, "not found", http.StatusNotFound)
+	content, err := s.page(path)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
 		return
 	}
 
@@ -659,4 +425,88 @@ func (s *serveData) fileHandler(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(content)
 		_, _ = w.Write(lrScript)
 	}
+}
+
+// page returns a page's bytes, rendering it when it is dirty or unseen.
+func (s *serveData) page(outPath string) ([]byte, error) {
+	s.mu.RLock()
+	cached, haveCache := s.pages[outPath]
+	isDirty := s.dirty[outPath]
+	snap := s.snap
+	s.mu.RUnlock()
+	if haveCache && !isDirty {
+		return cached, nil
+	}
+
+	var (
+		rendered []byte
+		err      error
+	)
+	if outPath == "index.html" {
+		rendered, err = s.renderIndex(snap)
+	} else if _, ok := snap.byOutPath[outPath]; ok {
+		rendered, err = s.renderDoc(snap, outPath)
+	} else {
+		return nil, fmt.Errorf("not found")
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	s.mu.Lock()
+	s.pages[outPath] = rendered
+	delete(s.dirty, outPath)
+	s.mu.Unlock()
+	return rendered, nil
+}
+
+// renderDoc renders one document page.
+func (s *serveData) renderDoc(snap *serveSnapshot, outPath string) ([]byte, error) {
+	dir := snap.byOutPath[outPath]
+	var doc model.Document
+	for _, d := range snap.docs {
+		if d.Path == dir {
+			doc = d
+			break
+		}
+	}
+	if doc.Path == "" {
+		return nil, fmt.Errorf("not found")
+	}
+
+	var exp exporter.HTML
+	exp.SetAnalysis(snap.analysis)
+	exp.SetBoundary(snap.boundaries[doc.Path])
+
+	chainGraph := snap.rctx.BuildChainGraph(doc)
+	// In serve mode all files are served at HTTP root, so collapse every card
+	// path to its basename.
+	exporter.BasenameChainGraph(&chainGraph)
+	exp.SetDocChainGraph(chainGraph)
+
+	// ResolveLink uses filesystem-relative paths; convert to URL paths (just
+	// the filename) since all files are at HTTP root in serve mode.
+	absOutPath := filepath.Join(doc.Path, outPath)
+	rawResolveLink := snap.rctx.ResolveLink(absOutPath)
+	exp.SetResolveLink(func(reqID string) string {
+		return filepath.Base(rawResolveLink(reqID))
+	})
+
+	var buf bytes.Buffer
+	if err := exp.Export(&buf, doc, doc.Properties); err != nil {
+		return nil, fmt.Errorf("exporting %s: %w", doc.Path, err)
+	}
+	return buf.Bytes(), nil
+}
+
+// renderIndex renders the project home.
+func (s *serveData) renderIndex(snap *serveSnapshot) ([]byte, error) {
+	project := exporter.NewProjectIndex(snap.docs, snap.analysis, snap.titleMap, func(docPath string) string {
+		return outPathFor(docPath)
+	})
+	var buf bytes.Buffer
+	if err := project.Export(&buf); err != nil {
+		return nil, fmt.Errorf("exporting project index: %w", err)
+	}
+	return buf.Bytes(), nil
 }

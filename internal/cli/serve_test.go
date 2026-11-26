@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dVoo/reqmd/internal/exporter"
 	"github.com/dVoo/reqmd/internal/graph"
 )
 
@@ -27,10 +26,11 @@ func findResult(checks []graph.CheckResult, reqID, substr string) bool {
 func TestServeDiscover_WholeTree(t *testing.T) {
 	root := writeCoverageSpec(t)
 
-	docs, _, g, err := discoverAndBuildGraph(root, nil)
+	srv, _, err := newServeData(root, nil, true)
 	if err != nil {
-		t.Fatalf("discoverAndBuildGraph: %v", err)
+		t.Fatalf("newServeData: %v", err)
 	}
+	docs, g := srv.ws.Documents(), srv.ws.Graph()
 
 	// Both documents and both requirements are served, unfiltered.
 	got := map[string]bool{}
@@ -53,23 +53,10 @@ func TestServeDiscover_WholeTree(t *testing.T) {
 // redirecting to the first document.
 func TestServeProjectHome(t *testing.T) {
 	root := writeCoverageSpec(t)
-	docs, analysis, g, err := discoverAndBuildGraph(root, nil)
+	srv, _, err := newServeData(root, nil, false)
 	if err != nil {
-		t.Fatalf("discoverAndBuildGraph: %v", err)
+		t.Fatalf("newServeData: %v", err)
 	}
-	rctx, err := exporter.NewRenderContext(docs, root)
-	if err != nil {
-		t.Fatalf("NewRenderContext: %v", err)
-	}
-	pages, _, _, err := exportServePages(docs, analysis, g, rctx, exporter.ComputeDocBoundaries(docs), exporter.BuildTitleMap(docs))
-	if err != nil {
-		t.Fatalf("exportServePages: %v", err)
-	}
-	if _, ok := pages["index.html"]; !ok {
-		t.Fatal("serve pages missing index.html")
-	}
-
-	srv := &serveData{pages: pages}
 	rec := httptest.NewRecorder()
 	srv.fileHandler(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil))
 	if rec.Code != http.StatusOK {
