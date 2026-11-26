@@ -13,6 +13,7 @@
 #   ./bench.sh --runs 5             # more runs (slower, more stable)
 #   ./bench.sh --baseline-only      # just the real spec, no scaling
 #   ./bench.sh --scales 71000,360000   # custom scales (total requirement targets)
+#   ./bench.sh --topology connected   # synthetic connected V-model instead of clones
 #   ./bench.sh --out results.json   # custom output path
 #
 # Output: bench-results-YYYYMMDD-HHMMSS.json in the project root (or --out).
@@ -25,6 +26,7 @@ RUNS=3
 SCALES="71000,180000,360000,720000"
 OUT=""
 EXTRA_ARGS=""
+TOPOLOGY="clones"
 RESULTS_DIR="bench-results"
 
 # --- parse args ---
@@ -33,6 +35,7 @@ while [[ $# -gt 0 ]]; do
     --runs)         RUNS="$2"; shift 2 ;;
     --scales)       SCALES="$2"; shift 2 ;;
     --out)          OUT="$2"; shift 2 ;;
+    --topology)     TOPOLOGY="$2"; shift 2 ;;
     --baseline-only) EXTRA_ARGS="$EXTRA_ARGS --skip-scaling"; shift ;;
     --scaling-only)  EXTRA_ARGS="$EXTRA_ARGS --skip-baseline"; shift ;;
     --verbose)       EXTRA_ARGS="$EXTRA_ARGS --verbose"; shift ;;
@@ -69,6 +72,7 @@ echo ">>> Output: $OUT" >&2
   -work "$WORK" \
   -runs "$RUNS" \
   -scales "$SCALES" \
+  -topology "$TOPOLOGY" \
   $EXTRA_ARGS \
   > /dev/null   # bench-run also prints JSON to stdout; we have it in $OUT
 

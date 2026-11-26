@@ -220,15 +220,455 @@ func New(docs []model.Document) (*Graph, error) {
 		ignoreStatusDirs: make(map[string]bool, len(docs)),
 	}
 
+	g.indexDocuments()
+
+	// requirement source file → owning document directory, for resolving
+	// inbound-edge origins against coverage-source directories.
+	for i, doc := range docs {
+		dir := filepath.Clean(doc.Path)
+		for _, req := range reqsByDoc[i] {
+			g.docOfReqFile[req.Source] = dir
+		}
+	}
+
+	// Pass 1: create one CachedNode per requirement.
+	for i := range docs {
+		for _, req := range reqsByDoc[i] {
+			node := newCachedNode(req, docs[i].XReqmd, docs[i].Synthetic)
+			dup, created := g.addNode(node, filepath.Clean(docs[i].Path))
+			if !created {
+				// Duplicate ID across documents — a data integrity error. First
+				// definition wins; two requirements claiming one ID makes every
+				// reference to it undefined.
+				g.duplicateIDs = append(g.duplicateIDs, dup)
+			}
+		}
+	}
+
+	// Passes 2 and 3: adjacency from trace attributes and from the heading
+	// hierarchy. They run after every node exists, so a forward reference
+	// inside one document (or into a later one) resolves.
+	for i := range docs {
+		for _, req := range reqsByDoc[i] {
+			node := g.nodes[req.ID]
+			if node == nil {
+				continue // lost duplicate
+			}
+			g.dangling = append(g.dangling, g.wireNode(node, req)...)
+		}
+	}
+
+	return g, nil
+}
+
+// newCachedNode builds the typed cache entry for one requirement. The
+// document's x-reqmd block supplies the per-document declarations (prefix,
+// external, mandatory disposition) and the coverage default.
+func newCachedNode(req *model.Node, xr *model.XReqmd, synthetic bool) *CachedNode {
+	// Effective coverage expectation: the requirement's own
+	// `requires-trace-from` attribute when declared; otherwise inherit the
+	// document's x-reqmd.requires-trace-from default when set. A nil result
+	// means neither declared anything, so the generic boundary-inference
+	// fallback still applies.
+	rtf := model.AttrStrings(req.Attrs, model.AttrRequiresTraceFrom)
+	if rtf == nil && xr != nil && xr.RequiresTraceFrom != nil {
+		// Share the document-level default slice. RequiresTraceFrom is treated
+		// as read-only after build (only iterated by the coverage check), so
+		// many requirements in one document can reference one backing array.
+		rtf = xr.RequiresTraceFrom
+	}
+	node := &CachedNode{
+		ReqID:             req.ID,
+		File:              req.Source,
+		Dir:               filepath.Dir(req.Source),
+		IsChild:           req.ParentID != "",
+		Disposition:       model.AttrString(req.Attrs, model.AttrDisposition),
+		DispositionReason: model.AttrString(req.Attrs, model.AttrDispositionReason),
+		Version:           model.AttrInt(req.Attrs, model.AttrVersion),
+		RequiresTraceFrom: rtf,
+		Suppressions:      req.Suppressions,
+		Status:            model.AttrString(req.Attrs, model.AttrStatus),
+		Outcome:           model.AttrString(req.Attrs, model.AttrResultOutcome),
+		Verify:            model.AttrString(req.Attrs, model.AttrVerify),
+		Body:              req.Body,
+		IsResult:          strings.HasPrefix(req.ID, "RESULT:"),
+		Synthetic:         synthetic,
+	}
+	if len(req.Suppressions) > 0 {
+		node.suppressionsSet = make(map[string]struct{}, len(req.Suppressions))
+		for _, s := range req.Suppressions {
+			node.suppressionsSet[s] = struct{}{}
+		}
+	}
+	if xr != nil {
+		node.External = xr.External
+		node.MandatoryDisposition = xr.MandatoryDisposition
+		node.IDPrefix = xr.IDPrefix
+	}
+	return node
+}
+
+// addNode indexes a node under its requirement ID. It returns the duplicate
+// finding and false when the ID is already taken (first definition wins).
+func (g *Graph) addNode(node *CachedNode, docPath string) (CheckResult, bool) {
+	if existing, exists := g.nodes[node.ReqID]; exists {
+		return CheckResult{
+			Level:   LevelError,
+			Code:    CodeDuplicateID,
+			ReqID:   node.ReqID,
+			File:    node.File,
+			Message: fmt.Sprintf("duplicate requirement ID: already defined in %s", existing.File),
+		}, false
+	}
+	if node.IsResult {
+		g.hasResults = true
+	}
+	g.nodes[node.ReqID] = node
+	g.nodesByIDDir[[2]string{node.Dir, node.ReqID}] = node
+	g.idDirs[node.ReqID] = append(g.idDirs[node.ReqID], node.Dir)
+	g.docOfReqFile[node.File] = docPath
+	return CheckResult{}, true
+}
+
+// removeNode drops a node and the inbound edges it contributed to its trace
+// targets and parent, so a patch cannot leave an edge pointing at gone content.
+func (g *Graph) removeNode(reqID string) {
+	node := g.nodes[reqID]
+	if node == nil {
+		return
+	}
+	for _, out := range node.Outbound {
+		if target := g.nodes[out]; target != nil {
+			target.Inbound = removeString(target.Inbound, reqID)
+		}
+	}
+	delete(g.nodes, reqID)
+	delete(g.nodesByIDDir, [2]string{node.Dir, reqID})
+	if dirs := removeString(g.idDirs[reqID], node.Dir); len(dirs) == 0 {
+		delete(g.idDirs, reqID)
+	} else {
+		g.idDirs[reqID] = dirs
+	}
+	delete(g.docOfReqFile, node.File)
+}
+
+// removeString returns s without the first occurrence of v.
+func removeString(s []string, v string) []string {
+	for i, item := range s {
+		if item == v {
+			return append(s[:i:i], s[i+1:]...)
+		}
+	}
+	return s
+}
+
+// wireNode resolves one requirement's `trace` list and parent reference into
+// Outbound edges, returning the findings the wiring produced (broken or
+// ambiguous references, a missing parent). The targets' Inbound lists are the
+// reverse direction of the same edges.
+func (g *Graph) wireNode(node *CachedNode, req *model.Node) []CheckResult {
+	var findings []CheckResult
+
+	if traceList, ok := req.Attrs[model.AttrTrace].([]any); ok {
+		for _, ref := range traceList {
+			refStr, ok := ref.(string)
+			if !ok {
+				continue
+			}
+			// originalRef is the source-form ref exactly as written in the
+			// reqmd block (e.g. "doc-id/ID~3" or "ID~3" or "ID"). We strip the
+			// pin below; the repin command needs the unmutated form to drive
+			// text edits.
+			originalRef := refStr
+			node.Refs = append(node.Refs, originalRef)
+
+			// Strip the optional version pin via the shared helper.
+			var pin int
+			var pinned bool
+			refStr, pin, pinned = model.StripPin(refStr)
+
+			var target *CachedNode
+			var targetID string
+
+			if strings.Contains(refStr, "/") {
+				// Qualified reference: "<prefix>/<ID>". The prefix is resolved as
+				// a document-id first, falling back to a directory path lookup.
+				prefix, idPart, _ := strings.Cut(refStr, "/")
+				if dir, ok := g.docByID[prefix]; ok {
+					target = g.nodesByIDDir[[2]string{dir, idPart}]
+				}
+				if target == nil {
+					target = g.nodesByIDDir[[2]string{prefix, idPart}]
+				}
+				if target == nil {
+					findings = append(findings, CheckResult{
+						Level:   LevelWarning,
+						Code:    CodeBrokenRef,
+						ReqID:   req.ID,
+						File:    req.Source,
+						Message: fmt.Sprintf("broken reference: target %q not found in %q", idPart, prefix),
+					})
+					continue
+				}
+				targetID = idPart
+			} else {
+				// Unqualified reference: "ID".
+				target = g.nodes[refStr]
+				if target == nil {
+					findings = append(findings, CheckResult{
+						Level:   LevelWarning,
+						Code:    CodeBrokenRef,
+						ReqID:   req.ID,
+						File:    req.Source,
+						Message: fmt.Sprintf("broken reference: target %q not found", refStr),
+					})
+					continue
+				}
+				// Ambiguous reference: the ID exists in several documents.
+				if dirs := g.idDirs[refStr]; len(dirs) > 1 {
+					findings = append(findings, CheckResult{
+						Level:   LevelError,
+						Code:    CodeAmbiguousRef,
+						ReqID:   req.ID,
+						File:    req.Source,
+						Message: fmt.Sprintf("ambiguous reference: %q exists in %d documents; use the qualified form %q/%s", refStr, len(dirs), g.firstDocID(dirs), refStr),
+					})
+					continue
+				}
+				targetID = refStr
+			}
+			node.Outbound = append(node.Outbound, targetID)
+			target.Inbound = append(target.Inbound, req.ID)
+			if pinned {
+				if node.OutboundPins == nil {
+					node.OutboundPins = make(map[string]int)
+				}
+				node.OutboundPins[targetID] = pin
+			}
+			// Record the original ref string for the repin command. Only stored
+			// when the ref resolved to a real target (so dangling/ambiguous refs
+			// do not pollute the map). First-wins: duplicate targetIDs in one
+			// trace list keep the first form.
+			if node.OutboundRefs == nil {
+				node.OutboundRefs = make(map[string]string)
+			}
+			node.OutboundRefs[targetID] = originalRef
+		}
+	}
+
+	// Parent-child edge from the heading hierarchy.
+	if req.ParentID != "" {
+		if target, exists := g.nodes[req.ParentID]; exists {
+			node.Outbound = append(node.Outbound, req.ParentID)
+			target.Inbound = append(target.Inbound, req.ID)
+		} else {
+			findings = append(findings, CheckResult{
+				Level:   LevelError,
+				Code:    CodeMissingParent,
+				ReqID:   req.ID,
+				File:    req.Source,
+				Message: fmt.Sprintf("parent requirement %q not found", req.ParentID),
+			})
+		}
+	}
+	return findings
+}
+
+// Patch replaces the requirements of the given document directories in place
+// and reports whether it could. Every check still runs over the complete
+// graph afterwards: the patch only avoids re-creating the nodes and edges of
+// documents that did not change.
+//
+// It refuses (returning false) when the change is not a pure edit, because
+// those cases re-index everything and the caller must rebuild with New:
+//   - a document path that does not exist in the graph (a new document),
+//   - an internal duplicate ID, or an existing duplicate-id finding,
+//   - a different set of requirement IDs (an add, delete or rename).
+//
+// A refusal never leaves the graph half-patched: all validation happens
+// before the first mutation.
+func (g *Graph) Patch(changed []model.Document) bool {
+	type docSwap struct {
+		doc    model.Document
+		idx    int
+		oldIDs []string
+		newIDs []string
+	}
+
+	indexByPath := make(map[string]int, len(g.docs))
+	for i := range g.docs {
+		indexByPath[filepath.Clean(g.docs[i].Path)] = i
+	}
+
+	swaps := make([]docSwap, 0, len(changed))
+	seenDocs := make(map[string]struct{}, len(changed))
+	for _, doc := range changed {
+		dir := filepath.Clean(doc.Path)
+		if _, dup := seenDocs[dir]; dup {
+			return false
+		}
+		seenDocs[dir] = struct{}{}
+
+		idx, known := indexByPath[dir]
+		if !known || doc.Synthetic {
+			return false
+		}
+
+		oldIDs := make([]string, 0, len(g.reqsByDoc[idx]))
+		for _, req := range g.reqsByDoc[idx] {
+			oldIDs = append(oldIDs, req.ID)
+		}
+
+		newReqs := doc.Requirements()
+		newIDs := make([]string, 0, len(newReqs))
+		seenIDs := make(map[string]struct{}, len(newReqs))
+		for _, req := range newReqs {
+			if _, dup := seenIDs[req.ID]; dup {
+				return false
+			}
+			seenIDs[req.ID] = struct{}{}
+			newIDs = append(newIDs, req.ID)
+		}
+
+		// The ID multiset must be identical for the patch to be local.
+		if len(oldIDs) != len(newIDs) {
+			return false
+		}
+		for _, id := range newIDs {
+			if _, ok := seenIDs[id]; !ok {
+				return false
+			}
+		}
+		oldSet := make(map[string]struct{}, len(oldIDs))
+		for _, id := range oldIDs {
+			oldSet[id] = struct{}{}
+		}
+		for _, id := range newIDs {
+			if _, ok := oldSet[id]; !ok {
+				return false
+			}
+		}
+
+		swaps = append(swaps, docSwap{doc: doc, idx: idx, oldIDs: oldIDs, newIDs: newIDs})
+	}
+
+	// A document that currently has a duplicate-id finding needs the promotion
+	// logic a full rebuild provides.
+	for _, sw := range swaps {
+		oldSet := make(map[string]struct{}, len(sw.oldIDs))
+		for _, id := range sw.oldIDs {
+			oldSet[id] = struct{}{}
+		}
+		for _, d := range g.duplicateIDs {
+			if _, hit := oldSet[d.ReqID]; hit {
+				return false
+			}
+		}
+	}
+
+	// From here on the change is known to be a pure edit. Drop the old nodes
+	// (and the inbound edges they contributed), swap in the new documents, then
+	// create and wire the replacement nodes.
+	affected := make(map[string]struct{})
+	for _, sw := range swaps {
+		for _, id := range sw.oldIDs {
+			g.removeNode(id)
+			affected[id] = struct{}{}
+		}
+	}
+
+	for _, sw := range swaps {
+		g.docs[sw.idx] = sw.doc
+		g.reqsByDoc[sw.idx] = sw.doc.Requirements()
+	}
+
+	for _, sw := range swaps {
+		dir := filepath.Clean(sw.doc.Path)
+		for _, req := range g.reqsByDoc[sw.idx] {
+			node := newCachedNode(req, sw.doc.XReqmd, sw.doc.Synthetic)
+			if _, created := g.addNode(node, dir); !created {
+				return false
+			}
+			affected[req.ID] = struct{}{}
+		}
+	}
+
+	// Wiring findings of the replaced nodes are stale; keep everyone else's.
+	kept := g.dangling[:0]
+	for _, d := range g.dangling {
+		if _, stale := affected[d.ReqID]; stale {
+			continue
+		}
+		kept = append(kept, d)
+	}
+	g.dangling = kept
+
+	for _, sw := range swaps {
+		for _, req := range g.reqsByDoc[sw.idx] {
+			node := g.nodes[req.ID]
+			if node == nil {
+				continue
+			}
+			g.dangling = append(g.dangling, g.wireNode(node, req)...)
+		}
+	}
+
+	// Replaced targets start with empty Inbound lists, while the edges from
+	// documents that were not re-wired still point at them by ID. Rebuilding
+	// the reverse direction from the Outbound adjacency restores those edges
+	// in document order, which is exactly the order a full build produces.
+	g.rebuildInbound()
+
+	// Document-level indexes and findings depend on the whole set, and are
+	// cheap to recompute (one pass over the documents).
+	g.indexDocuments()
+
+	// Boundaries and the derived caches can all have changed.
+	g.cachedRootDirs, g.cachedLeafDirs = nil, nil
+	g.sevCache = nil
+	g.evidenceCache = nil
+	return true
+}
+
+// rebuildInbound recomputes every node's Inbound list from the Outbound
+// adjacency, in document order so the result matches a full build.
+func (g *Graph) rebuildInbound() {
+	for _, node := range g.nodes {
+		node.Inbound = node.Inbound[:0]
+	}
+	for i := range g.docs {
+		for _, req := range g.reqsByDoc[i] {
+			node := g.nodes[req.ID]
+			if node == nil {
+				continue
+			}
+			for _, out := range node.Outbound {
+				if target := g.nodes[out]; target != nil {
+					target.Inbound = append(target.Inbound, node.ReqID)
+				}
+			}
+		}
+	}
+}
+
+// indexDocuments (re)builds every document-level index and the document-level
+// findings (a duplicate document-id, an upstream source that resolves to no
+// discovered document) from g.docs.
+func (g *Graph) indexDocuments() {
+	g.docByID = make(map[string]string, len(g.docs))
+	g.docByDir = make(map[string]string, len(g.docs))
+	g.docByLevel = make(map[string][]string, len(g.docs))
+	g.ignoreStatusDirs = make(map[string]bool, len(g.docs))
+	g.docErrors = nil
 	// Build document-id → directory path map, level → directories map,
 	// and the ignoreStatusDirs opt-out set. Directory keys are cleaned paths
 	// so boundary inference, `upstream.sources` resolution and directory
 	// lookups all agree regardless of how the root argument was spelled.
-	knownDocs := make(map[string]struct{}, len(docs))
-	for _, doc := range docs {
+	knownDocs := make(map[string]struct{}, len(g.docs))
+	for _, doc := range g.docs {
 		knownDocs[filepath.Clean(doc.Path)] = struct{}{}
 	}
-	for _, doc := range docs {
+	for _, doc := range g.docs {
 		dir := filepath.Clean(doc.Path)
 		if doc.XReqmd == nil {
 			continue
@@ -278,222 +718,6 @@ func New(docs []model.Document) (*Graph, error) {
 		}
 	}
 
-	// requirement source file → owning document directory, for resolving
-	// inbound-edge origins against coverage-source directories.
-	for i, doc := range docs {
-		dir := filepath.Clean(doc.Path)
-		for _, req := range reqsByDoc[i] {
-			g.docOfReqFile[req.Source] = dir
-		}
-	}
-
-	// Pass 1: create one CachedNode per requirement
-	for i, doc := range docs {
-		var xr *model.XReqmd
-		if doc.XReqmd != nil {
-			xr = doc.XReqmd
-		}
-		for _, req := range reqsByDoc[i] {
-			// Effective coverage expectation: the requirement's own
-			// `requires-trace-from` attribute when declared; otherwise
-			// inherit the document's x-reqmd.requires-trace-from default
-			// when set. A nil result means neither declared anything, so
-			// the generic boundary-inference fallback still applies.
-			rtf := model.AttrStrings(req.Attrs, model.AttrRequiresTraceFrom)
-			if rtf == nil && xr != nil && xr.RequiresTraceFrom != nil {
-				// Share the document-level default slice. RequiresTraceFrom is
-				// treated as read-only after New (only iterated by
-				// checkRequiresTraceFromCoverage), so many requirements in one
-				// document can safely reference the same backing array.
-				rtf = xr.RequiresTraceFrom
-			}
-			node := &CachedNode{
-				ReqID:             req.ID,
-				File:              req.Source,
-				Dir:               filepath.Dir(req.Source),
-				IsChild:           req.ParentID != "",
-				Disposition:       model.AttrString(req.Attrs, model.AttrDisposition),
-				DispositionReason: model.AttrString(req.Attrs, model.AttrDispositionReason),
-				Version:           model.AttrInt(req.Attrs, model.AttrVersion),
-				RequiresTraceFrom: rtf,
-				OutboundPins:      nil, // lazily allocated in Pass 2
-				OutboundRefs:      nil, // lazily allocated in Pass 2
-				Suppressions:      req.Suppressions,
-				Status:            model.AttrString(req.Attrs, model.AttrStatus),
-				Outcome:           model.AttrString(req.Attrs, model.AttrResultOutcome),
-				Verify:            model.AttrString(req.Attrs, model.AttrVerify),
-				Body:              req.Body,
-				IsResult:          strings.HasPrefix(req.ID, "RESULT:"),
-				Synthetic:         doc.Synthetic,
-			}
-			if len(req.Suppressions) > 0 {
-				node.suppressionsSet = make(map[string]struct{}, len(req.Suppressions))
-				for _, s := range req.Suppressions {
-					node.suppressionsSet[s] = struct{}{}
-				}
-			}
-			if xr != nil {
-				node.External = xr.External
-				node.MandatoryDisposition = xr.MandatoryDisposition
-				node.IDPrefix = xr.IDPrefix
-			}
-
-			if existing, exists := g.nodes[req.ID]; exists {
-				// Duplicate ID across documents — this is a data integrity error.
-				// Two different requirements claiming the same ID causes undefined behavior.
-				g.duplicateIDs = append(g.duplicateIDs, CheckResult{
-					Level:   LevelError,
-					Code:    CodeDuplicateID,
-					ReqID:   req.ID,
-					File:    req.Source,
-					Message: fmt.Sprintf("duplicate requirement ID: already defined in %s", existing.File),
-				})
-				continue // skip overwrite — first definition wins
-			}
-			if node.IsResult {
-				g.hasResults = true
-			}
-			g.nodes[req.ID] = node
-			dirPath := node.Dir
-			g.nodesByIDDir[[2]string{dirPath, req.ID}] = node
-			g.idDirs[req.ID] = append(g.idDirs[req.ID], dirPath)
-		}
-	}
-
-	// Pass 2: build Inbound/Outbound adjacency from trace attrs
-	for i := range docs {
-		for _, req := range reqsByDoc[i] {
-			traceVal, ok := req.Attrs[model.AttrTrace]
-			if !ok {
-				continue
-			}
-			traceList, ok := traceVal.([]any)
-			if !ok {
-				continue
-			}
-			node := g.nodes[req.ID]
-			if node == nil {
-				continue
-			}
-			for _, ref := range traceList {
-				refStr, ok := ref.(string)
-				if !ok {
-					continue
-				}
-				// originalRef is the source-form ref exactly as written in
-				// the reqmd block (e.g. "doc-id/ID~3" or "ID~3" or "ID").
-				// We strip the pin below; the repin command needs the
-				// unmutated form to drive text edits.
-				originalRef := refStr
-				node.Refs = append(node.Refs, originalRef)
-
-				// Strip optional version pin via the shared helper.
-				var pin int
-				var pinned bool
-				refStr, pin, pinned = model.StripPin(refStr)
-
-				var target *CachedNode
-				var targetID string
-
-				if strings.Contains(refStr, "/") {
-					// Qualified reference: "<prefix>/<ID>"
-					// Prefix is resolved as a document-id first, falling back to
-					// directory path lookup.
-					parts := strings.SplitN(refStr, "/", 2)
-					prefix := parts[0]
-					idPart := parts[1]
-
-					if dir, ok := g.docByID[prefix]; ok {
-						target = g.nodesByIDDir[[2]string{dir, idPart}]
-					}
-					if target == nil {
-						target = g.nodesByIDDir[[2]string{prefix, idPart}]
-					}
-					if target == nil {
-						g.dangling = append(g.dangling, CheckResult{
-							Level:   LevelWarning,
-							Code:    CodeBrokenRef,
-							ReqID:   req.ID,
-							File:    req.Source,
-							Message: fmt.Sprintf("broken reference: target %q not found in %q", idPart, prefix),
-						})
-						continue
-					}
-					targetID = idPart
-				} else {
-					// Unqualified reference: "ID"
-					target = g.nodes[refStr]
-					if target == nil {
-						g.dangling = append(g.dangling, CheckResult{
-							Level:   LevelWarning,
-							Code:    CodeBrokenRef,
-							ReqID:   req.ID,
-							File:    req.Source,
-							Message: fmt.Sprintf("broken reference: target %q not found", refStr),
-						})
-						continue
-					}
-					// Ambiguous reference check: if ID exists in multiple directories
-					dirs := g.idDirs[refStr]
-					if len(dirs) > 1 {
-						g.dangling = append(g.dangling, CheckResult{
-							Level:   LevelError,
-							Code:    CodeAmbiguousRef,
-							ReqID:   req.ID,
-							File:    req.Source,
-							Message: fmt.Sprintf("ambiguous reference: %q exists in %d documents; use the qualified form %q/%s", refStr, len(dirs), g.firstDocID(dirs), refStr),
-						})
-						continue
-					}
-					targetID = refStr
-				}
-				node.Outbound = append(node.Outbound, targetID)
-				target.Inbound = append(target.Inbound, req.ID)
-				if pinned {
-					if node.OutboundPins == nil {
-						node.OutboundPins = make(map[string]int)
-					}
-					node.OutboundPins[targetID] = pin
-				}
-				// Record the original ref string for the repin command. Only
-				// stored when the ref resolved to a real target (so dangling/
-				// ambiguous refs don't pollute the map). First-wins semantics:
-				// duplicate targetIDs in the same trace list keep the first form.
-				if node.OutboundRefs == nil {
-					node.OutboundRefs = make(map[string]string)
-				}
-				node.OutboundRefs[targetID] = originalRef
-			}
-		}
-	}
-
-	// Pass 3: build parent-child edges from heading hierarchy
-	for i := range docs {
-		for _, req := range reqsByDoc[i] {
-			if req.ParentID == "" {
-				continue
-			}
-			node := g.nodes[req.ID]
-			if node == nil {
-				continue
-			}
-			target, exists := g.nodes[req.ParentID]
-			if !exists {
-				g.dangling = append(g.dangling, CheckResult{
-					Level:   LevelError,
-					Code:    CodeMissingParent,
-					ReqID:   req.ID,
-					File:    req.Source,
-					Message: fmt.Sprintf("parent requirement %q not found", req.ParentID),
-				})
-				continue
-			}
-			node.Outbound = append(node.Outbound, req.ParentID)
-			target.Inbound = append(target.Inbound, req.ID)
-		}
-	}
-
-	return g, nil
 }
 
 // firstDocID returns the first document-id associated with any of the given

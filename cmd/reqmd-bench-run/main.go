@@ -82,6 +82,7 @@ func main() {
 	reqmd := flag.String("reqmd", "", "path to reqmd binary")
 	out := flag.String("out", "", "output JSON file (also written to stdout)")
 	work := flag.String("work", "/tmp/reqmd-bench", "scratch directory")
+	topology := flag.String("topology", "clones", "synthetic corpus topology: clones (replicated real spec) or connected (synthetic V-model with cross-component fan-in)")
 	scalesFlag := flag.String("scales", "71000,180000,360000,720000", "comma-separated total requirement targets")
 	runs := flag.Int("runs", 5, "number of runs per measurement (median wall time reported)")
 	skipBaseline := flag.Bool("skip-baseline", false, "skip the real-spec baseline measurement")
@@ -163,6 +164,12 @@ func main() {
 				panic(err)
 			}
 			genArgs := []string{"-src", *src, "-dst", root, "-copies", fmt.Sprintf("%d", s.Copies), "-reqsperdoc", fmt.Sprintf("%d", s.ReqsPerDoc)}
+			if *topology == "connected" {
+				// The connected generator builds its own V-model from scratch, so
+				// the source tree and the per-copy replication knobs do not apply:
+				// the target requirement count is the only input.
+				genArgs = []string{"-dst", root, "-topology", "connected", "-totalreqs", fmt.Sprintf("%d", s.TargetReqs)}
+			}
 			genCmd := exec.CommandContext(context.Background(), genBin, genArgs...)
 			if genOut, err := genCmd.CombinedOutput(); err != nil {
 				fmt.Fprintf(os.Stderr, "gen error: %v\n%s\n", err, genOut)
