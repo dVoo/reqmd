@@ -1,10 +1,7 @@
 {{ define "main" }}
 <article class="page page-list">
+  {{ partial "page-header.html" . }}
   <div class="container">
-    <header class="page-header">
-      <h1 class="page-title">{{ .Title }}</h1>
-      {{- with .Description -}}<p class="page-description">{{ . }}</p>{{- end -}}
-    </header>
     <div class="page-body">
       <div class="page-content">
         {{ .Content }}

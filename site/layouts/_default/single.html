@@ -1,21 +1,7 @@
 {{ define "main" }}
 <article class="page page-single">
+  {{ partial "page-header.html" . }}
   <div class="container">
-    <header class="page-header">
-      {{- with .Parent -}}
-        {{- if ne .RelPermalink "/" -}}
-        <nav class="page-breadcrumb" aria-label="Breadcrumb">
-          <a href="/">Home</a>
-          <span class="bc-sep" aria-hidden="true">/</span>
-          <a href="{{ .RelPermalink }}">{{ .Title }}</a>
-        </nav>
-        {{- end -}}
-      {{- end -}}
-      <h1 class="page-title">{{ .Title }}</h1>
-      {{- with .Description -}}
-        <p class="page-description">{{ . }}</p>
-      {{- end -}}
-    </header>
     <div class="page-body">
       <div class="page-content">
         {{ .Content }}
@@ -27,6 +13,29 @@
         </aside>
       {{- end -}}
     </div>
+    {{- if eq .Section "quickstart" -}}
+    {{- $steps := .CurrentSection.Pages.ByWeight -}}
+    {{- $idx := 0 -}}
+    {{- range $i, $p := $steps -}}{{- if eq $p.RelPermalink $.RelPermalink -}}{{- $idx = $i -}}{{- end -}}{{- end -}}
+    {{- $prev := "" -}}{{- if gt $idx 0 -}}{{- $prev = index $steps (sub $idx 1) -}}{{- end -}}
+    {{- $next := "" -}}{{- if lt (add $idx 1) (len $steps) -}}{{- $next = index $steps (add $idx 1) -}}{{- end -}}
+    {{- if or $prev $next -}}
+    <nav class="step-nav" aria-label="Quickstart steps">
+      {{- with $prev -}}
+        <a class="step-prev" href="{{ .RelPermalink }}">
+          <span class="step-label">← Previous</span>
+          <span class="step-title">{{ .Title }}</span>
+        </a>
+      {{- else -}}<span aria-hidden="true"></span>{{- end -}}
+      {{- with $next -}}
+        <a class="step-next" href="{{ .RelPermalink }}">
+          <span class="step-label">Next →</span>
+          <span class="step-title">{{ .Title }}</span>
+        </a>
+      {{- else -}}<span aria-hidden="true"></span>{{- end -}}
+    </nav>
+    {{- end -}}
+    {{- end -}}
   </div>
 </article>
 {{ end }}

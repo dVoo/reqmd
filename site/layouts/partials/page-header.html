@@ -1,0 +1,25 @@
+{{- $group := "" -}}
+{{- range site.Menus.docs -}}
+  {{- if or ($.IsMenuCurrent "docs" .) ($.HasMenuCurrent "docs" .) -}}
+    {{- with .Params }}{{ $group = .group }}{{ end -}}
+  {{- end -}}
+{{- end -}}
+{{- $parent := "" -}}
+{{- with .Parent }}{{ if ne .RelPermalink "/" }}{{ $parent = . }}{{ end }}{{ end -}}
+<header class="page-header">
+  <div class="container">
+    {{- if or $group $parent -}}
+    <p class="page-eyebrow">
+      {{- with $group }}<span class="page-eyebrow-group">{{ . }}</span>{{ end -}}
+      {{- with $parent -}}
+        {{- if $group }}<span class="page-eyebrow-sep" aria-hidden="true">/</span>{{ end -}}
+        <a href="{{ .RelPermalink }}">{{ .Title }}</a>
+      {{- end -}}
+    </p>
+    {{- end -}}
+    <h1 class="page-title">{{ .Title }}</h1>
+    {{- with .Description -}}
+      <p class="page-description">{{ . }}</p>
+    {{- end -}}
+  </div>
+</header>

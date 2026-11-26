@@ -1,6 +1,9 @@
 <div class="faq-filter" data-faq-filter-box hidden>
   <label class="faq-filter-label" for="faq-filter-input">Filter</label>
-  <input id="faq-filter-input" class="faq-filter-input" type="search" data-faq-filter placeholder="Type to filter questions — e.g. variant, CTRF, submodule" autocomplete="off" spellcheck="false">
+  <div class="faq-filter-field">
+    <svg class="faq-filter-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+    <input id="faq-filter-input" class="faq-filter-input" type="search" data-faq-filter placeholder="Type to filter questions — e.g. variant, CTRF, submodule" autocomplete="off" spellcheck="false">
+  </div>
   <span class="faq-filter-count" data-faq-count aria-live="polite"></span>
 </div>
 <p class="faq-filter-empty" data-faq-empty hidden>No question matches that.</p>

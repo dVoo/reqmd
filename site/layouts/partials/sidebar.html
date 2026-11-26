@@ -14,7 +14,10 @@
       {{- with .Page -}}
         {{- $children = where .Pages "Kind" "page" -}}
       {{- end -}}
-      <div class="sidebar-group{{ if $isActive }} is-active{{ end }}">
+      {{- $groupClass := "sidebar-group" -}}
+      {{- if $isActive }}{{ $groupClass = printf "%s is-active" $groupClass }}{{ end -}}
+      {{- if $current.IsMenuCurrent "docs" . }}{{ $groupClass = printf "%s is-current" $groupClass }}{{ end -}}
+      <div class="{{ $groupClass }}">
         <a class="sidebar-link" href="{{ .URL }}">{{ .Name }}</a>
         {{- if and $isActive $children -}}
           <ul class="sidebar-subnav">
