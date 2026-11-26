@@ -299,3 +299,60 @@ type: object
 		t.Fatalf("valid = %d, want 1", rep.Summary.Valid)
 	}
 }
+
+// writeWarningOnlySpec creates a two-document tree whose only finding is a
+// WARNING: a mid-layer requirement with a broken reference. Without --strict
+// this is a false green in CI.
+func writeWarningOnlySpec(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	writeFile(t, root, "sys/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sys\n  id-prefix: SYS-\n")
+	writeFile(t, root, "sys/sys.md", "# System\n\n"+mdReq("SYS-001", "Platform", "status: approved\nvariant: [Base]\n"))
+	writeFile(t, root, "sw/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sw\n  id-prefix: SW-\n  upstream:\n    sources:\n      - ../sys/\n")
+	writeFile(t, root, "sw/sw.md", "# Software\n\n"+mdReq("SW-001", "Client", "status: approved\nvariant: [Base]\ntrace: [sys/SYS-001, sys/SYS-999]\n"))
+	return root
+}
+
+// TestCheckCmd_StrictGate verifies --strict turns WARNING-only findings into a
+// failing exit code while the default run stays green, and that the JSON
+// summary advertises the gate.
+func TestCheckCmd_StrictGate(t *testing.T) {
+	root := writeWarningOnlySpec(t)
+
+	out, err := runCmd(t, newCheckCmd(), "--json", root)
+	if err != nil {
+		t.Fatalf("default check should exit 0 on warnings: %v\n%s", err, out)
+	}
+	var rep struct {
+		Summary struct {
+			Warnings int  `json:"warnings"`
+			Strict   bool `json:"strict"`
+		} `json:"summary"`
+		ExitCode int `json:"exit_code"`
+	}
+	if uerr := json.Unmarshal([]byte(out), &rep); uerr != nil {
+		t.Fatalf("unmarshal: %v\n%s", uerr, out)
+	}
+	if rep.Summary.Warnings == 0 {
+		t.Fatalf("fixture should produce a warning, got %s", out)
+	}
+	if rep.Summary.Strict || rep.ExitCode != 0 {
+		t.Fatalf("default run: strict=%v exit_code=%d, want false/0", rep.Summary.Strict, rep.ExitCode)
+	}
+
+	out, err = runCmd(t, newCheckCmd(), "--strict", "--json", root)
+	if err == nil {
+		t.Fatalf("--strict should fail on a warning-only tree, got exit nil\n%s", out)
+	}
+	var exitErr *reporter.ExitCodeError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 {
+		t.Fatalf("--strict error = %v, want exit code 1", err)
+	}
+	// The cobra error line is appended to the captured output, so match the
+	// JSON fields textually instead of unmarshalling the whole buffer.
+	for _, want := range []string{`"strict": true`, `"exit_code": 1`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %s\n%s", want, out)
+		}
+	}
+}

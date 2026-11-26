@@ -30,6 +30,7 @@ func newCheckCmd() *cobra.Command {
 	var relaxedFilter bool
 	var disjointChecks []string
 	var ignoreUnboundResults bool
+	var strict bool
 
 	cmd := &cobra.Command{
 		Use:     "check <dir>",
@@ -53,18 +54,25 @@ duration of this run.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			path := args[0]
+			opts := checkOptions{
+				jsonOutput:           jsonOutput,
+				relaxedVersions:      relaxedVersions,
+				resultsPaths:         resultsPaths,
+				filterExpr:           filterExpr,
+				relaxedFilter:        relaxedFilter,
+				disjointChecks:       disjointChecks,
+				ignoreUnboundResults: ignoreUnboundResults,
+				strict:               strict,
+			}
 
 			// Single-file mode
+			var output string
+			var err error
 			if schemaPath != "" {
-				output, err := validateSingleFile(path, schemaPath, jsonOutput, relaxedVersions)
-				if output != "" {
-					if _, werr := fmt.Fprint(cmd.OutOrStdout(), output); werr != nil {
-						return fmt.Errorf("writing output: %w", werr)
-					}
-				}
-				return err
+				output, err = validateSingleFile(path, schemaPath, opts)
+			} else {
+				output, err = validateDir(path, opts)
 			}
-			output, err := validateDir(path, jsonOutput, relaxedVersions, resultsPaths, filterExpr, relaxedFilter, disjointChecks, ignoreUnboundResults)
 			if output != "" {
 				if _, werr := fmt.Fprint(cmd.OutOrStdout(), output); werr != nil {
 					return fmt.Errorf("writing output: %w", werr)
@@ -82,23 +90,48 @@ duration of this run.`,
 	addRelaxedFilterFlag(cmd, &relaxedFilter)
 	cmd.Flags().StringArrayVar(&disjointChecks, "disjoint-check", nil, "Check that trace-linked requirements have overlapping values for the named array-typed attribute (e.g. variant). Repeatable. Also settable via x-reqmd.disjoint-check in schema.yaml.")
 	cmd.Flags().BoolVar(&ignoreUnboundResults, "ignore-unbound-results", false, "Suppress unbound-result warnings for verification entries that declare x-reqmd but bind to nothing.")
+	cmd.Flags().BoolVar(&strict, "strict", false, "Exit 1 on any WARNING-level finding (broken references, missing coverage, dangling upstream sources, ...). Use this as the CI gate.")
 	return cmd
+}
+
+// checkOptions carries every knob of the validation pipeline. Grouped so the
+// pipeline signature stays readable as flags are added.
+type checkOptions struct {
+	root                 string
+	resultsPaths         []string
+	filterExpr           string
+	disjointChecks       []string
+	jsonOutput           bool
+	relaxedVersions      bool
+	relaxedFilter        bool
+	ignoreUnboundResults bool
+	strict               bool
 }
 
 // runValidationPipeline runs the common validation pipeline for a set of documents.
 // It builds doc headers, runs Pass 1 JSON Schema validation, and (when docs are from
 // a discovery walk) runs Pass 2 graph trace checks.
 //
-// relaxedVersions, when true, demotes "outdated" version-pin findings from
+// opts.relaxedVersions, when true, demotes "outdated" version-pin findings from
 // ERROR to WARNING. Predated findings (pin ahead of upstream) stay ERROR
 // because they are a data integrity issue, not a process issue.
 //
-// relaxedFilter, when true, lets the --filter expression reference
+// opts.relaxedFilter, when true, lets the --filter expression reference
 // attributes that no schema.yaml declares. Attributes actually present on a
 // requirement are always allowed; anything else outside the declared set is
 // reported as a warning instead of aborting the run.
-func runValidationPipeline(docs []model.Document, root string, jsonOutput, relaxedVersions bool, resultsPaths []string, filterExpr string, relaxedFilter bool, disjointChecks []string, ignoreUnboundResults bool) (string, error) {
-	report := &reporter.Report{}
+//
+// opts.strict, when true, makes any WARNING-level finding fail the run.
+func runValidationPipeline(docs []model.Document, opts checkOptions) (string, error) {
+	report := &reporter.Report{Strict: opts.strict}
+	root := opts.root
+	jsonOutput := opts.jsonOutput
+	resultsPaths := opts.resultsPaths
+	filterExpr := opts.filterExpr
+	relaxedFilter := opts.relaxedFilter
+	disjointChecks := opts.disjointChecks
+	ignoreUnboundResults := opts.ignoreUnboundResults
+	relaxedVersions := opts.relaxedVersions
 
 	// Compile the filter expression (if any) once at startup.
 	// Fail fast on syntax errors; references to unknown attributes are
@@ -323,6 +356,7 @@ func runValidationPipeline(docs []model.Document, root string, jsonOutput, relax
 				}
 				report.GraphChecks = append(report.GraphChecks, graph.CheckResult{
 					Level:   graph.LevelWarning,
+					Code:    graph.CodeUnboundResult,
 					Message: w,
 				})
 			}
@@ -349,15 +383,16 @@ func demoteOutdatedVersionPins(checks []graph.CheckResult) {
 	}
 }
 
-func validateDir(root string, jsonOutput, relaxedVersions bool, resultsPaths []string, filterExpr string, relaxedFilter bool, disjointChecks []string, ignoreUnboundResults bool) (string, error) {
+func validateDir(root string, opts checkOptions) (string, error) {
 	docs, err := parser.Discover(root)
 	if err != nil {
 		return "", fmt.Errorf("discovering documents: %w", err)
 	}
-	return runValidationPipeline(docs, root, jsonOutput, relaxedVersions, resultsPaths, filterExpr, relaxedFilter, disjointChecks, ignoreUnboundResults)
+	opts.root = root
+	return runValidationPipeline(docs, opts)
 }
 
-func validateSingleFile(filePath, schemaPath string, jsonOutput, relaxedVersions bool) (string, error) {
+func validateSingleFile(filePath, schemaPath string, opts checkOptions) (string, error) {
 	schemaRaw, err := os.ReadFile(schemaPath)
 	if err != nil {
 		return "", fmt.Errorf("reading schema %s: %w", schemaPath, err)
@@ -379,7 +414,14 @@ func validateSingleFile(filePath, schemaPath string, jsonOutput, relaxedVersions
 		Nodes:  reqs,
 	}
 
-	return runValidationPipeline([]model.Document{doc}, "", jsonOutput, relaxedVersions, nil, "", false, nil, false)
+	// Single-file mode has no graph (root empty).
+	opts.root = ""
+	opts.resultsPaths = nil
+	opts.filterExpr = ""
+	opts.relaxedFilter = false
+	opts.disjointChecks = nil
+	opts.ignoreUnboundResults = false
+	return runValidationPipeline([]model.Document{doc}, opts)
 }
 
 // filterID reports whether reqID passes the active filter set. A nil set

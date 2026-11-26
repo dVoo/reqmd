@@ -670,7 +670,7 @@ func TestFormatStatsJSON(t *testing.T) {
 func TestFormat_ResultsSection(t *testing.T) {
 	r := &Report{}
 	r.GraphChecks = []graph.CheckResult{
-		{Level: graph.LevelWarning, Message: "unbound-result: CTRF test Boot declares x-reqmd but binds nothing"},
+		{Level: graph.LevelWarning, Code: graph.CodeUnboundResult, Message: "unbound-result: CTRF test Boot declares x-reqmd but binds nothing"},
 		{Level: graph.LevelError, Code: graph.CodeVersionPin, ReqID: "RESULT:TEST-001", Message: "outdated version pin: upstream TEST-001 is at v4, this requirement still pins ~3"},
 	}
 

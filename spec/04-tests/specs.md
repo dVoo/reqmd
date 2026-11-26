@@ -30,11 +30,13 @@ test-type: unit
 disposition: implemented
 trace:
   - SW-PAR-001
+  - SW-ERR-001
   - SW-SCH-001
   - SW-GRA-001
+  - SW-SAF-002
   - SW-CHK-001
 ```
-Unit tests shall cover the parser, schema, and graph packages with inline fixtures (no external files): attr scanning and scalar typing, every graph check condition (broken, duplicate, ambiguous, circular, id-prefix, disposition, coverage, suppression), schema compilation paths (built-in injection, reserved-name rejection, `additional-status-values` validation), and the parent-child edge pass including broken-parent errors.
+Unit tests shall cover the parser, schema, and graph packages with inline fixtures (no external files): attr scanning and scalar typing, discovery error handling (an unreadable or unparsable file becomes a reported `ParseError` instead of aborting the walk), every graph check condition (broken, duplicate, ambiguous, circular, id-prefix, disposition, coverage, suppression), graph construction as a pure in-memory operation with no I/O, schema compilation paths (built-in injection, reserved-name rejection, `additional-status-values` validation), and the parent-child edge pass including broken-parent errors.
 
 *Rationale:* Inline fixtures keep tests self-contained and fast. These packages constitute the core validation pipeline and require the highest confidence; each check has distinct branches exercised independently.
 
@@ -313,8 +315,9 @@ disposition: implemented
 trace:
   - SW-CLI-001
   - SW-SAF-001
+  - SW-BAS-001
 ```
-Tests shall cover command wiring through cobra: `check`, `ls`, `stats`, `export csv|html|json`, `serve`, and `baseline diff` flag parsing; filter compile errors surfacing as command failures; `--relaxed-filter` warnings; `--disjoint-check` from both flag and schema; `--ignore-unbound-results`; `--relaxed-versions` demoting outdated pins while leaving predated pins fatal; and exit codes 0/1/2 for valid, invalid, and unparsable trees.
+Tests shall cover command wiring through cobra: `check`, `ls`, `stats`, `export csv|html|json`, `serve`, and `baseline diff` flag parsing; filter compile errors surfacing as command failures; `--relaxed-filter` warnings; `--disjoint-check` from both flag and schema; `--ignore-unbound-results`; `--relaxed-versions` demoting outdated pins while leaving predated pins fatal; and exit codes 0/1/2 for valid, invalid, and unparsable trees. They shall also drive `baseline diff` against real tags: requirements added, removed, and modified with attribute-level deltas, a changed section path reported as a `parent` delta, schema property deltas, and the two filtered-view modes over a single commit.
 
 *Rationale:* Flag wiring is the glue between the CLI surface and the packages; a dropped flag silently disables a check in CI, which no package-level test would catch.
 

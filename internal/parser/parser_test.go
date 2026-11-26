@@ -1036,25 +1036,29 @@ func TestParseMD_FrontmatterParsed(t *testing.T) {
 	}
 }
 
-// TestParseFiles_FrontmatterFirstFileWins pins the merge rule across the files
-// of one document directory.
-func TestParseFiles_FrontmatterFirstFileWins(t *testing.T) {
+// TestDiscover_FrontmatterFirstFileWins pins the merge rule across the files
+// of one document directory: the pool parses files concurrently, but the
+// assembly step keeps file order, so the first file's value wins.
+func TestDiscover_FrontmatterFirstFileWins(t *testing.T) {
 	dir := t.TempDir()
-	write := func(name, content string) string {
+	writeFile := func(name, content string) {
 		t.Helper()
-		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		return path
 	}
-	a := write("a.md", "---\ndescription: first\nowner: alice\n---\n\n# A\n")
-	b := write("b.md", "---\ndescription: second\nowner: bob\n---\n\n# B\n")
+	writeFile("schema.yaml", "\"$schema\": \"https://json-schema.org/draft/2020-12/schema\"\ntype: object\n")
+	writeFile("a.md", "---\ndescription: first\nowner: alice\n---\n\n# A\n")
+	writeFile("b.md", "---\ndescription: second\nowner: bob\n---\n\n# B\n")
 
-	_, _, meta, errs := parseFiles([]string{a, b})
-	if len(errs) > 0 {
-		t.Fatalf("parse errors: %v", errs)
+	docs, err := Discover(dir)
+	if err != nil {
+		t.Fatalf("Discover: %v", err)
 	}
+	if len(docs) != 1 {
+		t.Fatalf("docs = %d, want 1", len(docs))
+	}
+	meta := docs[0].Meta
 	if got, _ := meta["description"].(string); got != "first" {
 		t.Errorf("description = %q, want the first file's value", got)
 	}

@@ -733,8 +733,8 @@ func (v *validator) renderSchema(idx int, d *Document) (string, error) {
 		if xr.External {
 			x["external"] = true
 		}
-		if len(xr.RequiresTraceFrom) > 0 {
-			x["requires-trace-from"] = xr.RequiresTraceFrom
+		if xr.RequiresTraceFrom != nil {
+			x["requires-trace-from"] = *xr.RequiresTraceFrom
 		}
 		if xr.Upstream != nil && len(xr.Upstream.Sources) > 0 {
 			x["upstream"] = map[string]any{"sources": xr.Upstream.Sources}

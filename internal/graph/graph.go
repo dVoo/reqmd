@@ -20,6 +20,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/dVoo/reqmd/internal/model"
 )
@@ -31,20 +32,42 @@ const (
 	LevelInfo    = "INFO"
 )
 
-// Machine-readable check codes and direction values for version-pin findings.
+// Machine-readable check codes. Every finding carries one, so callers can key
+// on a stable identifier instead of matching message text. The code doubles as
+// the `reqmd-suppress` name for the checks that support suppression.
 const (
-	CodeVersionPin     = "version-pin"
-	CodeMissingVerdict = "missing-verdict"
-	CodeFailingVerdict = "failing-verdict"
-	CodeVerdict        = "verdict"
-	DirOutdated        = "outdated"
-	DirPredated        = "predated"
+	CodeVersionPin            = "version-pin"
+	CodeMissingVerdict        = "missing-verdict"
+	CodeFailingVerdict        = "failing-verdict"
+	CodeVerdict               = "verdict"
+	CodeBrokenRef             = "broken-ref"
+	CodeAmbiguousRef          = "ambiguous-ref"
+	CodeMissingParent         = "missing-parent"
+	CodeDuplicateID           = "duplicate-id"
+	CodeDuplicateDocumentID   = "duplicate-document-id"
+	CodeDanglingUpstream      = "dangling-upstream"
+	CodeCircular              = "circular"
+	CodeUnknownCoverageSource = "unknown-coverage-source"
+	CodeMissingCoverage       = "missing-coverage"
+	CodeUntraced              = "untraced"
+	CodeNoDownstream          = "no-downstream"
+	CodeDispositionReason     = "disposition-reason"
+	CodeMandatoryDisposition  = "mandatory-disposition"
+	CodeIDPrefix              = "id-prefix"
+	CodeDisjointAttribute     = "disjoint-attribute"
+	CodeUnboundResult         = "unbound-result"
+)
+
+// Version-pin direction values.
+const (
+	DirOutdated = "outdated"
+	DirPredated = "predated"
 )
 
 // CheckResult describes a single Pass 2 trace validation finding.
 type CheckResult struct {
 	Level     string // one of LevelError, LevelWarning, LevelInfo
-	Code      string // machine-readable check identifier (e.g. "version-pin"); empty for findings that don't need one
+	Code      string // machine-readable check identifier (e.g. "version-pin")
 	Direction string // "outdated" | "predated" — only set for version-pin findings
 	Outcome   string // verification verdict (pass|fail|skipped|inconclusive); only set for CodeVerdict
 	ReqID     string
@@ -123,6 +146,7 @@ type Graph struct {
 	cachedLeafDirs   map[string]bool
 	cachedRootDirs   map[string]bool
 	dangling         []CheckResult
+	docErrors        []CheckResult // document-level findings (no owning requirement)
 	docs             []model.Document
 	reqsByDoc        [][]*model.Node
 	disjointAttrs    []string
@@ -197,28 +221,69 @@ func New(docs []model.Document) (*Graph, error) {
 	}
 
 	// Build document-id → directory path map, level → directories map,
-	// and the ignoreStatusDirs opt-out set.
+	// and the ignoreStatusDirs opt-out set. Directory keys are cleaned paths
+	// so boundary inference, `upstream.sources` resolution and directory
+	// lookups all agree regardless of how the root argument was spelled.
+	knownDocs := make(map[string]struct{}, len(docs))
 	for _, doc := range docs {
+		knownDocs[filepath.Clean(doc.Path)] = struct{}{}
+	}
+	for _, doc := range docs {
+		dir := filepath.Clean(doc.Path)
 		if doc.XReqmd == nil {
 			continue
 		}
 		if doc.XReqmd.DocumentID != "" {
-			g.docByID[doc.XReqmd.DocumentID] = doc.Path
-			g.docByDir[doc.Path] = doc.XReqmd.DocumentID
+			id := doc.XReqmd.DocumentID
+			if prevDir, exists := g.docByID[id]; exists && prevDir != dir {
+				// Two documents claiming one document-id would silently
+				// misroute every `id/REQ` reference. First definition wins and
+				// the collision is reported.
+				g.docErrors = append(g.docErrors, CheckResult{
+					Level:   LevelError,
+					Code:    CodeDuplicateDocumentID,
+					File:    filepath.Join(dir, "schema.yaml"),
+					Message: fmt.Sprintf("duplicate document-id %q: already declared by %s", id, prevDir),
+				})
+			} else {
+				g.docByID[id] = dir
+				g.docByDir[dir] = id
+			}
 		}
 		if doc.XReqmd.Level != "" {
-			g.docByLevel[doc.XReqmd.Level] = append(g.docByLevel[doc.XReqmd.Level], doc.Path)
+			g.docByLevel[doc.XReqmd.Level] = append(g.docByLevel[doc.XReqmd.Level], dir)
 		}
 		if doc.XReqmd.IgnoreStatus {
-			g.ignoreStatusDirs[doc.Path] = true
+			g.ignoreStatusDirs[dir] = true
+		}
+
+		// An `upstream.sources` entry that resolves to no discovered document
+		// is almost always a typo, and it silently changes the inferred
+		// V-model boundaries. Report it; it stays a WARNING so submodule
+		// setups and partially-present upstreams keep working.
+		if doc.XReqmd.Upstream == nil {
+			continue
+		}
+		for _, src := range doc.XReqmd.Upstream.Sources {
+			resolved := model.ResolveUpstreamSource(dir, src)
+			if _, ok := knownDocs[resolved]; ok {
+				continue
+			}
+			g.docErrors = append(g.docErrors, CheckResult{
+				Level:   LevelWarning,
+				Code:    CodeDanglingUpstream,
+				File:    filepath.Join(dir, "schema.yaml"),
+				Message: fmt.Sprintf("upstream source %q does not resolve to a discovered document (%s)", src, resolved),
+			})
 		}
 	}
 
 	// requirement source file → owning document directory, for resolving
 	// inbound-edge origins against coverage-source directories.
 	for i, doc := range docs {
+		dir := filepath.Clean(doc.Path)
 		for _, req := range reqsByDoc[i] {
-			g.docOfReqFile[req.Source] = doc.Path
+			g.docOfReqFile[req.Source] = dir
 		}
 	}
 
@@ -278,6 +343,7 @@ func New(docs []model.Document) (*Graph, error) {
 				// Two different requirements claiming the same ID causes undefined behavior.
 				g.duplicateIDs = append(g.duplicateIDs, CheckResult{
 					Level:   LevelError,
+					Code:    CodeDuplicateID,
 					ReqID:   req.ID,
 					File:    req.Source,
 					Message: fmt.Sprintf("duplicate requirement ID: already defined in %s", existing.File),
@@ -346,6 +412,7 @@ func New(docs []model.Document) (*Graph, error) {
 					if target == nil {
 						g.dangling = append(g.dangling, CheckResult{
 							Level:   LevelWarning,
+							Code:    CodeBrokenRef,
 							ReqID:   req.ID,
 							File:    req.Source,
 							Message: fmt.Sprintf("broken reference: target %q not found in %q", idPart, prefix),
@@ -359,6 +426,7 @@ func New(docs []model.Document) (*Graph, error) {
 					if target == nil {
 						g.dangling = append(g.dangling, CheckResult{
 							Level:   LevelWarning,
+							Code:    CodeBrokenRef,
 							ReqID:   req.ID,
 							File:    req.Source,
 							Message: fmt.Sprintf("broken reference: target %q not found", refStr),
@@ -370,6 +438,7 @@ func New(docs []model.Document) (*Graph, error) {
 					if len(dirs) > 1 {
 						g.dangling = append(g.dangling, CheckResult{
 							Level:   LevelError,
+							Code:    CodeAmbiguousRef,
 							ReqID:   req.ID,
 							File:    req.Source,
 							Message: fmt.Sprintf("ambiguous reference: %q exists in %d documents; use the qualified form %q/%s", refStr, len(dirs), g.firstDocID(dirs), refStr),
@@ -412,6 +481,7 @@ func New(docs []model.Document) (*Graph, error) {
 			if !exists {
 				g.dangling = append(g.dangling, CheckResult{
 					Level:   LevelError,
+					Code:    CodeMissingParent,
 					ReqID:   req.ID,
 					File:    req.Source,
 					Message: fmt.Sprintf("parent requirement %q not found", req.ParentID),
@@ -447,44 +517,21 @@ func (g *Graph) firstDocID(dirs []string) string {
 //   - leafDirs: directories that are at the bottom (are not referenced as
 //     upstream sources by any other document).
 //
-// The returned maps are pure functions of the documents; callers should
-// treat them as read-only.
+// It is a projection of model.ComputeDocBoundaries, the same computation the
+// HTML export uses, so the two can never disagree. The returned maps are pure
+// functions of the documents; callers should treat them as read-only.
 func (g *Graph) inferBoundaries(docs []model.Document) (rootDirs, leafDirs map[string]bool) {
-	rootDirs = make(map[string]bool)
-	leafDirs = make(map[string]bool)
-
-	referencedDirs := make(map[string]bool)
-	for _, doc := range docs {
-		if doc.XReqmd == nil || doc.XReqmd.Upstream == nil {
-			continue
+	bounds := model.ComputeDocBoundaries(docs)
+	rootDirs = make(map[string]bool, len(bounds))
+	leafDirs = make(map[string]bool, len(bounds))
+	for dir, b := range bounds {
+		if b.IsRoot {
+			rootDirs[dir] = true
 		}
-		for _, src := range doc.XReqmd.Upstream.Sources {
-			referencedDirs[src] = true
-		}
-	}
-
-	for _, doc := range docs {
-		// Root: no upstream sources declared (or no x-reqmd at all),
-		// or external documents.
-		isRoot := true
-		if doc.XReqmd != nil {
-			if doc.XReqmd.Upstream != nil && len(doc.XReqmd.Upstream.Sources) > 0 {
-				isRoot = false
-			}
-			if doc.XReqmd.External {
-				isRoot = true
-			}
-		}
-		if isRoot {
-			rootDirs[doc.Path] = true
-		}
-
-		// Leaf: not referenced as upstream by any other document.
-		if !referencedDirs[doc.Path] {
-			leafDirs[doc.Path] = true
+		if b.IsLeaf {
+			leafDirs[dir] = true
 		}
 	}
-
 	return rootDirs, leafDirs
 }
 
@@ -523,28 +570,77 @@ func (g *Graph) resolveCoverageSource(from string) []string {
 //     "outdated" or "predated".
 //   - ID prefix (ERROR).
 func (g *Graph) CheckResults() []CheckResult {
+	// Boundaries are shared by the coverage check and every caller that reads
+	// them afterwards; compute them once, before the concurrent fan-out.
+	g.ensureBoundaries()
+
+	// The check groups are independent, so they run concurrently into fixed
+	// slots: concatenating the slots afterwards keeps the output order exactly
+	// as it was when the checks ran serially, while the groups share the time.
+	// The verdict group stays on one goroutine because its three checks share
+	// the evidence and severity caches.
+	const nSlots = 8
+	var slots [nSlots][]CheckResult
+	var wg sync.WaitGroup
+
+	wg.Go(func() { slots[0] = g.graphBuildFindings() })
+	wg.Go(func() { slots[1] = g.checkCircular() })
+	wg.Go(func() { slots[2] = g.checkRequiresTraceFromCoverage(g.cachedRootDirs, g.cachedLeafDirs) })
+	wg.Go(func() {
+		slots[3] = append(g.checkDispositionReason(), g.checkMandatoryDisposition()...)
+	})
+	wg.Go(func() { slots[4] = g.checkVersionPins() })
+	wg.Go(func() { slots[5] = g.checkIDPrefixes() })
+	wg.Go(func() {
+		res := g.checkMissingVerdict()
+		res = append(res, g.checkFailingVerdict()...)
+		slots[6] = append(res, g.checkVerdicts()...)
+	})
+	wg.Go(func() { slots[7] = g.checkDisjointAttribute() })
+	wg.Wait()
+
 	var results []CheckResult
+	for _, slot := range slots {
+		sortCheckResults(slot)
+		results = append(results, slot...)
+	}
+	return results
+}
+
+// graphBuildFindings returns the findings collected while wiring the graph:
+// document-level errors, duplicate requirement IDs, and trace references that
+// did not resolve. Entries are sorted so the report does not depend on the
+// order documents happened to be indexed in.
+func (g *Graph) graphBuildFindings() []CheckResult {
+	results := make([]CheckResult, 0, len(g.docErrors)+len(g.duplicateIDs)+len(g.dangling))
+	results = append(results, g.docErrors...)
 	results = append(results, g.duplicateIDs...)
 	for _, d := range g.dangling {
-		if node := g.nodes[d.ReqID]; node != nil && node.isSuppressed("broken-ref") {
+		if node := g.nodes[d.ReqID]; node != nil && node.isSuppressed(CodeBrokenRef) {
 			continue
 		}
 		results = append(results, d)
 	}
-	results = append(results, g.checkCircular()...)
-
-	g.cachedRootDirs, g.cachedLeafDirs = g.inferBoundaries(g.docs)
-	results = append(results, g.checkRequiresTraceFromCoverage(g.cachedRootDirs, g.cachedLeafDirs)...)
-
-	results = append(results, g.checkDispositionReason()...)
-	results = append(results, g.checkMandatoryDisposition()...)
-	results = append(results, g.checkVersionPins()...)
-	results = append(results, g.checkIDPrefixes()...)
-	results = append(results, g.checkMissingVerdict()...)
-	results = append(results, g.checkFailingVerdict()...)
-	results = append(results, g.checkVerdicts()...)
-	results = append(results, g.checkDisjointAttribute()...)
 	return results
+}
+
+// sortCheckResults orders findings deterministically. Every check walks Go
+// maps, whose iteration order is randomized, so a slot's findings must be
+// sorted before they are concatenated.
+func sortCheckResults(results []CheckResult) {
+	sort.Slice(results, func(i, j int) bool {
+		a, b := results[i], results[j]
+		if a.File != b.File {
+			return a.File < b.File
+		}
+		if a.ReqID != b.ReqID {
+			return a.ReqID < b.ReqID
+		}
+		if a.Code != b.Code {
+			return a.Code < b.Code
+		}
+		return a.Message < b.Message
+	})
 }
 
 // checkCircular detects cycles using DFS on the in-memory cached nodes.
@@ -572,6 +668,7 @@ func (g *Graph) checkCircular() []CheckResult {
 						File:    node.File,
 						ReqID:   reqID,
 						Level:   LevelError,
+						Code:    CodeCircular,
 						Message: fmt.Sprintf("circular dependency: chain involves %q", out),
 					})
 				}
@@ -580,9 +677,14 @@ func (g *Graph) checkCircular() []CheckResult {
 		onStack[reqID] = false
 	}
 
-	for reqID := range g.nodes {
-		if !visited[reqID] {
-			dfs(reqID)
+	// Start the walk in document order, not map order: the first node that
+	// enters a cycle decides which member the finding names, so map iteration
+	// order would make the message vary between runs.
+	for i := range g.reqsByDoc {
+		for _, req := range g.reqsByDoc[i] {
+			if !visited[req.ID] {
+				dfs(req.ID)
+			}
 		}
 	}
 	return results
@@ -707,6 +809,7 @@ func (g *Graph) checkRequiresTraceFromCoverage(rootDirs, leafDirs map[string]boo
 				if miss.Unknown {
 					results = append(results, CheckResult{
 						Level:   LevelWarning,
+						Code:    CodeUnknownCoverageSource,
 						ReqID:   node.ReqID,
 						File:    node.File,
 						Message: fmt.Sprintf("unknown coverage source: %q", miss.From),
@@ -719,6 +822,7 @@ func (g *Graph) checkRequiresTraceFromCoverage(rootDirs, leafDirs map[string]boo
 				}
 				results = append(results, CheckResult{
 					Level:   LevelWarning,
+					Code:    CodeMissingCoverage,
 					ReqID:   node.ReqID,
 					File:    node.File,
 					Message: msg,
@@ -745,18 +849,23 @@ func (g *Graph) checkRequiresTraceFromCoverage(rootDirs, leafDirs map[string]boo
 		} else if !g.hasFilteredInbound(node) && !isRoot && !isLeaf && !node.IsChild {
 			results = append(results, CheckResult{
 				Level:   LevelWarning,
+				Code:    CodeUntraced,
 				ReqID:   node.ReqID,
 				File:    node.File,
 				Message: "untraced: no downstream reference",
 			})
 		}
 
-		// No downstream: no outbound edges to the active view, not at leaf
-		// boundary. Filter-aware for the same reason as above.
-		if !node.isSuppressed("no-downstream") {
-			if !g.hasFilteredOutbound(node) && !isLeaf {
+		// No upstream reference: nothing above this requirement. Exempt at a
+		// root boundary — a document at the top of the V-model has no upstream
+		// to trace to, so demanding an outbound edge there is unactionable noise
+		// (an external standard can never acquire one). Filter-aware: only
+		// outbound edges to the active view count.
+		if !node.isSuppressed(CodeNoDownstream) {
+			if !g.hasFilteredOutbound(node) && !isRoot {
 				results = append(results, CheckResult{
 					Level:   LevelWarning,
+					Code:    CodeNoDownstream,
 					ReqID:   node.ReqID,
 					File:    node.File,
 					Message: "no upstream reference",
@@ -806,6 +915,7 @@ func (g *Graph) checkDispositionReason() []CheckResult {
 		if strings.TrimSpace(node.DispositionReason) == "" {
 			results = append(results, CheckResult{
 				Level:   LevelWarning,
+				Code:    CodeDispositionReason,
 				ReqID:   node.ReqID,
 				File:    node.File,
 				Message: fmt.Sprintf("disposition without reason for %q", node.Disposition),
@@ -833,6 +943,7 @@ func (g *Graph) checkMandatoryDisposition() []CheckResult {
 		if node.Disposition == "" {
 			results = append(results, CheckResult{
 				Level:   LevelError,
+				Code:    CodeMandatoryDisposition,
 				ReqID:   node.ReqID,
 				File:    node.File,
 				Message: "disposition is required (mandatory-disposition is set)",
@@ -846,43 +957,70 @@ func (g *Graph) checkMandatoryDisposition() []CheckResult {
 // prefix for its document directory and that no two directories share a prefix.
 // Prefix collision is an ERROR: two document directories must not declare the
 // same ID prefix, since that would make requirement IDs ambiguous across docs.
+//
+// Prefix ownership is a property of the document directory, not of a file:
+// several .md files inside one document legitimately share the doc's prefix.
+// Walking the documents (then their requirements) in order keeps the "already
+// used by" winner and the finding order deterministic, which iterating the
+// node map would not.
 func (g *Graph) checkIDPrefixes() []CheckResult {
 	var results []CheckResult
-	prefixFiles := make(map[string]string) // prefix → first file seen for collision detection
 
-	for _, node := range g.nodes {
-		if !g.inFilter(node.ReqID) {
+	prefixDir := make(map[string]string, len(g.docs)) // prefix → first owning dir
+	for _, doc := range g.docs {
+		if doc.XReqmd == nil || doc.XReqmd.IDPrefix == "" {
 			continue
 		}
-		if node.isSuppressed("id-prefix") {
-			continue
+		dir := filepath.Clean(doc.Path)
+		if _, taken := prefixDir[doc.XReqmd.IDPrefix]; !taken {
+			prefixDir[doc.XReqmd.IDPrefix] = dir
 		}
-		if node.IDPrefix == "" {
-			continue
-		}
+	}
 
-		// Check: ID must start with the declared prefix
-		if !strings.HasPrefix(node.ReqID, node.IDPrefix) {
-			results = append(results, CheckResult{
-				Level:   LevelError,
-				ReqID:   node.ReqID,
-				File:    node.File,
-				Message: fmt.Sprintf("ID %q does not start with declared prefix %q", node.ReqID, node.IDPrefix),
-			})
+	for i, doc := range g.docs {
+		dir := filepath.Clean(doc.Path)
+		prefix := ""
+		if doc.XReqmd != nil {
+			prefix = doc.XReqmd.IDPrefix
 		}
+		collisionReported := false
+		for _, req := range g.reqsByDoc[i] {
+			node := g.nodes[req.ID]
+			if node == nil || !g.inFilter(node.ReqID) {
+				continue
+			}
+			if node.isSuppressed(CodeIDPrefix) {
+				continue
+			}
+			if prefix == "" {
+				continue
+			}
 
-		// Check: prefix collision — same prefix used by a different file
-		prevFile, exists := prefixFiles[node.IDPrefix]
-		if exists && prevFile != node.File {
-			results = append(results, CheckResult{
-				Level:   LevelError,
-				ReqID:   node.ReqID,
-				File:    node.File,
-				Message: fmt.Sprintf("prefix %q already used by %s (collision)", node.IDPrefix, prevFile),
-			})
-			continue
+			// Check: the prefix must not be claimed by another document. One
+			// finding per document is enough to fix it; repeating it for every
+			// requirement in the directory is noise.
+			if owner := prefixDir[prefix]; owner != dir && !collisionReported {
+				collisionReported = true
+				results = append(results, CheckResult{
+					Level:   LevelError,
+					Code:    CodeIDPrefix,
+					ReqID:   node.ReqID,
+					File:    node.File,
+					Message: fmt.Sprintf("prefix %q already used by %s (collision)", prefix, owner),
+				})
+			}
+
+			// Check: ID must start with the declared prefix
+			if !strings.HasPrefix(node.ReqID, prefix) {
+				results = append(results, CheckResult{
+					Level:   LevelError,
+					Code:    CodeIDPrefix,
+					ReqID:   node.ReqID,
+					File:    node.File,
+					Message: fmt.Sprintf("ID %q does not start with declared prefix %q", node.ReqID, prefix),
+				})
+			}
 		}
-		prefixFiles[node.IDPrefix] = node.File
 	}
 	return results
 }
@@ -929,15 +1067,14 @@ func (g *Graph) pinStatus(node *CachedNode, targetID string, pin int, pinned boo
 // Skip rules are shared with RepinDeltas via pinStatus.
 func (g *Graph) checkVersionPins() []CheckResult {
 	var results []CheckResult
-	// Iterate nodes and pinned targets in sorted order so findings are
-	// deterministic across runs (map iteration order is randomized).
-	for _, nodeID := range sortedKeys(g.nodes) {
-		node := g.nodes[nodeID]
+	// Iterate the node map directly and sort only what was found: sorting all
+	// requirement IDs up front cost O(N log N) on every run, even when no pin
+	// is outdated.
+	for _, node := range g.nodes {
 		if !g.inFilter(node.ReqID) {
 			continue
 		}
-		for _, targetID := range sortedKeys(node.OutboundPins) {
-			pin := node.OutboundPins[targetID]
+		for targetID, pin := range node.OutboundPins {
 			direction, ok := g.pinStatus(node, targetID, pin, true)
 			if !ok {
 				continue
@@ -1193,11 +1330,13 @@ func (g *Graph) evidenceCase(in *CachedNode) string {
 	return ""
 }
 
-// evidenceResult is the memoized outcome of measureEvidence.
+// evidenceResult is the memoized outcome of measureEvidenceRec. draftIDs
+// holds the in-filter draft intermediaries in the evidence closure; a draft is
+// reachable through several paths in a diamond, so identity (not a counter) is
+// what gets deduplicated on merge.
 type evidenceResult struct {
-	self   []EvidenceItem
-	items  []EvidenceItem
-	drafts int
+	draftIDs []string
+	items    []EvidenceItem
 }
 
 // measureEvidence gathers the evidence set of a requirement: its own
@@ -1208,72 +1347,124 @@ type evidenceResult struct {
 // directly to the requirement; items is the deduplicated union (by case
 // key, keeping the higher severity).
 //
-// Results are computed once per requirement and cached on the graph
-// (invalidated by SetFilter) so repeated presentation/check passes over the
-// same inbound closure stay cheap. The returned slices are read-only.
+// Subtree results are memoized on the graph (invalidated by SetFilter), so a
+// diamond or chain over the same inbound closure is walked once per node
+// instead of once per path — the pre-memoization version re-visited the whole
+// closure for every requirement and was quadratic on deep chains. The
+// returned slices are read-only.
 func (g *Graph) measureEvidence(reqID string) (self, items []EvidenceItem, drafts int) {
-	if cached, ok := g.evidenceCache[reqID]; ok {
-		return cached.self, cached.items, cached.drafts
+	res, _ := g.measureEvidenceRec(reqID, make(map[string]bool, 8))
+	self = g.ownEvidence(reqID)
+	if len(res.items) > 1 {
+		sort.Slice(res.items, func(i, j int) bool { return res.items[i].Case < res.items[j].Case })
 	}
-	seen := make(map[string]bool)
-	var rec func(id string) int
-	rec = func(id string) int {
-		node := g.nodes[id]
-		if node == nil {
-			return 0
-		}
-		d := 0
-		for _, inID := range node.Inbound {
-			in := g.nodes[inID]
-			if in == nil {
-				continue
-			}
-			if in.IsResult {
-				it := g.evidenceItem(in)
-				if id == reqID {
-					self = append(self, it)
-				}
-				items = append(items, it)
-				continue
-			}
-			if seen[inID] {
-				continue
-			}
-			seen[inID] = true
-			if !g.inFilter(inID) {
-				continue
-			}
-			if !g.isCoverageProvider(inID) {
-				d++
-				continue
-			}
-			d += rec(inID)
-		}
-		return d
-	}
-	drafts = rec(reqID)
+	return self, res.items, len(res.draftIDs)
+}
 
-	// De-duplicate by case key, keeping the higher severity; sort for
-	// deterministic message/export ordering.
-	if len(items) > 1 {
-		keep := make(map[string]EvidenceItem, len(items))
-		for _, it := range items {
-			cur, ok := keep[it.Case]
-			if !ok || outcomeSeverity(it.Outcome) > outcomeSeverity(cur.Outcome) {
-				keep[it.Case] = it
+// ownEvidence returns the evidence attached directly to a requirement (the
+// result pseudo-requirements that trace to it), in inbound order.
+func (g *Graph) ownEvidence(reqID string) []EvidenceItem {
+	node := g.nodes[reqID]
+	if node == nil {
+		return nil
+	}
+	var self []EvidenceItem
+	for _, inID := range node.Inbound {
+		if in := g.nodes[inID]; in != nil && in.IsResult {
+			self = append(self, g.evidenceItem(in))
+		}
+	}
+	return self
+}
+
+// measureEvidenceRec computes the evidence closure of reqID. hitCycle reports
+// that the walk hit a node already on the stack, in which case the result is
+// truncated and must not be cached (a cached truncated set would leak into
+// sibling callers).
+func (g *Graph) measureEvidenceRec(reqID string, visiting map[string]bool) (res evidenceResult, hitCycle bool) {
+	if cached, ok := g.evidenceCache[reqID]; ok {
+		return cached, false
+	}
+	if visiting[reqID] {
+		return evidenceResult{}, true
+	}
+	node := g.nodes[reqID]
+	if node == nil {
+		return evidenceResult{}, false
+	}
+	visiting[reqID] = true
+	for _, inID := range node.Inbound {
+		in := g.nodes[inID]
+		if in == nil {
+			continue
+		}
+		if in.IsResult {
+			res.items = append(res.items, g.evidenceItem(in))
+			continue
+		}
+		if !g.inFilter(inID) {
+			continue
+		}
+		if !g.isCoverageProvider(inID) {
+			res.draftIDs = append(res.draftIDs, inID)
+			continue
+		}
+		child, childCycle := g.measureEvidenceRec(inID, visiting)
+		hitCycle = hitCycle || childCycle
+		res.items = append(res.items, child.items...)
+		res.draftIDs = append(res.draftIDs, child.draftIDs...)
+	}
+	visiting[reqID] = false
+
+	res.items = dedupeEvidence(res.items)
+	res.draftIDs = dedupeStrings(res.draftIDs)
+	if !hitCycle {
+		if g.evidenceCache == nil {
+			g.evidenceCache = make(map[string]evidenceResult)
+		}
+		g.evidenceCache[reqID] = res
+	}
+	return res, hitCycle
+}
+
+// dedupeEvidence keeps one item per case key, keeping the higher severity.
+// Results are dominated by the "one item" case, so the map is only built
+// when there is something to deduplicate.
+func dedupeEvidence(items []EvidenceItem) []EvidenceItem {
+	if len(items) < 2 {
+		return items
+	}
+	idx := make(map[string]int, len(items))
+	out := items[:0]
+	for _, it := range items {
+		if j, ok := idx[it.Case]; ok {
+			if outcomeSeverity(it.Outcome) > outcomeSeverity(out[j].Outcome) {
+				out[j] = it
 			}
+			continue
 		}
-		items = items[:0]
-		for _, it := range keep {
-			items = append(items, it)
+		idx[it.Case] = len(out)
+		out = append(out, it)
+	}
+	return out
+}
+
+// dedupeStrings returns the input without duplicates, preserving order. The
+// returned slice aliases the input; draft lists are empty in the common case.
+func dedupeStrings(in []string) []string {
+	if len(in) < 2 {
+		return in
+	}
+	seen := make(map[string]struct{}, len(in))
+	out := in[:0]
+	for _, s := range in {
+		if _, dup := seen[s]; dup {
+			continue
 		}
-		sort.Slice(items, func(i, j int) bool { return items[i].Case < items[j].Case })
+		seen[s] = struct{}{}
+		out = append(out, s)
 	}
-	if g.evidenceCache == nil {
-		g.evidenceCache = make(map[string]evidenceResult)
-	}
-	g.evidenceCache[reqID] = evidenceResult{self: self, items: items, drafts: drafts}
-	return self, items, drafts
+	return out
 }
 
 // failingEvidence returns the evidence items whose outcome is fail.
@@ -1687,9 +1878,6 @@ func (g *Graph) isCoverageProvider(reqID string) bool {
 	}
 	return strings.EqualFold(node.effectiveStatus(), model.StatusApproved)
 }
-
-// CodeDisjointAttribute is the check code for the disjoint-attribute check.
-const CodeDisjointAttribute = "disjoint-attribute"
 
 // checkDisjointAttribute verifies that for every trace link, the source and
 // target requirements have at least one overlapping value for each declared

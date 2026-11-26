@@ -50,6 +50,16 @@ func Document() (exchange.Document, error) {
 				Sources: asStrings(up["sources"]),
 			}
 		}
+		// A declared requires-trace-from survives the projection, including
+		// the empty list: that is the document-wide opt-out, and collapsing
+		// it to "not declared" would re-enable the generic boundary checks.
+		if rtf, ok := x["requires-trace-from"]; ok {
+			list := asStrings(rtf)
+			if list == nil {
+				list = []string{}
+			}
+			d.XReqmd.RequiresTraceFrom = &list
+		}
 	}
 	return d, nil
 }

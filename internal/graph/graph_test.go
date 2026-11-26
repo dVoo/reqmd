@@ -358,18 +358,17 @@ func TestNew_RootBoundarySuppressesOrphan(t *testing.T) {
 			missing++
 		}
 	}
-	// ROOT is in a root boundary dir → orphan suppressed
-	// CHILD has incoming from ROOT → not orphan
-	// CHILD traces to ROOT → has outgoing traces, but CHILD's doc is a leaf (not referenced by anyone else) → missing-downstream suppressed
-	// ROOT's doc IS referenced by CHILD's sources → not a leaf → ROOT has no incoming → should have been orphan but root boundary suppresses it
+	// ROOT is in a root boundary dir → orphan suppressed, and it has no
+	// upstream to trace to, so no no-downstream warning either.
+	// CHILD is traced to by ROOT → not untraced. Its document declares an
+	// upstream source but the requirement declares no trace → exactly one
+	// no-downstream warning.
 	if orphans != 0 {
 		t.Errorf("orphans = %d, want 0 (root boundary suppresses)", orphans)
 	}
-	// CHILD has outgoing trace → not missing downstream
-	// ROOT has no outgoing trace and is not a leaf → missing downstream
-	// Wait — ROOT traces to CHILD so ROOT has outgoing trace → not missing downstream
-	if missing != 0 {
-		t.Errorf("missing downstream = %d, want 0, got results: %v", missing, results)
+	// CHILD has no outgoing trace although its document has an upstream.
+	if missing != 1 {
+		t.Errorf("missing downstream = %d, want 1 (CHILD declares no trace), got results: %v", missing, results)
 	}
 }
 
@@ -380,22 +379,30 @@ func TestNew_RootBoundarySuppressesOrphan(t *testing.T) {
 func TestNew_NonBoundaryOrphanAndMissing(t *testing.T) {
 	// Middle doc in a 3-layer chain should NOT be a boundary.
 	// Requirements in it without connections should get warnings.
-	topDoc := docWithXReqmd("/docs/top", &model.XReqmd{Level: "top"},
-		req("TOP-001", "/docs/top/top.md", map[string]any{
-			"title": "Top requirement",
-		}),
+	upDoc := docWithXReqmd("/docs/up", &model.XReqmd{Level: "up"},
+		req("UP-001", "/docs/up/up.md", map[string]any{}),
 	)
 	midDoc := docWithXReqmd("/docs/mid", &model.XReqmd{
 		Level:    "mid",
-		Upstream: &model.TraceUpstream{Sources: []string{"/docs/top"}},
+		Upstream: &model.TraceUpstream{Sources: []string{"../up"}},
 	},
 		req("MID-001", "/docs/mid/mid.md", map[string]any{
-			"title": "Mid requirement",
-			"trace": []any{"TOP-001"},
+			"trace": []any{"UP-001"},
+		}),
+		// MID-002 declares nothing: its document has an upstream source, so
+		// it must trace somewhere, and nothing traces to it either.
+		req("MID-002", "/docs/mid/mid.md", map[string]any{}),
+	)
+	leafDoc := docWithXReqmd("/docs/leaf", &model.XReqmd{
+		Level:    "leaf",
+		Upstream: &model.TraceUpstream{Sources: []string{"../mid"}},
+	},
+		req("LEAF-001", "/docs/leaf/leaf.md", map[string]any{
+			"trace": []any{"MID-001"},
 		}),
 	)
 
-	g, err := graph.New([]model.Document{topDoc, midDoc})
+	g, err := graph.New([]model.Document{upDoc, midDoc, leafDoc})
 	if err != nil {
 		t.Fatalf("New returned error: %v", err)
 	}
@@ -410,27 +417,17 @@ func TestNew_NonBoundaryOrphanAndMissing(t *testing.T) {
 			missing++
 		}
 	}
-	// TOP-001: root boundary (no upstream) → orphan suppressed, BUT it has no outgoing traces.
-	//   /docs/top is NOT a leaf dir (referenced by /docs/mid) → missing-downstream applies.
-	//   Wait, but disposition is empty → missing-downstream warning.
-	//   Actually: /docs/top IS referenced by /docs/mid (as upstream source) → NOT a leaf.
-	//   So TOP-001 has no outgoing traces and is not in a leaf dir → missing downstream WARNING.
-	// MID-001: has trace to TOP-001 → has outgoing. TOP-001 has trace from MID-001 → has incoming.
-	//   But /docs/mid has upstream.sources pointing to /docs/top → MID-001 has outgoing to TOP-001.
-	//   /docs/mid IS NOT referenced by anyone else (no other doc traces up to it) → leaf boundary.
-	//   But MID-001 HAS outgoing traces → no missing-downstream.
-
-	// The key check: /docs/top is NOT a leaf (it IS referenced), so TOP-001 should get
-	// missing-downstream unless it has outgoing traces (it doesn't).
-	_ = orphans // root boundary → 0 orphans
-	_ = missing
-	// TOP-001: root dir → orphan suppressed. Not leaf dir → missing downstream if no outgoing.
-	// But MID-001 traces to TOP-001 → TOP-001 has inbound → not orphan anyway.
-	// Hmm, actually MID-001 has trace to TOP-001, so TOP-001 has incoming from MID-001.
-	// So TOP-001 is NOT orphan anyway (it has incoming).
-	// TOP-001 has no outgoing trace → and /docs/top is referenced → not leaf → missing-downstream warning.
+	// UP-001 sits in a root document: no upstream to trace to, so no
+	// no-downstream warning; MID-001 traces to it, so it is not untraced.
+	// MID-001 is traced to by LEAF-001 and traces to UP-001: clean.
+	// MID-002 has neither an inbound nor an outbound edge and lives in a
+	// middle layer: exactly one untraced and one no-upstream warning.
+	// LEAF-001 traces to MID-001: clean.
+	if orphans != 1 {
+		t.Errorf("orphans = %d, want 1 (MID-002 is untraced), got results: %v", orphans, results)
+	}
 	if missing != 1 {
-		t.Errorf("missing downstream = %d, want 1 (TOP-001 has no outgoing, not in leaf dir), got results: %v", missing, results)
+		t.Errorf("missing downstream = %d, want 1 (MID-002 declares no trace), got results: %v", missing, results)
 	}
 }
 

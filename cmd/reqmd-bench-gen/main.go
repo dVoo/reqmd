@@ -6,13 +6,20 @@
 //
 // Flags:
 //
+//	-topology TO    corpus topology: "clones" (default) or "connected"
 //	-copies N       emit N copies of the source (each is a separate root)
 //	-reqsperdoc K  replicate per-doc content to reach ~K reqs per doc
+//	-totalreqs N   connected topology: total requirement count
+//	-emit-results P connected topology: write a CTRF report of the test layer
 //
 // When -reqsperdoc is set, each .md file in each copy is appended with
 // (K / source_per_doc) copies of the file's own requirement blocks, each
 // renamed to keep IDs unique. This produces a corpus with a target doc
 // count (source doc dirs × copies) AND a target per-doc req count, separately.
+//
+// The connected topology ignores -src: it synthesises a connected V-model
+// (shared stakeholder/system layers, per-component software/test documents)
+// instead of replicating a real tree.
 package main
 
 import (
@@ -52,27 +59,62 @@ const (
 )
 
 func main() {
-	src := flag.String("src", "", "source spec dir")
+	src := flag.String("src", "", "source spec dir (clones topology)")
 	dst := flag.String("dst", "", "destination root")
 	copies := flag.Int("copies", 5, "how many copies to emit under dst")
 	reqsPerDoc := flag.Int("reqsperdoc", 0, "if >0, replicate per-doc content to reach this req count per doc")
+	topology := flag.String("topology", topologyClones, "corpus topology: clones (replicate the source tree) or connected (synthetic V-model)")
+	totalReqs := flag.Int("totalreqs", 20000, "connected topology: total requirement count")
+	emitResults := flag.String("emit-results", "", "connected topology: write a CTRF report of the test layer to this path (.ctrf.json)")
 	flag.Parse()
 
-	if *src == "" || *dst == "" {
-		fmt.Fprintln(os.Stderr, "usage: -src <dir> -dst <dir> [-copies N] [-reqsperdoc K]")
-		os.Exit(2)
+	if *dst == "" {
+		usage()
 	}
-
-	*src = filepath.Clean(*src)
 	*dst = filepath.Clean(*dst)
 
 	if err := os.MkdirAll(*dst, outputDirPerm); err != nil {
 		panic(err)
 	}
 
+	switch *topology {
+	case topologyConnected:
+		plan, err := writeConnected(*dst, *totalReqs, *emitResults)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "connected: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("wrote %s (%d reqs: %d stakeholder, %d system, %d software, %d tests)\n",
+			*dst, plan.reqCount(), plan.Stakeholder, plan.System, plan.softwareCount(), plan.testCount())
+		if *emitResults != "" {
+			fmt.Printf("wrote %s (%d CTRF results)\n", *emitResults, plan.testCount())
+		}
+	case topologyClones:
+		if *emitResults != "" {
+			fmt.Fprintln(os.Stderr, "-emit-results requires -topology connected")
+			os.Exit(2)
+		}
+		if *src == "" {
+			usage()
+		}
+		runClones(filepath.Clean(*src), *dst, *copies, *reqsPerDoc)
+	default:
+		fmt.Fprintf(os.Stderr, "unknown -topology %q (want %q or %q)\n", *topology, topologyClones, topologyConnected)
+		os.Exit(2)
+	}
+}
+
+func usage() {
+	fmt.Fprintln(os.Stderr, "usage: -dst <dir> -topology clones -src <dir> [-copies N] [-reqsperdoc K]")
+	fmt.Fprintln(os.Stderr, "       -dst <dir> -topology connected [-totalreqs N] [-emit-results <path.ctrf.json>]")
+	os.Exit(2)
+}
+
+// runClones emits `copies` renamed copies of the source tree under dst.
+func runClones(src, dst string, copies, reqsPerDoc int) {
 	// Step 1: collect every requirement ID in the source tree. Reads go
 	// through an os.Root so a symlink cannot escape the source tree.
-	srcRoot, err := os.OpenRoot(*src)
+	srcRoot, err := os.OpenRoot(src)
 	if err != nil {
 		panic(err)
 	}
@@ -126,9 +168,9 @@ func main() {
 	}
 
 	// Step 2: emit copies.
-	for i := range *copies {
+	for i := range copies {
 		tag := fmt.Sprintf("T%02d", i)
-		copyDir := filepath.Join(*dst, fmt.Sprintf("spec_%s", tag))
+		copyDir := filepath.Join(dst, fmt.Sprintf("spec_%s", tag))
 		if err := os.MkdirAll(copyDir, outputDirPerm); err != nil {
 			panic(err)
 		}
@@ -136,9 +178,9 @@ func main() {
 		for _, id := range idList {
 			rename[id] = tag + "-" + id
 		}
-		rewriteTree(*src, copyDir, tag, rename)
-		if *reqsPerDoc > 0 && srcReqsPerDoc > 0 {
-			multiplier := max(1, (*reqsPerDoc)/srcReqsPerDoc)
+		rewriteTree(src, copyDir, tag, rename)
+		if reqsPerDoc > 0 && srcReqsPerDoc > 0 {
+			multiplier := max(1, reqsPerDoc/srcReqsPerDoc)
 			if multiplier > 1 {
 				// Replication suffixes the IDs already written into this copy,
 				// which carry the copy tag, not the source IDs.
@@ -153,8 +195,8 @@ func main() {
 			}
 		}
 		fmt.Printf("wrote %s (%d IDs rewritten", copyDir, len(rename))
-		if *reqsPerDoc > 0 && srcReqsPerDoc > 0 {
-			m := max(1, (*reqsPerDoc)/srcReqsPerDoc)
+		if reqsPerDoc > 0 && srcReqsPerDoc > 0 {
+			m := max(1, reqsPerDoc/srcReqsPerDoc)
 			fmt.Printf(", per-doc content x%d", m)
 		}
 		fmt.Println(")")

@@ -279,6 +279,10 @@ status: draft
 disposition: deferred
 disposition-reason: ASIL consistency across the V-model trace chain is not validated — deferred to external tooling via graph export.
 coverage: Partial
+# No downstream coverage expected: the requirement is deferred to external
+# tooling (see disposition-reason), so no later level is required to trace to
+# it. The empty list is the documented per-requirement opt-out.
+requires-trace-from: []
 trace:
   - ASP-SYS2-BP1
   - ASP-SWE1-BP1

@@ -20,7 +20,6 @@ import (
 	"github.com/yuin/goldmark/v2/extension"
 	"github.com/yuin/goldmark/v2/parser"
 
-	"golang.org/x/sync/errgroup"
 	"gopkg.in/yaml.v3"
 )
 
@@ -59,32 +58,161 @@ var mdParser = parser.New(parser.WithExtensions(
 	meta.NewParser(),
 ))
 
+// fileResult is the parse output for one .md file. Results are indexed by
+// (document, file) so the assembled order never depends on goroutine
+// completion order.
+type fileResult struct {
+	err   error
+	meta  map[string]any
+	title string
+	nodes []*model.Node
+}
+
+// fileJob is one .md file to read and parse.
+type fileJob struct {
+	doc  int
+	file int
+	path string
+}
+
 // Discover walks root recursively, locating schema.yaml files.
 // Every directory containing schema.yaml is a document directory.
 // Returns one Document per document directory.
-// Document directories are loaded in parallel for performance.
+//
+// Discovery runs in two phases: a serial metadata walk (one schema read and
+// one directory listing per document directory) that builds a flat list of
+// file jobs, then a single runtime.NumCPU()-bounded worker pool that reads and
+// parses every .md file. One flat pool matters: nesting an errgroup per
+// document around a per-document pool around a per-file chunk pool spawned
+// thousands of goroutines on large trees, and the resulting scheduler and
+// allocator contention dominated the run.
 func Discover(root string) ([]model.Document, error) {
 	docDirs, err := findDocDirs(root)
 	if err != nil {
 		return nil, err
 	}
 
-	docs := make([]model.Document, len(docDirs))
-	g := new(errgroup.Group)
+	// Phase 1: metadata. Cheap syscalls, kept serial so the file contents can
+	// claim every goroutine in phase 2.
+	schemas := make([]map[string]any, len(docDirs))
+	fileLists := make([][]string, len(docDirs))
+	var jobs []fileJob
 	for i, dir := range docDirs {
-		g.Go(func() error {
-			doc, err := loadDocument(dir)
-			if err != nil {
-				return fmt.Errorf("loading %s: %w", dir, err)
+		schemaData, err := LoadSchema(dir)
+		if err != nil {
+			return nil, fmt.Errorf("loading %s: %w", dir, err)
+		}
+		schemas[i] = schemaData
+		files, err := mdFiles(dir)
+		if err != nil {
+			return nil, fmt.Errorf("loading %s: %w", dir, err)
+		}
+		fileLists[i] = files
+		for j, f := range files {
+			jobs = append(jobs, fileJob{doc: i, file: j, path: f})
+		}
+	}
+
+	// Phase 2: read + parse every file on one pool. Intra-file chunking is a
+	// second, nested level of parallelism: only enable it when there are too
+	// few files to keep the cores busy (one huge file, a couple of documents).
+	results := make([][]fileResult, len(docDirs))
+	for i := range results {
+		results[i] = make([]fileResult, len(fileLists[i]))
+	}
+	allowChunking := len(jobs) < runtime.NumCPU()*2
+
+	workers := min(runtime.NumCPU(), len(jobs))
+	jobCh := make(chan fileJob)
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Go(func() {
+			for job := range jobCh {
+				src, readErr := os.ReadFile(job.path)
+				if readErr != nil {
+					results[job.doc][job.file] = fileResult{err: fmt.Errorf("reading %s: %w", job.path, readErr)}
+					continue
+				}
+				nodes, title, fm, parseErr := parseMDFile(src, job.path, allowChunking)
+				if parseErr != nil {
+					results[job.doc][job.file] = fileResult{err: fmt.Errorf("parsing %s: %w", job.path, parseErr)}
+					continue
+				}
+				results[job.doc][job.file] = fileResult{nodes: nodes, title: title, meta: fm}
 			}
-			docs[i] = doc
-			return nil
 		})
 	}
-	if err := g.Wait(); err != nil {
-		return nil, fmt.Errorf("loading documents: %w", err)
+	for _, job := range jobs {
+		jobCh <- job
+	}
+	close(jobCh)
+	wg.Wait()
+
+	// Phase 3: assemble in document/file order, so the tree is deterministic.
+	docs := make([]model.Document, len(docDirs))
+	for i, dir := range docDirs {
+		nodes, title, frontmatter, errs := mergeFiles(results[i])
+		if len(errs) > 0 {
+			return nil, fmt.Errorf("loading %s: parse errors: %v", dir, errs)
+		}
+
+		xReqmd := schema.ExtractXReqmd(schemas[i])
+
+		docs[i] = model.Document{
+			Path:       dir,
+			Schema:     schemas[i],
+			Title:      title,
+			Nodes:      nodes,
+			XReqmd:     xReqmd,
+			Properties: schema.ExtractProperties(schemas[i]),
+			Meta:       frontmatter,
+		}
 	}
 	return docs, nil
+}
+
+// mergeFiles concatenates per-file parse results into one document in file
+// order: nodes in order, the title from the first file's h1 heading, and
+// frontmatter merged first-wins per key.
+func mergeFiles(results []fileResult) ([]*model.Node, string, map[string]any, []error) {
+	var all []*model.Node
+	var errs []error
+	mergedMeta := make(map[string]any)
+	title := ""
+	for i, r := range results {
+		if r.err != nil {
+			errs = append(errs, r.err)
+			continue
+		}
+		all = append(all, r.nodes...)
+		// Document title = the first file's h1 heading (file order).
+		if i == 0 && title == "" {
+			title = r.title
+		}
+		// Merge frontmatter in file order; the first file's value wins per key.
+		for k, v := range r.meta {
+			if _, exists := mergedMeta[k]; !exists {
+				mergedMeta[k] = v
+			}
+		}
+	}
+	return all, title, mergedMeta, errs
+}
+
+// mdFiles returns the .md files of a document directory, sorted by name so
+// the assembled tree does not depend on directory iteration order.
+func mdFiles(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", dir, err)
+	}
+	files := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".md") {
+			files = append(files, filepath.Join(dir, e.Name()))
+		}
+	}
+	return files, nil
 }
 
 // findDocDirs walks root and collects all directories containing schema.yaml.
@@ -122,112 +250,12 @@ func LoadSchema(docDir string) (map[string]any, error) {
 	return schema, nil
 }
 
-func loadDocument(dir string) (model.Document, error) {
-	schemaData, err := LoadSchema(dir)
-	if err != nil {
-		return model.Document{}, err
-	}
-
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return model.Document{}, fmt.Errorf("reading %s: %w", dir, err)
-	}
-	var mdFiles []string
-	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), ".md") {
-			mdFiles = append(mdFiles, filepath.Join(dir, e.Name()))
-		}
-	}
-
-	nodes, title, frontmatter, errs := parseFiles(mdFiles)
-	if len(errs) > 0 {
-		return model.Document{}, fmt.Errorf("parse errors: %v", errs)
-	}
-
-	xReqmd := schema.ExtractXReqmd(schemaData)
-
-	return model.Document{
-		Path:       dir,
-		Schema:     schemaData,
-		Title:      title,
-		Nodes:      nodes,
-		XReqmd:     xReqmd,
-		Properties: schema.ExtractProperties(schemaData),
-		Meta:       frontmatter,
-	}, nil
-}
-
-// parseFiles parses all .md files in a document directory and returns the
-// concatenated content tree roots in mdFiles order (deterministic), the
-// document title (the first file's h1 heading, if any), and any per-file
-// errors. Files are parsed in parallel;
-// results are collected by file index so the returned order never depends
-// on goroutine completion order.
-func parseFiles(files []string) ([]*model.Node, string, map[string]any, []error) {
-	if len(files) == 0 {
-		return nil, "", nil, nil
-	}
-
-	type result struct {
-		err   error
-		meta  map[string]any
-		title string
-		nodes []*model.Node
-	}
-	results := make([]result, len(files))
-	sem := make(chan struct{}, runtime.NumCPU())
-	var wg sync.WaitGroup
-
-	for i, f := range files {
-		sem <- struct{}{}
-		wg.Go(func() {
-			defer func() { <-sem }()
-			src, err := os.ReadFile(f)
-			if err != nil {
-				results[i] = result{err: fmt.Errorf("reading %s: %w", f, err)}
-				return
-			}
-			nodes, title, fm, err := parseMD(src, f)
-			if err != nil {
-				results[i] = result{err: fmt.Errorf("parsing %s: %w", f, err)}
-				return
-			}
-			results[i] = result{nodes: nodes, title: title, meta: fm}
-		})
-	}
-
-	wg.Wait()
-
-	var all []*model.Node
-	var errs []error
-	mergedMeta := make(map[string]any)
-	title := ""
-	for i, r := range results {
-		if r.err != nil {
-			errs = append(errs, r.err)
-			continue
-		}
-		all = append(all, r.nodes...)
-		// Document title = the first file's h1 heading (file order).
-		if i == 0 && title == "" {
-			title = r.title
-		}
-		// Merge frontmatter in file order; the first file's value wins per key.
-		for k, v := range r.meta {
-			if _, exists := mergedMeta[k]; !exists {
-				mergedMeta[k] = v
-			}
-		}
-	}
-	return all, title, mergedMeta, errs
-}
-
 // parseParallelThreshold is the minimum file size (in bytes) for which the
 // root-split pre-scan + intra-file chunk parallelism is worth it. Below
 // this size the file is parsed serially: the pre-scan is an extra full
 // line scan, and a small file parses in
 // well under a millisecond so chunking cannot help. Cross-file parallelism
-// (the worker pool in parseFiles) still applies.
+// (the worker pool in Discover) still applies.
 const parseParallelThreshold = 256 << 10
 
 // parseMD parses a single .md file and returns the assembled content tree
@@ -248,6 +276,14 @@ const parseParallelThreshold = 256 << 10
 // points is a cheap line scan that replicates the stack logic without
 // building a goldmark AST.
 func parseMD(src []byte, sourcePath string) ([]*model.Node, string, map[string]any, error) {
+	return parseMDFile(src, sourcePath, true)
+}
+
+// parseMDFile is parseMD with the intra-file chunking decision exposed: a
+// caller that already saturates every core with file-level work passes
+// allowChunking=false so the two pools never oversubscribe each other. The
+// produced tree is identical either way.
+func parseMDFile(src []byte, sourcePath string, allowChunking bool) ([]*model.Node, string, map[string]any, error) {
 	// A file that opens a frontmatter block and never closes it would have the
 	// rest of its content swallowed by the metadata extension, silently and with
 	// no diagnostic. Fail instead: this is the one shape where nothing else in
@@ -256,9 +292,10 @@ func parseMD(src []byte, sourcePath string) ([]*model.Node, string, map[string]a
 		return nil, "", nil, fmt.Errorf("%s: frontmatter opened on the first line is never closed; add a closing --- line or remove the leading dashes", sourcePath)
 	}
 
-	// Small files: skip the root-split pre-scan entirely. The serial path
-	// produces the same tree (assembleTree on one flat stream).
-	if len(src) < parseParallelThreshold {
+	// Small files, and callers whose outer pool already keeps the cores busy:
+	// skip the root-split pre-scan entirely. The serial path produces the same
+	// tree (assembleTree on one flat stream).
+	if len(src) < parseParallelThreshold || !allowChunking {
 		nodes, title, fm, err := parseMDChunk(src, sourcePath)
 		if err != nil {
 			return nil, "", fm, err

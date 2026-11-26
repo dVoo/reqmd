@@ -86,8 +86,12 @@ type XReqmd struct {
 	DocumentID string `json:"document-id,omitempty"`
 	// Upstream is x-reqmd.upstream.
 	Upstream *Upstream `json:"upstream,omitempty"`
-	// RequiresTraceFrom is x-reqmd.requires-trace-from.
-	RequiresTraceFrom []string `json:"requires-trace-from,omitempty"`
+	// RequiresTraceFrom is x-reqmd.requires-trace-from: the document-wide
+	// downstream coverage expectation. nil means "not declared". A non-nil
+	// pointer to an empty list is the explicit opt-out ("no downstream
+	// coverage expected"), so the field is a pointer: an `omitempty` slice
+	// would collapse those two states into one.
+	RequiresTraceFrom *[]string `json:"requires-trace-from,omitempty"`
 	// External marks a mirror of content authored elsewhere.
 	External bool `json:"external,omitempty"`
 	// Dir is the output directory relative to the output root; it defaults to

@@ -2,7 +2,9 @@ package graph
 
 import (
 	"reflect"
+	"strconv"
 	"testing"
+	"time"
 
 	"github.com/dVoo/reqmd/internal/model"
 )
@@ -138,5 +140,145 @@ func TestVerificationStates_NoResultsSkipsRollup(t *testing.T) {
 	}
 	if g.evidenceCache != nil {
 		t.Errorf("evidence cache populated without result nodes: %+v", g.evidenceCache)
+	}
+}
+
+// evidenceResultDoc wraps synthesized result nodes in a synthetic document, as
+// internal/verify produces.
+func evidenceResultDoc(nodes ...*model.Node) model.Document {
+	return model.Document{Path: "<verify-results>", Nodes: nodes, Synthetic: true}
+}
+
+func resultNode(id, outcome, source string, traces ...string) *model.Node {
+	trace := make([]any, len(traces))
+	for i, t := range traces {
+		trace[i] = t
+	}
+	return evidenceReq(id, source, map[string]any{
+		model.AttrResultOutcome: outcome,
+		model.AttrTrace:         trace,
+	})
+}
+
+// TestMeasureEvidence_DiamondDraftCountedOnce pins the diamond rule: a draft
+// intermediary reachable through two approved paths is still one ignored
+// draft, not two.
+func TestMeasureEvidence_DiamondDraftCountedOnce(t *testing.T) {
+	sys := model.Document{
+		Path:   "/docs/sys",
+		Nodes:  []*model.Node{evidenceReq("SYS-001", "/docs/sys/sys.md", map[string]any{"verify": "Test"})},
+		XReqmd: &model.XReqmd{Level: "system-requirements"},
+	}
+	tests := model.Document{
+		Path: "/docs/tests",
+		Nodes: []*model.Node{
+			evidenceReq("TEST-A", "/docs/tests/t.md", map[string]any{"verify": "Test", "trace": []any{"SYS-001"}}),
+			evidenceReq("TEST-B", "/docs/tests/t.md", map[string]any{"verify": "Test", "trace": []any{"SYS-001"}}),
+			// DRAFT is reachable from both TEST-A and TEST-B.
+			evidenceReq("DRAFT-C", "/docs/tests/t.md", map[string]any{
+				"verify": "Test", "status": model.StatusDraft,
+				"trace": []any{"TEST-A", "TEST-B"},
+			}),
+		},
+		XReqmd: &model.XReqmd{Level: "test-specs"},
+	}
+	g, err := New([]model.Document{sys, tests, evidenceResultDoc(resultNode("RESULT:DRAFT-C", "pass", "c.ctrf.json", "DRAFT-C"))})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if _, items, drafts := g.measureEvidence("SYS-001"); len(items) != 0 || drafts != 1 {
+		t.Errorf("items = %+v, drafts = %d; want 0 items and exactly 1 ignored draft", items, drafts)
+	}
+}
+
+// TestMeasureEvidence_CycleTerminates proves a trace cycle neither hangs nor
+// caches a truncated evidence set.
+func TestMeasureEvidence_CycleTerminates(t *testing.T) {
+	sys := model.Document{
+		Path: "/docs/sys",
+		Nodes: []*model.Node{
+			evidenceReq("SYS-001", "/docs/sys/sys.md", map[string]any{"verify": "Test", "trace": []any{"SYS-002"}}),
+			evidenceReq("SYS-002", "/docs/sys/sys.md", map[string]any{"verify": "Test", "trace": []any{"SYS-001"}}),
+		},
+		XReqmd: &model.XReqmd{Level: "system-requirements"},
+	}
+	g, err := New([]model.Document{sys, evidenceResultDoc(resultNode("RESULT:SYS-002", "fail", "b.ctrf.json", "SYS-002"))})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	_, items, _ := g.measureEvidence("SYS-001")
+	if len(items) != 1 || items[0].Outcome != "fail" {
+		t.Errorf("items = %+v, want the single fail result reached through the cycle", items)
+	}
+	if _, ok := g.evidenceCache["SYS-001"]; ok {
+		t.Error("a truncated (cyclic) evidence set must not be cached")
+	}
+}
+
+// longChain builds a chain R-0 ← R-1 ← ... ← R-(n-1) of n requirements where
+// only the topmost one has a result, so every node's evidence closure reaches
+// it through the whole remainder of the chain: a memoized walk is O(n), a
+// per-requirement walk is O(n²).
+func longChain(n int) (*Graph, error) {
+	nodes := make([]*model.Node, 0, n)
+	for i := range n {
+		id := "R-" + strconv.Itoa(i)
+		attrs := map[string]any{"verify": "Test"}
+		if i > 0 {
+			attrs["trace"] = []any{"R-" + strconv.Itoa(i-1)}
+		}
+		nodes = append(nodes, evidenceReq(id, "/docs/chain/c.md", attrs))
+	}
+	docsSlice := []model.Document{
+		{
+			Path:   "/docs/chain",
+			Nodes:  nodes,
+			XReqmd: &model.XReqmd{Level: "system-requirements", IgnoreStatus: true},
+		},
+		evidenceResultDoc(resultNode("RESULT:R-TOP", "pass", "chain.ctrf.json", "R-"+strconv.Itoa(n-1))),
+	}
+	return New(docsSlice)
+}
+
+// TestMeasureEvidence_LongChainLinear guards the quadratic regression on a
+// realistic deep --results chain: every node's roll-up must complete without
+// re-walking the whole closure per node.
+func TestMeasureEvidence_LongChainLinear(t *testing.T) {
+	if testing.Short() {
+		t.Skip("long chain")
+	}
+	const n = 5000
+	if n > 5000 {
+		t.Fatalf("unexpected")
+	}
+	g, err := longChain(n)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	start := time.Now()
+	for i := range n {
+		if _, items, _ := g.measureEvidence("R-" + strconv.Itoa(i)); len(items) != 1 {
+			t.Fatalf("R-%d: items = %+v, want the single chain result", i, items)
+		}
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("rolling up a %d-node chain took %v; the closure walk is not memoized", n, elapsed)
+	}
+}
+
+// BenchmarkMeasureEvidence_LongChain reports the per-node cost of the roll-up
+// on a deep chain.
+func BenchmarkMeasureEvidence_LongChain(b *testing.B) {
+	const n = 5000
+	g, err := longChain(n)
+	if err != nil {
+		b.Fatalf("New: %v", err)
+	}
+	b.ResetTimer()
+	for range b.N {
+		g.SetFilter(nil) // invalidate the cache to measure a cold pass
+		for i := range n {
+			_, _, _ = g.measureEvidence("R-" + strconv.Itoa(i))
+		}
 	}
 }

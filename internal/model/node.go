@@ -1,9 +1,13 @@
 // Package model defines the content tree for a parsed reqmd document
 // (requirements and sections), the built-in attribute keys, and the shared
 // helpers that graph checks and exporters operate on.
+
 package model
 
-import "strings"
+import (
+	"path/filepath"
+	"strings"
+)
 
 // Kind discriminates the node types in a document's content tree.
 type Kind int
@@ -149,6 +153,65 @@ func CollectRequirements(nodes []*Node) []*Node {
 	}
 	for _, n := range nodes {
 		walk(n)
+	}
+	return out
+}
+
+// DocBoundary describes a document directory's position in the V-model chain.
+// IsRoot is true when the document has no upstream sources (or is declared
+// external). IsLeaf is true when no other document references it as an
+// upstream source.
+type DocBoundary struct {
+	IsRoot bool
+	IsLeaf bool
+}
+
+// ResolveUpstreamSource resolves one `x-reqmd.upstream.sources` entry declared
+// by the document in docDir to the directory path it names. Relative sources
+// are resolved against docDir ("../00-aspice/"); absolute sources name a
+// directory directly. The result is cleaned so it compares equal to
+// Document.Path.
+func ResolveUpstreamSource(docDir, src string) string {
+	if filepath.IsAbs(src) {
+		return filepath.Clean(src)
+	}
+	return filepath.Clean(filepath.Join(filepath.Clean(docDir), src))
+}
+
+// ComputeDocBoundaries returns the boundary for each document directory path.
+// A document is a root boundary when it has no upstream sources, or is
+// declared external. A document is a leaf boundary when it is not referenced
+// as an upstream source by any other document.
+//
+// This is the single implementation of boundary inference: the Pass 2 trace
+// checks and the HTML export both read it, so they can never disagree. Keys
+// are cleaned directory paths, matching Document.Path.
+func ComputeDocBoundaries(docs []Document) map[string]DocBoundary {
+	referenced := make(map[string]bool)
+	for _, d := range docs {
+		if d.XReqmd == nil || d.XReqmd.Upstream == nil {
+			continue
+		}
+		for _, src := range d.XReqmd.Upstream.Sources {
+			referenced[ResolveUpstreamSource(d.Path, src)] = true
+		}
+	}
+	out := make(map[string]DocBoundary, len(docs))
+	for _, d := range docs {
+		dir := filepath.Clean(d.Path)
+		b := DocBoundary{IsRoot: true, IsLeaf: true}
+		if d.XReqmd != nil {
+			if d.XReqmd.Upstream != nil && len(d.XReqmd.Upstream.Sources) > 0 {
+				b.IsRoot = false
+			}
+			if d.XReqmd.External {
+				b.IsRoot = true
+			}
+		}
+		if referenced[dir] {
+			b.IsLeaf = false
+		}
+		out[dir] = b
 	}
 	return out
 }

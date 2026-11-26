@@ -57,6 +57,10 @@ type Report struct {
 	DocHeaders       []DocHeader
 	ValidReqs        int
 	TotalReqs        int
+	// Strict promotes any WARNING-level finding to a failing exit code.
+	// BROKEN references and missing coverage stay WARNING by default so
+	// work-in-progress authoring does not fail; CI opts in to strict.
+	Strict bool
 }
 
 // NewIndex populates the pre-indexed maps from the flat slices.
@@ -78,16 +82,22 @@ func (r *Report) NewIndex() {
 //	0 = all valid
 //	1 = validation errors
 //	2 = parse errors
+//
+// With Strict set, WARNING-level findings also exit 1: a partial-subtree
+// check that only reports warnings must not be a false green in CI.
 func (r *Report) ExitCode() int {
 	if len(r.ParseErrors) > 0 {
 		return 2
 	}
 	// Also check if any GraphChecks are ERROR level
-	_, errors := r.counts()
+	warnings, errors := r.counts()
 	if errors > 0 {
 		return 1
 	}
 	if len(r.ValErrors) > 0 {
+		return 1
+	}
+	if r.Strict && warnings > 0 {
 		return 1
 	}
 	return 0
@@ -110,16 +120,29 @@ func (r *Report) counts() (warnings, errors int) {
 
 // resultFindings returns graph checks that belong to the verification
 // results layer rather than to an authored requirement: findings attributed
-// to synthesized nodes (RESULT:/TC: IDs) and loader warnings attached
-// without a ReqID (e.g. unbound-result). These are rendered in a dedicated
-// results section, never as requirement-attributed findings.
+// to synthesized nodes (RESULT:/TC: IDs) and loader warnings (unbound-result).
+// These are rendered in a dedicated results section, never as
+// requirement-attributed findings.
 func (r *Report) resultFindings() []graph.CheckResult {
 	var out []graph.CheckResult
 	for _, gc := range r.GraphChecks {
-		switch {
-		case gc.ReqID == "":
+		if gc.Code == graph.CodeUnboundResult ||
+			strings.HasPrefix(gc.ReqID, "RESULT:") ||
+			strings.HasPrefix(gc.ReqID, "TC:") {
 			out = append(out, gc)
-		case strings.HasPrefix(gc.ReqID, "RESULT:"), strings.HasPrefix(gc.ReqID, "TC:"):
+		}
+	}
+	return out
+}
+
+// docFindings returns graph checks that belong to a document rather than to a
+// requirement (duplicate document-id, dangling upstream source). They have no
+// ReqID, so they are rendered in their own section.
+func (r *Report) docFindings() []graph.CheckResult {
+	var out []graph.CheckResult
+	for _, gc := range r.GraphChecks {
+		switch gc.Code {
+		case graph.CodeDuplicateDocumentID, graph.CodeDanglingUpstream:
 			out = append(out, gc)
 		}
 	}
@@ -218,6 +241,24 @@ func (r *Report) Format() string {
 					prefix = "✅"
 				}
 				fmt.Fprintf(&b, "  %s  %s  %s\n", prefix, reqID, g.Message)
+			}
+		}
+		b.WriteString("\n")
+	}
+
+	// Document-level findings (no owning requirement).
+	if findings := r.docFindings(); len(findings) > 0 {
+		b.WriteString("=\n")
+		b.WriteString("Documents\n")
+		b.WriteString("=\n")
+		for _, f := range findings {
+			prefix := "⚠"
+			if f.Level == graph.LevelError {
+				prefix = "❌"
+			}
+			fmt.Fprintf(&b, "  %s  %s\n", prefix, f.Message)
+			if f.File != "" {
+				fmt.Fprintf(&b, "     %s\n", f.File)
 			}
 		}
 		b.WriteString("\n")
@@ -406,12 +447,13 @@ func sortedKeys(m map[string]int) []string {
 // ---------------------------------------------------------------------------
 
 type jsonReport struct {
-	Documents   []jsonDocSection `json:"documents"`
-	ParseErrors []jsonParseErr   `json:"parse_errors"`
-	Results     []jsonChk        `json:"results,omitempty"`
-	Summary     jsonSummary      `json:"summary"`
-	Version     int              `json:"version"`
-	ExitCode    int              `json:"exit_code"`
+	Documents        []jsonDocSection `json:"documents"`
+	ParseErrors      []jsonParseErr   `json:"parse_errors"`
+	Results          []jsonChk        `json:"results,omitempty"`
+	DocumentFindings []jsonChk        `json:"document_findings,omitempty"`
+	Summary          jsonSummary      `json:"summary"`
+	Version          int              `json:"version"`
+	ExitCode         int              `json:"exit_code"`
 }
 
 type jsonSummary struct {
@@ -421,6 +463,7 @@ type jsonSummary struct {
 	Invalid     int    `json:"invalid"`
 	ParseErrors int    `json:"parse_errors"`
 	Warnings    int    `json:"warnings"`
+	Strict      bool   `json:"strict,omitempty"`
 }
 
 type jsonDocSection struct {
@@ -493,6 +536,7 @@ func (r *Report) FormatJSON() string {
 			ParseErrors: len(r.ParseErrors),
 			Warnings:    warnCount,
 			Filter:      r.Filter,
+			Strict:      r.Strict,
 		},
 		Documents:   make([]jsonDocSection, 0, len(r.DocHeaders)),
 		ParseErrors: make([]jsonParseErr, 0, len(r.ParseErrors)),
@@ -564,6 +608,15 @@ func (r *Report) FormatJSON() string {
 			Outcome:   gc.Outcome,
 			Source:    gc.File,
 			Message:   gc.Message,
+		})
+	}
+
+	for _, gc := range r.docFindings() {
+		jr.DocumentFindings = append(jr.DocumentFindings, jsonChk{
+			Level:   gc.Level,
+			Code:    gc.Code,
+			Source:  gc.File,
+			Message: gc.Message,
 		})
 	}
 

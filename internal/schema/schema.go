@@ -29,6 +29,7 @@ import (
 	"maps"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -56,6 +57,14 @@ func Compile(schemaRaw any, schemaPath string) (*Compiled, error) {
 	normMap, ok := norm.(map[string]any)
 	if !ok {
 		return nil, fmt.Errorf("schema must be a map")
+	}
+
+	// Validate the x-reqmd extension block strictly before anything reads it:
+	// a malformed field (wrong type, unknown key) would otherwise be dropped
+	// silently by ExtractXReqmd, taking document-id, level, id-prefix and the
+	// other declarations down with it.
+	if err := validateXReqmd(normMap, schemaPath); err != nil {
+		return nil, err
 	}
 
 	// Validate and harvest x-reqmd.additional-status-values (extensions to
@@ -114,6 +123,145 @@ var statusAdditionPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 // item pattern: lowercase letters, digits, hyphen, or underscore. Document
 // defaults name document-ids or levels, which follow the same shape.
 var requiresTraceFromTokenPattern = regexp.MustCompile(`^[a-z0-9_-]+$`)
+
+// xReqmdKeys is the complete set of keys accepted inside x-reqmd. Anything
+// else is a typo (`document_id`, `id_prefix`) or a field reqmd does not
+// understand, and would otherwise be dropped without a word.
+var xReqmdKeys = map[string]struct{}{
+	"document-id":              {},
+	"level":                    {},
+	"id-prefix":                {},
+	"external":                 {},
+	"mandatory-disposition":    {},
+	"ignore-status":            {},
+	"upstream":                 {},
+	"disjoint-check":           {},
+	"requires-trace-from":      {},
+	"additional-status-values": {},
+}
+
+// validateXReqmd type-checks every x-reqmd field so a malformed declaration
+// fails schema compilation (exit code 2) instead of being silently discarded.
+// semantic validation of individual values (status additions, coverage
+// tokens) lives in the dedicated collectors.
+func validateXReqmd(normMap map[string]any, schemaPath string) error {
+	raw, ok := normMap["x-reqmd"]
+	if !ok {
+		return nil
+	}
+	xr, ok := raw.(map[string]any)
+	if !ok {
+		return fmt.Errorf("%s/schema.yaml: x-reqmd: must be a map, got %T", schemaPath, raw)
+	}
+
+	// Iterate keys in sorted order so a schema with several problems always
+	// reports the same one.
+	for _, key := range slices.Sorted(maps.Keys(xr)) {
+		val := xr[key]
+		if _, known := xReqmdKeys[key]; !known {
+			return fmt.Errorf("%s/schema.yaml: x-reqmd: unknown key %q", schemaPath, key)
+		}
+		var err error
+		switch key {
+		case "document-id":
+			err = requireToken(val, "document-id")
+		case "level", "id-prefix":
+			err = requireString(val, key)
+		case "external", "mandatory-disposition", "ignore-status":
+			if _, isBool := val.(bool); !isBool {
+				err = fmt.Errorf("must be a boolean, got %T", val)
+			}
+		case "upstream":
+			err = validateUpstream(val)
+		case "disjoint-check":
+			err = validateStringOrList(val, key)
+		case "requires-trace-from":
+			_, err = collectRequiresTraceFromDefault(normMap, schemaPath)
+		case "additional-status-values":
+			_, err = collectStatusAdditions(normMap, schemaPath)
+		}
+		if err != nil {
+			if key == "requires-trace-from" || key == "additional-status-values" {
+				return err // collectors already name the file and field
+			}
+			return fmt.Errorf("%s/schema.yaml: x-reqmd.%s: %w", schemaPath, key, err)
+		}
+	}
+	return nil
+}
+
+// requireString accepts a non-empty string value.
+func requireString(val any, field string) error {
+	s, ok := val.(string)
+	if !ok {
+		return fmt.Errorf("must be a string, got %T", val)
+	}
+	if strings.TrimSpace(s) == "" {
+		return fmt.Errorf("must not be empty")
+	}
+	return nil
+}
+
+// requireToken accepts a non-empty string matching the document-id token
+// pattern (it is used as a trace-ref prefix, so it must be predictable).
+func requireToken(val any, field string) error {
+	if err := requireString(val, field); err != nil {
+		return err
+	}
+	s := val.(string)
+	if !requiresTraceFromTokenPattern.MatchString(s) {
+		return fmt.Errorf("invalid value %q: must be lowercase alphanumeric+hyphen+underscore, matching ^[a-z0-9_-]+$", s)
+	}
+	return nil
+}
+
+// validateStringOrList accepts a single string or a list of non-empty
+// strings (the shape used by disjoint-check).
+func validateStringOrList(val any, field string) error {
+	switch v := val.(type) {
+	case string:
+		return requireString(v, field)
+	case []any:
+		for _, item := range v {
+			if err := requireString(item, field); err != nil {
+				return err
+			}
+		}
+		return nil
+	case []string:
+		return nil
+	default:
+		return fmt.Errorf("must be a string or an array of strings, got %T", val)
+	}
+}
+
+// validateUpstream type-checks the upstream block: a map with a non-empty
+// `sources` list of directory paths, and no other keys.
+func validateUpstream(val any) error {
+	m, ok := val.(map[string]any)
+	if !ok {
+		return fmt.Errorf("must be a map with a 'sources' list, got %T", val)
+	}
+	for key := range m {
+		if key != "sources" {
+			return fmt.Errorf("unknown key %q (only 'sources' is supported)", key)
+		}
+	}
+	sources, ok := m["sources"]
+	if !ok {
+		return fmt.Errorf("must declare a 'sources' list")
+	}
+	list, ok := sources.([]any)
+	if !ok {
+		return fmt.Errorf("sources must be a list of directory paths, got %T", sources)
+	}
+	for _, item := range list {
+		if err := requireString(item, "sources"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // collectRequiresTraceFromDefault reads x-reqmd.requires-trace-from (the
 // document-wide default coverage expectation) from a normalized schema map,
