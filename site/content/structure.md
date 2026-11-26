@@ -173,7 +173,7 @@ reqmd baseline diff <upstream-tag> HEAD    # see how far you've diverged
 
 **Fork** if you own and evolve a copy. **Submodule** if you consume at a pinned commit and don't modify it. **Subtree** if you modify it but want the changes tracked in your own repo without hosting a fork — see [Subtrees](#subtrees).
 
-See the [submodule FAQ entry](/faq/#how-it-works) and [Step 10 — Submodule-friendly configuration](/quickstart/10-submodule-configuration/) for the document-id tracing pattern.
+See the [submodule FAQ entry](/faq/#how-do-i-use-git-submodules-for-configuration-management) and [Step 10 — Submodule-friendly configuration](/quickstart/10-submodule-configuration/) for the document-id tracing pattern.
 
 ## Submodules and subtrees
 

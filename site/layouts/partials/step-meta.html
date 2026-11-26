@@ -1,0 +1,22 @@
+{{- /* Derives the step number, nav label and phase for a page whose heading is
+       "Step N — Topic". Returns an empty num/phase for ordinary pages. */ -}}
+{{- $num := 0 -}}
+{{- $numText := "" -}}
+{{- $label := .Title -}}
+{{- $parsed := findRE "^Step ([0-9]+) — " .Title 1 -}}
+{{- if $parsed -}}
+  {{- $num = int (index (findRE "[0-9]+" (index $parsed 0)) 0) -}}
+  {{- $numText = printf "%02d" $num -}}
+  {{- $label = .Title | replaceRE "^Step [0-9]+ — " "" -}}
+{{- else if eq .Section "quickstart" -}}
+  {{- warnf "step-meta: quickstart page %s does not start with 'Step N — '" .RelPermalink -}}
+{{- end -}}
+{{- if ne .LinkTitle .Title -}}{{- $label = .LinkTitle -}}{{- end -}}
+{{- $phase := "" -}}
+{{- with $parsed -}}
+  {{- range hugo.Data.quickstart.phases -}}
+    {{- if and (ge $num .from) (le $num .to) -}}{{- $phase = .name -}}{{- end -}}
+  {{- end -}}
+  {{- if not $phase -}}{{- warnf "step-meta: step %d matches no quickstart phase" $num -}}{{- end -}}
+{{- end -}}
+{{- return (dict "num" $numText "label" $label "phase" $phase) -}}

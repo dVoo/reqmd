@@ -110,6 +110,38 @@
     }
   }
 
+  // ---- FAQ filter (progressive enhancement) --------------------------------
+  const faqInput = document.querySelector("[data-faq-filter]");
+  if (faqInput) {
+    const faqBox = document.querySelector("[data-faq-filter-box]");
+    const faqCards = Array.from(document.querySelectorAll(".faq-grid .faq-card"));
+    const faqGrids = Array.from(document.querySelectorAll(".faq-grid"));
+    const faqCount = document.querySelector("[data-faq-count]");
+    const faqEmpty = document.querySelector("[data-faq-empty]");
+    if (faqBox) faqBox.hidden = false;
+
+    const applyFaqFilter = () => {
+      const q = faqInput.value.trim().toLowerCase();
+      let shown = 0;
+      for (const card of faqCards) {
+        const hit = !q || card.textContent.toLowerCase().includes(q);
+        card.hidden = !hit;
+        if (hit) shown++;
+      }
+      for (const grid of faqGrids) {
+        const empty = !grid.querySelector(".faq-card:not([hidden])");
+        grid.hidden = empty;
+        const heading = grid.previousElementSibling;
+        if (heading && heading.tagName === "H2") heading.hidden = empty;
+      }
+      if (faqCount) faqCount.textContent = q ? shown + " of " + faqCards.length + " questions" : "";
+      if (faqEmpty) faqEmpty.hidden = !q || shown > 0;
+    };
+
+    faqInput.addEventListener("input", applyFaqFilter);
+    applyFaqFilter();
+  }
+
   // ---- Search --------------------------------------------------------------
   const modal = document.querySelector("[data-search-modal]");
   if (!modal) return;

@@ -9,7 +9,8 @@
       <div class="page-content">
         {{ .Content }}
         {{- $pages := where .Pages "Kind" "page" -}}
-        {{- if $pages -}}
+        {{- /* The quickstart landing page carries its own curated step table. */ -}}
+        {{- if and $pages (ne .Section "quickstart") -}}
           <ul class="page-list-items">
             {{- range $pages.ByWeight -}}
               <li>

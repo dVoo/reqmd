@@ -1,0 +1,15 @@
+# Phase grouping for the Quickstart navigation (sidebar and landing page).
+# A step is matched by the number in its "Step N — ..." heading.
+phases:
+  - name: Start
+    from: 0
+    to: 2
+  - name: Workflow
+    from: 3
+    to: 5
+  - name: CI & baselines
+    from: 6
+    to: 9
+  - name: Verify & extend
+    from: 10
+    to: 15

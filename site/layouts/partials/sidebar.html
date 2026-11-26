@@ -18,10 +18,23 @@
         <a class="sidebar-link" href="{{ .URL }}">{{ .Name }}</a>
         {{- if and $isActive $children -}}
           <ul class="sidebar-subnav">
+            {{- $lastPhase := "" -}}
             {{- range $children.ByWeight -}}
+              {{- $meta := partial "step-meta.html" . -}}
+              {{- if and $meta.phase (ne $meta.phase $lastPhase) -}}
+                <li class="sidebar-phase">{{ $meta.phase }}</li>
+                {{- $lastPhase = $meta.phase -}}
+              {{- end -}}
               {{- $stepActive := eq .RelPermalink $current.RelPermalink -}}
+              {{- $linkClass := "" -}}
+              {{- $aria := "" -}}
+              {{- if $meta.num }}{{ $linkClass = "step-link" }}{{ end -}}
+              {{- if $stepActive }}{{ $linkClass = printf "%s is-active" $linkClass }}{{ $aria = "page" }}{{ end -}}
               <li{{ if $stepActive }} class="is-active"{{ end }}>
-                <a href="{{ .RelPermalink }}"{{ if $stepActive }} class="is-active" aria-current="page"{{ end }}>{{ .Title }}</a>
+                <a href="{{ .RelPermalink }}" class="{{ $linkClass }}" aria-current="{{ $aria }}">
+                  {{- with $meta.num }}<span class="step-num" aria-hidden="true">{{ . }}</span>{{ end -}}
+                  <span class="step-label">{{ $meta.label }}</span>
+                </a>
               </li>
             {{- end -}}
           </ul>
