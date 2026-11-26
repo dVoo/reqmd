@@ -193,7 +193,7 @@ The full traceability chain becomes: **stakeholder need → system requirement �
 
 
 {{< details summary="What is the schema.yaml for?" card="true" >}}
-Each document directory has a `schema.yaml` that declares the attributes a requirement in that directory carries — their names, types, and which are required. It's a standard [JSON Schema 2020-12](https://json-schema.org/draft/2020-12/schema) document written in YAML, so you get validation, enums, and type checking for free. The `x-reqmd` extension block adds reqmd-specific options: the document's `level` in the V-model, its `id-prefix`, the `upstream` level it traces from, and check toggles like `disjoint-check`.
+Each document directory has a `schema.yaml` that declares the attributes a requirement in that directory carries — their names, types, and which are required. It's a standard [JSON Schema 2020-12](https://json-schema.org/draft/2020-12/schema) document written in YAML, so you get validation, enums, and type checking for free. The `x-reqmd` extension block adds reqmd-specific options: the document's `level` in the V-model, its `id-prefix`, the `upstream` directories it traces from, and check toggles like `disjoint-check`.
 
 One schema per directory means each team or V-model layer can define its own attributes independently. See the [cheat sheet](/cheat-sheet/) for the full `x-reqmd` reference and a complete example.
 {{< /details >}}
@@ -218,8 +218,6 @@ Two things `level` is **not** used for:
 
 - **HTML document-chain navigation and boundary inference** — those run on `x-reqmd.upstream.sources` (relative paths) and `x-reqmd.external`, not on `level`. `level` is a label, not a wiring mechanism.
 - **Diagrams / reporting** — `level` is not consumed by any export or report; it is only read by the `requires-trace-from` coverage check.
-
-`upstream.level` (under the `upstream:` block) is purely informational — it names the *expected* parent layer but is never read by the tool. The wiring that actually matters is `upstream.sources`.
 
 See the [cheat sheet `x-reqmd` options](/cheat-sheet/#x-reqmd-options) for the full reference.
 {{< /details >}}

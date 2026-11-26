@@ -251,7 +251,7 @@ trace:
 ```
 Integration tests shall run the full pipeline end-to-end: parse a multi-level requirement tree (including sub-requirements and items), validate all attributes, build the graph (including the parent-child pass), run the complete graph check catalog, and produce correct CSV/HTML output with hierarchical display. The repository's own `spec/` tree shall be the primary fixture: it must validate with zero invalid requirements and must exercise level-typed coverage, document-level coverage defaults, verification results, and imported proxy documents.
 
-That fixture shall be read as a V-model rather than as a pile of directories: every level declares its upstream level in `x-reqmd.upstream` (`00-aspice` and `01-stakeholder` are boundaries, and `02-system` draws on both `01-stakeholder` and `01a-aspice-stakeholder`), work descends to `04-tests`, and the test specifications at the bottom carry verification back up: `TST-*` requirements trace to the `SW-*` requirements above them (and the integration test traces to `SYS-*`), while `--results` binds `RESULT:` and `TC:` verdicts to the `TST-*` measures.
+That fixture shall be read as a V-model rather than as a pile of directories: every level declares its upstream sources in `x-reqmd.upstream.sources` (`00-aspice` and `01-stakeholder` are boundaries, and `02-system` draws on both `01-stakeholder` and `01a-aspice-stakeholder`), work descends to `04-tests`, and the test specifications at the bottom carry verification back up: `TST-*` requirements trace to the `SW-*` requirements above them (and the integration test traces to `SYS-*`), while `--results` binds `RESULT:` and `TC:` verdicts to the `TST-*` measures.
 
 ```mermaid
 flowchart TD

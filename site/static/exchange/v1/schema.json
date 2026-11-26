@@ -87,9 +87,6 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "level": {
-              "type": "string"
-            },
             "sources": {
               "type": "array",
               "items": {

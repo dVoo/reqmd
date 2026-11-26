@@ -2,9 +2,8 @@ x-reqmd:
   document-id: software
   level: software-requirements
   id-prefix: SW-
-  upstream:
-    level: system-requirements
-    # sources intentionally omitted; the integration repository chooses the path
+  # upstream.sources is intentionally omitted; the integration repository
+  # chooses the path (see README)
 
 $schema: "https://json-schema.org/draft/2020-12/schema"
 $id: "https://example.com/reqmd/schema/software"

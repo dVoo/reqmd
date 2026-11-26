@@ -165,7 +165,6 @@ x-reqmd:
   id-prefix: SYS-
   requires-trace-from: [software-requirements]
   upstream:
-    level: stakeholder-needs
     sources:
       - ../01-stakeholder/
   mandatory-disposition: true
@@ -179,15 +178,13 @@ x-reqmd:
 | `level` | Labels the V-model layer. Functional use: a `requires-trace-from` token may name a level to match every document at that layer. |
 | `document-id` | Stable short identifier; used in qualified `trace: [doc-id/ID]` refs and in `requires-trace-from`. |
 | `id-prefix` | Required ID prefix for this directory. |
-| `upstream` | `level` is informational; `sources` lists relative paths of upstream dirs and drives HTML doc-chain navigation and path-based boundary inference. |
+| `upstream` | `sources` lists relative paths of upstream dirs and drives HTML doc-chain navigation and path-based boundary inference. |
 | `requires-trace-from` | Document-wide default coverage expectation, inherited by requirements without their own attribute. Empty list opts the document out. |
 | `mandatory-disposition` | `true` makes a missing `disposition` an ERROR. |
 | `external` | `true` marks imported/generated reference requirements: trace targets, not authored here; untraced warnings suppressed; pins out of scope. |
 | `additional-status-values` | Lowercase extensions to the built-in status enum. |
 | `ignore-status` | `true` makes all requirements coverage providers regardless of status; hides the status filter in HTML. |
 | `disjoint-check` | Array-typed attribute(s) that trace-linked requirements must overlap on. |
-| `url` | Human link for the HTML export (meaningful when `external: true`). |
-| `source.path` / `source.format` | Input glob and format for scanned/proxy documents. |
 
 Use stable `document-id`s for anything assembled from submodules or independent
 repos, and qualify trace refs with them.

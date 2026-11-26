@@ -736,15 +736,8 @@ func (v *validator) renderSchema(idx int, d *Document) (string, error) {
 		if len(xr.RequiresTraceFrom) > 0 {
 			x["requires-trace-from"] = xr.RequiresTraceFrom
 		}
-		if xr.Upstream != nil && (xr.Upstream.Level != "" || len(xr.Upstream.Sources) > 0) {
-			u := map[string]any{}
-			if xr.Upstream.Level != "" {
-				u["level"] = xr.Upstream.Level
-			}
-			if len(xr.Upstream.Sources) > 0 {
-				u["sources"] = xr.Upstream.Sources
-			}
-			x["upstream"] = u
+		if xr.Upstream != nil && len(xr.Upstream.Sources) > 0 {
+			x["upstream"] = map[string]any{"sources": xr.Upstream.Sources}
 		}
 	}
 	if extra := v.additions[idx]; len(extra) > 0 {

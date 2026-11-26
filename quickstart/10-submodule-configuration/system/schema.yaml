@@ -3,9 +3,8 @@ x-reqmd:
   level: system-requirements
   id-prefix: SYS-
   requires-trace-from: [software]
-  upstream:
-    level: stakeholder-needs
-    # sources intentionally omitted; the integration repository chooses the path
+  # upstream.sources is intentionally omitted; the integration repository
+  # chooses the path (see README)
 
 $schema: "https://json-schema.org/draft/2020-12/schema"
 $id: "https://example.com/reqmd/schema/system"

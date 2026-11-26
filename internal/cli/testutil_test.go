@@ -117,7 +117,7 @@ func writeCoverageSpec(t *testing.T) string {
 	root := t.TempDir()
 	writeFile(t, root, "sys/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sys\n  level: system\n")
 	writeFile(t, root, "sys/sys.md", "# System\n\n"+mdReq("SYS-001", "Platform", "status: approved\nvariant: [Base]\nrequires-trace-from: [software]\n"))
-	writeFile(t, root, "sw/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sw\n  level: software\n  upstream:\n    level: system\n    sources:\n      - ../sys/\n")
+	writeFile(t, root, "sw/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sw\n  level: software\n  upstream:\n    sources:\n      - ../sys/\n")
 	writeFile(t, root, "sw/sw.md", "# Software\n\n"+mdReq("SW-001", "Premium client", "status: approved\nvariant: [Premium]\ntrace: [sys/SYS-001]\n"))
 	return root
 }

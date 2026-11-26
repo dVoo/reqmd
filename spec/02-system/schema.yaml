@@ -14,7 +14,6 @@ x-reqmd:
   level: system-requirements
   document-id: system
   upstream:
-    level: stakeholder-needs
     sources:
       - ../01-stakeholder/
       - ../01a-aspice-stakeholder/

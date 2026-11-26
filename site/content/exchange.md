@@ -200,7 +200,7 @@ fields never needs to look at it.
 | `id-prefix` | Prepended to every requirement key to form the reqmd ID. Without it, the ID is the bare key. |
 | `level` | The V-model layer this document belongs to. |
 | `document-id` | The document's identity inside the reqmd tree; also the qualifier reqmd uses in cross-document trace refs. |
-| `upstream` | `{ level, sources[] }` — where upstream requirements are expected from. |
+| `upstream` | `{ sources[] }` — where upstream requirements are expected from. |
 | `requires-trace-from` | Document default for the coverage expectation applied to every requirement. |
 | `external` | Marks the document as a mirror of content authored elsewhere. |
 | `dir` | Output directory relative to the output root (default: the document `key`). It may not escape the root. |

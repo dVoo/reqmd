@@ -186,7 +186,7 @@ func TestCheckCmd_RequiresTraceFromDocumentDefault(t *testing.T) {
 		// SYS-001 declares no requires-trace-from; it inherits [software]
 		// from the document default.
 		writeFile(t, root, "sys/sys.md", "# System\n\n"+mdReq("SYS-001", "Platform", "status: approved\n"))
-		writeFile(t, root, "sw/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sw\n  level: software\n  upstream:\n    level: system\n    sources:\n      - ../sys/\n")
+		writeFile(t, root, "sw/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sw\n  level: software\n  upstream:\n    sources:\n      - ../sys/\n")
 		trace := ""
 		if traceToSystem {
 			trace = "trace: [sys/SYS-001]\n"

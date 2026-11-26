@@ -306,13 +306,13 @@ func TestNew_LeafBoundarySuppressesUntraced(t *testing.T) {
 	)
 	mid := docWithXReqmd("/docs/mid", &model.XReqmd{
 		Level:    "mid",
-		Upstream: &model.TraceUpstream{Level: "root", Sources: []string{"/docs/root"}},
+		Upstream: &model.TraceUpstream{Sources: []string{"/docs/root"}},
 	},
 		req("MID", "/docs/mid/mid.md", map[string]any{"trace": []any{"LEAF"}}),
 	)
 	leaf := docWithXReqmd("/docs/leaf", &model.XReqmd{
 		Level:    "leaf",
-		Upstream: &model.TraceUpstream{Level: "mid", Sources: []string{"/docs/mid"}},
+		Upstream: &model.TraceUpstream{Sources: []string{"/docs/mid"}},
 	},
 		req("LEAF", "/docs/leaf/leaf.md", map[string]any{}),
 	)
@@ -338,7 +338,7 @@ func TestNew_RootBoundarySuppressesOrphan(t *testing.T) {
 	)
 	childDoc := docWithXReqmd("/docs/child", &model.XReqmd{
 		Level:    "child",
-		Upstream: &model.TraceUpstream{Level: "root", Sources: []string{"/docs/root"}},
+		Upstream: &model.TraceUpstream{Sources: []string{"/docs/root"}},
 	},
 		req("CHILD", "/docs/child/child.md", map[string]any{}),
 	)
@@ -387,7 +387,7 @@ func TestNew_NonBoundaryOrphanAndMissing(t *testing.T) {
 	)
 	midDoc := docWithXReqmd("/docs/mid", &model.XReqmd{
 		Level:    "mid",
-		Upstream: &model.TraceUpstream{Level: "top", Sources: []string{"/docs/top"}},
+		Upstream: &model.TraceUpstream{Sources: []string{"/docs/top"}},
 	},
 		req("MID-001", "/docs/mid/mid.md", map[string]any{
 			"title": "Mid requirement",
@@ -549,7 +549,6 @@ func TestNew_NeedsCoverageSatisfied(t *testing.T) {
 		Level:      "system-requirements",
 		DocumentID: "system",
 		Upstream: &model.TraceUpstream{
-			Level:   "stakeholder-needs",
 			Sources: []string{"/docs/stakeholder"},
 		},
 		IDPrefix: "SYS-",
@@ -562,7 +561,6 @@ func TestNew_NeedsCoverageSatisfied(t *testing.T) {
 		Level:      "software-requirements",
 		DocumentID: "software",
 		Upstream: &model.TraceUpstream{
-			Level:   "system-requirements",
 			Sources: []string{"/docs/system"},
 		},
 		IDPrefix: "SW-",
@@ -1923,7 +1921,7 @@ func TestStatus_MessageHasNoParentheticalWhenZeroDrafts(t *testing.T) {
 		docWithXReqmd("/docs/stk", &model.XReqmd{
 			Level:      "stakeholder-needs",
 			DocumentID: "stakeholder",
-			Upstream:   &model.TraceUpstream{Level: "system-requirements", Sources: []string{"/docs/sys"}},
+			Upstream:   &model.TraceUpstream{Sources: []string{"/docs/sys"}},
 		},
 			req("STK-001", "/docs/stk/stk.md", map[string]any{
 				"requires-trace-from": []any{"system"},

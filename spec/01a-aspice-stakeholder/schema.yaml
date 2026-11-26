@@ -26,7 +26,6 @@ x-reqmd:
   level: aspice-stakeholder
   document-id: aspice-stakeholder
   upstream:
-    level: external-standards
     sources:
       - ../00-aspice/
   mandatory-disposition: true

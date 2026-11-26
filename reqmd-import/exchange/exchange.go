@@ -99,7 +99,6 @@ type XReqmd struct {
 
 // Upstream is a document's x-reqmd.upstream block.
 type Upstream struct {
-	Level   string   `json:"level,omitempty"`
 	Sources []string `json:"sources,omitempty"`
 }
 

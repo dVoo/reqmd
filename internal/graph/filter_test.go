@@ -54,7 +54,7 @@ func TestFilterAwareCoverage_FilteredOutInboundNoFalseFailure(t *testing.T) {
 		docWithXReqmd("/spec/sw", &model.XReqmd{
 			Level:      "software",
 			DocumentID: "software",
-			Upstream:   &model.TraceUpstream{Level: "system", Sources: []string{"/spec/sys"}},
+			Upstream:   &model.TraceUpstream{Sources: []string{"/spec/sys"}},
 		},
 			req("SW-001", "/spec/sw/sw.md", map[string]any{
 				"status":  "approved",
@@ -109,7 +109,7 @@ func TestFilterAwareCoverage_FilteredInProviderSatisfies(t *testing.T) {
 		docWithXReqmd("/spec/sw", &model.XReqmd{
 			Level:      "software",
 			DocumentID: "software",
-			Upstream:   &model.TraceUpstream{Level: "system", Sources: []string{"/spec/sys"}},
+			Upstream:   &model.TraceUpstream{Sources: []string{"/spec/sys"}},
 		},
 			req("SW-001", "/spec/sw/sw.md", map[string]any{
 				"status":  "approved",
@@ -152,7 +152,7 @@ func TestFilterAwareCoverage_DocumentDefault(t *testing.T) {
 		docWithXReqmd("/spec/sw", &model.XReqmd{
 			Level:      "software",
 			DocumentID: "software",
-			Upstream:   &model.TraceUpstream{Level: "system", Sources: []string{"/spec/sys"}},
+			Upstream:   &model.TraceUpstream{Sources: []string{"/spec/sys"}},
 		},
 			req("SW-001", "/spec/sw/sw.md", map[string]any{
 				"status":  "approved",

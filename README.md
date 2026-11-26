@@ -429,10 +429,6 @@ x-reqmd:
       - ../sys/
   mandatory-disposition: false                 # promote missing disposition to ERROR
   external: false                              # proxy for non-reqmd artefacts
-  url: "https://example.com/model-export"      # human link (HTML export)
-  source:
-    path: ".reqmd/arch/sys/*.md"               # reqmd-scan input glob
-    format: archi                               # input format
   id-prefix: IVI-FUN-                          # enforce ID prefix
   requires-trace-from: [test-spec-unit]        # default downstream coverage for every requirement
 ```
@@ -441,13 +437,9 @@ x-reqmd:
 |-------|-------------|
 | `level` | Labels the V-model layer. **Only functional use:** a `requires-trace-from` token may name a `level` (instead of a `document-id`); reqmd resolves it to every directory declaring that level. Not used for HTML chain navigation or boundary inference (those use `upstream.sources`). |
 | `document-id` | Stable identifier for the document. Used to disambiguate `trace: [doc-id/ID]` references and as the `requires-trace-from:` coverage target |
-| `upstream.level` | Names the expected parent layer. **Informational only** — never read by the tool. |
 | `upstream.sources` | Relative paths to upstream document directories. **This** drives HTML document-chain navigation and path-based boundary inference. |
 | `mandatory-disposition` | When `true`, missing `disposition` becomes an **ERROR** |
 | `external` | When `true`, marks as proxy directory; untraced warnings suppressed |
-| `url` | Human-readable link for HTML export (meaningful only when `external: true`) |
-| `source.path` | Path/glob/URL for the source artefact (future `reqmd-scan`) |
-| `source.format` | Source format: `archi`, `doxygen`, `gtest`, `pytest`, `junit`, `reqif` |
 | `id-prefix` | Enforces that all requirement IDs start with this prefix; collision is an ERROR |
 | `requires-trace-from` | Document-wide default coverage expectation; inherited by requirements that don't declare their own `requires-trace-from` (see [Per-document coverage defaults](#3a-per-document-coverage-defaults)) |
 | `disjoint-check` | Names an array-typed attribute (e.g. `variant`) that trace-linked requirements must share at least one value of. Repeatable as an array. Also settable via `--disjoint-check` on `check` and `export json`. Suppression: `reqmd-suppress: [disjoint-attribute]`. |

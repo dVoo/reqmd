@@ -3,7 +3,6 @@ x-reqmd:
   document-id: software
   requires-trace-from: [tests]
   upstream:
-    level: system-requirements
     sources:
       - ../system/
 

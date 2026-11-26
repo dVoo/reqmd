@@ -20,7 +20,6 @@ x-reqmd:
   level: test-specs
   document-id: tests
   upstream:
-    level: software-requirements
     sources:
       - ../03-software/
   mandatory-disposition: true

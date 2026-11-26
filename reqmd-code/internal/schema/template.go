@@ -47,7 +47,6 @@ func Document() (exchange.Document, error) {
 		d.XReqmd.IDPrefix = asString(x["id-prefix"])
 		if up, ok := x["upstream"].(map[string]any); ok {
 			d.XReqmd.Upstream = &exchange.Upstream{
-				Level:   asString(up["level"]),
 				Sources: asStrings(up["sources"]),
 			}
 		}

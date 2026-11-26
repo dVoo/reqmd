@@ -20,7 +20,6 @@ x-reqmd:
   level: software-requirements
   document-id: software
   upstream:
-    level: system-requirements
     sources:
       - ../02-system/
   id-prefix: SW-

@@ -61,10 +61,8 @@ func (n *Node) IsRequirement() bool {
 // All fields map directly to the x-reqmd extension block.
 type XReqmd struct {
 	Upstream               *TraceUpstream `yaml:"upstream,omitempty" json:"upstream,omitempty"`
-	Source                 *SourceConfig  `yaml:"source,omitempty" json:"source,omitempty"`
 	Level                  string         `yaml:"level,omitempty" json:"level,omitempty"`
 	DocumentID             string         `yaml:"document-id,omitempty" json:"document-id,omitempty"`
-	URL                    string         `yaml:"url,omitempty" json:"url,omitempty"`
 	IDPrefix               string         `yaml:"id-prefix,omitempty" json:"id-prefix,omitempty"`
 	AdditionalStatusValues []string       `yaml:"additional-status-values,omitempty" json:"additional-status-values,omitempty"`
 	DisjointCheck          []string       `yaml:"disjoint-check,omitempty" json:"disjoint-check,omitempty"`
@@ -74,16 +72,9 @@ type XReqmd struct {
 	IgnoreStatus           bool           `yaml:"ignore-status,omitempty" json:"ignore-status,omitempty"`
 }
 
-// TraceUpstream declares the expected upstream layer and source directories.
+// TraceUpstream declares the upstream source directories.
 type TraceUpstream struct {
-	Level   string   `yaml:"level,omitempty" json:"level,omitempty"`
 	Sources []string `yaml:"sources,omitempty" json:"sources,omitempty"`
-}
-
-// SourceConfig describes where to find and how to parse the originating artefact.
-type SourceConfig struct {
-	Path   string `yaml:"path,omitempty" json:"path,omitempty"`
-	Format string `yaml:"format,omitempty" json:"format,omitempty"`
 }
 
 // CollectSectionPaths returns, for every requirement in the tree, the titles of
