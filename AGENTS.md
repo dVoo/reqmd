@@ -9,13 +9,13 @@ Markdown files with embedded `reqmd` blocks (YAML) validated against JSON Schema
 
 - `SPEC.md` — authoritative design spec (if absent, the spec tree under `spec/` is the source of truth)
 - `spec/workspace.dsl` — C4 model (Structurizr DSL) for architecture visualization
-- `spec/00-aspice/`, `spec/01-stakeholder/`, `spec/01a-aspice-stakeholder/`, `spec/02-system/`, `spec/03-software/`, `spec/04-tests/` — 6 hand-authored doc dirs (297 reqs; 1878 including the 1581 generated `03-software/imported/` proxies), V-model dogfood fixture
+- `spec/00-aspice/`, `spec/01-stakeholder/`, `spec/01a-aspice-stakeholder/`, `spec/02-system/`, `spec/03-software/`, `spec/04-tests/` — 6 hand-authored doc dirs (302 reqs; 1883 including the 1581 generated `03-software/imported/` proxies), V-model dogfood fixture
 - `QUICKSTART.md` — top-level 5-minute quick start (points into `quickstart/`)
 - `quickstart/` — step-by-step tutorial (01-get-started, 02-trace-your-spec, 03-export, 04-live-preview, 05-status-disposition, 06-ci-integration, 07-version-pins, 08-repin, 09-baseline-diff, 10-submodule-configuration, 11-verification-results-ctrf, 12-review-documentation, 13-custom-templates, 14-variant-management, 15-custom-importers)
 - `site/` — Hugo source for <https://reqmd.dev> (site mirror of the quickstart lives in `site/content/quickstart/`)
 - `bench.sh` — benchmark harness (builds `reqmd-bench-gen`/`reqmd-bench-run`, measures the real `spec/` baseline plus synthetic 71k–720k corpora)
 - `discussions/` — design RFCs and review notes (not rendered documentation)
-- `internal/` — Go packages (model, parser, schema, exporter, reporter, graph, diff, cli, filter)
+- `internal/` — Go packages (model, parser, schema, exporter, reporter, graph, diff, cli, filter, workspace)
 - `cmd/reqmd/main.go` — entry point for the `reqmd` binary (cobra subcommands live in `internal/cli/`)
 - `go.mod` / `go.sum` — Go module `github.com/dVoo/reqmd` (1.27)
 - `go.work` / `go.work.sum` — Go workspace linking `reqmd` (root), `reqmd-code`, and `reqmd-import`, so all three modules resolve each other from the repo root (`go build ./... ./reqmd-code/... ./reqmd-import/...`, `go test ./... ./reqmd-code/... ./reqmd-import/...`). Each keeps an independent `go.mod` and dependency set. Note: `./...` alone stops at the module boundary and does not descend into the nested modules.
@@ -96,6 +96,8 @@ independent. `check` remains requirement-scoped.
 | Command | Description |
 |---------|-------------|
 | `reqmd check <root>` | Recursive walk for `schema.yaml`, check all `.md` |
+| `reqmd check --strict <root>` | CI gate: any WARNING-level finding (`broken-ref`, `missing-coverage`, `untraced`, `no-downstream`, `dangling-upstream`, ...) exits 1. JSON summary carries `"strict": true`. |
+| `reqmd check --watch <root>` (`-w`, `--debounce` 200ms) | Resident in-memory session: re-parses only the changed file, patches the graph for pure edits, re-runs the *complete* check pass every cycle. `--json` emits one NDJSON event per cycle. |
 | `reqmd ls <root>` | Table of all content in document order: leading `Type` column (`req`/`section`), requirements with all schema attributes, sections with heading text. `--filter "<expr>"` scopes to matching requirements and drops sections left empty. |
 | `reqmd stats <root>` | Attribute-value breakdown per document directory plus requirement/item counts and a type breakdown. `--filter "<expr>"` scopes to matching requirements. |
 | `reqmd export csv <root> [-o <dir>] [--results <path>...] [--filter "<expr>"]` | CSV export (`<dirname>-requirements.csv`) with a `Type` column; rows emitted in document order for requirements and sections. `--results` adds `Verdict`, `Verdict Source`, and `Verdict Cases` columns from ephemeral verification results. `--filter` exports only matching requirements. |
@@ -216,6 +218,48 @@ cmd/reqmd/main.go → internal/cli (cobra commands)
   case(s). `--ignore-unbound-results` suppresses `unbound-result` warnings
   (x-reqmd present but nothing bindable); result-attributed findings render
   in the report's "Verification results" section / JSON `results` array.
+- **Machine-readable findings and `--strict`**: every `CheckResult` carries a
+  stable `Code` (`broken-ref`, `ambiguous-ref`, `missing-parent`,
+  `duplicate-id`, `duplicate-document-id`, `dangling-upstream`, `circular`,
+  `unknown-coverage-source`, `missing-coverage`, `untraced`, `no-downstream`,
+  `disposition-reason`, `mandatory-disposition`, `id-prefix`, `version-pin`,
+  `missing-verdict`, `failing-verdict`, `verdict`, `disjoint-attribute`,
+  `unbound-result`). WARNING findings exit 0 by default; `check --strict`
+  promotes any WARNING to exit 1, because a warning-only run on an incomplete
+  tree used to be a false green in CI. Document-scoped findings (duplicate
+  document-id, dangling upstream) have no owning requirement and render in
+  their own report section (`document_findings` in JSON).
+- **Boundary inference is shared, not duplicated**: `model.ComputeDocBoundaries`
+  is the single implementation used by both the Pass 2 checks
+  (`graph.inferBoundaries` is a projection of it) and the HTML export's
+  `exporter.ComputeDocBoundaries`. `x-reqmd.upstream.sources` entries are
+  resolved with `model.ResolveUpstreamSource` (relative to the declaring
+  document, absolute entries used as-is). A root document (top of the V) is
+  exempt from `no-downstream`; a leaf document (bottom) is exempt from
+  `untraced`. Getting this wrong silently disabled both generic checks across
+  a whole tree, because raw source strings never matched document paths.
+- **Resident workspace (`internal/workspace`)**: backs `check --watch` and
+  `serve`. The tree is held at *file* granularity (`DocEntry.Files` +
+  `Ordered`); a change batch (`ChangeSet{Paths, FullRescan}`) is applied by
+  stat'ing and hashing each path, so a content-identical touch costs nothing.
+  A `.md` change re-parses that file and re-validates only its requirements; a
+  `schema.yaml` change recompiles that document and re-validates the whole
+  document; anything touching the document set, a schema or `--results` forces
+  a full graph build. `Apply` then rebuilds the same `reporter.Report` a cold
+  `check` produces (one formatter, no drift) and re-runs the complete check
+  pass — incremental speed never comes from checking less.
+  `parser.ParseOptions.DropBodies` releases node prose for `check --watch`
+  (which never renders it); `serve` keeps bodies.
+- **Incremental graph patch (`Graph.Patch`)**: `New`, `addNode`, `wireNode` and
+  `indexDocuments` are shared with `Patch` so a full build and a patch cannot
+  disagree. `Patch` replaces the requirements of the given document
+  directories, rebuilds the reverse adjacency in document order (a replaced
+  target starts with an empty `Inbound` while surviving edges still name it by
+  ID), and clears the derived caches. It **refuses** — before mutating
+  anything — any change that alters the requirement-ID set, targets an unknown
+  document, or touches a document carrying a duplicate-ID finding; the caller
+  rebuilds. `TestPatchEquivalence` applies 200 random edits and asserts the
+  patched findings equal a fresh build's after every step.
 - **Baseline diff (`reqmd baseline diff`)**: Loads the spec tree at two git tags
   via `git archive | tar` (no checkout), parses both with the standard pipeline,
   and produces a semantic diff of requirements (added/removed/modified with
@@ -345,6 +389,8 @@ go test ./internal/diff/        # baseline diff tests
 go test ./internal/verify/      # CTRF parser, manual-results loader, merge, synth
 go test ./internal/repin/        # repin tests (Build, Apply, format, whole-ref match safety)
 go test ./internal/filter/       # filter compilation, matching, FilterDocs, MatchingIDs
+go test ./internal/workspace/    # resident session: Apply vs cold run, per-file granularity, watcher, results refresh
+go test ./internal/graph/ -run TestPatch  # incremental graph patch equivalence fuzz (200 edits)
 ```
 
 Tests use inline fixtures (no external files). No integration prerequisites.

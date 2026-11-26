@@ -54,9 +54,9 @@ A wiki stores text; reqmd checks it. A broken trace link is a CI failure, not so
 The spec is a Git repository — next to the code or on its own. Every change is a commit, and the workflow is the one your team already uses for code:
 
 1. **Author.** Branch, edit the `.md` files, commit, push.
-2. **Check locally.** Run `reqmd check spec/`. Non-zero exit means fix it before pushing.
+2. **Check locally.** Run `reqmd check --strict spec/`. Non-zero exit means fix it before pushing.
 3. **Open a pull request.** The diff shows the requirement text, the trace link, and the schema change — the same artifact reviewers read for code.
-4. **CI runs the check.** A failing `reqmd check --json spec/` blocks the PR; the JSON is easy to post as a comment or annotation.
+4. **CI runs the check.** A failing `reqmd check --strict --json spec/` blocks the PR; the JSON is easy to post as a comment or annotation.
 5. **Review.** Read the diff; run `reqmd serve spec/` if you want the rendered spec with links resolved.
 6. **Merge.** The spec is consistent: no broken links, no missing coverage, no stale pins.
 
@@ -72,7 +72,7 @@ reqmd builds a trace graph from every `trace:` link and checks it in one pass:
 - **Version pin staleness** — a downstream pinned to `SYS-001~3` while the upstream is version 5.
 - **Missing and failing verdicts** — an approved measure with no result, or a rolled-up `fail`.
 
-Cycles, version-pin mismatches, and failing verdicts are errors (exit 1). Broken references, missing coverage, and missing verdicts are warnings, shown but not fatal.
+Cycles, version-pin mismatches, and failing verdicts are errors (exit 1). Broken references, missing coverage, and missing verdicts are warnings: shown, but not fatal unless you pass `--strict`.
 {{< /details >}}
 
 {{< details summary="How does the status lifecycle work?" card="true" >}}
@@ -149,7 +149,7 @@ trace:
 requires-trace-from: [software]
 ```
 
-Run `reqmd check` from the assembled root: it discovers every schema below and resolves `document-id/requirement-id` references. A submodule validated alone cannot resolve references outside its checkout. `upstream.sources` remains available for HTML document-chain navigation and path-based boundary inference — add it only when the assembled layout is stable. See the [submodule quickstart](/quickstart/10-submodule-configuration/).
+Run `reqmd check --strict` from the assembled root: it discovers every schema below and resolves `document-id/requirement-id` references. A submodule validated alone cannot resolve references outside its checkout — and a `dangling-upstream` warning is how that shows up (see [CI & performance](#ci--performance)). `upstream.sources` remains available for HTML document-chain navigation and path-based boundary inference — add it only when the assembled layout is stable. See the [submodule quickstart](/quickstart/10-submodule-configuration/).
 {{< /details >}}
 
 {{< details summary="How do I link requirements down to the actual code?" card="true" >}}
@@ -193,6 +193,8 @@ Many regulated teams use both: reqmd for the engineering spec developers read an
 
 {{< details summary="What is the schema.yaml for?" card="true" >}}
 Each document directory has a `schema.yaml` declaring the attributes a requirement there carries — names, types, and which are required. It is standard [JSON Schema 2020-12](https://json-schema.org/draft/2020-12/schema) in YAML, so validation, enums, and type checking come for free. The `x-reqmd` block adds reqmd-specific options: the document's `level`, `document-id`, `id-prefix`, `upstream`, coverage defaults, and check toggles.
+
+The `x-reqmd` block is validated strictly when the schema compiles: an unknown key (a typo such as `id_prefix`) or a wrong-typed field is an error and the run stops with exit 2. It is never silently dropped, because dropping it would also lose the document-id, level, id-prefix, and status settings in the same block.
 
 One schema per directory lets each team or V-model layer define its own attributes independently. See the [cheat sheet](/cheat-sheet/) for the full `x-reqmd` reference.
 {{< /details >}}
@@ -378,25 +380,33 @@ Yes — no database, daemon, or state. Each check is self-contained; pin the ver
 
 ```yaml
 - run: go install github.com/dVoo/reqmd/cmd/reqmd@<pinned-version>
-- run: reqmd check --json requirements/ > report.json
-- run: reqmd check requirements/ --results ci-artifacts/
+- run: reqmd check --strict --json requirements/ > report.json
+- run: reqmd check --strict requirements/ --results ci-artifacts/
 ```
 
-Use `--json` for programmatic parsing, plain output for humans.
+Use `--json` for programmatic parsing, plain output for humans, and `--strict` on the gate — see [CI & performance](#ci--performance) for why warnings should fail the build and why the whole tree must be checked.
 {{< /details >}}
 
 {{< details summary="Does reqmd scale to my 50,000-requirement spec?" card="true" >}}
-Yes. `check` scales linearly at roughly 10–12 µs per requirement: 71k in 0.8 s, 183k in 2.1 s, 366k in 4.2 s, and 731k in 7.8 s on the 12-thread laptop on the [benchmarks page](/benchmarks/). A 50,000-requirement spec finishes well under a second. The bottleneck is file I/O, not the graph.
+Yes. On a connected 100,000-requirement V-model, `reqmd check` takes 1.6 s and 434 MB; at 200,000 it takes 3.0 s and 825 MB — roughly 15 µs and 4 KB of peak memory per requirement. A 50,000-requirement spec lands under a second. Reading and schema-validating the Markdown is two thirds of that; the trace graph is a fifth and the checks under a tenth. Numbers and hardware: [benchmarks page](/benchmarks/).
+{{< /details >}}
+
+{{< details summary="Do warnings fail the build?" card="true" >}}
+By default, no: only ERROR-level findings exit 1, so broken references, unknown coverage sources, untraced requirements, missing downstream coverage, and dangling `upstream.sources` exit 0. `reqmd check --strict` makes any WARNING fail too, and `--json` records it as `"strict": true` in the summary. Use `--strict` as the CI gate; without it a partially assembled or half-linked tree goes green.
+{{< /details >}}
+
+{{< details summary="Why can't I check just the directory that changed?" card="true" >}}
+Because a `trace:` reference is resolved against the tree you hand to `reqmd check`, and trace chains cross document directories. Check one document in isolation and its outgoing references resolve nowhere: the run either fails on references that exist elsewhere in the repo, or passes without ever proving the chain is intact. The graph is built from the whole tree in a fraction of a second for a normal spec, so check the assembled root (submodules included) and narrow the *reporting* with `--filter`, which still resolves refs against the full tree. While editing, `reqmd check <root> --watch` keeps the tree resident and re-runs the complete check after each save.
 {{< /details >}}
 
 {{< details summary="What do the check / warning / error symbols mean?" card="true" >}}
 Three levels:
 
 - `✅` — passes schema validation and all required trace checks.
-- `⚠` — valid, but with a warning (broken reference, untraced, missing verdict). Warnings do not affect the exit code.
+- `⚠` — valid, but with a warning (broken reference, untraced, missing verdict). Warnings do not affect the exit code unless `--strict` is set, in which case any warning exits 1.
 - `❌` — fails validation or has an error (cycle, missing required attribute, failing verdict). Errors exit non-zero.
 
-Only errors change the exit code.
+Only errors change the exit code by default; `--strict` is the CI gate that also fails on warnings.
 {{< /details >}}
 
 {{< details summary="What's the deal with the ladybug build tag?" card="true" >}}

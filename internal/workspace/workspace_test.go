@@ -108,7 +108,13 @@ func TestApply_MatchesColdRun(t *testing.T) {
 			},
 		},
 		{
-			name: "delete a document directory",
+			name: "delete a file from a multi-file document",
+			mutate: func() {
+				write(t, root, "sw/extra.md", "# Extra\n\n## SW-020: Extra\n```reqmd\npriority: Low\ntrace: [sys/SYS-001]\n```\n")
+			},
+		},
+		{
+			name: "delete a whole document directory",
 			mutate: func() {
 				if err := os.RemoveAll(filepath.Join(root, "sw")); err != nil {
 					t.Fatal(err)

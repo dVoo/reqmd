@@ -447,7 +447,7 @@ x-reqmd:
 | `ignore-status` | When `true`, the document opts out of the status lifecycle (see [Opting out](#4b-opting-out-of-the-lifecycle)) |
 
 > [!WARNING]
-> **Unknown `x-reqmd` keys are silently ignored.** A misspelled key such as `id_prefix` changes nothing and reports nothing, so compare the spelling against the table above before wondering why a setting has no effect.
+> **The `x-reqmd` block is validated strictly.** An unknown key (a typo such as `id_prefix`) or a wrong-typed field is a compile error and the run stops with exit 2. It is never silently ignored, because dropping the block would also lose its `document-id`, `level`, `id-prefix`, and `ignore-status` settings.
 
 **Simple rule:**
 - No `external` field or `external: false` → normal authored requirement directory
@@ -578,6 +578,8 @@ in the card grid marked `· undeclared`.
 | `reqmd check <root>` | Validate all `.md` against their `schema.yaml` recursively |
 | `reqmd check <file> -s <schema>` | Validate a single file against an explicit schema |
 | `reqmd check --json <root>` | JSON validation report |
+| `reqmd check --strict <root>` | Exit 1 on any WARNING-level finding, not just errors. The CI gate: without it a half-linked or partially assembled tree exits 0. `--json` adds `"strict": true` to the summary. |
+| `reqmd check --watch <root>` | `-w`. Keep the tree resident and re-check on every save: an edit re-parses only the changed file and patches the graph, then runs the **complete** check pass, so cross-document trace resolution is never weakened. `--debounce <dur>` (default 200 ms) sets the file-event window. `--json` emits one NDJSON event per cycle: `{"event":"...","changed":N,"reqs":N,"errors":N,"warnings":N,"exit_code":N,"duration_ms":N}`, where `event` is `initial` for the first cycle and `update` for every re-check. Ctrl-C to stop. |
 | `reqmd check --relaxed-versions <root>` | Demote outdated version-pin findings from ERROR to WARNING (predated stays ERROR) |
 | `reqmd check --results <path> <root>` | Load ephemeral verification results (CTRF `.ctrf.json` or manual-results dirs) and run outcome-gated checks (missing-verdict, failing-verdict). `--results` is repeatable; auto-detects CTRF vs manual by extension + shape. Verdicts roll up over downstream test cases. |
 | `reqmd check --ignore-unbound-results <root>` | Suppress `unbound-result` warnings for verification entries that declare `x-reqmd` but bind to nothing. |
@@ -592,7 +594,7 @@ in the card grid marked `· undeclared`.
 | `reqmd export html <root> -o <dir>` | Standalone HTML: a **project home** (`index.html`) plus one page per document. The **Document** view is server-rendered (compact app bar carrying the Document/Table/Trace/Coverage switcher, resizable sidebar outline with scroll-spy, one sticky search/filter toolbar, requirement cards with status/coverage/verdict chips and collapsible attribute/rationale/evidence/trace details) and stays readable without JavaScript. **Table** (sortable grid with column chooser and expandable rows), **Trace** (selected-requirement explorer plus a size-bounded matrix), and **Coverage** (actionable exception lists) render on demand from one shared view model, so no hidden analytical DOM is emitted. Coverage, verification (including `no verdict` in the denominator), and link health are derived from the same graph analysis `reqmd check` runs. The export embeds its CSS, client script, and favicon (a data URI) — no CDN, fully offline, except that a page containing a `mermaid` diagram loads a version-pinned Mermaid runtime so the diagram renders in the browser (the one documented network exception). Chrome: ⌘K command palette, keyboard shortcuts (`/`, `g d`/`g t`/`g r`/`g c`, `t`, `?`), and URL-synced state using repeated `f=attr:value` params (`?q=&f=&view=&req=`) so a filtered view is shareable. The first load shows only `status: approved` requirements unless the document opts out with `x-reqmd.ignore-status: true` (see [Attribute filtering](#9-attribute-filtering---filter)). `--results` renders verdict chips and evidence; `--filter` exports only matching requirements; `--relaxed-filter` allows undeclared attributes. |
 | `reqmd export json <root> -o <dir>` | Four flat NDJSON tables for reporting platforms (Databricks, Snowflake, BigQuery): `requirements.ndjson` (one row per requirement of the authored documents — sections and synthetic result/test-case nodes are not emitted; built-ins promoted to top-level keys, remaining attributes in an `attrs` envelope), `traces.ndjson` (one row per declared trace ref of the exported requirements, with `pin` and `resolved`), `results.ndjson` (one row per measure verdict; always written, empty without `--results`), and `findings.ndjson` (one row per check finding). A pure function of tree + results, so repeated exports are byte-identical. `--filter "<expr>"` narrows `requirements.ndjson` and `traces.ndjson` (`--relaxed-filter` allows undeclared attributes); refs still resolve against the full tree and findings are filter-aware; `--disjoint-check` findings land in `findings.ndjson`. |
 | `reqmd export graph <root> -o <dir>` | Exports trace graph to ladybugdb for Cypher querying (requires `-tags ladybug` build). `--results <path>` (repeatable) includes `RESULT:` nodes with `outcome` and `source` properties, enabling graph traversal from requirements through measures to verification results. |
-| `reqmd serve <root>` | Watch for changes and serve live-reloading HTML preview with SSE auto-reload (flags: `--addr`, `--headless`, `--no-open`, `--debounce`, `--results`). It always serves the whole tree; the viewer's toolbar and URL state do the filtering. |
+| `reqmd serve <root>` | Watch for changes and serve live-reloading HTML preview with SSE auto-reload (flags: `--addr`, `--headless`, `--no-open`, `--debounce`, `--results`). It runs on the same resident workspace as `check --watch`, so it reports schema validation errors as well as graph findings, re-checks incrementally, and re-renders only the pages whose document changed, lazily on request. It always serves the whole tree; the viewer's toolbar and URL state do the filtering. |
 | `reqmd baseline diff <tag1> <tag2>` | Compare requirements and submodule pins between two git tags (flags: `--json`, `--filter "<expr>"` to scope both snapshots, `--relaxed-filter` to allow undeclared attributes) |
 | `reqmd baseline diff --filter-a "<expr>" --filter-b "<expr>" [<ref>]` | Compare two filtered views of the same commit (default `HEAD`). Useful for "what does Premium add over Base" reports from a single commit. |
 | `reqmd repin <root> [-y/--yes] [--json] [--promote-unpinned]` | Propose or apply `~N` version-pin updates so trace refs match the upstream's current `version`. Dry-run by default; `--yes` applies. `--promote-unpinned` also pins refs that have no `~N` against a versioned upstream. Predated findings (pin > upstream) are surfaced but never auto-fixed. |
@@ -616,7 +618,7 @@ Summary: 2 total, 2 valid, 0 invalid, 0 parse errors
 ```
 
 - `✅` — every attribute passed schema validation and every trace check
-- `⚠` — trace validation warning (broken reference, untraced, no upstream reference, disposition without reason)
+- `⚠` — trace validation warning (broken reference, untraced, no upstream reference, disposition without reason); exits 0 unless `--strict`
 - `❌` — schema validation error (missing required, wrong type, invalid enum); sets exit code 1
 
 ### Example: `ls`
@@ -839,24 +841,32 @@ integrating independently-authored documents, including git submodules.
 ReqMD builds an **ephemeral graph** of all requirements and their traces, then
 runs these checks:
 
-| Check | Level | Condition | Exit code? |
-|-------|-------|-----------|------------|
-| **Broken reference** | WARNING | `trace` references an ID not found in any document | No |
-| **Circular dependency** | ERROR | Cycle detected via DFS along `TRACES` edges | **Yes** |
-| **requires-trace-from coverage** | WARNING | When a requirement declares `requires-trace-from: [..]` (or inherits a `x-reqmd.requires-trace-from` document default), at least one inbound edge must originate from each named `document-id` or `level` | No |
-| **Untraced (generic)** | WARNING | Fallback: no incoming traces, not a top- or bottom-boundary dir, not a sub-req, no `requires-trace-from` and no document default | No |
-| **No upstream reference (generic)** | WARNING | Fallback: no outgoing traces, not a bottom-boundary dir, no `requires-trace-from` and no document default | No |
-| **Disposition without reason** | WARNING | `disposition` is `deferred`/`rejected` but reason is missing | No |
-| **Mandatory disposition** | ERROR | `mandatory-disposition: true` and `disposition` is missing | **Yes** |
-| **ID prefix mismatch** | ERROR | ID doesn't start with directory's `id-prefix` | **Yes** |
-| **ID prefix collision** | ERROR | Two directories declare the same `id-prefix` | **Yes** |
-| **Duplicate ID** | ERROR | Same requirement ID defined in two different documents | **Yes** |
-| **Ambiguous reference** | ERROR | Unqualified trace reference matches IDs in multiple documents | **Yes** |
-| **Version pin outdated** | ERROR | `trace: [UP-001~2]` but `UP-001` is at `version: 3` — upstream bumped, downstream needs re-verify. Demote to WARNING with `--relaxed-versions` | **Yes** |
-| **Version pin predated** | ERROR | `trace: [UP-001~5]` but `UP-001` is at `version: 2` — downstream claims a version that doesn't exist | **Yes** |
-| **Disjoint attribute** | ERROR | A `--disjoint-check <attr>` is active and a trace link's source and target have zero overlapping values for that attribute (empty/absent = "applies to all", exempt) | **Yes** |
-| **Missing verdict** | WARNING | An approved verification measure (a requirement with a `verify` attribute) has no verification result tracing to it. Only fires when `--results` is supplied. | No |
-| **Failing verdict** | ERROR | A verification measure's latest result has outcome `fail`. Only fires when `--results` is supplied. | **Yes** |
+| Check | Code | Level | Condition | Exit code? |
+|-------|------|-------|-----------|------------|
+| **Broken reference** | `broken-ref` | WARNING | `trace` references an ID not found in any document | No |
+| **Circular dependency** | `circular` | ERROR | Cycle detected via DFS along `TRACES` edges | **Yes** |
+| **requires-trace-from coverage** | `missing-coverage` | WARNING | When a requirement declares `requires-trace-from: [..]` (or inherits a `x-reqmd.requires-trace-from` document default), at least one inbound edge must originate from each named `document-id` or `level` | No |
+| **Unknown coverage source** | `unknown-coverage-source` | WARNING | A `requires-trace-from` token names a `document-id` or `level` that resolves to no document | No |
+| **Untraced (generic)** | `untraced` | WARNING | Fallback: no incoming traces, not a top- or bottom-boundary dir, not a sub-req, no `requires-trace-from` and no document default | No |
+| **No upstream reference (generic)** | `no-downstream` | WARNING | Fallback: no outgoing traces, not a top-boundary dir, no `requires-trace-from` and no document default | No |
+| **Disposition without reason** | `disposition-reason` | WARNING | `disposition` is `deferred`/`rejected` but reason is missing | No |
+| **Mandatory disposition** | `mandatory-disposition` | ERROR | `mandatory-disposition: true` and `disposition` is missing | **Yes** |
+| **ID prefix mismatch** | `id-prefix` | ERROR | ID doesn't start with directory's `id-prefix` | **Yes** |
+| **ID prefix collision** | `id-prefix` | ERROR | Two directories declare the same `id-prefix` | **Yes** |
+| **Duplicate ID** | `duplicate-id` | ERROR | Same requirement ID defined in two different documents | **Yes** |
+| **Duplicate document-id** | `duplicate-document-id` | ERROR | Two documents declare the same `x-reqmd.document-id`, which would misroute every `doc-id/ID` reference | **Yes** |
+| **Ambiguous reference** | `ambiguous-ref` | ERROR | Unqualified trace reference matches IDs in multiple documents | **Yes** |
+| **Missing parent** | `missing-parent` | ERROR | The requirement's parent requirement from the heading hierarchy does not exist | **Yes** |
+| **Dangling upstream source** | `dangling-upstream` | WARNING | An `x-reqmd.upstream.sources` entry resolves to no discovered document (usually a typo; it silently changes boundary inference) | No |
+| **Version pin outdated** | `version-pin` | ERROR | `trace: [UP-001~2]` but `UP-001` is at `version: 3` — upstream bumped, downstream needs re-verify. Demote to WARNING with `--relaxed-versions` | **Yes** |
+| **Version pin predated** | `version-pin` | ERROR | `trace: [UP-001~5]` but `UP-001` is at `version: 2` — downstream claims a version that doesn't exist | **Yes** |
+| **Disjoint attribute** | `disjoint-attribute` | ERROR | A `--disjoint-check <attr>` is active and a trace link's source and target have zero overlapping values for that attribute (empty/absent = "applies to all", exempt) | **Yes** |
+| **Missing verdict** | `missing-verdict` | WARNING | An approved verification measure (a requirement with a `verify` attribute) has no verification result tracing to it. Only fires when `--results` is supplied. | No |
+| **Failing verdict** | `failing-verdict` | ERROR | A verification measure's latest result has outcome `fail`. Only fires when `--results` is supplied. | **Yes** |
+| **Verdict** | `verdict` | INFO | A measure's rolled-up verdict, reported for the record. Only fires when `--results` is supplied. | No |
+| **Unbound result** | `unbound-result` | WARNING | A verification entry declares `x-reqmd` but binds to no requirement or test case | No |
+
+Each finding carries its `code` in `check --json` (`findings[].code`) and in `export json`'s `findings.ndjson`, so CI annotations and dashboards key on a stable string instead of matching message text. The exit-code column is the default behaviour; `check --strict` makes every WARNING exit 1 as well.
 
 Boundary inference: Directories with no `upstream.sources` are
 **top-boundary** (generic untraced suppressed). Directories not referenced by
@@ -874,13 +884,18 @@ reqmd-suppress:
   - untraced
   - id-prefix
 ```
-Only **ERROR** level checks affect the exit code. WARNING and INFO are
-informational.
+Only **ERROR** level checks affect the exit code by default; WARNING and INFO are
+informational. `check --strict` promotes every WARNING to a failure — that is
+the CI gate, because otherwise a broken reference or a dangling upstream source
+leaves the run green.
 
 Supported suppression names: `broken-ref`, `circular`, `untraced`, `no-downstream`,
 `disposition-reason`, `mandatory-disposition`, `id-prefix`, `version-pin`,
 `requires-trace-from-coverage`, `missing-verdict`, `failing-verdict`,
-`disjoint-attribute`.
+`disjoint-attribute`, `dangling-upstream`.
+
+> The coverage finding reports the JSON code `missing-coverage` but is suppressed
+> as `requires-trace-from-coverage`; the other names match their codes exactly.
 
 ## FAQ
 
@@ -1244,8 +1259,8 @@ reqmd init my-project/ --preset ./my-preset/ --id-prefix MY
 | Code | Meaning |
 |------|---------|
 | 0 | All valid |
-| 1 | Validation errors or ERROR-level trace check triggered |
-| 2 | Schema or file parse error |
+| 1 | Validation errors, an ERROR-level trace check, or any WARNING with `--strict` |
+| 2 | Schema or file parse error (including an invalid `x-reqmd` block) |
 
 ---
 
@@ -1257,6 +1272,12 @@ reqmd init my-project/ --preset generic
 
 # Validate your entire requirements tree
 reqmd check requirements/
+
+# CI gate: warnings fail too
+reqmd check --strict requirements/
+
+# Re-check on every save while editing (tree stays resident)
+reqmd check requirements/ --watch
 
 # List all requirements with all attributes
 reqmd ls requirements/
@@ -1292,9 +1313,11 @@ reqmd serve requirements/ --headless  # terminal-only
 reqmd serve requirements/ --results tests/  # with verdict badges
 ```
 
-Wire `reqmd check requirements/` into CI (GitHub Actions, GitLab CI, etc.)
-to catch missing attributes and broken trace links on every PR. Use `--json`
-output for programmatic parsing.
+Wire `reqmd check --strict requirements/` into CI (GitHub Actions, GitLab CI, etc.)
+to catch missing attributes, broken trace links, and incomplete coverage on
+every PR, and run it on the assembled root — a check on one document directory
+cannot resolve the trace chains that leave it. Use `--json` output for
+programmatic parsing, and `reqmd check requirements/ --watch` while editing.
 
 ---
 
@@ -1308,7 +1331,17 @@ output for programmatic parsing.
 - **Per-directory schemas.** Different subsystems (IVI, safety, system) can have
   different required fields and validation rules, all validated in one pass.
 - **Scale.** Parses thousands of files in parallel using a `runtime.NumCPU()`
-  worker pool.
+  worker pool. Measured on a 12-thread laptop:
+
+  | Tree | `check` | Peak RSS |
+  |---|---|---|
+  | the bundled `spec/` (1,878 reqs, 32 docs) | 124 ms | 36 MB |
+  | connected V-model, 100,000 reqs, 42 docs | 1.6 s | 434 MB |
+  | connected V-model, 200,000 reqs, 42 docs | 3.0 s | 825 MB |
+
+  Parsing and schema validation are about two thirds of that; the trace graph is
+  a fifth and the check passes under a tenth. Full tables, phase breakdown, and
+  watch latency: <https://reqmd.dev/benchmarks/>.
 - **Dogfooding.** The reqmd tool's own requirements are defined in `spec/`
   using the reqmd format and validate with `reqmd check spec/`. This ensures
   the format is always production-ready for the team's own use.

@@ -115,13 +115,52 @@ trace:
 ```
 The graph package shall implement the graph check pass over the built adjacency. Each check is listed with its suppression code in parentheses:
 
-- Structural integrity — broken reference (`broken-ref`, WARNING; a broken parent reference is an ERROR), duplicate ID (`duplicate-id`), ambiguous unqualified reference (`ambiguous-ref`), cycle (`circular`), and ID prefix mismatch or collision (`id-prefix`), all ERROR except broken-ref.
-- Coverage — `untraced` (WARNING, suppressed at root and leaf boundaries and for sub-requirements via `IsChild`), `no-downstream` (WARNING, suppressed at the leaf boundary), and `requires-trace-from-coverage` (WARNING for an unmet expectation or an unknown token). Both coverage checks are filter-aware and use the V-model boundary inference when a requirement declares no expectation.
+- Structural integrity — broken reference (`broken-ref`, WARNING), missing parent (`missing-parent`, ERROR), duplicate ID (`duplicate-id`, ERROR), duplicate document-id (`duplicate-document-id`, ERROR), ambiguous unqualified reference (`ambiguous-ref`, ERROR), cycle (`circular`, ERROR), and ID prefix mismatch or collision (`id-prefix`, ERROR).
+- Coverage — `untraced` (WARNING, suppressed at root and leaf boundaries and for sub-requirements via `IsChild`), `no-downstream` (WARNING, suppressed at the root boundary: a document at the top of the V has no upstream to trace to), `missing-coverage` and `unknown-coverage-source` (both WARNING) for a declared or inherited expectation. Both coverage checks are filter-aware and use the V-model boundary inference when a requirement declares no expectation, and the boundary inference shall resolve `x-reqmd.upstream.sources` relative to the declaring document's directory so it agrees with the HTML export chain whatever spelling of the root path the run used.
 - Workflow — `disposition-reason` (WARNING) and `mandatory-disposition` (ERROR).
 
-Every check shall honour the declaring requirement's suppression set and the active filter. ERROR-level results produce exit code 1; WARNING and INFO results do not. SYS-VAL-001 defines the full catalog including the verification and attribute-consistency checks implemented by SW-VER-004 and SW-DIS-001.
+Every check shall honour the declaring requirement's suppression set and the active filter, and every finding it returns shall carry its stable code. The independent check groups shall run concurrently into fixed result slots which are then sorted, so the reported order is identical on every run without depending on Go map iteration order. ERROR-level results produce exit code 1; WARNING and INFO results do not, unless `--strict` is active. SYS-VAL-001 defines the full catalog including the verification and attribute-consistency checks implemented by SW-VER-004 and SW-DIS-001.
 
 *Rationale:* ISO 26262 requires demonstrated absence of broken or circular traces. ERROR-level checks enforce structural integrity; WARNING-level checks flag maintainability concerns without blocking CI. Untraced suppression for sub-requirements avoids false positives — children are expected to be referenced by their parent, not by external traces.
+
+### SW-GRA-002: Incremental graph patch
+```reqmd
+status: approved
+package: graph
+priority: High
+trace:
+  - SYS-VAL-001
+  - SYS-CHK-004
+```
+The graph package shall support replacing the requirements of individual document directories without rebuilding the whole graph. A full build and a patch shall share the node-creation, indexing and edge-wiring code, so they cannot disagree. A patch shall remove the replaced nodes together with the inbound edges they contributed, create and wire their replacements, rebuild the reverse adjacency in document order so surviving edges from documents that were not re-wired still point at their targets, and drop the derived caches. Every check shall then run over the complete graph, unchanged.
+
+A patch shall be refused, before any mutation, when it would alter the set of requirement IDs (an added, deleted or renamed requirement), when it targets a document directory the graph does not know, or when the document currently carries a duplicate-ID finding; the caller then rebuilds. A refused patch shall leave the graph untouched, and the result of a patch shall be indistinguishable from a full build.
+
+*Rationale:* Graph construction is the largest remaining cost of an incremental cycle, and re-creating nodes for hundreds of thousands of unchanged requirements is wasted work. Restricting the fast path to edits that preserve the ID set keeps the ID index, ambiguity detection and duplicate suppression out of the incremental code, which is where such a patch would otherwise become unsound.
+
+### SW-WSP-001: Resident workspace session
+```reqmd
+status: approved
+package: workspace
+priority: High
+trace:
+  - SYS-CHK-004
+```
+A resident workspace session shall hold the parsed tree in memory at file granularity — each document directory keeping its parsed files, its compiled schema and the assembled document — so a changed file costs one read, one hash comparison, one parse and one schema validation of that file only, while the document view handed to the checks is always the complete tree. A schema change shall recompile that document's schema and re-validate only its requirements; a change to the document set, a schema or the verification results shall fall back to a full graph build, and a pure Markdown edit shall patch the resident graph (SW-GRA-002). The session shall build the same report structure a cold `check` run produces, so both share one formatter, and shall be able to release node prose it never renders, to bound resident memory.
+
+*Rationale:* Speed must not come from checking less. Keeping the whole tree resident makes the incremental path and the correct path identical, and building the shared report structure guarantees a watch session and a CI run cannot disagree about what is wrong.
+
+### SW-WSP-002: Change watcher
+```reqmd
+status: approved
+package: workspace
+priority: High
+trace:
+  - SYS-CHK-004
+```
+The watcher shall accumulate the changed paths across a debounce window and deliver them as one batch, classify each path when the batch is applied rather than when the event arrives (so an atomic save, a deletion and a duplicate event need no special casing beyond ignoring scratch and backup names), add a newly created document directory to the watch set, and force a full re-read when the platform reports an event-queue overflow so that no edit can be lost. When the platform watcher cannot be installed it shall fall back to polling that compares modification times and reports the exact changed paths, and the consumer shall stat and hash each reported path so a content-identical event costs no work.
+
+*Rationale:* A watcher that only signals "something changed" forces a full rebuild and loses the incremental advantage; a watcher that trusts event names mis-handles the write-temp-then-rename pattern every editor uses. Reporting paths as hints and deciding centrally keeps one code path correct for all of them.
 
 ### SW-DIS-001: Disjoint-attribute graph check
 ```reqmd
@@ -330,7 +369,7 @@ priority: Critical
 trace:
   - SYS-CLI-001
 ```
-The `internal/cli` package shall use cobra to dispatch subcommands (the `export` subcommands live in `internal/cli/export`) and coordinate the full pipeline: parse documents, compile schemas, validate attributes, build the graph, load verification results, run graph checks, and format the report to stdout with the appropriate exit code. Shared flag handling — `--filter`/`--relaxed-filter` compilation plus warning output, and `--results` loading — shall live in one helper used by every command that accepts those flags, so filter and results semantics cannot drift between `check`, `ls`, `stats`, the exporters, and `baseline diff`; `serve` takes no filtering flag because its preview always contains the whole tree and the viewer scopes itself from URL state.
+The `internal/cli` package shall use cobra to dispatch subcommands (the `export` subcommands live in `internal/cli/export`) and coordinate the full pipeline: parse documents, compile schemas, validate attributes, build the graph, load verification results, run graph checks, and format the report to stdout with the appropriate exit code. Shared flag handling — `--filter`/`--relaxed-filter` compilation plus warning output, and `--results` loading — shall live in one helper used by every command that accepts those flags, so filter and results semantics cannot drift between `check`, `ls`, `stats`, the exporters, and `baseline diff`; `serve` takes no filtering flag because its preview always contains the whole tree and the viewer scopes itself from URL state. `check` shall additionally accept `--strict`, which makes every WARNING-level finding fail the run, and `--watch` (`-w`) with `--debounce`, which keeps the session resident and re-checks incrementally until interrupted; `--watch` shall be rejected in single-file mode.
 
 The following diagram shows the component data flow the dispatcher coordinates, from discovery through the graph checks to each consumer, including the two entry points that bypass the check pass (`repin`, `baseline diff`):
 
@@ -378,7 +417,7 @@ trace:
   - SYS-CLI-001
   - SYS-HTM-001
 ```
-The `serve` subcommand shall watch a requirements directory tree and serve a live-reloading HTML preview over HTTP. On any `.md` or `schema.yaml` change (create, write, remove, or rename) detected via fsnotify — or via polling fallback when fsnotify is unavailable — it re-parses, rebuilds the trace graph, re-checks graph-level invariants, re-exports all documents, and pushes a reload event to connected browsers via Server-Sent Events. `serve` runs graph-level checks (trace refs, cycles, coverage) but does not re-run JSON Schema validation; the status line reports graph-check counts, not per-requirement validity.
+The `serve` subcommand shall keep the requirements tree resident on the same workspace session `check --watch` uses, so a save re-checks incrementally instead of rebuilding from disk. Each cycle shall run the complete Pass 1 validation and the complete graph check pass, and the status line shall report requirement, error and warning counts from both. Pages shall be rendered on request from the latest session snapshot rather than all at once, the project home included, and the reload event shall be pushed to connected browsers via Server-Sent Events as soon as the re-check completes. A request shall never observe a half-updated graph.
 
 The `serve` subcommand shall accept a repeatable `--results <path>` flag that loads ephemeral verification results (CTRF JSON or manual-results markdown) via the same pipeline as `check --results`. When results are loaded, verdict badges (pass/fail/skipped/inconclusive) are rendered on measure cards in the HTML output, and the `failing-verdict` and `missing-verdict` graph checks run on every rebuild. Result file paths (directories and individual `.ctrf.json`/`.json` files) shall also be watched for changes — alongside spec files — so that editing a CTRF JSON or manual-results markdown triggers a rebuild after the `--debounce` window and a browser refresh.
 

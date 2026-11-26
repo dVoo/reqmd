@@ -50,6 +50,8 @@ The `external: true` flag marks a directory as a proxy for artefacts originating
 
 `x-reqmd.requires-trace-from` sets a document-wide default coverage expectation: an array of `document-id` or `level` tokens using the same vocabulary as the `requires-trace-from` attribute. Every requirement in the document that does not declare its own `requires-trace-from` attribute inherits this default; a requirement that declares the attribute overrides it entirely (no merging), and `requires-trace-from: []` opts that single requirement out of downstream coverage. A document without a default leaves its requirements on the generic boundary-inference fallback. The default is validated at schema compile time (an array of strings matching the attribute token pattern `^[a-z0-9_-]+$`, no duplicates); an empty default list means every requirement in the document expects no downstream coverage. Default tokens resolve exactly like per-requirement declarations (SYS-FMT-005).
 
+The whole `x-reqmd` block shall be validated strictly when the schema compiles, failing the run with exit code 2 and a message naming the file and field: the block must be a map, every key must be one of the supported fields (an unknown key such as `document_id` is rejected rather than ignored), `level`, `id-prefix` and `document-id` must be strings (`document-id` also matching `^[a-z0-9_-]+$`), `external`, `mandatory-disposition` and `ignore-status` must be booleans, `upstream` must be a map whose only key is `sources`, a non-empty list of directory paths, and `disjoint-check` must be a string or a list of strings. A malformed field previously made the whole extension block unreadable, silently discarding `document-id`, `level`, `id-prefix` and the status and coverage declarations with it.
+
 Export output filenames follow the convention `<dirname>-requirements.<ext>`, written alongside each document directory or into `-o <dir>` if specified.
 
 *Rationale:* JSON Schema 2020-12 is a widely-supported standard with validators in every language. The `x-reqmd` block keeps reqmd-specific configuration in the same file without breaking standard JSON Schema validators.
@@ -108,13 +110,17 @@ trace:
 ```
 The validation pipeline shall execute four passes in this order: Parse (goldmark AST), Pass 1 (JSON Schema validation with built-in injection), Graph build (pure Go in-memory adjacency with three sub-passes: node creation, trace-edge building, parent-child edge building), and the graph check pass, which reports this catalog (check code, severity, condition):
 
-- `broken-ref` (WARNING) — a trace target does not resolve; a broken parent reference from the parent-child sub-pass is an ERROR.
+- `broken-ref` (WARNING) — a trace target does not resolve.
+- `missing-parent` (ERROR) — a requirement's parent requirement does not exist.
 - `duplicate-id` (ERROR) — two requirements claim the same ID; the first definition wins.
+- `duplicate-document-id` (ERROR) — two documents claim the same document-id; the first definition wins and references through the losing id are reported as broken.
 - `ambiguous-ref` (ERROR) — an unqualified reference matches an ID that exists in several documents; the qualified form is required.
 - `circular` (ERROR) — the trace graph contains a cycle.
 - `untraced` (WARNING) — no inbound reference, and the requirement is neither at a root or leaf boundary nor a sub-requirement.
-- `no-downstream` (WARNING) — no outbound reference, and the document is not at a leaf boundary.
-- `requires-trace-from-coverage` (WARNING) — a declared or inherited coverage expectation is unmet; an expectation naming neither a document-id nor a level also warns.
+- `no-downstream` (WARNING) — no outbound reference, and the document is not at a root boundary. A document at the top of the V-model has no upstream to trace to, so demanding an upstream reference there would be unactionable.
+- `missing-coverage` (WARNING) — a declared or inherited coverage expectation is unmet; the message names the ignored draft downstreams, if any.
+- `unknown-coverage-source` (WARNING) — an expectation names neither a document-id nor a level.
+- `dangling-upstream` (WARNING) — an `x-reqmd.upstream.sources` entry resolves to no discovered document directory.
 - `disposition-reason` (WARNING) — a non-`implemented` disposition carries no reason.
 - `mandatory-disposition` (ERROR) — a document with `mandatory-disposition: true` has a requirement without a disposition.
 - `id-prefix` (ERROR) — an ID does not match its document's `id-prefix`, or two documents claim the same prefix.
@@ -127,7 +133,9 @@ The validation pipeline shall execute four passes in this order: Parse (goldmark
 
 Graph construction shall run concurrently with Pass 1 validation — it only reads the parsed tree — and its result shall be consumed after Pass 1 completes, so graph checks still run after validation.
 
-ERROR-level results produce exit code 1; WARNING and INFO results do not.
+Every finding shall carry one of the stable machine-readable codes listed above (plus `version-pin`, `missing-verdict`, `failing-verdict`, `disjoint-attribute`, `unbound-result`, and `verdict` from SYS-VAL-002 and SYS-CHK-003), surfaced as the `code` field of JSON output, so tooling can gate on a code instead of matching message text.
+
+ERROR-level results shall produce exit code 1. WARNING and INFO results shall not, except that `--strict` promotes every WARNING-level result to a failing exit code: a check that only produces warnings (an incomplete tree, an unresolved reference) must not report success in CI. The JSON summary shall report `"strict": true` when the gate is active.
 
 Document discovery follows a recursive tree walk: every directory containing a `schema.yaml` is a document directory; all `*.md` files in that directory (non-recursive) are parsed against that directory's schema.
 
@@ -161,6 +169,26 @@ flowchart TD
 ```
 
 *Rationale:* The pass order ensures each stage has complete information. Parse must finish before validation; the graph must be built before trace checks; all results are collected before reporting. Because graph construction only reads the parsed tree, it may overlap Pass 1 validation without changing what either stage sees; its result is consumed afterwards, which preserves report order and error precedence (parse and schema errors first). Three sub-passes within graph construction guarantee deterministic node initialization before edges are wired.
+
+### SYS-CHK-004: Resident incremental re-checking
+```reqmd
+status: approved
+priority: High
+trace:
+  - STK-GOAL-002
+  - STK-GOAL-005
+  - ASP-SR-004
+  - ASP-SR-008
+```
+`reqmd check --watch` shall keep the whole parsed tree resident and re-check it after every file change, so a save produces feedback without re-reading, re-parsing or re-validating the rest of the tree. Re-parsing shall be scoped to the file that changed, and a change whose bytes are identical to the resident copy (an editor touch, a duplicate event, an atomic save that produced an identical file) shall cost one read and no work. The interactive session shall never drop documents out of the check: every cycle shall run the complete Pass 1 validation and the complete graph check pass over the whole tree, so a cross-document trace reference resolves exactly as in a cold run. `--strict`, `--results`, `--filter`, `--relaxed-filter`, `--relaxed-versions`, `--disjoint-check` and `--ignore-unbound-results` shall apply unchanged.
+
+The watcher shall collect the changed paths across a configurable debounce window (`--debounce`, default 200 ms) and deliver them as a batch, so a burst of events causes one cycle. Events produced by an atomic save — writing a temporary file and renaming it over the target — shall be treated as a change of the target file, and editor scratch and backup files shall be ignored. File deletion and a new document directory shall be handled without a full restart of the session, and an event-queue overflow shall force a full re-read so that no edit can be lost. When the platform watcher is unavailable the session shall fall back to polling that reports the exact changed paths.
+
+The cycle output shall report the number of changed files, the elapsed time and the error and warning counts, followed by the currently active findings. With `--json` the session shall emit one newline-delimited event per cycle, so an editor integration can show status without parsing the human-readable report.
+
+`reqmd serve` shall run on the same resident session, so the preview reports Pass 1 schema validation errors as well as graph findings, re-checks on save, and re-renders only the pages whose document changed, rendering a page on request rather than rebuilding the whole preview.
+
+*Rationale:* A full-tree run at a few hundred thousand requirements takes seconds, which is too slow to sit inside an edit loop, and checking a subtree instead is unsound: trace references cross document boundaries, so a partial tree reports false coverage. Keeping the complete tree resident makes the fast path and the correct path the same path. Memory is the price, and it is bounded by the tree (a 100k-requirement corpus is a few hundred MB), which is why the session drops prose it never renders.
 
 ### SYS-VAL-002: Verification result ingestion and outcome-gated checks
 ```reqmd

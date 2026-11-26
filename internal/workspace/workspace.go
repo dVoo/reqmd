@@ -13,9 +13,12 @@ package workspace
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -397,10 +400,9 @@ func (w *Workspace) Apply(cs ChangeSet) (Result, error) {
 			}
 			fe, err := w.loadFile(path)
 			if err != nil {
-				if os.IsNotExist(err) {
+				if errors.Is(err, fs.ErrNotExist) {
 					w.removeFile(entry, path)
 					changedDocs[dir] = true
-					w.revalidateFile(entry, nil)
 					continue
 				}
 				return Result{Duration: time.Since(start)}, err
@@ -409,7 +411,7 @@ func (w *Workspace) Apply(cs ChangeSet) (Result, error) {
 				continue
 			} else if old == nil {
 				entry.Ordered = append(entry.Ordered, path)
-				sortStrings(entry.Ordered)
+				slices.Sort(entry.Ordered)
 			}
 			entry.Files[path] = fe
 			changedDocs[dir] = true
@@ -438,7 +440,7 @@ func (w *Workspace) Apply(cs ChangeSet) (Result, error) {
 	for dir := range changedDocs {
 		changed = append(changed, dir)
 	}
-	sortStrings(changed)
+	slices.Sort(changed)
 
 	var patchDocs []model.Document
 	if patchable {
@@ -609,7 +611,7 @@ func (w *Workspace) buildReport() *reporter.Report {
 		}
 		header.ReqCount = len(header.ReqIDs)
 		report.TotalReqs += header.ReqCount
-		report.ValidReqs += header.ReqCount - countValErrors(report.ValErrors, header.ReqIDs)
+		report.ValidReqs += header.ReqCount - countInvalidReqs(report.ValErrors, header.ReqIDs)
 		report.DocHeaders = append(report.DocHeaders, header)
 	}
 
@@ -627,8 +629,10 @@ func (w *Workspace) inFilter(reqID string) bool {
 	return ok
 }
 
-// countValErrors counts the entries of errs that belong to one of ids.
-func countValErrors(errs []reporter.ValidationError, ids []string) int {
+// countInvalidReqs counts the distinct requirements among ids that have at
+// least one Pass 1 finding, so a requirement with several findings is not
+// subtracted from the valid count more than once.
+func countInvalidReqs(errs []reporter.ValidationError, ids []string) int {
 	if len(errs) == 0 {
 		return 0
 	}
@@ -636,20 +640,11 @@ func countValErrors(errs []reporter.ValidationError, ids []string) int {
 	for _, id := range ids {
 		inDoc[id] = struct{}{}
 	}
-	n := 0
+	invalid := make(map[string]struct{})
 	for _, ve := range errs {
 		if _, ok := inDoc[ve.ReqID]; ok {
-			n++
+			invalid[ve.ReqID] = struct{}{}
 		}
 	}
-	return n
-}
-
-// sortStrings sorts in place (strings are the only thing this package orders).
-func sortStrings(s []string) {
-	for i := 1; i < len(s); i++ {
-		for j := i; j > 0 && s[j] < s[j-1]; j-- {
-			s[j], s[j-1] = s[j-1], s[j]
-		}
-	}
+	return len(invalid)
 }

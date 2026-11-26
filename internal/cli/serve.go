@@ -213,6 +213,11 @@ func outPathFor(docPath string) string {
 func (s *serveData) markAllDirty() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.markAllDirtyLocked()
+}
+
+// markAllDirtyLocked is markAllDirty for callers that already hold the lock.
+func (s *serveData) markAllDirtyLocked() {
 	for outPath := range s.snap.byOutPath {
 		s.dirty[outPath] = true
 	}
@@ -309,12 +314,12 @@ func (s *serveData) apply(cs workspace.ChangeSet) error {
 
 	s.mu.Lock()
 	s.snap = snap
-	for _, dir := range res.Docs {
-		s.dirty[outPathFor(dir)] = true
-	}
-	// Every document page embeds cross-document chain data, and the project
-	// home aggregates all of them, so they are refreshed lazily on request.
-	s.dirty["index.html"] = true
+	// Every document page embeds cross-document chain data, so a change in one
+	// document can invalidate the page of another. Pages are rendered on
+	// request, which means marking them all dirty costs nothing until a page is
+	// actually visited — and a visit then always renders from the latest
+	// snapshot instead of showing stale cross-document state.
+	s.markAllDirtyLocked()
 	s.mu.Unlock()
 
 	s.logStatus(fmt.Sprintf("%d file(s) changed", res.Changed), res)
