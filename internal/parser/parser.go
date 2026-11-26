@@ -54,7 +54,15 @@ func IsAttrFenceInfo(info string) bool {
 // highlighting, alerts, diagrams) live on the exporter's renderer instead: the
 // body is stored as Markdown, so they apply when that Markdown is rendered.
 var mdParser = parser.New(parser.WithExtensions(
-	extension.NewGFMParser(),
+	// Only the structural GFM extensions are registered. Tables and task lists
+	// must become real block nodes (renderBlock re-emits their source), but the
+	// inline ones are pure work here: the content tree stores body Markdown
+	// verbatim and reads heading text from ast.Text nodes, so linkifying URLs,
+	// scanning e-mail addresses and recognising ~~strikethrough~~ produce AST
+	// nodes nothing consumes. Measured on a 100k-requirement tree: ~45 MB of
+	// allocation and ~6 % of process CPU for no change in output.
+	extension.NewTableParser(),
+	extension.NewTaskListItemParser(),
 	meta.NewParser(),
 ))
 
@@ -87,6 +95,19 @@ type fileJob struct {
 // thousands of goroutines on large trees, and the resulting scheduler and
 // allocator contention dominated the run.
 func Discover(root string) ([]model.Document, error) {
+	return discover(root, false)
+}
+
+// DiscoverWithoutBodies is Discover for a caller that only validates: node
+// prose and rationales are released after parsing, so the parse-time builder
+// churn and the retained bytes disappear for a tree that is never rendered.
+// Every requirement, its attributes and its suppression list are unaffected.
+func DiscoverWithoutBodies(root string) ([]model.Document, error) {
+	return discover(root, true)
+}
+
+// discover walks root and parses every document, optionally releasing prose.
+func discover(root string, dropBodies bool) ([]model.Document, error) {
 	docDirs, err := findDocDirs(root)
 	if err != nil {
 		return nil, err
@@ -133,7 +154,10 @@ func Discover(root string) ([]model.Document, error) {
 					results[job.doc][job.file] = fileResult{err: fmt.Errorf("reading %s: %w", job.path, readErr)}
 					continue
 				}
-				nodes, title, fm, parseErr := parseMDFile(src, job.path, parseOptions{allowChunking: allowChunking})
+				nodes, title, fm, parseErr := parseMDFile(src, job.path, parseOptions{
+					allowChunking: allowChunking,
+					dropBodies:    dropBodies,
+				})
 				if parseErr != nil {
 					results[job.doc][job.file] = fileResult{err: fmt.Errorf("parsing %s: %w", job.path, parseErr)}
 					continue

@@ -238,6 +238,21 @@ cmd/reqmd/main.go → internal/cli (cobra commands)
   exempt from `no-downstream`; a leaf document (bottom) is exempt from
   `untraced`. Getting this wrong silently disabled both generic checks across
   a whole tree, because raw source strings never matched document paths.
+- **GC tuning and profiles**: `cmd/reqmd/main.go` sets `debug.SetGCPercent(200)`
+  by default (Go's 100 spends ~14 % of process CPU in the collector on a
+  100k-requirement check, because each cycle marks a ~370 MB live tree; 200
+  halves that for ~18 % more RSS, which `check` pays back by parsing without
+  bodies). `REQMD_GOGC` overrides it with an integer percentage or `off` (an
+  unparsable value now reports instead of silently keeping the default).
+  `REQMD_CPUPROFILE` / `REQMD_MEMPROFILE` write pprof profiles; `main` is
+  split into `main`/`run` so those flush before `os.Exit`.
+  `parser.DiscoverWithoutBodies` is the validation-only entry point (`check`
+  uses it; `ls`/`stats`/`export` keep bodies). The validator's goldmark parser
+  registers only the structural GFM extensions (tables, task lists): bodies are
+  stored as Markdown verbatim and heading text comes from `ast.Text`, so the
+  inline extensions (linkify, e-mail scan, strikethrough) built AST nodes
+  nothing read — ~45 MB of allocation and ~6 % of CPU, verified byte-identical
+  output on `check --json`, `ls`, `export csv` and `export html`.
 - **Resident workspace (`internal/workspace`)**: backs `check --watch` and
   `serve`. The tree is held at *file* granularity (`DocEntry.Files` +
   `Ordered`); a change batch (`ChangeSet{Paths, FullRescan}`) is applied by

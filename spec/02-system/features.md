@@ -48,7 +48,7 @@ Each document directory shall contain exactly one `schema.yaml` that defines pro
 
 The `external: true` flag marks a directory as a proxy for artefacts originating outside authored reqmd specs (standards, architecture tools, test frameworks). Proxy directories suppress the untraced WARNING globally.
 
-`x-reqmd.requires-trace-from` sets a document-wide default coverage expectation: an array of `document-id` or `level` tokens using the same vocabulary as the `requires-trace-from` attribute. Every requirement in the document that does not declare its own `requires-trace-from` attribute inherits this default; a requirement that declares the attribute overrides it entirely (no merging), and `requires-trace-from: []` opts that single requirement out of downstream coverage. A document without a default leaves its requirements on the generic boundary-inference fallback. The default is validated at schema compile time (an array of strings matching the attribute token pattern `^[a-z0-9_-]+$`, no duplicates); an empty default list means every requirement in the document expects no downstream coverage. Default tokens resolve exactly like per-requirement declarations (SYS-FMT-005).
+`x-reqmd.requires-trace-from` sets a document-wide default coverage expectation: an array of `document-id` or `level` tokens using the same vocabulary as the `requires-trace-from` attribute. Every requirement in the document that does not declare its own `requires-trace-from` attribute inherits this default; a requirement that declares the attribute overrides it entirely (no merging), and `requires-trace-from: []` opts that single requirement out of downstream coverage. A document without a default leaves its requirements on the generic boundary-inference fallback. The default is validated at schema compile time (an array of strings, or a single string, each matching the attribute token pattern `^[a-z0-9_-]+$`, no duplicates); an empty default list means every requirement in the document expects no downstream coverage. Default tokens resolve exactly like per-requirement declarations (SYS-FMT-005).
 
 The whole `x-reqmd` block shall be validated strictly when the schema compiles, failing the run with exit code 2 and a message naming the file and field: the block must be a map, every key must be one of the supported fields (an unknown key such as `document_id` is rejected rather than ignored), `level`, `id-prefix` and `document-id` must be strings (`document-id` also matching `^[a-z0-9_-]+$`), `external`, `mandatory-disposition` and `ignore-status` must be booleans, `upstream` must be a map whose only key is `sources`, a non-empty list of directory paths, and `disjoint-check` must be a string or a list of strings. A malformed field previously made the whole extension block unreadable, silently discarding `document-id`, `level`, `id-prefix` and the status and coverage declarations with it.
 
@@ -133,7 +133,7 @@ The validation pipeline shall execute four passes in this order: Parse (goldmark
 
 Graph construction shall run concurrently with Pass 1 validation — it only reads the parsed tree — and its result shall be consumed after Pass 1 completes, so graph checks still run after validation.
 
-Every finding shall carry one of the stable machine-readable codes listed above (plus `version-pin`, `missing-verdict`, `failing-verdict`, `disjoint-attribute`, `unbound-result`, and `verdict` from SYS-VAL-002 and SYS-CHK-003), surfaced as the `code` field of JSON output, so tooling can gate on a code instead of matching message text.
+Every finding shall carry one of the stable machine-readable codes listed above (the verification, disjoint-attribute and result-binding findings add `version-pin`, `missing-verdict`, `failing-verdict`, `verdict`, `disjoint-attribute` and `unbound-result`), surfaced as the `code` field of JSON output, so tooling can gate on a code instead of matching message text.
 
 ERROR-level results shall produce exit code 1. WARNING and INFO results shall not, except that `--strict` promotes every WARNING-level result to a failing exit code: a check that only produces warnings (an incomplete tree, an unresolved reference) must not report success in CI. The JSON summary shall report `"strict": true` when the gate is active.
 
@@ -144,10 +144,10 @@ Properties are ordered in `ls` and CSV export as: required attributes first (in 
 The untraced check is suppressed for sub-requirements (`IsChild` flag set during graph construction), as their parent relationship provides the necessary trace context. Broken parent references discovered during the parent-child sub-pass produce ERROR-level results. Every check may be suppressed per requirement (SYS-SUP-001).
 
 The disposition workflow is defined as:
-- No `disposition` set → downstream traces expected (no-downstream is WARNING)
-- `disposition: implemented` → downstream traces expected; no-downstream is WARNING
-- `disposition: deferred` → no downstream traces expected; `disposition-reason` is REQUIRED
-- `disposition: rejected` → no downstream traces expected; `disposition-reason` is REQUIRED
+- No `disposition` set, or `disposition: implemented` → the requirement is subject to the coverage and boundary rules like any other.
+- Any other value (for example `deferred` or `rejected`) → `disposition-reason` is REQUIRED (SYS-CHK-003), and the outcome-gated verification checks treat the requirement as not expecting a result yet.
+
+Downstream trace expectations are governed by `requires-trace-from` and by per-requirement suppression (SYS-SUP-001), never inferred from `disposition`: `requires-trace-from: []` is the explicit opt-out.
 
 Explicit `reqmd:trace <symbol>` directives are resolved and validated by `reqmd-code` at extraction time (SYS-IMP-001), before a bundle exists; this pass validates the emitted requirement-ID references.
 
@@ -162,7 +162,7 @@ flowchart TD
     PARSE --> TREE["Content tree, files merged in file order"]
     TREE --> P1["Pass 1: schema compile and validate (worker pool)"]
     TREE --> GN["graph.New (concurrent with Pass 1)"]
-    P1 --> P2["graph check pass: CheckResults (sequential)"]
+    P1 --> P2["graph check pass: CheckResults (concurrent groups, sorted order)"]
     GN -.->|joined after Pass 1| P2
     P2 --> REP["reporter: text or JSON report"]
     REP --> EXIT["exit code: 0 valid, 1 error, 2 parse error"]

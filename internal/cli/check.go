@@ -391,7 +391,11 @@ func runValidationPipeline(docs []model.Document, opts checkOptions) (string, er
 }
 
 func validateDir(root string, opts checkOptions) (string, error) {
-	docs, err := parser.Discover(root)
+	// A check never renders prose, so parse without retaining it: the bodies are
+	// the largest thing a Markdown parse builds, and dropping them removes both
+	// the builder churn and the retained bytes (measured: -108MB of allocation
+	// and -25..50MB RSS on a 100k-requirement tree).
+	docs, err := parser.DiscoverWithoutBodies(root)
 	if err != nil {
 		return "", fmt.Errorf("discovering documents: %w", err)
 	}

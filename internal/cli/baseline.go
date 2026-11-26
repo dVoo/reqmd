@@ -25,11 +25,14 @@ func newBaselineCmd() *cobra.Command {
 }
 
 func newBaselineDiffCmd() *cobra.Command {
-	var jsonOutput bool
-	var filterExpr string
-	var filterA string
-	var filterB string
-	var relaxedFilter bool
+	var (
+		jsonOutput    bool
+		filterExpr    string
+		filterA       string
+		filterB       string
+		relaxedFilter bool
+		subdir        string
+	)
 
 	cmd := &cobra.Command{
 		Use:   "diff <tag1> <tag2>",
@@ -43,20 +46,34 @@ modified requirements with attribute-level detail.
 With --filter, both snapshots are scoped to matching requirements
 before diffing. With --filter-a and --filter-b, a single snapshot
 (at the given ref or HEAD) is compared two ways — useful for
-"what does Premium add over Base" reports from a single commit.`,
+"what does Premium add over Base" reports from a single commit.
+
+With --dir, only that subtree is extracted and diffed. Use it when the
+repository holds more than one requirement tree (tutorial fixtures,
+stale generated copies): without it, every directory containing a
+schema.yaml at either ref is treated as a document directory.`,
 		Example: `  reqmd baseline diff v1.0 v2.0
   reqmd baseline diff v1.0 v2.0 --json
+  reqmd baseline diff v1.0 v2.0 --dir spec
   reqmd baseline diff v1.0 v2.0 --filter '"Base" in variant'
   reqmd baseline diff --filter-a 'variant == nil' --filter-b '"Premium" in variant' HEAD`,
 		Args: cobra.MaximumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runBaselineDiff(cmd, args, jsonOutput, filterExpr, filterA, filterB, relaxedFilter)
+			return runBaselineDiff(cmd, args, baselineDiffOptions{
+				jsonOutput:    jsonOutput,
+				filterExpr:    filterExpr,
+				filterA:       filterA,
+				filterB:       filterB,
+				relaxedFilter: relaxedFilter,
+				subdir:        subdir,
+			})
 		},
 	}
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 	cmd.Flags().StringVar(&filterExpr, "filter", "", "Filter both snapshots using an expr-lang expression before diffing.")
 	cmd.Flags().StringVar(&filterA, "filter-a", "", "First view filter for same-commit comparison (requires --filter-b).")
 	cmd.Flags().StringVar(&filterB, "filter-b", "", "Second view filter for same-commit comparison (requires --filter-a).")
+	cmd.Flags().StringVar(&subdir, "dir", "", "Only diff this subtree of the repository (e.g. spec). Default: the whole repository.")
 	addRelaxedFilterFlag(cmd, &relaxedFilter)
 	// Same-commit comparison requires both view filters; --filter (both
 	// snapshots) and --filter-a/--filter-b (one snapshot, two views) are
@@ -71,7 +88,18 @@ before diffing. With --filter-a and --filter-b, a single snapshot
 	return cmd
 }
 
-func runBaselineDiff(cmd *cobra.Command, args []string, jsonOutput bool, filterExpr, filterA, filterB string, relaxedFilter bool) error {
+// baselineDiffOptions are the flags of `baseline diff`, grouped so the command
+// and its two comparison modes stay readable.
+type baselineDiffOptions struct {
+	jsonOutput    bool
+	filterExpr    string
+	filterA       string
+	filterB       string
+	relaxedFilter bool
+	subdir        string
+}
+
+func runBaselineDiff(cmd *cobra.Command, args []string, opts baselineDiffOptions) error {
 	root, err := os.Getwd()
 	if err != nil {
 		return fmt.Errorf("getting working directory: %w", err)
@@ -83,8 +111,8 @@ func runBaselineDiff(cmd *cobra.Command, args []string, jsonOutput bool, filterE
 	}
 
 	// Same-commit comparison mode: --filter-a and --filter-b both supplied.
-	if filterA != "" && filterB != "" {
-		return runBaselineDiffFilteredViews(cmd, root, args, jsonOutput, filterA, filterB, relaxedFilter)
+	if opts.filterA != "" && opts.filterB != "" {
+		return runBaselineDiffFilteredViews(cmd, root, args, opts)
 	}
 
 	// Normal two-tag mode.
@@ -93,23 +121,23 @@ func runBaselineDiff(cmd *cobra.Command, args []string, jsonOutput bool, filterE
 	}
 	tag1, tag2 := args[0], args[1]
 
-	docs1, schemas1, err := parser.DiscoverAtTagWithSchemas(root, tag1)
+	docs1, schemas1, err := parser.DiscoverAtTagWithSchemas(root, tag1, opts.subdir)
 	if err != nil {
 		return fmt.Errorf("loading %s: %w", tag1, err)
 	}
 
-	docs2, schemas2, err := parser.DiscoverAtTagWithSchemas(root, tag2)
+	docs2, schemas2, err := parser.DiscoverAtTagWithSchemas(root, tag2, opts.subdir)
 	if err != nil {
 		return fmt.Errorf("loading %s: %w", tag2, err)
 	}
 
 	// Apply --filter to both snapshots if active.
-	if filterExpr != "" {
-		docs1, err = applyFilter(docs1, filterExpr, relaxedFilter)
+	if opts.filterExpr != "" {
+		docs1, err = applyFilter(docs1, opts.filterExpr, opts.relaxedFilter)
 		if err != nil {
 			return err
 		}
-		docs2, err = applyFilter(docs2, filterExpr, relaxedFilter)
+		docs2, err = applyFilter(docs2, opts.filterExpr, opts.relaxedFilter)
 		if err != nil {
 			return err
 		}
@@ -133,7 +161,7 @@ func runBaselineDiff(cmd *cobra.Command, args []string, jsonOutput bool, filterE
 
 	// Format output.
 	var output string
-	if jsonOutput {
+	if opts.jsonOutput {
 		output, err = reporter.FormatDiffJSON(result)
 		if err != nil {
 			return fmt.Errorf("formatting JSON: %w", err)
@@ -151,30 +179,30 @@ func runBaselineDiff(cmd *cobra.Command, args []string, jsonOutput bool, filterE
 // runBaselineDiffFilteredViews loads a single snapshot and compares two
 // filtered views of it (RFC §3.4 — "what does Premium add over Base" from
 // a single commit).
-func runBaselineDiffFilteredViews(cmd *cobra.Command, root string, args []string, jsonOutput bool, filterA, filterB string, relaxedFilter bool) error {
+func runBaselineDiffFilteredViews(cmd *cobra.Command, root string, args []string, opts baselineDiffOptions) error {
 	ref := "HEAD"
 	if len(args) > 0 {
 		ref = args[0]
 	}
 
-	docs, schemas, err := parser.DiscoverAtTagWithSchemas(root, ref)
+	docs, schemas, err := parser.DiscoverAtTagWithSchemas(root, ref, opts.subdir)
 	if err != nil {
 		return fmt.Errorf("loading %s: %w", ref, err)
 	}
 
-	docsA, err := applyFilter(docs, filterA, relaxedFilter)
+	docsA, err := applyFilter(docs, opts.filterA, opts.relaxedFilter)
 	if err != nil {
 		return err
 	}
-	docsB, err := applyFilter(docs, filterB, relaxedFilter)
+	docsB, err := applyFilter(docs, opts.filterB, opts.relaxedFilter)
 	if err != nil {
 		return err
 	}
 
-	result := diff.Diff(docsA, docsB, schemas, schemas, filterA, filterB)
+	result := diff.Diff(docsA, docsB, schemas, schemas, opts.filterA, opts.filterB)
 
 	var output string
-	if jsonOutput {
+	if opts.jsonOutput {
 		output, err = reporter.FormatDiffJSON(result)
 		if err != nil {
 			return fmt.Errorf("formatting JSON: %w", err)

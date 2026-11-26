@@ -45,19 +45,17 @@ func Watch(ctx context.Context, opts WatchOptions) (<-chan ChangeSet, error) {
 	}
 	out := make(chan ChangeSet, 1)
 
-	deferred := make(chan error, 1)
-	go func() {
-		if err := watchFsnotify(ctx, opts, out, logf); err != nil {
-			deferred <- err
-		}
-		close(deferred)
-	}()
+	// ready reports the outcome of installing the platform watcher. Waiting for
+	// it (instead of a short timer) matters: installing one watch per document
+	// directory takes longer than a couple of milliseconds on a large tree, and
+	// an inotify limit hit during that install must fall back to polling rather
+	// than leave the caller with a channel nobody will ever feed.
+	ready := make(chan error, 1)
+	go func() { watchFsnotify(ctx, opts, out, logf, ready) }()
 
-	// The goroutine exits immediately when fsnotify is unavailable; give it a
-	// chance to report that before returning a channel nothing will feed.
 	select {
-	case err, ok := <-deferred:
-		if !ok {
+	case err := <-ready:
+		if err == nil {
 			return out, nil
 		}
 		if errors.Is(err, errWatcherUnavailable) {
@@ -66,16 +64,25 @@ func Watch(ctx context.Context, opts WatchOptions) (<-chan ChangeSet, error) {
 			return out, nil
 		}
 		return nil, err
-	case <-time.After(50 * time.Millisecond):
+	case <-ctx.Done():
+		return out, nil
+	case <-time.After(watcherInstallTimeout):
+		// A very large tree: assume the install is still progressing. The
+		// watcher reports its own failures from here on.
 		return out, nil
 	}
 }
 
+// watcherInstallTimeout bounds how long Watch waits for the platform watcher to
+// be installed before handing the channel back.
+const watcherInstallTimeout = 30 * time.Second
+
 // watchFsnotify is the event-driven implementation.
-func watchFsnotify(ctx context.Context, opts WatchOptions, out chan<- ChangeSet, logf func(string, ...any)) error {
+func watchFsnotify(ctx context.Context, opts WatchOptions, out chan<- ChangeSet, logf func(string, ...any), ready chan<- error) {
 	watcher, err := fsnotify.NewWatcher()
 	if err != nil {
-		return errWatcherUnavailable
+		ready <- errWatcherUnavailable
+		return
 	}
 	defer func() { _ = watcher.Close() }()
 
@@ -83,9 +90,11 @@ func watchFsnotify(ctx context.Context, opts WatchOptions, out chan<- ChangeSet,
 		if addErr := watcher.Add(dir); addErr != nil {
 			// A single unwatchable directory (permission, inotify limit) would
 			// silently lose edits there, so degrade to polling everywhere.
-			return errWatcherUnavailable
+			ready <- errWatcherUnavailable
+			return
 		}
 	}
+	ready <- nil
 
 	dirty := make(map[string]struct{})
 	var rescan bool
@@ -114,11 +123,11 @@ func watchFsnotify(ctx context.Context, opts WatchOptions, out chan<- ChangeSet,
 	for {
 		select {
 		case <-ctx.Done():
-			return nil
+			return
 
 		case event, ok := <-watcher.Events:
 			if !ok {
-				return nil
+				return
 			}
 			if event.Op&fsnotify.Chmod == event.Op && event.Op&^fsnotify.Chmod == 0 {
 				continue // metadata-only event
@@ -162,12 +171,12 @@ func watchFsnotify(ctx context.Context, opts WatchOptions, out chan<- ChangeSet,
 		case <-timerC:
 			timerC = nil
 			if !flush() {
-				return nil
+				return
 			}
 
 		case err, ok := <-watcher.Errors:
 			if !ok {
-				return nil
+				return
 			}
 			if errors.Is(err, fsnotify.ErrEventOverflow) {
 				// Events were dropped: no edit may be missed, so re-read

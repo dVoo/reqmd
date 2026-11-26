@@ -164,9 +164,9 @@ func validateXReqmd(normMap map[string]any, schemaPath string) error {
 		var err error
 		switch key {
 		case "document-id":
-			err = requireToken(val, "document-id")
+			err = requireToken(val)
 		case "level", "id-prefix":
-			err = requireString(val, key)
+			err = requireString(val)
 		case "external", "mandatory-disposition", "ignore-status":
 			if _, isBool := val.(bool); !isBool {
 				err = fmt.Errorf("must be a boolean, got %T", val)
@@ -174,7 +174,7 @@ func validateXReqmd(normMap map[string]any, schemaPath string) error {
 		case "upstream":
 			err = validateUpstream(val)
 		case "disjoint-check":
-			err = validateStringOrList(val, key)
+			err = validateStringOrList(val)
 		case "requires-trace-from":
 			_, err = collectRequiresTraceFromDefault(normMap, schemaPath)
 		case "additional-status-values":
@@ -190,8 +190,8 @@ func validateXReqmd(normMap map[string]any, schemaPath string) error {
 	return nil
 }
 
-// requireString accepts a non-empty string value.
-func requireString(val any, field string) error {
+// requireString accepts a non-empty string value. The caller names the field.
+func requireString(val any) error {
 	s, ok := val.(string)
 	if !ok {
 		return fmt.Errorf("must be a string, got %T", val)
@@ -204,8 +204,8 @@ func requireString(val any, field string) error {
 
 // requireToken accepts a non-empty string matching the document-id token
 // pattern (it is used as a trace-ref prefix, so it must be predictable).
-func requireToken(val any, field string) error {
-	if err := requireString(val, field); err != nil {
+func requireToken(val any) error {
+	if err := requireString(val); err != nil {
 		return err
 	}
 	s := val.(string)
@@ -217,13 +217,13 @@ func requireToken(val any, field string) error {
 
 // validateStringOrList accepts a single string or a list of non-empty
 // strings (the shape used by disjoint-check).
-func validateStringOrList(val any, field string) error {
+func validateStringOrList(val any) error {
 	switch v := val.(type) {
 	case string:
-		return requireString(v, field)
+		return requireString(v)
 	case []any:
 		for _, item := range v {
-			if err := requireString(item, field); err != nil {
+			if err := requireString(item); err != nil {
 				return err
 			}
 		}
@@ -255,8 +255,14 @@ func validateUpstream(val any) error {
 	if !ok {
 		return fmt.Errorf("sources must be a list of directory paths, got %T", sources)
 	}
+	if len(list) == 0 {
+		// An empty list means the same as omitting the block (the document is a
+		// root), so it is almost always a truncated edit; say so instead of
+		// silently ignoring it.
+		return fmt.Errorf("sources must not be empty (omit the upstream block for a root document)")
+	}
 	for _, item := range list {
-		if err := requireString(item, "sources"); err != nil {
+		if err := requireString(item); err != nil {
 			return err
 		}
 	}

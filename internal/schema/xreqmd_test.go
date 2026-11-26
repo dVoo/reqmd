@@ -61,6 +61,11 @@ func TestCompile_XReqmdStrict(t *testing.T) {
 			wantSub: "sources must be a list of directory paths",
 		},
 		{
+			name:    "upstream sources is empty",
+			xreqmd:  map[string]any{"upstream": map[string]any{"sources": []any{}}},
+			wantSub: "sources must not be empty",
+		},
+		{
 			name:    "disjoint-check has the wrong type",
 			xreqmd:  map[string]any{"disjoint-check": 42},
 			wantSub: "x-reqmd.disjoint-check: must be a string or an array",

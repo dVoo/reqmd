@@ -16,10 +16,13 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dVoo/reqmd/internal/filter"
@@ -110,6 +113,7 @@ type Workspace struct {
 	filterSet      map[string]struct{}
 	compiledFilter *filter.Filter
 	resultDoc      model.Document
+	parseErrors    map[string]string
 	filterWarnings []string
 	resultWarnings []string
 	graph          *graph.Graph
@@ -123,7 +127,11 @@ type Workspace struct {
 // describes that cold run.
 func Open(opts Options) (*Workspace, Result, error) {
 	start := time.Now()
-	w := &Workspace{opts: opts, docs: make(map[string]*DocEntry)}
+	w := &Workspace{
+		opts:        opts,
+		docs:        make(map[string]*DocEntry),
+		parseErrors: make(map[string]string),
+	}
 
 	if err := w.discover(); err != nil {
 		return nil, Result{}, err
@@ -174,17 +182,42 @@ func (w *Workspace) discover() error {
 		return fmt.Errorf("discovering documents: %w", err)
 	}
 	seen := make(map[string]bool, len(dirs))
+	var pending []string
 	for _, dir := range dirs {
 		dir = filepath.Clean(dir)
 		seen[dir] = true
 		if _, ok := w.docs[dir]; ok {
 			continue
 		}
-		entry, loadErr := w.loadDoc(dir)
-		if loadErr != nil {
-			return loadErr
+		pending = append(pending, dir)
+	}
+
+	// Load the new documents on one pool, the same way parser.Discover does, so a
+	// cold watch/serve start costs what a cold check costs. Results are
+	// collected by index, so the error reported is the first directory in walk
+	// order regardless of completion order.
+	loaded := make([]*DocEntry, len(pending))
+	loadErrs := make([]error, len(pending))
+	workers := min(runtime.NumCPU(), len(pending))
+	work := make(chan int)
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Go(func() {
+			for i := range work {
+				loaded[i], loadErrs[i] = w.loadDoc(pending[i])
+			}
+		})
+	}
+	for i := range pending {
+		work <- i
+	}
+	close(work)
+	wg.Wait()
+	for i, dir := range pending {
+		if loadErrs[i] != nil {
+			return loadErrs[i]
 		}
-		w.docs[dir] = entry
+		w.docs[dir] = loaded[i]
 	}
 	for dir := range w.docs {
 		if !seen[dir] {
@@ -386,8 +419,11 @@ func (w *Workspace) Apply(cs ChangeSet) (Result, error) {
 				continue // touched, content unchanged
 			}
 			if err := w.loadSchema(entry); err != nil {
-				return Result{Duration: time.Since(start)}, err
+				w.parseErrors[path] = err.Error()
+				changedDocs[dir] = true
+				continue
 			}
+			delete(w.parseErrors, path)
 			w.validateDoc(entry)
 			w.assemble(entry)
 			changedDocs[dir] = true
@@ -402,11 +438,19 @@ func (w *Workspace) Apply(cs ChangeSet) (Result, error) {
 			if err != nil {
 				if errors.Is(err, fs.ErrNotExist) {
 					w.removeFile(entry, path)
+					delete(w.parseErrors, path)
 					changedDocs[dir] = true
 					continue
 				}
-				return Result{Duration: time.Since(start)}, err
+				// A file that does not parse must not kill the session: drop its
+				// (now unrepresentable) requirements and report the problem as a
+				// parse error, exactly as a cold run does.
+				w.removeFile(entry, path)
+				w.parseErrors[path] = err.Error()
+				changedDocs[dir] = true
+				continue
 			}
+			delete(w.parseErrors, path)
 			if old := entry.Files[path]; old != nil && old.Hash == fe.Hash {
 				continue
 			} else if old == nil {
@@ -563,6 +607,10 @@ func (w *Workspace) refresh(start time.Time, cold bool, patchDocs []model.Docume
 			res.Warnings++
 		}
 	}
+	// The summary counts a run's failures, so Pass 1 findings and parse errors
+	// belong in it: a session that only counted graph errors printed
+	// "0 errors" while listing schema violations underneath.
+	res.Errors += len(w.report.ValErrors) + len(w.report.ParseErrors)
 	for _, dh := range w.report.DocHeaders {
 		res.Reqs += dh.ReqCount
 	}
@@ -575,6 +623,12 @@ func (w *Workspace) buildReport() *reporter.Report {
 	report := &reporter.Report{Strict: w.opts.Strict, GraphChecks: w.checks}
 	if w.opts.FilterExpr != "" {
 		report.Filter = w.opts.FilterExpr
+	}
+	for _, path := range slices.Sorted(maps.Keys(w.parseErrors)) {
+		report.ParseErrors = append(report.ParseErrors, reporter.ParseError{
+			File:    path,
+			Message: w.parseErrors[path],
+		})
 	}
 
 	for _, dir := range w.dirs {

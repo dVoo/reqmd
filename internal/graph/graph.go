@@ -501,6 +501,7 @@ func (g *Graph) Patch(changed []model.Document) bool {
 	}
 
 	swaps := make([]docSwap, 0, len(changed))
+	claimed := make(map[string]struct{})
 	seenDocs := make(map[string]struct{}, len(changed))
 	for _, doc := range changed {
 		dir := filepath.Clean(doc.Path)
@@ -547,6 +548,15 @@ func (g *Graph) Patch(changed []model.Document) bool {
 			if _, ok := oldSet[id]; !ok {
 				return false
 			}
+		}
+
+		// Two documents in one batch may not claim the same ID: that would make
+		// addNode fail after the first mutation.
+		for _, id := range newIDs {
+			if _, taken := claimed[id]; taken {
+				return false
+			}
+			claimed[id] = struct{}{}
 		}
 
 		swaps = append(swaps, docSwap{doc: doc, idx: idx, oldIDs: oldIDs, newIDs: newIDs})

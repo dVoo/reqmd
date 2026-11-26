@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -247,7 +248,7 @@ func TestOpen_KeepBodiesOption(t *testing.T) {
 // changed, including an atomic-save style write.
 func TestWatch_DeliversChangedPaths(t *testing.T) {
 	root := writeSpec(t)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
 	changes, err := Watch(ctx, WatchOptions{Root: root, Debounce: 20 * time.Millisecond})
@@ -270,10 +271,8 @@ func TestWatch_DeliversChangedPaths(t *testing.T) {
 			if !ok {
 				t.Fatal("watch channel closed")
 			}
-			for _, p := range cs.Paths {
-				if p == target {
-					return
-				}
+			if slices.Contains(cs.Paths, target) {
+				return
 			}
 		case <-deadline:
 			t.Fatal("watcher did not report the changed file")
@@ -372,5 +371,63 @@ func TestApply_AbsolutePaths(t *testing.T) {
 	}
 	if !strings.Contains(ws.Report().Format(), "SYS-001") {
 		t.Error("report lost the edited requirement")
+	}
+}
+
+// TestResult_CountsPass1AndParseErrors pins the summary contract: a cycle that
+// reports findings must not print "0 errors". Pass 1 violations and parse
+// failures are errors in every other output, so they are errors here too.
+func TestResult_CountsPass1AndParseErrors(t *testing.T) {
+	root := writeSpec(t)
+	write(t, root, "sw/sw.md", "# Software\n\n## SW-001: Client\n```reqmd\npriority: Extreme\ntrace: [sys/SYS-001]\n```\n")
+	ws, res, err := Open(Options{Root: root})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if len(ws.Report().ValErrors) == 0 {
+		t.Fatal("fixture should violate the schema")
+	}
+	if res.Errors == 0 {
+		t.Error("cold result reported 0 errors while the schema rejects a requirement")
+	}
+}
+
+// TestApply_ParseErrorKeepsSessionAlive checks that a broken file does not stop
+// the session: the file's requirements disappear, the problem becomes a parse
+// error in the report, and the next cycle still runs (so `--watch --json` emits
+// an event for the cycle instead of dying).
+func TestApply_ParseErrorKeepsSessionAlive(t *testing.T) {
+	root := writeSpec(t)
+	ws, _, err := Open(Options{Root: root})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if len(ws.Report().DocHeaders) != 2 {
+		t.Fatalf("documents = %d, want 2", len(ws.Report().DocHeaders))
+	}
+
+	broken := filepath.Join(root, "sw", "sw.md")
+	write(t, root, "sw/sw.md", "# Software\n\n## SW-001: Client\n```reqmd\npriority: [unclosed\n```\n")
+
+	res, err := ws.Apply(ChangeSet{Paths: []string{broken}})
+	if err != nil {
+		t.Fatalf("Apply returned an error for a parse failure: %v", err)
+	}
+	if len(ws.Report().ParseErrors) != 1 {
+		t.Fatalf("parse errors = %v, want exactly one", ws.Report().ParseErrors)
+	}
+	if res.Errors == 0 {
+		t.Error("cycle reported 0 errors for an unparsable file")
+	}
+	// The tree is still usable: repairing the file restores the requirement.
+	write(t, root, "sw/sw.md", "# Software\n\n## SW-001: Client\n```reqmd\npriority: Low\ntrace: [sys/SYS-001]\n```\n")
+	if _, err := ws.Apply(ChangeSet{Paths: []string{broken}}); err != nil {
+		t.Fatalf("Apply after repair: %v", err)
+	}
+	if len(ws.Report().ParseErrors) != 0 {
+		t.Errorf("parse errors not cleared: %v", ws.Report().ParseErrors)
+	}
+	if got, want := ws.Report().Format(), freshReport(t, root); got != want {
+		t.Errorf("repaired report differs from a cold run:\n got:\n%s\nwant:\n%s", got, want)
 	}
 }

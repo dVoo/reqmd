@@ -32,7 +32,7 @@ That topology matters: a connected graph is the one that costs something, becaus
 
 | Command | Time | Peak RSS |
 |---|---|---|
-| `reqmd check` | 1,582 ms | 434 MB |
+| `reqmd check` | 1,235 ms | 433 MB |
 | `reqmd check --json` | 1,714 ms | 436 MB |
 | `reqmd ls` | 1,433 ms | 460 MB |
 | `reqmd stats` | 867 ms | 354 MB |
@@ -42,7 +42,7 @@ That topology matters: a connected graph is the one that costs something, becaus
 
 | Command | Time | Peak RSS |
 |---|---|---|
-| `reqmd check` | 3,006 ms | 825 MB |
+| `reqmd check` | 2,452 ms | 797 MB |
 | `reqmd ls` | 2,041 ms | 878 MB |
 | `reqmd stats` | 1,341 ms | 672 MB |
 | `reqmd export html` | 9,387 ms | 1,232 MB |
@@ -90,9 +90,23 @@ For editing, `reqmd check <root> --watch` keeps the tree resident and re-checks 
 
 An edit re-parses only the changed file and patches the graph; it does not rebuild either. That took the per-edit feedback from 494–515 ms to 186–271 ms. What is left is mostly the check pass, which deliberately still runs complete against the whole tree — cross-document trace resolution is never weakened for the sake of latency.
 
+## Garbage collection
+
+At these sizes the collector is a visible cost, and most of what it costs is *volume*, not pause: a 100,000-requirement `check` allocates roughly 900 MB of short-lived objects (about 9 KB per requirement) and marks a live heap that peaks near 370 MB. Before tuning, the collector used about 14 % of process CPU; three changes brought the measured run from 1,390 ms to 1,170 ms on the same machine:
+
+| Change | What it does | Effect at 100,000 |
+|---|---|---|
+| `check` parses without retaining prose | A check never renders a body, so the parse no longer builds or keeps node prose and rationales | −3.5 % wall, −25…50 MB retained |
+| Collector target 200 instead of 100 (default, `REQMD_GOGC` to change) | Fewer, cheaper cycles; the live set is what each cycle marks | −6.6 % wall, GC CPU 14 % → 7 %, pause 358 → 194 ms |
+| Goldmark inline extensions off for the validator | Bodies are stored as Markdown and heading text comes from text nodes, so linkifying URLs and scanning e-mails built AST nodes nothing reads | −7 % wall, −45 MB allocated |
+
+The rest of the allocation volume is the Markdown AST itself (about 19 % of all bytes), JSON Schema validation (9 %), and the trace graph (9 %). Those are structural — they are what the Stage 2 plan (`CompactGraph`) is for. Raising the collector target further (400, 800) keeps buying CPU at a steep memory price: 400 costs +40 % RSS at 200,000 requirements for about 10 % wall time, and disabling the collector entirely costs more than twice the memory and is not faster.
+
+A tight `GOMEMLIMIT` is *not* a cure: pinned to 512 MiB on a 200,000-requirement tree the collector spends 57 % of CPU trying to keep up and the run takes 81 % longer. `REQMD_GOGC` is there for the case where you know your CI box has memory to spare.
+
 ## Memory
 
-Peak memory tracks the tree size: 36 MB for the real spec, 434 MB at 100,000 requirements, 825 MB at 200,000. `reqmd check --watch` holds the resident tree, so a watch session sits at roughly the cold-run peak for as long as it runs; a 100,000-requirement corpus is hundreds of megabytes resident.
+Peak memory tracks the tree size: 36 MB for the real spec, ~430 MB at 100,000 requirements, ~800 MB at 200,000. `reqmd check --watch` holds the resident tree, so a watch session sits at roughly the cold-run peak for as long as it runs; a 100,000-requirement corpus is hundreds of megabytes resident.
 
 ## What this means for CI
 

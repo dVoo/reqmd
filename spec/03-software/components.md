@@ -115,7 +115,7 @@ trace:
 ```
 The graph package shall implement the graph check pass over the built adjacency. Each check is listed with its suppression code in parentheses:
 
-- Structural integrity — broken reference (`broken-ref`, WARNING), missing parent (`missing-parent`, ERROR), duplicate ID (`duplicate-id`, ERROR), duplicate document-id (`duplicate-document-id`, ERROR), ambiguous unqualified reference (`ambiguous-ref`, ERROR), cycle (`circular`, ERROR), and ID prefix mismatch or collision (`id-prefix`, ERROR).
+- Structural integrity — broken reference (`broken-ref`, WARNING), missing parent (`missing-parent`, ERROR), duplicate ID (`duplicate-id`, ERROR), duplicate document-id (`duplicate-document-id`, ERROR), ambiguous unqualified reference (`ambiguous-ref`, ERROR), cycle (`circular`, ERROR), ID prefix mismatch or collision (`id-prefix`, ERROR), and an `x-reqmd.upstream.sources` entry that resolves to no discovered document (`dangling-upstream`, WARNING, reported per document rather than per requirement).
 - Coverage — `untraced` (WARNING, suppressed at root and leaf boundaries and for sub-requirements via `IsChild`), `no-downstream` (WARNING, suppressed at the root boundary: a document at the top of the V has no upstream to trace to), `missing-coverage` and `unknown-coverage-source` (both WARNING) for a declared or inherited expectation. Both coverage checks are filter-aware and use the V-model boundary inference when a requirement declares no expectation, and the boundary inference shall resolve `x-reqmd.upstream.sources` relative to the declaring document's directory so it agrees with the HTML export chain whatever spelling of the root path the run used.
 - Workflow — `disposition-reason` (WARNING) and `mandatory-disposition` (ERROR).
 
@@ -369,7 +369,7 @@ priority: Critical
 trace:
   - SYS-CLI-001
 ```
-The `internal/cli` package shall use cobra to dispatch subcommands (the `export` subcommands live in `internal/cli/export`) and coordinate the full pipeline: parse documents, compile schemas, validate attributes, build the graph, load verification results, run graph checks, and format the report to stdout with the appropriate exit code. Shared flag handling — `--filter`/`--relaxed-filter` compilation plus warning output, and `--results` loading — shall live in one helper used by every command that accepts those flags, so filter and results semantics cannot drift between `check`, `ls`, `stats`, the exporters, and `baseline diff`; `serve` takes no filtering flag because its preview always contains the whole tree and the viewer scopes itself from URL state. `check` shall additionally accept `--strict`, which makes every WARNING-level finding fail the run, and `--watch` (`-w`) with `--debounce`, which keeps the session resident and re-checks incrementally until interrupted; `--watch` shall be rejected in single-file mode.
+The `internal/cli` package shall use cobra to dispatch subcommands (the `export` subcommands live in `internal/cli/export`) and coordinate the full pipeline: parse documents, compile schemas, validate attributes, build the graph, load verification results, run graph checks, and format the report to stdout with the appropriate exit code. `--relaxed-filter` registration is shared (`addRelaxedFilterFlag`), and filter compilation, `Filter.WriteWarnings` output and command-specific `--results` loading live in the packages that own them (`internal/filter`, `internal/verify`), so the semantics cannot drift between `check`, `ls`, `stats`, the exporters, and `baseline diff` even though each command wires its own flags; `serve` takes no filtering flag because its preview always contains the whole tree and the viewer scopes itself from URL state. `check` shall additionally accept `--strict`, which makes every WARNING-level finding fail the run, and `--watch` (`-w`) with `--debounce`, which keeps the session resident and re-checks incrementally until interrupted; `--watch` shall be rejected in single-file mode.
 
 The following diagram shows the component data flow the dispatcher coordinates, from discovery through the graph checks to each consumer, including the two entry points that bypass the check pass (`repin`, `baseline diff`):
 
@@ -379,7 +379,7 @@ flowchart LR
     M["model: content tree"]
     S["schema.Compile and Validate: Pass 1"]
     G["graph.New: adjacency and trace edges"]
-    K["graph.CheckResults: sequential check pass"]
+    K["graph.CheckResults: concurrent check groups, sorted"]
     R["reporter: text or JSON report, exit code"]
     E["exporter: csv, html, ndjson, ladybug"]
     V["verify: CTRF and manual results"]

@@ -16,13 +16,18 @@ import (
 // DiscoverAtTagWithSchemas extracts the repo at the given git tag into a temp
 // directory, runs the standard Discover pipeline, and returns the parsed
 // documents plus the raw schema.yaml content for each document directory.
-func DiscoverAtTagWithSchemas(root, tag string) ([]model.Document, map[string]map[string]any, error) {
-	return discoverAtTag(root, tag)
+// DiscoverAtTagWithSchemas extracts the repository at the given git tag and
+// returns the parsed documents plus the raw schema map per document path.
+// An empty subdir extracts the whole repository; a subdir narrows both the
+// archive and the discovery to that path, which is how a repository that also
+// holds tutorial or fixture schema trees is diffed safely.
+func DiscoverAtTagWithSchemas(root, tag, subdir string) ([]model.Document, map[string]map[string]any, error) {
+	return discoverAtTag(root, tag, subdir)
 }
 
 // discoverAtTag extracts the repo at the given git tag and returns both the
 // parsed documents and the raw schema maps per document path.
-func discoverAtTag(root, tag string) ([]model.Document, map[string]map[string]any, error) {
+func discoverAtTag(root, tag, subdir string) ([]model.Document, map[string]map[string]any, error) {
 	// Validate tag exists.
 	verifyCmd := exec.CommandContext(context.Background(), "git", "-C", root, "rev-parse", "--verify", tag)
 	if out, err := verifyCmd.CombinedOutput(); err != nil {
@@ -36,8 +41,13 @@ func discoverAtTag(root, tag string) ([]model.Document, map[string]map[string]an
 	}
 	defer func() { _ = os.RemoveAll(tmpDir) }()
 
-	// Extract repo at tag: git archive tag | tar -xf - -C tmpDir.
-	archive := exec.CommandContext(context.Background(), "git", "-C", root, "archive", tag)
+	// Extract the repo (or one subtree of it) at the tag:
+	// git archive tag [-- subdir] | tar -xf - -C tmpDir.
+	archiveArgs := []string{"-C", root, "archive", tag}
+	if subdir != "" {
+		archiveArgs = append(archiveArgs, "--", subdir)
+	}
+	archive := exec.CommandContext(context.Background(), "git", archiveArgs...)
 	tar := exec.CommandContext(context.Background(), "tar", "-xf", "-", "-C", tmpDir)
 
 	tar.Stdin, err = archive.StdoutPipe()
@@ -64,8 +74,12 @@ func discoverAtTag(root, tag string) ([]model.Document, map[string]map[string]an
 		return nil, nil, fmt.Errorf("tar extraction failed: %w", err)
 	}
 
-	// Discover docs in extracted tree.
-	docs, err := Discover(tmpDir)
+	// Discover docs in the extracted tree (or in the extracted subtree).
+	discoverRoot := tmpDir
+	if subdir != "" {
+		discoverRoot = filepath.Join(tmpDir, subdir)
+	}
+	docs, err := Discover(discoverRoot)
 	if err != nil {
 		return nil, nil, fmt.Errorf("discovering docs at tag %q: %w", tag, err)
 	}
