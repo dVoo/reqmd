@@ -56,7 +56,9 @@ type ApplyReport struct {
 //
 // The returned Result is sorted (delegated to graph.RepinDeltas).
 func Build(root string, promoteUnpinned bool) (Result, error) {
-	docs, err := parser.Discover(root)
+	// Apply rewrites the reqmd blocks from the source file, never from a node's
+	// Body, so the prose can be released at parse time.
+	docs, err := parser.DiscoverWithoutBodies(root)
 	if err != nil {
 		return Result{}, fmt.Errorf("discovering docs: %w", err)
 	}

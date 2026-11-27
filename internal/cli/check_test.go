@@ -313,6 +313,38 @@ func writeWarningOnlySpec(t *testing.T) string {
 	return root
 }
 
+// TestCheckCmd_ReportStreamsBeforeExitError pins the streaming contract of the
+// check pipeline: the report is written to the command's writer during the run,
+// and the exit-code error is returned afterwards, so no caller ever buffers a
+// report string just to print it. The finding must be on the writer even though
+// the run reports failure.
+func TestCheckCmd_ReportStreamsBeforeExitError(t *testing.T) {
+	root := writeDisjointSpec(t)
+
+	out, err := runCmd(t, newCheckCmd(), "--disjoint-check", "variant", root)
+	var exitErr *reporter.ExitCodeError
+	if !errors.As(err, &exitErr) || exitErr.Code != 1 {
+		t.Fatalf("error = %v, want ExitCodeError{Code: 1}", err)
+	}
+	if !strings.Contains(out, "disjoint-attribute") {
+		t.Fatalf("report missing the disjoint finding:\n%s", out)
+	}
+
+	out, err = runCmd(t, newCheckCmd(), "--disjoint-check", "variant", "--json", root)
+	var rep jsonCheckSummary
+	// cobra appends the usage text to the same buffer on error, so decode the
+	// report value only.
+	if uerr := json.NewDecoder(strings.NewReader(out)).Decode(&rep); uerr != nil {
+		t.Fatalf("json report is not complete: %v\n%s", uerr, out)
+	}
+	if rep.ExitCode != 1 {
+		t.Fatalf("json exit_code = %d, want 1", rep.ExitCode)
+	}
+	if !errors.As(err, &exitErr) {
+		t.Fatalf("error = %v, want ExitCodeError", err)
+	}
+}
+
 // TestCheckCmd_StrictGate verifies --strict turns WARNING-only findings into a
 // failing exit code while the default run stays green, and that the JSON
 // summary advertises the gate.

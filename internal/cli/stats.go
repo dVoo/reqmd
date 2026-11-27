@@ -5,7 +5,6 @@ import (
 	"os"
 
 	"github.com/dVoo/reqmd/internal/filter"
-	"github.com/dVoo/reqmd/internal/parser"
 	"github.com/dVoo/reqmd/internal/reporter"
 
 	"github.com/spf13/cobra"
@@ -21,7 +20,7 @@ func newStatsCmd() *cobra.Command {
 		Short: "Show attribute-value statistics per document",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			docs, err := parser.Discover(args[0])
+			docs, err := discoverForListing(args[0], filterExpr)
 			if err != nil {
 				return fmt.Errorf("discovering documents: %w", err)
 			}

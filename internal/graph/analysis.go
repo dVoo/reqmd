@@ -59,8 +59,9 @@ type NodeVerification struct {
 // CoverageStates returns the coverage state of every requirement node.
 func (g *Graph) CoverageStates() map[string]NodeCoverage {
 	out := make(map[string]NodeCoverage, len(g.nodes))
-	for id, node := range g.nodes {
-		out[id] = g.coverageState(node)
+	for i := range g.nodes {
+		node := &g.nodes[i]
+		out[node.ReqID] = g.coverageState(node)
 	}
 	return out
 }
@@ -70,8 +71,8 @@ func (g *Graph) CoverageStates() map[string]NodeCoverage {
 // version and the authored version pin. References that do not resolve are
 // returned with Resolved=false so the caller can surface link health.
 func (g *Graph) TraceRefs(id string) []TraceLink {
-	node, ok := g.nodes[id]
-	if !ok || len(node.Refs) == 0 {
+	node := g.lookupNode(id)
+	if node == nil || len(node.Refs) == 0 {
 		return nil
 	}
 	links := make([]TraceLink, 0, len(node.Refs))
@@ -81,7 +82,7 @@ func (g *Graph) TraceRefs(id string) []TraceLink {
 		if targetID, ok := g.ResolveTraceRef(ref); ok {
 			link.ID = targetID
 			link.Resolved = true
-			if target := g.nodes[targetID]; target != nil {
+			if target := g.lookupNode(targetID); target != nil {
 				link.Version = target.Version
 			}
 			if direction, comparable := g.pinStatus(node, targetID, pin, pinned); comparable {
@@ -95,7 +96,7 @@ func (g *Graph) TraceRefs(id string) []TraceLink {
 
 // VersionOf returns the declared `version` of a requirement, or 0.
 func (g *Graph) VersionOf(id string) int {
-	if node, ok := g.nodes[id]; ok {
+	if node := g.lookupNode(id); node != nil {
 		return node.Version
 	}
 	return 0
@@ -109,19 +110,20 @@ func (g *Graph) VersionOf(id string) int {
 func (g *Graph) VerificationStates() map[string]NodeVerification {
 	out := make(map[string]NodeVerification, len(g.nodes))
 	hasResults := g.hasResultNodes()
-	for id, node := range g.nodes {
+	for i := range g.nodes {
+		node := &g.nodes[i]
 		if node.IsResult || node.Synthetic {
 			continue
 		}
 		st := NodeVerification{Eligible: g.measureGate(node)}
 		if hasResults {
-			if nv, ok := g.rollupVerdict(id); ok {
+			if nv, ok := g.rollupVerdict(node.ReqID); ok {
 				st.Outcome = nv.Outcome
 				st.Source = nv.Source
 				st.Evidence = nv.Evidence
 			}
 		}
-		out[id] = st
+		out[node.ReqID] = st
 	}
 	return out
 }

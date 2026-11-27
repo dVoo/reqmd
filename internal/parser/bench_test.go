@@ -56,6 +56,30 @@ func BenchmarkParseMD(b *testing.B) {
 	}
 }
 
+// BenchmarkParseMDBodyless measures the same documents through the block-only
+// parser `reqmd check` uses, so the inline-parsing saving is visible in-process
+// next to BenchmarkParseMD rather than only end to end.
+func BenchmarkParseMDBodyless(b *testing.B) {
+	for _, size := range []struct {
+		name  string
+		bytes int
+	}{
+		{"small-64KiB", 64 << 10},
+		{"chunked-1MiB", 1 << 20},
+	} {
+		src := syntheticDoc(size.bytes)
+		b.Run(size.name, func(b *testing.B) {
+			b.SetBytes(int64(len(src)))
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, _, _, err := ParseSrc(src, "bench.md", ParseOptions{AllowChunking: true, DropBodies: true}); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
 // syntheticDoc builds a document of roughly n bytes made of root-level
 // requirements with reqmd blocks — the shape that exercises both the
 // root-split pre-scan (above parseParallelThreshold) and the chunked

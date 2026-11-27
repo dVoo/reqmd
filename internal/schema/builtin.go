@@ -9,6 +9,7 @@ package schema
 
 import (
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 
@@ -117,11 +118,15 @@ func RejectBuiltinRedefinition(attrs map[string]any) error {
 
 // BuiltinPropertyDefs returns a JSON Schema properties map containing
 // all built-in attribute definitions. The returned map can be merged
-// into a schema's "properties" field.
+// into a schema's "properties" field. Each definition map and (for the
+// status lifecycle) its enum slice is copied, so a schema that extends them
+// (x-reqmd.additional-status-values appends to the status enum) cannot reach
+// back into the package-level list. Nested literals such as the trace pattern's
+// `items` map are shared read-only — nothing may mutate them.
 func BuiltinPropertyDefs() map[string]any {
 	m := make(map[string]any, len(builtinDefs))
 	for _, a := range builtinDefs {
-		m[a.Name] = a.Definition
+		m[a.Name] = maps.Clone(a.Definition)
 	}
 	return m
 }
@@ -139,7 +144,8 @@ func BuiltinNames() []string {
 // InjectBuiltins adds all built-in property definitions to the given
 // JSON Schema map's "properties" field, creating it if needed.
 // It does not modify the schema's "required" list — built-ins are
-// always optional.
+// always optional. Each definition is copied, so later schema-specific
+// edits (see applyStatusAdditions) cannot mutate builtinDefs.
 //
 // Must be called after Normalize and before Compile (JSON marshal).
 func InjectBuiltins(schema map[string]any) {
@@ -149,6 +155,6 @@ func InjectBuiltins(schema map[string]any) {
 		schema["properties"] = props
 	}
 	for _, a := range builtinDefs {
-		props[a.Name] = a.Definition
+		props[a.Name] = maps.Clone(a.Definition)
 	}
 }

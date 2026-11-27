@@ -56,8 +56,8 @@ func runWatch(root string, opts checkOptions, debounce time.Duration, out io.Wri
 			return err
 		}
 	} else {
-		if _, err := fmt.Fprint(out, ws.Report().Format()); err != nil {
-			return err
+		if err := ws.Report().FormatTo(out); err != nil {
+			return fmt.Errorf("writing report: %w", err)
 		}
 		fmt.Fprintf(out, "[%s] initial check: %d reqs, %d errors, %d warnings (%s) — watching...\n",
 			time.Now().Format("15:04:05"), res.Reqs, res.Errors, res.Warnings, formatMS(res.Duration))

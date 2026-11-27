@@ -34,12 +34,11 @@ func main() {
 // separate from main is what lets main flush a requested profile before
 // exiting: os.Exit skips deferred calls.
 // defaultGCPercent is the GC target for a run where the user did not choose
-// one. Go's default of 100 costs 14 % of process CPU in the collector on a
-// 100k-requirement check (12 cycles, 358 ms of pause, measured), because every
-// cycle marks a ~370 MB live tree; at 200 the collector costs 6.9 % and 194 ms
-// of pause for ~18 % more RSS at 100k (+123 MB at 200k). 400 buys a further
-// 2-3 % of CPU for another 40 % of RSS, which is opt-in territory.
-const defaultGCPercent = 200
+// one. Peak RSS lands near 2x the live heap at 100, which is what the 1M
+// requirement budget depends on: at 200 the same tree needs ~3x live heap and
+// blows the <=1 GB target (measured 3.03 GB at 1M). The collector is paid for
+// in CPU instead (~7 % of a 1M check at 100); REQMD_GOGC still overrides.
+const defaultGCPercent = 100
 
 func run() int {
 	// REQMD_GOGC overrides the collector target (an integer percentage, or

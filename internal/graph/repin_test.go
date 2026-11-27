@@ -340,3 +340,69 @@ func TestRepinDeltas_Sorted(t *testing.T) {
 		t.Errorf("deltas[1].File = %q, want /docs/z/z.md", deltas[1].File)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// Repeated trace targets
+// ---------------------------------------------------------------------------
+
+// A trace list may name the same target twice, once pinned and once not. The
+// pin is a claim per target, so the stale pin must still be reported and
+// repinned even when a later unpinned occurrence of the same target follows —
+// dropping it would silently pass a stale version pin.
+func TestRepinAndPinCheck_RepeatedTargetKeepsStalePin(t *testing.T) {
+	cases := []struct {
+		name  string
+		trace []any
+	}{
+		{"pinned then unpinned", []any{"UP-001~1", "UP-001"}},
+		{"unpinned then pinned", []any{"UP-001", "UP-001~1"}},
+		{"pinned twice", []any{"UP-001~1", "UP-001~1"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			g, err := graph.New([]model.Document{
+				doc("/docs/up", req("UP-001", "/docs/up/up.md", map[string]any{
+					"title":   "Up",
+					"version": 3,
+				})),
+				doc("/docs/down", req("DN-001", "/docs/down/dn.md", map[string]any{
+					"title": "Down",
+					"trace": c.trace,
+				})),
+			})
+			if err != nil {
+				t.Fatalf("New: %v", err)
+			}
+
+			var pins []graph.CheckResult
+			for _, r := range g.CheckResults() {
+				if r.Code == graph.CodeVersionPin {
+					pins = append(pins, r)
+				}
+			}
+			if len(pins) != 1 {
+				t.Fatalf("version-pin findings = %d, want exactly 1: %+v", len(pins), pins)
+			}
+			if pins[0].ReqID != "DN-001" || pins[0].Direction != graph.DirOutdated {
+				t.Errorf("finding = %+v, want an outdated pin on DN-001", pins[0])
+			}
+
+			deltas := g.RepinDeltas(false)
+			if len(deltas) != 1 {
+				t.Fatalf("RepinDeltas = %d, want 1: %+v", len(deltas), deltas)
+			}
+			if got, want := deltas[0].SourceRef, "UP-001~1"; got != want {
+				t.Errorf("SourceRef = %q, want %q (the pinned occurrence)", got, want)
+			}
+			if deltas[0].OldPin != 1 || deltas[0].NewPin != 3 {
+				t.Errorf("pin %d -> %d, want 1 -> 3", deltas[0].OldPin, deltas[0].NewPin)
+			}
+
+			// --promote-unpinned must not add a second delta for the unpinned
+			// occurrence of an already-pinned target: the pinned one is the claim.
+			if promote := g.RepinDeltas(true); len(promote) != 1 {
+				t.Errorf("promote deltas = %d, want 1: %+v", len(promote), promote)
+			}
+		})
+	}
+}

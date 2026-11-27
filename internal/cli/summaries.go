@@ -2,8 +2,19 @@ package cli
 
 import (
 	"github.com/dVoo/reqmd/internal/model"
+	"github.com/dVoo/reqmd/internal/parser"
 	"github.com/dVoo/reqmd/internal/reporter"
 )
+
+// discoverForListing parses the documents a listing needs. Only the unfiltered
+// listing may drop prose: filter pruning reads it to decide whether a leaf
+// section has content and survives, so a filtered run keeps the bodies.
+func discoverForListing(root, filterExpr string) ([]model.Document, error) {
+	if filterExpr != "" {
+		return parser.Discover(root)
+	}
+	return parser.DiscoverForListing(root)
+}
 
 // buildDocSummaries converts parsed documents into a slice of DocumentSummary
 // for use by list and stats commands. Rows contain every node — requirements

@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/dVoo/reqmd/internal/model"
 	"github.com/dVoo/reqmd/internal/schema"
@@ -19,6 +20,8 @@ import (
 	"github.com/yuin/goldmark/v2/ast"
 	"github.com/yuin/goldmark/v2/extension"
 	"github.com/yuin/goldmark/v2/parser"
+	"github.com/yuin/goldmark/v2/text"
+	util "github.com/yuin/goldmark/v2/util"
 
 	"gopkg.in/yaml.v3"
 )
@@ -66,6 +69,45 @@ var mdParser = parser.New(parser.WithExtensions(
 	meta.NewParser(),
 ))
 
+// blockParser is mdParser for a body-less parse: identical block structure, but
+// no CommonMark inline parsers. A validation-only run reads headings, reqmd
+// fences and node prose verbatim, so inline nodes were only ever consumed to
+// spell a heading's text — and inline parsing is about a third of parse CPU and
+// most of its allocations. Marked-up headings are still inline-parsed, one
+// fragment at a time, by blockHeadingText.
+//
+// The block parser list and the one paragraph transformer are parser.NewCommonMark's,
+// verbatim; that package exports no default list to copy from, only the
+// individual constructors. The transformer is kept although body text is
+// discarded: it replaces a pure link-reference-definition paragraph with
+// ast.LinkReferenceDefinition nodes, and the sibling shape it leaves is what
+// `isNextAttrBlock` walks. Dropping it would let the block parse answer a
+// structural question (is this heading a requirement?) differently from the full
+// parse if goldmark ever changes how definitions replace their paragraph.
+var blockParser = parser.New(
+	parser.WithDefaultParsers(false),
+	parser.WithBlockParsers(
+		util.Prioritized(parser.NewSetextHeadingParser(), 100),
+		util.Prioritized(parser.NewThematicBreakParser(), 200),
+		util.Prioritized(parser.NewListParser(), 300),
+		util.Prioritized(parser.NewListItemParser(), 400),
+		util.Prioritized(parser.NewCodeBlockParser(), 500),
+		util.Prioritized(parser.NewATXHeadingParser(), 600),
+		util.Prioritized(parser.NewFencedCodeBlockParser(), 700),
+		util.Prioritized(parser.NewBlockquoteParser(), 800),
+		util.Prioritized(parser.NewHTMLBlockParser(), 900),
+		util.Prioritized(parser.NewParagraphParser(), 1000),
+	),
+	parser.WithParagraphTransformers(
+		util.Prioritized(parser.LinkReferenceParagraphTransformer, 100),
+	),
+	parser.WithExtensions(
+		extension.NewTableParser(),
+		extension.NewTaskListItemParser(),
+		meta.NewParser(),
+	),
+)
+
 // fileResult is the parse output for one .md file. Results are indexed by
 // (document, file) so the assembled order never depends on goroutine
 // completion order.
@@ -95,7 +137,7 @@ type fileJob struct {
 // thousands of goroutines on large trees, and the resulting scheduler and
 // allocator contention dominated the run.
 func Discover(root string) ([]model.Document, error) {
-	return discover(root, false)
+	return discover(root, parseOptions{})
 }
 
 // DiscoverWithoutBodies is Discover for a caller that only validates: node
@@ -103,11 +145,19 @@ func Discover(root string) ([]model.Document, error) {
 // churn and the retained bytes disappear for a tree that is never rendered.
 // Every requirement, its attributes and its suppression list are unaffected.
 func DiscoverWithoutBodies(root string) ([]model.Document, error) {
-	return discover(root, true)
+	return discover(root, parseOptions{dropBodies: true})
 }
 
-// discover walks root and parses every document, optionally releasing prose.
-func discover(root string, dropBodies bool) ([]model.Document, error) {
+// DiscoverForListing is Discover for a caller that lists every node but renders
+// no prose (`ls`, `stats`): bodies and rationales are released, but the level-0
+// section node that holds the prose before the first heading is kept, because
+// those commands list it.
+func DiscoverForListing(root string) ([]model.Document, error) {
+	return discover(root, parseOptions{dropBodies: true, emitHeadinglessRoot: true})
+}
+
+// discover walks root and parses every document with the given parse options.
+func discover(root string, opts parseOptions) ([]model.Document, error) {
 	docDirs, err := findDocDirs(root)
 	if err != nil {
 		return nil, err
@@ -142,6 +192,8 @@ func discover(root string, dropBodies bool) ([]model.Document, error) {
 		results[i] = make([]fileResult, len(fileLists[i]))
 	}
 	allowChunking := len(jobs) < runtime.NumCPU()*2
+	workerOpts := opts
+	workerOpts.allowChunking = allowChunking
 
 	workers := min(runtime.NumCPU(), len(jobs))
 	jobCh := make(chan fileJob)
@@ -154,10 +206,7 @@ func discover(root string, dropBodies bool) ([]model.Document, error) {
 					results[job.doc][job.file] = fileResult{err: fmt.Errorf("reading %s: %w", job.path, readErr)}
 					continue
 				}
-				nodes, title, fm, parseErr := parseMDFile(src, job.path, parseOptions{
-					allowChunking: allowChunking,
-					dropBodies:    dropBodies,
-				})
+				nodes, title, fm, parseErr := parseMDFile(src, job.path, workerOpts)
 				if parseErr != nil {
 					results[job.doc][job.file] = fileResult{err: fmt.Errorf("parsing %s: %w", job.path, parseErr)}
 					continue
@@ -327,6 +376,10 @@ type ParseOptions struct {
 	// that only validate (a resident `check --watch`) never render prose, so
 	// keeping it would roughly double resident memory on a large tree.
 	DropBodies bool
+	// EmitHeadinglessRoot keeps the level-0 section node holding the prose that
+	// precedes the first heading. A body-less parse drops it because it exists
+	// only to carry prose; `ls` and `stats` list it, so they need it back.
+	EmitHeadinglessRoot bool
 }
 
 // ParseFile parses one .md file into its content tree with the given options.
@@ -343,8 +396,9 @@ func ParseFile(path string, opts ParseOptions) ([]*model.Node, string, map[strin
 // them to detect no-op events) avoid a second read.
 func ParseSrc(src []byte, path string, opts ParseOptions) ([]*model.Node, string, map[string]any, error) {
 	return parseMDFile(src, path, parseOptions{
-		allowChunking: opts.AllowChunking,
-		dropBodies:    opts.DropBodies,
+		allowChunking:       opts.AllowChunking,
+		dropBodies:          opts.DropBodies,
+		emitHeadinglessRoot: opts.EmitHeadinglessRoot,
 	})
 }
 
@@ -357,6 +411,17 @@ type parseOptions struct {
 	allowChunking bool
 	// dropBodies releases prose bodies and rationales after parsing.
 	dropBodies bool
+	// emitHeadinglessRoot keeps the level-0 prose node of a body-less parse.
+	emitHeadinglessRoot bool
+}
+
+// stampNodeSource sets the file path on every node of an assembled tree; the
+// scanner leaves it to the caller, which knows the path.
+func stampNodeSource(nodes []*model.Node, source string) {
+	for _, n := range nodes {
+		n.Source = source
+		stampNodeSource(n.Children, source)
+	}
 }
 
 func parseMDFile(src []byte, sourcePath string, opts parseOptions) ([]*model.Node, string, map[string]any, error) {
@@ -366,6 +431,20 @@ func parseMDFile(src []byte, sourcePath string, opts parseOptions) ([]*model.Nod
 	// the pipeline can notice the loss.
 	if _, ok := frontmatterEnd(src); !ok {
 		return nil, "", nil, fmt.Errorf("%s: frontmatter opened on the first line is never closed; add a closing --- line or remove the leading dashes", sourcePath)
+	}
+
+	// A body-less parse has a byte scanner that builds this exact tree: one pass
+	// over the file, no goldmark AST, and no chunking (splitting a file only ever
+	// paid for parallel goldmark parses). When it declines the file, the block
+	// parser below produces the same tree.
+	if opts.dropBodies {
+		if res, ok := Scan(src, ScanOptions{EmitHeadinglessRoot: opts.emitHeadinglessRoot}); ok {
+			if res.Err != nil {
+				return nil, "", res.Frontmatter, fmt.Errorf("%s: %w", sourcePath, res.Err)
+			}
+			stampNodeSource(res.Nodes, sourcePath)
+			return res.Nodes, res.Title, res.Frontmatter, nil
+		}
 	}
 
 	// Small files, and callers whose outer pool already keeps the cores busy:
@@ -460,8 +539,12 @@ func parseMDFile(src []byte, sourcePath string, opts parseOptions) ([]*model.Nod
 // callers must assemble the concatenated streams so nesting across chunk
 // boundaries is preserved.
 func parseMDChunk(src []byte, sourcePath string, opts parseOptions) ([]*model.Node, string, map[string]any, error) {
+	p := mdParser
+	if opts.dropBodies {
+		p = blockParser
+	}
 	pc := parser.NewContext()
-	doc := mdParser.Parse(src, parser.WithContext(pc))
+	doc := p.Parse(src, parser.WithContext(pc))
 
 	// Frontmatter is parsed by the meta extension into the document node; it is
 	// metadata, never content, so it does not open a node of its own.
@@ -487,6 +570,9 @@ func parseMDChunk(src []byte, sourcePath string, opts parseOptions) ([]*model.No
 	// dropBodies releases prose once headings, reqmd blocks and suppression
 	// comments have been read: a validation-only session never renders it.
 	keepBody := !opts.dropBodies
+	// keepRoot opens the level-0 headingless node for the blocks that carry
+	// prose even when that prose is discarded, because `ls` and `stats` list it.
+	keepRoot := keepBody || opts.emitHeadinglessRoot
 	// closeNode flushes the open node's body and resets the cursor so the
 	// next content starts a fresh node.
 	closeNode := func() {
@@ -502,7 +588,12 @@ func parseMDChunk(src []byte, sourcePath string, opts parseOptions) ([]*model.No
 		case *ast.Heading:
 			level := v.Level
 			hasAdjacentAttr := isNextAttrBlock(n, src)
-			heading := collectInlineText(v, src)
+			var heading string
+			if opts.dropBodies {
+				heading = blockHeadingText(v, src)
+			} else {
+				heading = collectInlineText(v, src)
+			}
 
 			// Level 1 is the document title, never content: it cannot be a
 			// requirement, and it does not become a section node. It must also
@@ -547,8 +638,10 @@ func parseMDChunk(src []byte, sourcePath string, opts parseOptions) ([]*model.No
 			// An indented block is never a reqmd fence; store it as a fence so
 			// the body keeps its code semantics without its indentation.
 			if v.CodeBlockKind != ast.CodeBlockKindFenced {
-				if keepBody {
+				if keepRoot {
 					ensureOpenNode()
+				}
+				if keepBody {
 					appendBodyBlock(&bodyBuf, renderFence("", v, src))
 				}
 				continue
@@ -571,14 +664,16 @@ func parseMDChunk(src []byte, sourcePath string, opts parseOptions) ([]*model.No
 					delete(attrs, "reqmd-suppress")
 				}
 				waitingForAttr = false
-			} else if keepBody {
+			} else if keepRoot {
 				ensureOpenNode()
 				// Non-attr code block inside a node's body
-				appendBodyBlock(&bodyBuf, renderFence(codeInfo(v, src), v, src))
+				if keepBody {
+					appendBodyBlock(&bodyBuf, renderFence(codeInfo(v, src), v, src))
+				}
 			}
 
 		case *ast.Paragraph:
-			if !keepBody {
+			if !keepRoot {
 				continue
 			}
 			text := paragraphText(v, src)
@@ -586,6 +681,9 @@ func parseMDChunk(src []byte, sourcePath string, opts parseOptions) ([]*model.No
 				continue
 			}
 			ensureOpenNode()
+			if !keepBody {
+				continue
+			}
 			if trimmed, ok := strings.CutPrefix(text, "*Rationale:"); ok {
 				// Handle both *Rationale: and *Rationale:* (markdown italic)
 				trimmed = strings.TrimLeft(trimmed, "* ")
@@ -601,8 +699,10 @@ func parseMDChunk(src []byte, sourcePath string, opts parseOptions) ([]*model.No
 
 		case *ast.ThematicBreak:
 			// Thematic breaks are content: keep them in the open node's body.
-			if keepBody {
+			if keepRoot {
 				ensureOpenNode()
+			}
+			if keepBody {
 				appendBodyBlock(&bodyBuf, "---")
 			}
 
@@ -612,20 +712,24 @@ func parseMDChunk(src []byte, sourcePath string, opts parseOptions) ([]*model.No
 			// renderer writes. Both markers are recognized (the second is the
 			// pre-rename one). The renderer lives in another module, so the
 			// literals are duplicated here; TestE2E_* proves they still agree.
-			if isGeneratedMarker(v, src) || !keepBody {
+			if isGeneratedMarker(v, src) || !keepRoot {
 				continue
 			}
 			ensureOpenNode()
-			appendBodyBlock(&bodyBuf, renderBlock(src, n))
+			if keepBody {
+				appendBodyBlock(&bodyBuf, renderBlock(src, n))
+			}
 
 		default:
 			// Any other block (blockquote, list, table, raw HTML) → body text if
 			// inside a node.
-			if !keepBody {
+			if !keepRoot {
 				continue
 			}
 			ensureOpenNode()
-			appendBodyBlock(&bodyBuf, renderBlock(src, n))
+			if keepBody {
+				appendBodyBlock(&bodyBuf, renderBlock(src, n))
+			}
 		}
 	}
 
@@ -845,6 +949,81 @@ func splitHeadingID(heading string) (id string, title string) {
 }
 
 // --- text extraction helpers ---
+
+// headingInlineMarkup holds the bytes inline parsing would consume in a heading:
+// emphasis, link and code-span markers, raw HTML, escapes and entities. A heading
+// carrying any of them cannot be read from its raw source, because inline parsing
+// drops the markers, resolves the escapes and decodes the entities.
+const headingInlineMarkup = "\\*_`[<&"
+
+// blockHeadingInlineParses counts the headings blockHeadingText had to
+// inline-parse. Plain headings must leave it untouched; the tests assert that.
+var blockHeadingInlineParses atomic.Int64
+
+// blockHeadingText returns the text collectInlineText returns for h, without
+// inline parsing the file: the block-only parser leaves the heading's source
+// unparsed, so a plain heading's text is that source, one line at a time.
+//
+// Heading text is load-bearing (`ls`, `stats`, `export json`, the `title`
+// filter variable), so a marked-up heading is inline-parsed as its own fragment
+// through mdParser instead of being read raw.
+func blockHeadingText(h *ast.Heading, src []byte) string {
+	segs := h.Source()
+	var b strings.Builder
+	for _, seg := range segs {
+		line := util.TrimRightSpace(seg.Bytes(src))
+		if strings.ContainsAny(util.BytesToReadOnlyString(line), headingInlineMarkup) {
+			blockHeadingInlineParses.Add(1)
+			return inlineHeadingText(segs, src, h)
+		}
+		_, _ = b.Write(line)
+	}
+	return strings.TrimSpace(b.String())
+}
+
+// inlineHeadingText inline-parses a heading's raw text on its own: re-parsing the
+// whole file for a few marked-up headings would give the saving back. The
+// fragment is wrapped back into a heading of the same *kind* so no block parser
+// can claim it — a fragment starting with `<div>` would be an HTML block, `- ` a
+// list item — and collectInlineText then reads the wrapper's text, which is the
+// same inline parse the real heading got.
+//
+// The kind matters: an ATX wrapper would strip a trailing ` #` closing sequence
+// that a Setext heading keeps as text, so a one-line Setext heading (which still
+// has a single source segment) must be underlined, not prefixed with `#`s.
+func inlineHeadingText(segs []text.Segment, src []byte, h *ast.Heading) string {
+	var fragment []byte
+	if h.HeadingKind != ast.HeadingKindSetext {
+		src := util.TrimRightSpace(segs[0].Bytes(src))
+		fragment = make([]byte, 0, h.Level+1+len(src))
+		fragment = append(fragment, strings.Repeat("#", h.Level)...)
+		fragment = append(fragment, ' ')
+		fragment = append(fragment, src...)
+	} else {
+		// Setext: re-emit the lines and underline them. `===` is used for every
+		// level because the wrapper only has to yield a heading whose inline text
+		// matches — collectInlineText ignores the level — while `---` after a line
+		// starting with `-` would parse as a list or a thematic break.
+		for i, seg := range segs {
+			if i > 0 {
+				fragment = append(fragment, '\n')
+			}
+			fragment = append(fragment, util.TrimRightSpace(seg.Bytes(src))...)
+		}
+		fragment = append(fragment, '\n', '=', '=', '=')
+	}
+	doc := mdParser.Parse(fragment)
+	n := doc.FirstChild()
+	if n == nil {
+		return ""
+	}
+	if _, ok := n.(*ast.Heading); !ok {
+		// The wrapper did not hold; read every block of the fragment rather than
+		// silently dropping the lines after the first.
+		n = doc
+	}
+	return collectInlineText(n, fragment)
+}
 
 func collectInlineText(n ast.Node, src []byte) string {
 	var b strings.Builder

@@ -3,6 +3,10 @@ package cli
 import (
 	"strings"
 	"testing"
+
+	"github.com/dVoo/reqmd/internal/model"
+	"github.com/dVoo/reqmd/internal/parser"
+	"github.com/dVoo/reqmd/internal/reporter"
 )
 
 func TestListCmd_Filter(t *testing.T) {
@@ -132,5 +136,101 @@ func TestStatsCmd_ShowsItems(t *testing.T) {
 	}
 	if !strings.Contains(out, "type:") || !strings.Contains(out, "section") {
 		t.Fatalf("stats should include a type breakdown:\n%s", out)
+	}
+}
+
+// listingSchema declares the `note` attribute used for multi-line values.
+const listingSchema = `$schema: "https://json-schema.org/draft/2020-12/schema"
+title: "Listing fixture"
+type: object
+properties:
+  note:
+    type: string
+additionalProperties: false
+`
+
+// writeListingSpec writes a document whose listing exercises every shape the
+// body-less parse has to reproduce: a prose preamble (the level-0 node), a
+// folder section, a save prose-only leaf section, a multi-line attribute value,
+// and a file the fast scanner declines (inline markup in a heading) so the
+// block-parser fallback is on the path too.
+func writeListingSpec(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	writeFile(t, root, "sw/schema.yaml", listingSchema)
+	writeFile(t, root, "sw/sw.md", `Preamble prose before the title.
+
+# Software
+
+Intro prose after the title.
+
+## Sub System
+
+### SW-001: Base parser
+
+`+"```reqmd\ntrace: [STK-001]\nnote: |\n  first line\n  second line\n```"+`
+
+## Notes
+
+Prose-only leaf section.
+`)
+	writeFile(t, root, "sw/extra.md", `## SW-002: **bold** heading
+
+`+"```reqmd\nstatus: approved\n```"+`
+`)
+	return root
+}
+
+// TestListStats_ListingParseParity pins that the prose-dropping parse renders
+// exactly what a full parse renders: ls (text and JSON) and stats must stay
+// byte-identical, including the level-0 preamble row, section rows, multi-line
+// attribute values and document order.
+func TestListStats_ListingParseParity(t *testing.T) {
+	root := writeListingSpec(t)
+
+	full, err := parser.Discover(root)
+	if err != nil {
+		t.Fatalf("full parse: %v", err)
+	}
+	listing, err := parser.DiscoverForListing(root)
+	if err != nil {
+		t.Fatalf("listing parse: %v", err)
+	}
+
+	fullRows, listingRows := buildDocSummaries(full), buildDocSummaries(listing)
+	if got, want := reporter.FormatList(listingRows), reporter.FormatList(fullRows); got != want {
+		t.Fatalf("FormatList differs between parse modes\n--- listing ---\n%s\n--- full ---\n%s", got, want)
+	}
+	if got, want := reporter.FormatListJSON(listingRows), reporter.FormatListJSON(fullRows); got != want {
+		t.Fatalf("FormatListJSON differs between parse modes\n--- listing ---\n%s\n--- full ---\n%s", got, want)
+	}
+	if got, want := reporter.FormatStats(listingRows, 2), reporter.FormatStats(fullRows, 2); got != want {
+		t.Fatalf("FormatStats differs between parse modes\n--- listing ---\n%s\n--- full ---\n%s", got, want)
+	}
+	if got, want := reporter.FormatStatsJSON(listingRows, 2), reporter.FormatStatsJSON(fullRows, 2); got != want {
+		t.Fatalf("FormatStatsJSON differs between parse modes\n--- listing ---\n%s\n--- full ---\n%s", got, want)
+	}
+
+	// Guard the fixture against degenerating into "all modes drop the section":
+	// the preamble (level-0) and both named sections must be listed.
+	out := reporter.FormatList(listingRows)
+	for _, want := range []string{"section", "Sub System", "Notes"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("listing should contain %q:\n%s", want, out)
+		}
+	}
+
+	// The listing parse must not retain prose.
+	var walk func(nodes []*model.Node)
+	walk = func(nodes []*model.Node) {
+		for _, n := range nodes {
+			if n.Body != "" || n.Rationale != "" {
+				t.Fatalf("listing parse kept prose on %q: %q", n.Title, n.Body)
+			}
+			walk(n.Children)
+		}
+	}
+	for _, doc := range listing {
+		walk(doc.Nodes)
 	}
 }

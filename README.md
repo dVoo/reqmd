@@ -1331,17 +1331,23 @@ programmatic parsing, and `reqmd check requirements/ --watch` while editing.
 - **Per-directory schemas.** Different subsystems (IVI, safety, system) can have
   different required fields and validation rules, all validated in one pass.
 - **Scale.** Parses thousands of files in parallel using a `runtime.NumCPU()`
-  worker pool. Measured on a 12-thread laptop:
+  worker pool. Measured on a 12-thread laptop (`reqmd check`, median of 5, warm
+  cache):
 
   | Tree | `check` | Peak RSS |
   |---|---|---|
-  | the bundled `spec/` (1,878 reqs, 32 docs) | 124 ms | 36 MB |
-  | connected V-model, 100,000 reqs, 42 docs | 1.6 s | 434 MB |
-  | connected V-model, 200,000 reqs, 42 docs | 3.0 s | 825 MB |
+  | the bundled `spec/` (1,883 reqs, 35 docs) | 61 ms | 35 MB |
+  | connected V-model, 720,000 reqs, 42 docs | 2.4 s | 1.3 GB |
+  | connected V-model, 1,000,000 reqs, 42 docs | 1.4 s | 1.8 GB |
 
-  Parsing and schema validation are about two thirds of that; the trace graph is
-  a fifth and the check passes under a tenth. Full tables, phase breakdown, and
-  watch latency: <https://reqmd.dev/benchmarks/>.
+  `check --json` adds ~0.1 s at 1M (the report is streamed, not buffered). Peak
+  RSS is dominated by the parsed attribute maps, which are alive while the trace
+  graph is built; the collector target (`REQMD_GOGC`, default 100) trades CPU for
+  RSS, and the body-less scan path avoids building Markdown prose ASTs that
+  `check` would discard. Reproduce with `./bench.sh --topology connected
+  --scales 1000000` — the harness reports wall time, exact peak RSS and
+  requirement throughput, and with `--ab <older-binary>` it also proves that
+  both binaries produce byte-identical output.
 - **Dogfooding.** The reqmd tool's own requirements are defined in `spec/`
   using the reqmd format and validate with `reqmd check spec/`. This ensures
   the format is always production-ready for the team's own use.

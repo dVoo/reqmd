@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/dVoo/reqmd/internal/graph"
+	"github.com/dVoo/reqmd/internal/model"
 )
 
 // mustUnmarshal decodes JSON string into a map for assertion checks.
@@ -698,5 +699,56 @@ func TestFormat_ResultsSection(t *testing.T) {
 	}
 	if parsed.Results[0].ID != "" || parsed.Results[1].ID != "RESULT:TEST-001" {
 		t.Errorf("results IDs = %q, %q; want '' and RESULT:TEST-001", parsed.Results[0].ID, parsed.Results[1].ID)
+	}
+}
+
+// TestFormatListTo_Golden pins the streamed table bytes directly. Column widths
+// are constants, so a formatter regression is visible here without an A/B run
+// against an old binary. The fixtures cover the shapes those widths were chosen
+// for: a section row, a titled requirement, an absent attribute, a multi-line
+// attribute value (printed raw, historical behaviour), and a value wider than
+// its column (printed in full, never truncated).
+func TestFormatListTo_Golden(t *testing.T) {
+	cases := []struct {
+		name string
+		docs []DocumentSummary
+		want string
+	}{
+		{
+			name: "sections, titles, missing and multi-line attributes",
+			docs: []DocumentSummary{{
+				Path: "spec/example", Properties: []string{"note", "status"}, ReqCount: 2, ItemCount: 1,
+				Rows: []NodeRow{
+					{Kind: model.KindSection, Title: "Preamble"},
+					{Kind: model.KindRequirement, ID: "REQ-001", Title: "First", Attrs: map[string]any{"note": "line one\nline two", "status": "approved"}},
+					{Kind: model.KindRequirement, ID: "REQ-002", Attrs: map[string]any{"status": "draft"}},
+				},
+			}},
+			want: "=== spec/example ===\nType       | ID                       | note         | status       | \n----------------------------------------------------------------------\nsection    | Preamble                 |              |              | \nreq        | REQ-001: First           | line one\nline two | approved     | \nreq        | REQ-002                  |              | draft        | \n\n",
+		},
+		{
+			name: "value wider than its column",
+			docs: []DocumentSummary{{
+				Path: "spec/long", Properties: []string{"status"}, ReqCount: 1,
+				Rows: []NodeRow{
+					{Kind: model.KindRequirement, ID: "REQ-WITH-A-VERY-LONG-IDENTIFIER-THAT-EXCEEDS-THE-COLUMN", Title: "A title that runs past the id column width", Attrs: map[string]any{"status": "approved"}},
+				},
+			}},
+			want: "=== spec/long ===\nType       | ID                       | status       | \n-------------------------------------------------------\nreq        | REQ-WITH-A-VERY-LONG-IDENTIFIER-THAT-EXCEEDS-THE-COLUMN: A title that runs past the id column width | approved     | \n\n",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf strings.Builder
+			if err := FormatListTo(&buf, tc.docs); err != nil {
+				t.Fatalf("FormatListTo: %v", err)
+			}
+			if got := buf.String(); got != tc.want {
+				t.Errorf("FormatListTo bytes differ\n--- got ---\n%q\n--- want ---\n%q", got, tc.want)
+			}
+			if got := FormatList(tc.docs); got != tc.want {
+				t.Errorf("FormatList bytes differ from the pinned table\n--- got ---\n%q", got)
+			}
+		})
 	}
 }

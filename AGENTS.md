@@ -136,8 +136,48 @@ cmd/reqmd/main.go → internal/cli (cobra commands)
   level-1 document title, which becomes `Document.Title`); `assembleTree`
   builds the content tree and derives `ParentID` (nearest ancestor requirement).
   Results are merged in file order (deterministic).
+  Two goldmark parsers exist: the full one (`mdParser`, tables/task lists/
+  frontmatter plus CommonMark inline parsers) and a block-only one used exactly
+  when `ParseOptions.DropBodies` is set (`check`, `check --watch`, `repin`,
+  `export json`/`export graph`). The block-only parser keeps CommonMark's block
+  parsers verbatim (goldmark v2 exports no default list, so the priorities are
+  copied from `parser.NewCommonMark`) and drops inline parsers and the
+  link-reference paragraph transformer; heading text then comes from the raw
+  source segments (`blockHeadingText`) and is inline-parsed per heading only
+  when it contains `\ * _ ` [ < &`, so titles stay byte-identical to a full
+  parse. That body-less mode tries `fastscan.Scan` first (one byte pass, no AST)
+  and falls back to the block-only parser for the constructs it declines.
+  `ls`/`stats` use `DiscoverForListing` (`DropBodies` + `EmitHeadinglessRoot`),
+  which keeps the level-0 headingless prose section they list while still
+  releasing every body; a `--filter` run keeps the bodies, because filter
+  pruning reads node prose to decide whether a leaf section survives.
 - **Schema**: YAML → map → JSON marshal → `jsonschema.Schema.UnmarshalJSON` → `Resolve()`.
   Base URI set to `file://<absolute-path>/schema.yaml`.
+  `Compile` injects built-ins into a *copy* of the caller's map and clones the
+  shared `builtinDefs` entries before appending `additional-status-values`, so
+  one compile can never change the next. Schemas without `$ref` are deduped by
+  SHA-256 of the normalized bytes (bounded cache), because hundreds of document
+  directories often share one schema. Pass 1 validation short-circuits through
+  `fast.go`, an *accept-only* projection of a whitelisted keyword subset: a
+  positive result is a proof the library accepts the same map (zero allocs), and
+  anything unproven falls back to `Resolved.Validate`, so every rejection and
+  its message text still comes from the library. The whitelist is enforced by
+  reflection over `jsonschema.Schema` fields, so a future library keyword
+  disqualifies the fast path instead of slipping through.
+- **Graph representation**: `Graph.nodes` is a dense `[]CachedNode` sized from
+  the requirement count (`&g.nodes[i]` is stable; nothing appends after the
+  index is built), indexed by a single `idToIdx map[string]uint32` plus
+  `[]docMeta` for document-level data. Adjacency is `Outbound []string` with an
+  aligned `edges []outEdge{Ref, Pin, Pinned}` (the source-form ref only when
+  `BuildOptions.KeepSourceRefs`), `Inbound` rebuilt in document order, and
+  suppressions scanned from the authored list — no per-node maps. Trace refs
+  resolve in parallel over disjoint slot ranges (`wireNodes`); the reverse
+  edges are rebuilt serially afterwards so ordering matches the old serial
+  build. `BuildOptions{KeepModel, KeepSourceRefs, DisjointAttrs}` selects a full
+  build (`New`, used by `repin`/`export`/`serve`/watch, needed for `Patch`) or a
+  lean one (`check`: parsed documents and source refs dropped, disjoint values
+  projected up front). Duplicate-ID declarations are dropped but replayed as
+  `dupAlias` edges so findings are unchanged.
 - **Properties order**: Required fields first (in schema's `required` order),
   then optional fields (in schema definition order).
 - **Trace ref checking**: Pass 2 graph-based trace checks (`graph.CheckResults()`) run after
@@ -178,8 +218,8 @@ cmd/reqmd/main.go → internal/cli (cobra commands)
   versions. Pure-`graph.RepinDeltas` computes a sorted list of `RepinDelta`
   (kind: `outdated` | `unpinned` | `predated`); `internal/repin.Apply` rewrites the
   source files in place, scoped to ```reqmd blocks so surrounding Markdown prose is
-  preserved verbatim. The Pass 2 `OutboundPins` cache is augmented with
-  `OutboundRefs` (the full source-form ref) so deltas round-trip without re-parsing
+  preserved verbatim. The out-edge table keeps the full source-form ref
+  (`BuildOptions.KeepSourceRefs`) so deltas round-trip without re-parsing
   YAML. Predated findings are surfaced but never auto-fixed — they are data-
   integrity errors. `--promote-unpinned` adds `unpinned` deltas for refs without
   any `~N` against a versioned upstream (opt-in because it converts "no claim" into
@@ -238,21 +278,58 @@ cmd/reqmd/main.go → internal/cli (cobra commands)
   exempt from `no-downstream`; a leaf document (bottom) is exempt from
   `untraced`. Getting this wrong silently disabled both generic checks across
   a whole tree, because raw source strings never matched document paths.
-- **GC tuning and profiles**: `cmd/reqmd/main.go` sets `debug.SetGCPercent(200)`
-  by default (Go's 100 spends ~14 % of process CPU in the collector on a
-  100k-requirement check, because each cycle marks a ~370 MB live tree; 200
-  halves that for ~18 % more RSS, which `check` pays back by parsing without
-  bodies). `REQMD_GOGC` overrides it with an integer percentage or `off` (an
-  unparsable value now reports instead of silently keeping the default).
-  `REQMD_CPUPROFILE` / `REQMD_MEMPROFILE` write pprof profiles; `main` is
+- **GC tuning and profiles**: `cmd/reqmd/main.go` sets `debug.SetGCPercent(100)`
+  by default. Peak RSS lands near 2× the live heap at 100, which is what the 1M
+  requirement budget needs: at 200 the same tree expands to ~3× live heap
+  (measured 3.03 GB peak RSS for `check @1M` at 200 versus 2.8 GB at 100 before
+  the body-less scanner landed). The collector is paid for in CPU instead (~7 %
+  of a 1M check). `REQMD_GOGC` overrides it with an integer percentage or `off`
+  (an unparsable value reports instead of silently keeping the default).
+  `REQMD_SCAN_STATS=1` makes `check` print `scan: N files, M fallback (x%)` to
+  stderr, so a collapse in the fast scanner's claim rate is visible without a
+  profile (the 1M corpus claims 100 %, the `-prose-stress` fixture is declined by
+  design). `REQMD_CPUPROFILE` / `REQMD_MEMPROFILE` write pprof profiles; `main` is
   split into `main`/`run` so those flush before `os.Exit`.
   `parser.DiscoverWithoutBodies` is the validation-only entry point (`check`
-  uses it; `ls`/`stats`/`export` keep bodies). The validator's goldmark parser
-  registers only the structural GFM extensions (tables, task lists): bodies are
-  stored as Markdown verbatim and heading text comes from `ast.Text`, so the
-  inline extensions (linkify, e-mail scan, strikethrough) built AST nodes
-  nothing read — ~45 MB of allocation and ~6 % of CPU, verified byte-identical
-  output on `check --json`, `ls`, `export csv` and `export html`.
+  uses it; `export` keeps bodies) and runs `parser.ParseSrc` through
+  `internal/parser/fastscan.go`'s single-pass byte scanner, falling back to the
+  block-only goldmark parse for any file the scanner declines.
+  `parser.DiscoverForListing` is the same body-less mode with the level-0
+  headingless section node kept, which is what `ls`/`stats` need. The fallback's
+  goldmark parser registers only the structural GFM extensions (tables, task
+  lists): bodies are stored as Markdown verbatim and heading text comes from
+  `ast.Text`, so the inline extensions (linkify, e-mail scan, strikethrough)
+  built AST nodes nothing read — ~45 MB of allocation and ~6 % of CPU,
+  verified byte-identical output on `check --json`, `ls`, `export csv` and
+  `export html`.
+  Measured at 1M connected requirements on tmpfs (12 threads, median of 2 runs;
+  indicative only — the harness guidance below asks for `-runs 4` on A/B
+  comparisons) after the Stage 3 first landing: `check` 1.42 s / 1.78 GB peak RSS,
+  `check --json` 1.51 s / 1.77 GB, `ls` 1.62 s / 1.51 GB, `stats` 0.46 s /
+  1.26 GB. The remaining live heap is still the parsed documents' attribute maps
+  coexisting with the graph, so the next real step is projecting per-requirement
+  graph facts during Pass 1 and releasing attribute maps per file, not more
+  collector tuning.
+- **Streaming report**: `internal/reporter` exposes `FormatTo(io.Writer)` /
+  `FormatJSONTo(io.Writer)`; `Format()`/`FormatJSON()` are thin string wrappers
+  kept for tests. The JSON writer emits one document section at a time with
+  hand-written framing that reproduces `json.MarshalIndent(jr, "", "  ")`
+  byte for byte (verified against captured baselines on the spec tree, an
+  error corpus and a 1M-requirement corpus), so the report is never materialized
+  whole and `check --json` no longer costs an extra peak of ~3× the output size.
+  `check` streams into `cmd.OutOrStdout()`, computes the exit code first, writes
+  the report, then returns the `ExitCodeError` so the stderr line still comes
+  last.
+- **Benchmark harness**: `cmd/reqmd-bench-run` takes its peak RSS from
+  `ProcessState.SysUsage().(*syscall.Rusage).Maxrss` (exact; the 10 ms `/proc`
+  poller survives only as a fallback) and, with `-ab <old-binary>`, runs both
+  binaries over the same corpus with alternating order, reports per-command
+  wall/RSS deltas plus throughput, and (with `-parity`, the default) proves
+  stdout/exit-code/file-tree equality outside the timed runs — a parity failure
+  makes the run exit non-zero. `-env K=V,...` injects `GOMAXPROCS`/`GOMEMLIMIT`/
+  `REQMD_GOGC`, `-results` adds the `--results` commands, `-reuse` keeps an
+  existing corpus. A/B numbers are only meaningful with `-runs 4` or more: RSS
+  is max-of-runs and varies ±10 % run to run.
 - **Resident workspace (`internal/workspace`)**: backs `check --watch` and
   `serve`. The tree is held at *file* granularity (`DocEntry.Files` +
   `Ordered`); a change batch (`ChangeSet{Paths, FullRescan}`) is applied by

@@ -5,7 +5,6 @@ import (
 	"os"
 
 	"github.com/dVoo/reqmd/internal/filter"
-	"github.com/dVoo/reqmd/internal/parser"
 	"github.com/dVoo/reqmd/internal/reporter"
 
 	"github.com/spf13/cobra"
@@ -22,7 +21,7 @@ func newListCmd() *cobra.Command {
 		Short:   "List all requirements as a table",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			docs, err := parser.Discover(args[0])
+			docs, err := discoverForListing(args[0], filterExpr)
 			if err != nil {
 				return fmt.Errorf("discovering documents: %w", err)
 			}
@@ -41,13 +40,13 @@ func newListCmd() *cobra.Command {
 
 			summaries := buildDocSummaries(docs)
 
-			var output string
+			out := cmd.OutOrStdout()
 			if jsonOutput {
-				output = reporter.FormatListJSON(summaries)
+				_, err = fmt.Fprint(out, reporter.FormatListJSON(summaries))
 			} else {
-				output = reporter.FormatList(summaries)
+				err = reporter.FormatListTo(out, summaries)
 			}
-			if _, err := fmt.Fprint(cmd.OutOrStdout(), output); err != nil {
+			if err != nil {
 				return fmt.Errorf("writing output: %w", err)
 			}
 			return nil

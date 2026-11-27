@@ -29,6 +29,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -42,6 +43,7 @@ type scale struct {
 type measurement struct {
 	Scale      string  `json:"scale"`
 	Command    string  `json:"command"`
+	Binary     string  `json:"binary,omitempty"` // set in A/B mode, empty otherwise
 	AllWallMs  []int64 `json:"all_wall_ms,omitempty"`
 	Copies     int     `json:"copies"`
 	ReqsPerDoc int     `json:"reqs_per_doc,omitempty"`
@@ -66,15 +68,24 @@ type hardware struct {
 }
 
 type report struct {
-	Timestamp string        `json:"timestamp"`
-	Baseline  []measurement `json:"baseline"`
-	Scales    []scale       `json:"scales"`
-	Scaling   []measurement `json:"scaling"`
-	Hardware  hardware      `json:"hardware"`
-	DurationS float64       `json:"duration_s"`
+	Timestamp string            `json:"timestamp"`
+	Env       map[string]string `json:"env,omitempty"`
+	OldBinary string            `json:"old_binary,omitempty"`
+	NewBinary string            `json:"new_binary,omitempty"`
+	Baseline  []measurement     `json:"baseline"`
+	Scales    []scale           `json:"scales"`
+	Scaling   []measurement     `json:"scaling"`
+	Summary   []comparison      `json:"summary,omitempty"`
+	Parity    []parityResult    `json:"parity,omitempty"`
+	Hardware  hardware          `json:"hardware"`
+	DurationS float64           `json:"duration_s"`
 }
 
 var peakRSS atomic.Int64
+
+// runEnv is the environment every measured and parity run inherits; nil keeps
+// the harness process environment (no -env given).
+var runEnv []string
 
 func main() {
 	src := flag.String("src", "", "source spec dir (the real one, e.g. spec/)")
@@ -87,11 +98,17 @@ func main() {
 	runs := flag.Int("runs", 5, "number of runs per measurement (median wall time reported)")
 	skipBaseline := flag.Bool("skip-baseline", false, "skip the real-spec baseline measurement")
 	skipScaling := flag.Bool("skip-scaling", false, "skip the synthetic scaling measurements")
+	ab := flag.String("ab", "", "old reqmd binary to A/B compare against -reqmd (enables A/B mode)")
+	parity := flag.Bool("parity", true, "with -ab: compare exit codes, stdout and written files between both binaries, outside the timed runs")
+	envFlag := flag.String("env", "", `comma-separated environment for every run, e.g. "GOMAXPROCS=4,GOMEMLIMIT=3GiB,REQMD_GOGC=100"`)
+	results := flag.Bool("results", false, "connected topology: generate a CTRF report and also measure check --results")
+	reuse := flag.Bool("reuse", false, "reuse existing synthetic corpora under -work instead of regenerating them")
 	flagVerbose = flag.Bool("verbose", false, "include all per-run wall times in output")
 	flag.Parse()
 
 	if *src == "" || *gen == "" || *reqmd == "" {
 		fmt.Fprintln(os.Stderr, "usage: -src <spec> -gen <bench-gen> -reqmd <reqmd> [-out file.json] [-work dir] [-scales 71000,...] [-runs N]")
+		fmt.Fprintln(os.Stderr, "       [-ab <old-reqmd> [-parity]] [-env \"K=V,K=V\"] [-results] [-reuse]")
 		os.Exit(2)
 	}
 
@@ -107,6 +124,34 @@ func main() {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "reqmd binary %q: %v\n", *reqmd, err)
 		os.Exit(2)
+	}
+
+	var oldBin string
+	if *ab != "" {
+		oldBin, err = exec.LookPath(*ab)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "ab binary %q: %v\n", *ab, err)
+			os.Exit(2)
+		}
+	}
+	doParity := oldBin != "" && *parity
+
+	envMap, envPairs, err := parseEnv(*envFlag)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "-env: %v\n", err)
+		os.Exit(2)
+	}
+	runEnv = envFor(envPairs)
+
+	// The CTRF report is a product of the connected generator, so results
+	// coverage only exists for that topology.
+	var ctrfPath string
+	if *results {
+		if *topology == "connected" {
+			ctrfPath = filepath.Join(*work, "results.ctrf.json")
+		} else {
+			fmt.Fprintln(os.Stderr, "-results requires -topology connected; measuring without verification results")
+		}
 	}
 
 	startTime := time.Now()
@@ -132,6 +177,8 @@ func main() {
 
 	var baseline []measurement
 	var scaling []measurement
+	var summary []comparison
+	var parities []parityResult
 
 	// --- Baseline: the real spec tree ---
 	if !*skipBaseline {
@@ -139,19 +186,25 @@ func main() {
 		baseReqs, baseDirs := srcReqs, srcDirs
 		fmt.Fprintf(os.Stderr, "    %d requirements, %d doc dirs\n", baseReqs, baseDirs)
 
-		cmds := benchCommands(*src, filepath.Join(*work, "baseline-html"))
-		for _, c := range cmds {
-			m := measureN(reqmdBin, c.name, "baseline", 0, 0, baseReqs, baseDirs, c.args, *runs)
-			baseline = append(baseline, m)
-			fmt.Fprintf(os.Stderr, "    %-15s %6dms (median of %d)  peak=%5dMB  exit=%d\n",
-				c.name, m.WallMs, m.Runs, m.PeakRSSKB/1024, m.ExitCode)
+		meta := measMeta{Scale: "baseline", TotalReqs: baseReqs, Docs: baseDirs}
+		cmds := benchCommands(*src, filepath.Join(*work, "baseline-html"), "")
+		ms, cmp := measureSet(oldBin, reqmdBin, meta, cmds, *runs)
+		baseline = append(baseline, ms...)
+		summary = append(summary, cmp...)
+		if doParity {
+			parities = append(parities, runParityFor(oldBin, reqmdBin, *src, "baseline-html", *work, "baseline")...)
 		}
 	}
 
 	// --- Scaling: synthetic corpora ---
 	if !*skipScaling {
-		if err := os.RemoveAll(*work); err != nil {
-			panic(err)
+		// -reuse keeps an existing corpus alive; without it every run starts from
+		// an empty work dir. A corpus is only ever deleted when it is about to be
+		// regenerated.
+		if !*reuse {
+			if err := os.RemoveAll(*work); err != nil {
+				panic(err)
+			}
 		}
 		if err := os.MkdirAll(*work, 0o750); err != nil {
 			panic(err)
@@ -160,42 +213,73 @@ func main() {
 		for _, s := range scales {
 			fmt.Fprintf(os.Stderr, "\n>>> scale %s: %d copies, %d reqs/doc\n", s.Label, s.Copies, s.ReqsPerDoc)
 			root := filepath.Join(*work, fmt.Sprintf("reqs%d", s.TargetReqs))
-			if err := os.MkdirAll(root, 0o750); err != nil {
-				panic(err)
+			// A corpus that exists is only regenerated when it is missing or when
+			// its verification results are (the report is a separate output).
+			needsGen := !*reuse || !dirHasFiles(root)
+			if ctrfPath != "" {
+				if _, statErr := os.Stat(ctrfPath); statErr != nil {
+					needsGen = true
+				}
 			}
-			genArgs := []string{"-src", *src, "-dst", root, "-copies", fmt.Sprintf("%d", s.Copies), "-reqsperdoc", fmt.Sprintf("%d", s.ReqsPerDoc)}
-			if *topology == "connected" {
-				// The connected generator builds its own V-model from scratch, so
-				// the source tree and the per-copy replication knobs do not apply:
-				// the target requirement count is the only input.
-				genArgs = []string{"-dst", root, "-topology", "connected", "-totalreqs", fmt.Sprintf("%d", s.TargetReqs)}
-			}
-			genCmd := exec.CommandContext(context.Background(), genBin, genArgs...)
-			if genOut, err := genCmd.CombinedOutput(); err != nil {
-				fmt.Fprintf(os.Stderr, "gen error: %v\n%s\n", err, genOut)
-				panic(err)
+			if !needsGen {
+				fmt.Fprintf(os.Stderr, "    reusing %s\n", root)
+			} else {
+				if err := os.RemoveAll(root); err != nil {
+					panic(err)
+				}
+				if err := os.MkdirAll(root, 0o750); err != nil {
+					panic(err)
+				}
+				genArgs := []string{"-src", *src, "-dst", root, "-copies", fmt.Sprintf("%d", s.Copies), "-reqsperdoc", fmt.Sprintf("%d", s.ReqsPerDoc)}
+				if *topology == "connected" {
+					// The connected generator builds its own V-model from scratch, so
+					// the source tree and the per-copy replication knobs do not apply:
+					// the target requirement count is the only input.
+					genArgs = []string{"-dst", root, "-topology", "connected", "-totalreqs", fmt.Sprintf("%d", s.TargetReqs)}
+					if ctrfPath != "" {
+						genArgs = append(genArgs, "-emit-results", ctrfPath)
+					}
+				}
+				genCmd := exec.CommandContext(context.Background(), genBin, genArgs...)
+				if genOut, genErr := genCmd.CombinedOutput(); genErr != nil {
+					fmt.Fprintf(os.Stderr, "gen error: %v\n%s\n", genErr, genOut)
+					panic(genErr)
+				}
 			}
 			totalReqs, docs := countTree(root)
 			fmt.Fprintf(os.Stderr, "    -> %d requirements, %d doc dirs\n", totalReqs, docs)
 
-			cmds := benchCommands(root, filepath.Join(*work, fmt.Sprintf("html-%d", s.TargetReqs)))
-			for _, c := range cmds {
-				m := measureN(reqmdBin, c.name, s.Label, s.Copies, s.ReqsPerDoc, totalReqs, docs, c.args, *runs)
-				scaling = append(scaling, m)
-				fmt.Fprintf(os.Stderr, "    %-15s %6dms (median of %d)  peak=%5dMB  %8.0f req/s  exit=%d\n",
-					c.name, m.WallMs, m.Runs, m.PeakRSSKB/1024, float64(totalReqs)/(float64(m.WallMs)/1000.0), m.ExitCode)
+			htmlOut := filepath.Join(*work, fmt.Sprintf("html-%d", s.TargetReqs))
+			meta := measMeta{Scale: s.Label, Copies: s.Copies, ReqsPerDoc: s.ReqsPerDoc, TotalReqs: totalReqs, Docs: docs, Rate: true}
+			ms, cmp := measureSet(oldBin, reqmdBin, meta, benchCommands(root, htmlOut, ctrfPath), *runs)
+			scaling = append(scaling, ms...)
+			summary = append(summary, cmp...)
+			if doParity {
+				parities = append(parities, runParityFor(oldBin, reqmdBin, root, fmt.Sprintf("parity-csv-%d", s.TargetReqs), *work, s.Label)...)
 			}
 		}
 	}
 
+	// The binary pair is only meaningful in A/B mode; a plain run keeps the
+	// original report shape.
+	var oldTag, newTag string
+	if oldBin != "" {
+		oldTag, newTag = oldBin, reqmdBin
+	}
 	rep := report{
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
+		Env:       envMap,
+		OldBinary: oldTag,
+		NewBinary: newTag,
 		Hardware:  hw,
 		Baseline:  baseline,
 		Scales:    scales,
 		Scaling:   scaling,
+		Summary:   summary,
+		Parity:    parities,
 		DurationS: time.Since(startTime).Seconds(),
 	}
+	parityFailed := slices.ContainsFunc(parities, func(p parityResult) bool { return !p.ok() })
 
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
@@ -217,76 +301,233 @@ func main() {
 			panic(err)
 		}
 	}
+	if parityFailed {
+		fmt.Fprintln(os.Stderr, "\nparity: FAIL (old and new binaries disagree; see the report's parity array)")
+		os.Exit(1)
+	}
+}
+
+// measMeta is the corpus context every measurement of one command set shares.
+type measMeta struct {
+	Scale      string
+	Command    string
+	Copies     int
+	ReqsPerDoc int
+	TotalReqs  int
+	Docs       int
+	Rate       bool // print the throughput column (synthetic scales only)
 }
 
 type cmd struct {
 	name string
 	args []string
+	// outDir is the directory the command writes, when it writes one. A/B and
+	// parity runs give each binary its own copy of it (see withOut) so that a
+	// write-if-changed exporter cannot favour whichever side ran second.
+	outDir string
 }
 
-func benchCommands(root, htmlOut string) []cmd {
+// withOut returns the command with its output directory replaced.
+func (c cmd) withOut(dir string) cmd {
+	if c.outDir == "" {
+		return c
+	}
+	c.args = slices.Clone(c.args)
+	c.args[len(c.args)-1] = dir
+	c.outDir = dir
+	return c
+}
+
+func benchCommands(root, htmlOut, ctrf string) []cmd {
+	cmds := []cmd{
+		{name: "check", args: []string{"check", root}},
+		{name: "check --json", args: []string{"check", "--json", root}},
+		{name: "ls", args: []string{"ls", root}},
+		{name: "stats", args: []string{"stats", root}},
+		{name: "export html", args: []string{"export", "html", root, "-o", htmlOut}, outDir: htmlOut},
+	}
+	if ctrf != "" {
+		cmds = append(cmds,
+			cmd{name: "check --results", args: []string{"check", "--results", ctrf, root}},
+			cmd{name: "check --results --json", args: []string{"check", "--results", ctrf, "--json", root}},
+		)
+	}
+	return cmds
+}
+
+// parityCommands are the commands whose output must not change between the two
+// binaries. They are JSON/CSV/markdown-stable so a byte comparison is meaningful.
+func parityCommands(root, csvOut string) []cmd {
 	return []cmd{
-		{"check", []string{"check", root}},
-		{"check --json", []string{"check", "--json", root}},
-		{"ls", []string{"ls", root}},
-		{"stats", []string{"stats", root}},
-		{"export html", []string{"export", "html", root, "-o", htmlOut}},
+		{name: "check", args: []string{"check", root}},
+		{name: "check --json", args: []string{"check", "--json", root}},
+		{name: "ls --json", args: []string{"ls", "--json", root}},
+		{name: "stats --json", args: []string{"stats", "--json", root}},
+		{name: "export csv", args: []string{"export", "csv", root, "-o", csvOut}, outDir: csvOut},
 	}
 }
 
-// measureN runs the command `runs` times and returns a measurement with the
-// median wall time and the peak RSS across all runs.
-func measureN(reqmdBin, cmdName, scaleLabel string, copies, reqsPerDoc, totalReqs, docs int, args []string, runs int) measurement {
-	m := measurement{
-		Scale:      scaleLabel,
-		Copies:     copies,
-		ReqsPerDoc: reqsPerDoc,
-		TotalReqs:  totalReqs,
-		Docs:       docs,
-		Command:    cmdName,
-		Runs:       runs,
+// runParityFor checks both binaries once per parity command on the given corpus
+// and stamps the scale label into each result.
+func runParityFor(oldBin, newBin, root, csvDir, work, scaleLabel string) []parityResult {
+	res := runParity(oldBin, newBin, parityCommands(root, filepath.Join(work, csvDir)), work)
+	for i := range res {
+		res[i].Scale = scaleLabel
 	}
-	var allWall []int64
-	var maxRSS int64
-	for range runs {
-		wm, rss, ec := measureOnce(reqmdBin, args)
-		allWall = append(allWall, wm)
-		if rss > maxRSS {
-			maxRSS = rss
+	return res
+}
+
+// measureSet measures one command set in A/B mode when oldBin is set, logging
+// each command as it goes, and returns the per-binary measurements plus the A/B
+// comparison rows.
+func measureSet(oldBin, newBin string, meta measMeta, cmds []cmd, runs int) ([]measurement, []comparison) {
+	ms := make([]measurement, 0, len(cmds))
+	var cmps []comparison
+	for _, c := range cmds {
+		if oldBin == "" {
+			m := measureN(newBin, meta, c, runs)
+			ms = append(ms, m)
+			logMeasurement(meta, c, m)
+			continue
 		}
-		m.ExitCode = ec
+		oldM, newM := measurePair(oldBin, newBin, meta, c, runs)
+		ms = append(ms, oldM, newM)
+		cmp := newComparison(oldM, newM)
+		cmps = append(cmps, cmp)
+		logMeasurement(meta, c, oldM)
+		logMeasurement(meta, c, newM)
+		fmt.Fprintf(os.Stderr, "    %-15s %s: wall %+.1f%%  rss %+.1f%%\n", c.name, "delta", cmp.WallDeltaPct, cmp.RSSDeltaPct)
 	}
-	slices.Sort(allWall)
-	m.WallMs = allWall[len(allWall)/2] // median
-	m.PeakRSSKB = maxRSS
+	return ms, cmps
+}
+
+func logMeasurement(meta measMeta, c cmd, m measurement) {
+	bin := ""
+	if m.Binary != "" {
+		bin = "[" + m.Binary + "] "
+	}
+	if meta.Rate {
+		fmt.Fprintf(os.Stderr, "    %s%-15s %6dms (median of %d)  peak=%5dMB  %8.0f req/s  exit=%d\n",
+			bin, c.name, m.WallMs, m.Runs, m.PeakRSSKB/1024, reqsPerSec(meta.TotalReqs, m.WallMs), m.ExitCode)
+		return
+	}
+	fmt.Fprintf(os.Stderr, "    %s%-15s %6dms (median of %d)  peak=%5dMB  exit=%d\n",
+		bin, c.name, m.WallMs, m.Runs, m.PeakRSSKB/1024, m.ExitCode)
+}
+
+// acc collects the per-run samples of one binary for one command.
+type acc struct {
+	walls  []int64
+	maxRSS int64
+	exit   int
+}
+
+func (a *acc) add(wallMs, rssKB int64, exitCode int) {
+	a.walls = append(a.walls, wallMs)
+	if rssKB > a.maxRSS {
+		a.maxRSS = rssKB
+	}
+	a.exit = exitCode
+}
+
+// measurement reports the median wall time and the peak RSS across the samples.
+func (a *acc) measurement(meta measMeta, binary string, runs int) measurement {
+	m := measurement{
+		Scale:      meta.Scale,
+		Command:    meta.Command,
+		Binary:     binary,
+		Copies:     meta.Copies,
+		ReqsPerDoc: meta.ReqsPerDoc,
+		TotalReqs:  meta.TotalReqs,
+		Docs:       meta.Docs,
+		Runs:       runs,
+		PeakRSSKB:  a.maxRSS,
+		ExitCode:   a.exit,
+	}
+	if len(a.walls) == 0 {
+		return m
+	}
+	walls := slices.Clone(a.walls)
+	slices.Sort(walls)
+	m.WallMs = walls[len(walls)/2] // median
 	if *flagVerbose {
-		m.AllWallMs = allWall
+		m.AllWallMs = walls
 	}
 	return m
 }
 
+// measureN runs the command `runs` times and returns a measurement with the
+// median wall time and the peak RSS across all runs.
+func measureN(reqmdBin string, meta measMeta, c cmd, runs int) measurement {
+	var a acc
+	meta.Command = c.name
+	for range runs {
+		wall, rss, exit := measureOnce(reqmdBin, c)
+		a.add(wall, rss, exit)
+	}
+	return a.measurement(meta, "", runs)
+}
+
 var flagVerbose *bool
 
-func measureOnce(reqmdBin string, args []string) (wallMs int64, peakRSSKB int64, exitCode int) {
-	c := exec.CommandContext(context.Background(), reqmdBin, args...)
-	c.Stdout = nil
-	c.Stderr = nil
+func measureOnce(reqmdBin string, c cmd) (wallMs int64, peakRSSKB int64, exitCode int) {
+	// An output dir is cleared before its timed run, so every run pays for a full
+	// write instead of only the first (the exporters write-if-changed).
+	if c.outDir != "" {
+		if err := os.RemoveAll(c.outDir); err != nil {
+			fmt.Fprintf(os.Stderr, "clean %s: %v\n", c.outDir, err)
+		}
+	}
+	proc := exec.CommandContext(context.Background(), reqmdBin, c.args...)
+	proc.Env = runEnv
+	proc.Stdout = nil
+	proc.Stderr = nil
 	start := time.Now()
-	if err := c.Start(); err != nil {
+	if err := proc.Start(); err != nil {
 		return 0, 0, -1
 	}
 	peakRSS.Store(0)
 	doneCh := make(chan struct{})
-	go sampleRSS(c.Process.Pid, doneCh)
-	_ = c.Wait()
+	go sampleRSS(proc.Process.Pid, doneCh)
+	_ = proc.Wait()
 	elapsed := time.Since(start)
 	close(doneCh)
 	wallMs = elapsed.Milliseconds()
 	peakRSSKB = peakRSS.Load()
-	if c.ProcessState != nil {
-		exitCode = c.ProcessState.ExitCode()
+	if proc.ProcessState != nil {
+		exitCode = proc.ProcessState.ExitCode()
+		// The kernel's own high-water mark is exact; the 10ms /proc poller can miss
+		// a short peak, so it only covers platforms without rusage.
+		if ru, ok := proc.ProcessState.SysUsage().(*syscall.Rusage); ok && ru.Maxrss > 0 {
+			peakRSSKB = maxRSSKiB(int64(ru.Maxrss))
+		}
 	}
 	return
+}
+
+// maxRSSKiB converts a Rusage Maxrss value to KiB. Linux reports KiB; Darwin
+// and the BSDs report bytes, so an unscaled value would read 1024x too large.
+func maxRSSKiB(maxrss int64) int64 {
+	if runtime.GOOS == "linux" {
+		return maxrss
+	}
+	return maxrss / 1024
+}
+
+// dirHasFiles reports whether dir holds at least one regular file.
+func dirHasFiles(dir string) bool {
+	found := false
+	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if !d.IsDir() {
+			found = true
+			return fs.SkipAll
+		}
+		return nil
+	})
+	return found
 }
 
 // reqHeadingRe matches a heading that can carry a requirement ID. The dash is

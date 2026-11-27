@@ -3,9 +3,12 @@
 package reporter
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/dVoo/reqmd/internal/graph"
@@ -153,17 +156,31 @@ func (r *Report) docFindings() []graph.CheckResult {
 // as specified in the spec tree under spec/.
 func (r *Report) Format() string {
 	var b strings.Builder
+	// FormatTo cannot fail when writing to a strings.Builder.
+	_ = r.FormatTo(&b)
+	return b.String()
+}
 
+// FormatTo streams the text report to w. bufio.Writer latches the first write
+// error and reports it from Flush, so a failing writer aborts nothing early but
+// is never silently dropped.
+func (r *Report) FormatTo(w io.Writer) error {
+	bw := bufio.NewWriter(w)
+	r.writeText(bw)
+	return bw.Flush()
+}
+
+func (r *Report) writeText(b *bufio.Writer) {
 	// Parse errors first
 	for _, pe := range r.ParseErrors {
-		fmt.Fprintf(&b, "PARSE ERROR — %s\n  %s\n\n", pe.File, pe.Message)
+		fmt.Fprintf(b, "PARSE ERROR — %s\n  %s\n\n", pe.File, pe.Message)
 	}
 
 	// Per-doc sections
 	for _, dh := range r.DocHeaders {
 		b.WriteString("=\n")
-		fmt.Fprintf(&b, "Schema : %s\n", dh.Title)
-		fmt.Fprintf(&b, "File   : %s  (%d requirements)\n", dh.Path, dh.ReqCount)
+		fmt.Fprintf(b, "Schema : %s\n", dh.Title)
+		fmt.Fprintf(b, "File   : %s  (%d requirements)\n", dh.Path, dh.ReqCount)
 		b.WriteString("=\n")
 
 		// Graph findings are bucketed per requirement ID, so a document that
@@ -199,7 +216,7 @@ func (r *Report) Format() string {
 
 			// Render status line
 			if pass1Err != "" {
-				fmt.Fprintf(&b, "  ❌  %s  %s\n", reqID, pass1Err)
+				fmt.Fprintf(b, "  ❌  %s  %s\n", reqID, pass1Err)
 			} else {
 				hasWarn := false
 				hasError := false
@@ -213,17 +230,17 @@ func (r *Report) Format() string {
 				}
 				switch {
 				case hasError:
-					fmt.Fprintf(&b, "  ❌  %s  attributes valid (see trace checks below)\n", reqID)
+					fmt.Fprintf(b, "  ❌  %s  attributes valid (see trace checks below)\n", reqID)
 				case hasWarn:
-					fmt.Fprintf(&b, "  ⚠  %s  attributes valid (see trace checks below)\n", reqID)
+					fmt.Fprintf(b, "  ⚠  %s  attributes valid (see trace checks below)\n", reqID)
 				case verdict != "":
 					if verdictSource != "" {
-						fmt.Fprintf(&b, "  ✅  %s  all attributes valid (%s — %s)\n", reqID, verdict, verdictSource)
+						fmt.Fprintf(b, "  ✅  %s  all attributes valid (%s — %s)\n", reqID, verdict, verdictSource)
 					} else {
-						fmt.Fprintf(&b, "  ✅  %s  all attributes valid (%s)\n", reqID, verdict)
+						fmt.Fprintf(b, "  ✅  %s  all attributes valid (%s)\n", reqID, verdict)
 					}
 				default:
-					fmt.Fprintf(&b, "  ✅  %s  all attributes valid\n", reqID)
+					fmt.Fprintf(b, "  ✅  %s  all attributes valid\n", reqID)
 				}
 			}
 
@@ -240,7 +257,7 @@ func (r *Report) Format() string {
 				case graph.LevelInfo:
 					prefix = "✅"
 				}
-				fmt.Fprintf(&b, "  %s  %s  %s\n", prefix, reqID, g.Message)
+				fmt.Fprintf(b, "  %s  %s  %s\n", prefix, reqID, g.Message)
 			}
 		}
 		b.WriteString("\n")
@@ -256,9 +273,9 @@ func (r *Report) Format() string {
 			if f.Level == graph.LevelError {
 				prefix = "❌"
 			}
-			fmt.Fprintf(&b, "  %s  %s\n", prefix, f.Message)
+			fmt.Fprintf(b, "  %s  %s\n", prefix, f.Message)
 			if f.File != "" {
-				fmt.Fprintf(&b, "     %s\n", f.File)
+				fmt.Fprintf(b, "     %s\n", f.File)
 			}
 		}
 		b.WriteString("\n")
@@ -282,7 +299,7 @@ func (r *Report) Format() string {
 			if f.ReqID != "" {
 				label = f.ReqID + "  "
 			}
-			fmt.Fprintf(&b, "  %s  %s%s\n", prefix, label, f.Message)
+			fmt.Fprintf(b, "  %s  %s%s\n", prefix, label, f.Message)
 		}
 		b.WriteString("\n")
 	}
@@ -291,13 +308,12 @@ func (r *Report) Format() string {
 	valErrCount := len(r.ValErrors)
 	warnCount, graphErrCount := r.counts()
 
-	fmt.Fprintf(&b, "Summary: %d total, %d valid, %d invalid, %d parse errors",
+	fmt.Fprintf(b, "Summary: %d total, %d valid, %d invalid, %d parse errors",
 		r.TotalReqs, r.ValidReqs, valErrCount+graphErrCount, len(r.ParseErrors))
 	if warnCount > 0 {
-		fmt.Fprintf(&b, ", %d warnings", warnCount)
+		fmt.Fprintf(b, ", %d warnings", warnCount)
 	}
 	b.WriteString("\n")
-	return b.String()
 }
 
 // FormatList produces a text table for `reqmd list`. Every node appears
@@ -306,24 +322,44 @@ func (r *Report) Format() string {
 // heading text with empty attribute cells.
 func FormatList(docs []DocumentSummary) string {
 	var b strings.Builder
+	_ = FormatListTo(&b, docs)
+	return b.String()
+}
 
+// FormatListTo streams the list table to w. Every column width is a constant
+// (typeWidth, idWidth, attrWidth), so no row has to be measured and a row is
+// written as soon as it is formatted — `ls` on a million nodes used to buffer
+// the entire table just to print it.
+func FormatListTo(w io.Writer, docs []DocumentSummary) error {
+	bw := bufio.NewWriter(w)
+	writeList(bw, docs)
+	return bw.Flush()
+}
+
+const (
+	typeWidth = 10
+	idWidth   = 24
+	attrWidth = 12
+)
+
+func writeList(b *bufio.Writer, docs []DocumentSummary) {
 	for _, doc := range docs {
-		fmt.Fprintf(&b, "=== %s ===\n", doc.Path)
+		fmt.Fprintf(b, "=== %s ===\n", doc.Path)
 		// Header row
-		fmt.Fprintf(&b, "%-10s", "Type")
+		fmt.Fprintf(b, "%-*s", typeWidth, "Type")
 		b.WriteString(" | ")
-		fmt.Fprintf(&b, "%-24s", "ID")
+		fmt.Fprintf(b, "%-*s", idWidth, "ID")
 		b.WriteString(" | ")
 		for _, prop := range doc.Properties {
-			fmt.Fprintf(&b, "%-12s", prop)
+			fmt.Fprintf(b, "%-*s", attrWidth, prop)
 			b.WriteString(" | ")
 		}
 		b.WriteString("\n")
-		b.WriteString(strings.Repeat("-", 10+3+24+3+len(doc.Properties)*15))
+		b.WriteString(strings.Repeat("-", typeWidth+3+idWidth+3+len(doc.Properties)*(attrWidth+3)))
 		b.WriteString("\n")
 
 		for _, row := range doc.Rows {
-			fmt.Fprintf(&b, "%-10s", row.Kind.String())
+			fmt.Fprintf(b, "%-*s", typeWidth, row.Kind.String())
 			b.WriteString(" | ")
 			displayID := row.ID
 			if row.Title != "" {
@@ -333,18 +369,16 @@ func FormatList(docs []DocumentSummary) string {
 					displayID = row.Title
 				}
 			}
-			fmt.Fprintf(&b, "%-24s", displayID)
+			fmt.Fprintf(b, "%-*s", idWidth, displayID)
 			b.WriteString(" | ")
 			for _, prop := range doc.Properties {
-				val := model.FormatAttr(row.Attrs[prop])
-				fmt.Fprintf(&b, "%-12s", val)
+				fmt.Fprintf(b, "%-*s", attrWidth, model.FormatAttr(row.Attrs[prop]))
 				b.WriteString(" | ")
 			}
 			b.WriteString("\n")
 		}
 		b.WriteString("\n")
 	}
-	return b.String()
 }
 
 // FormatStats produces a stats breakdown. The per-document header shows
@@ -446,16 +480,6 @@ func sortedKeys(m map[string]int) []string {
 // JSON output types (private — serialized via json.Marshal)
 // ---------------------------------------------------------------------------
 
-type jsonReport struct {
-	Documents        []jsonDocSection `json:"documents"`
-	ParseErrors      []jsonParseErr   `json:"parse_errors"`
-	Results          []jsonChk        `json:"results,omitempty"`
-	DocumentFindings []jsonChk        `json:"document_findings,omitempty"`
-	Summary          jsonSummary      `json:"summary"`
-	Version          int              `json:"version"`
-	ExitCode         int              `json:"exit_code"`
-}
-
 type jsonSummary struct {
 	Filter      string `json:"filter,omitempty"`
 	Total       int    `json:"total"`
@@ -521,110 +545,176 @@ type jsonStatsDoc struct {
 
 // FormatJSON serializes the full check report as JSON.
 func (r *Report) FormatJSON() string {
+	var b strings.Builder
+	if err := r.FormatJSONTo(&b); err != nil {
+		return fmt.Sprintf(`{"error":"json marshal: %v"}`, err)
+	}
+	return b.String()
+}
+
+// FormatJSONTo streams the JSON report to w one document section at a time, so
+// peak memory is one document's requirements instead of the whole tree's.
+// The surrounding structure is written by hand with exactly the prefix/indent
+// pairs json.MarshalIndent(jr, "", "  ") uses at each nesting level.
+func (r *Report) FormatJSONTo(w io.Writer) error {
+	bw := bufio.NewWriter(w)
+	if err := r.writeJSON(bw); err != nil {
+		return err
+	}
+	return bw.Flush()
+}
+
+func (r *Report) writeJSON(b *bufio.Writer) error {
 	warnCount, errorCount := r.counts()
 
 	// Count invalid (pass 1 + graph ERROR)
 	invalid := len(r.ValErrors) + errorCount
 
-	jr := jsonReport{
-		Version:  1,
-		ExitCode: r.ExitCode(),
-		Summary: jsonSummary{
-			Total:       r.TotalReqs,
-			Valid:       r.ValidReqs,
-			Invalid:     invalid,
-			ParseErrors: len(r.ParseErrors),
-			Warnings:    warnCount,
-			Filter:      r.Filter,
-			Strict:      r.Strict,
-		},
-		Documents:   make([]jsonDocSection, 0, len(r.DocHeaders)),
-		ParseErrors: make([]jsonParseErr, 0, len(r.ParseErrors)),
+	summary := jsonSummary{
+		Total:       r.TotalReqs,
+		Valid:       r.ValidReqs,
+		Invalid:     invalid,
+		ParseErrors: len(r.ParseErrors),
+		Warnings:    warnCount,
+		Filter:      r.Filter,
+		Strict:      r.Strict,
 	}
 
-	for _, dh := range r.DocHeaders {
-		doc := jsonDocSection{
-			Path:     dh.Path,
-			Title:    dh.Title,
-			ReqCount: dh.ReqCount,
-			Reqs:     make([]jsonReqResult, 0, len(dh.ReqIDs)),
+	// An array element sits at depth 2, so its fields are indented by the
+	// element prefix (4) plus one indent step (2) — the same output as the
+	// full-marshal form, without holding the whole slice.
+	b.WriteString("{\n  \"documents\": [")
+	for i, dh := range r.DocHeaders {
+		raw, err := json.MarshalIndent(r.jsonSection(dh), "    ", "  ")
+		if err != nil {
+			return fmt.Errorf("json marshal: %w", err)
 		}
-
-		// Same duplicate-ID suppression as Format: one entry per unique ID.
-		rendered := make(map[string]struct{}, len(dh.ReqIDs))
-		for _, reqID := range dh.ReqIDs {
-			if _, done := rendered[reqID]; done {
-				continue
-			}
-			rendered[reqID] = struct{}{}
-
-			// Collect all checks for this req into a flat list
-			var checks []jsonChk
-
-			// Schema validation errors
-			for _, ve := range r.valErrorsByReq[reqID] {
-				checks = append(checks, jsonChk{Level: graph.LevelError, Message: ve.Message})
-			}
-			// Trace graph results
-			for _, gc := range r.graphChecksByReq[reqID] {
-				checks = append(checks, jsonChk{
-					Level:     gc.Level,
-					Code:      gc.Code,
-					Direction: gc.Direction,
-					Outcome:   gc.Outcome,
-					Source:    gc.File,
-					Message:   gc.Message,
-				})
-			}
-
-			// Valid = no ERROR-level checks
-			valid := true
-			for _, c := range checks {
-				if c.Level == "ERROR" {
-					valid = false
-					break
-				}
-			}
-
-			r := jsonReqResult{ID: reqID, Valid: valid}
-			if len(checks) > 0 {
-				r.Checks = checks
-			}
-			doc.Reqs = append(doc.Reqs, r)
+		if i > 0 {
+			b.WriteString(",")
 		}
-		jr.Documents = append(jr.Documents, doc)
+		b.WriteString("\n    ")
+		b.Write(raw)
 	}
+	if len(r.DocHeaders) > 0 {
+		b.WriteString("\n  ")
+	}
+	b.WriteString("]")
 
+	parseErrors := make([]jsonParseErr, 0, len(r.ParseErrors))
 	for _, pe := range r.ParseErrors {
-		jr.ParseErrors = append(jr.ParseErrors, jsonParseErr(pe))
+		parseErrors = append(parseErrors, jsonParseErr(pe))
+	}
+	if err := writeJSONField(b, "parse_errors", parseErrors); err != nil {
+		return err
 	}
 
-	for _, gc := range r.resultFindings() {
-		jr.Results = append(jr.Results, jsonChk{
-			ID:        gc.ReqID,
+	if findings := r.resultFindings(); len(findings) > 0 {
+		if err := writeJSONField(b, "results", jsonChecks(findings, true)); err != nil {
+			return err
+		}
+	}
+	if findings := r.docFindings(); len(findings) > 0 {
+		if err := writeJSONField(b, "document_findings", jsonChecks(findings, false)); err != nil {
+			return err
+		}
+	}
+	if err := writeJSONField(b, "summary", summary); err != nil {
+		return err
+	}
+
+	b.WriteString(",\n  \"version\": 1,\n  \"exit_code\": ")
+	b.WriteString(strconv.Itoa(r.ExitCode()))
+	b.WriteString("\n}\n")
+	return nil
+}
+
+// jsonSection builds one document's JSON section, the unit of streaming
+// granularity. Requirements are de-duplicated exactly as Format does.
+func (r *Report) jsonSection(dh DocHeader) jsonDocSection {
+	doc := jsonDocSection{
+		Path:     dh.Path,
+		Title:    dh.Title,
+		ReqCount: dh.ReqCount,
+		Reqs:     make([]jsonReqResult, 0, len(dh.ReqIDs)),
+	}
+
+	rendered := make(map[string]struct{}, len(dh.ReqIDs))
+	for _, reqID := range dh.ReqIDs {
+		if _, done := rendered[reqID]; done {
+			continue
+		}
+		rendered[reqID] = struct{}{}
+
+		// Collect all checks for this req into a flat list
+		var checks []jsonChk
+
+		// Schema validation errors
+		for _, ve := range r.valErrorsByReq[reqID] {
+			checks = append(checks, jsonChk{Level: graph.LevelError, Message: ve.Message})
+		}
+		// Trace graph results
+		for _, gc := range r.graphChecksByReq[reqID] {
+			checks = append(checks, jsonChk{
+				Level:     gc.Level,
+				Code:      gc.Code,
+				Direction: gc.Direction,
+				Outcome:   gc.Outcome,
+				Source:    gc.File,
+				Message:   gc.Message,
+			})
+		}
+
+		// Valid = no ERROR-level checks
+		valid := true
+		for _, c := range checks {
+			if c.Level == "ERROR" {
+				valid = false
+				break
+			}
+		}
+
+		req := jsonReqResult{ID: reqID, Valid: valid}
+		if len(checks) > 0 {
+			req.Checks = checks
+		}
+		doc.Reqs = append(doc.Reqs, req)
+	}
+	return doc
+}
+
+// writeJSONField appends one top-level member, indented to depth 1 like
+// json.MarshalIndent(jr, "", "  ") renders it.
+func writeJSONField(b *bufio.Writer, name string, v any) error {
+	raw, err := json.MarshalIndent(v, "  ", "  ")
+	if err != nil {
+		return fmt.Errorf("json marshal: %w", err)
+	}
+	b.WriteString(",\n  \"")
+	b.WriteString(name)
+	b.WriteString("\": ")
+	b.Write(raw)
+	return nil
+}
+
+// jsonChecks converts findings to their JSON form. withID is false for
+// document-scoped findings, which carry no requirement ID.
+func jsonChecks(findings []graph.CheckResult, withID bool) []jsonChk {
+	out := make([]jsonChk, 0, len(findings))
+	for _, gc := range findings {
+		c := jsonChk{
 			Level:     gc.Level,
 			Code:      gc.Code,
 			Direction: gc.Direction,
 			Outcome:   gc.Outcome,
 			Source:    gc.File,
 			Message:   gc.Message,
-		})
+		}
+		if withID {
+			c.ID = gc.ReqID
+		}
+		out = append(out, c)
 	}
-
-	for _, gc := range r.docFindings() {
-		jr.DocumentFindings = append(jr.DocumentFindings, jsonChk{
-			Level:   gc.Level,
-			Code:    gc.Code,
-			Source:  gc.File,
-			Message: gc.Message,
-		})
-	}
-
-	b, err := json.MarshalIndent(jr, "", "  ")
-	if err != nil {
-		return fmt.Sprintf(`{"error":"json marshal: %v"}`, err)
-	}
-	return string(b) + "\n"
+	return out
 }
 
 // FormatListJSON serializes list output as JSON. All nodes appear in

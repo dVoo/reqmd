@@ -24,6 +24,8 @@
 package schema
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -32,6 +34,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/dVoo/reqmd/internal/model"
 
@@ -42,6 +45,8 @@ import (
 // Compiled holds a compiled schema ready for validation and property introspection.
 type Compiled struct {
 	resolved *jsonschema.Resolved
+	// fast is the accept-only fast path, nil when the schema is not eligible.
+	fast *fastValidator
 }
 
 // Compile validates the schema, injects built-in attrs, and compiles it
@@ -84,13 +89,27 @@ func Compile(schemaRaw any, schemaPath string) (*Compiled, error) {
 		return nil, checkErr
 	}
 
-	InjectBuiltins(normMap)
-	applyStatusAdditions(normMap, additions)
-	norm = normMap
+	// Inject into a copy: the caller's map is also read by ExtractProperties,
+	// ExtractXReqmd and Title, which must not see the injected built-ins.
+	injected := copyForInjection(normMap)
+	InjectBuiltins(injected)
+	applyStatusAdditions(injected, additions)
+	norm = injected
 
 	schemaBytes, err := json.Marshal(norm)
 	if err != nil {
 		return nil, fmt.Errorf("marshaling schema to JSON: %w", err)
+	}
+
+	// Schemas repeat verbatim across a tree (`reqmd check` compiles one per
+	// document directory), so identical bytes reuse one compilation. A schema
+	// with references is resolved against its own base URI and is never cached.
+	key := sha256.Sum256(schemaBytes)
+	shared := !hasRef(schemaBytes)
+	if shared {
+		if c := lookupCompiled(key); c != nil {
+			return c, nil
+		}
 	}
 
 	var s jsonschema.Schema
@@ -111,7 +130,58 @@ func Compile(schemaRaw any, schemaPath string) (*Compiled, error) {
 		return nil, fmt.Errorf("resolving schema: %w", err)
 	}
 
-	return &Compiled{resolved: resolved}, nil
+	c := &Compiled{resolved: resolved, fast: buildFastValidator(resolved.Schema())}
+	if shared {
+		storeCompiled(key, c)
+	}
+	return c, nil
+}
+
+// compiledCache dedupes compiled schemas by the SHA-256 of their normalized
+// bytes. Only $ref-free schemas are cached: theirs is the same schema whatever
+// the base URI, and Validate never mutates a Compiled.
+var compiledCache = struct {
+	sync.Mutex
+	entries map[[32]byte]*Compiled
+}{entries: make(map[[32]byte]*Compiled)}
+
+// compiledCacheMax bounds the cache; a tree with more distinct schemas than
+// this drops it wholesale rather than growing without limit.
+const compiledCacheMax = 4096
+
+func lookupCompiled(key [32]byte) *Compiled {
+	compiledCache.Lock()
+	defer compiledCache.Unlock()
+	return compiledCache.entries[key]
+}
+
+func storeCompiled(key [32]byte, c *Compiled) {
+	compiledCache.Lock()
+	defer compiledCache.Unlock()
+	if len(compiledCache.entries) >= compiledCacheMax {
+		compiledCache.entries = make(map[[32]byte]*Compiled, compiledCacheMax)
+	}
+	compiledCache.entries[key] = c
+}
+
+// hasRef reports whether the schema bytes contain a reference. The test is a
+// substring scan on purpose: a false positive only skips the cache.
+func hasRef(schemaBytes []byte) bool {
+	return bytes.Contains(schemaBytes, []byte("$ref")) ||
+		bytes.Contains(schemaBytes, []byte("$dynamicRef"))
+}
+
+// copyForInjection returns a copy of a schema map with its own properties map,
+// so injecting built-ins and status additions leaves the input untouched.
+func copyForInjection(normMap map[string]any) map[string]any {
+	out := make(map[string]any, len(normMap))
+	maps.Copy(out, normMap)
+	if props, ok := normMap["properties"].(map[string]any); ok {
+		copied := make(map[string]any, len(props))
+		maps.Copy(copied, props)
+		out["properties"] = copied
+	}
+	return out
 }
 
 // statusAdditionPattern matches the lowercase-only requirement for
@@ -373,7 +443,10 @@ func collectStatusAdditions(normMap map[string]any, schemaPath string) ([]string
 
 // applyStatusAdditions appends the validated extension values to the
 // built-in `status` enum in the schema's properties. Called after
-// InjectBuiltins so the built-in definition is already present.
+// InjectBuiltins so the built-in definition is already present. The enum
+// slice is copied first: it is shared with the package-level builtinDefs
+// until InjectBuiltins clones the definition map, and one schema's additions
+// must never leak into the next.
 func applyStatusAdditions(normMap map[string]any, additions []string) {
 	if len(additions) == 0 {
 		return
@@ -390,28 +463,17 @@ func applyStatusAdditions(normMap map[string]any, additions []string) {
 	if !ok {
 		return
 	}
+	enum = slices.Clone(enum)
 	for _, v := range additions {
 		enum = append(enum, v)
 	}
 	statusDef["enum"] = enum
 }
 
-// PropertyNames returns the ordered list of property names from the schema:
-// required fields first (in schema order), then optional fields
-// alphabetically, then built-in attributes at the end.
-func (c *Compiled) PropertyNames() []string {
-	s := c.resolved.Schema()
-	if s == nil {
-		return nil
-	}
-	return orderedPropertyNames(s.Required, propertyKeySet(s.Properties))
-}
-
 // orderedPropertyNames is the single implementation of the property-order
 // convention: required fields in schema order, then remaining property
 // keys sorted alphabetically, then built-in attribute names not already
-// listed. Shared by PropertyNames (compiled schema) and ExtractProperties
-// (raw schema map) so the ordering rule lives in one place.
+// listed. Used by ExtractProperties.
 func orderedPropertyNames(required []string, optional map[string]bool) []string {
 	seen := make(map[string]bool, len(required)+len(optional)+len(builtinDefs))
 	result := make([]string, 0, len(required)+len(optional)+len(builtinDefs))
@@ -443,21 +505,16 @@ func orderedPropertyNames(required []string, optional map[string]bool) []string 
 	return result
 }
 
-// propertyKeySet converts a property map (either form) into a key set for
-// orderedPropertyNames. The compiled schema uses *jsonschema.Schema
-// values, the raw map uses any.
-func propertyKeySet[V any](props map[string]V) map[string]bool {
-	set := make(map[string]bool, len(props))
-	for k := range props {
-		set[k] = true
-	}
-	return set
-}
-
 // Validate checks a requirement's attrs against the compiled schema.
 func (c *Compiled) Validate(attrs map[string]any) error {
 	if attrs == nil {
 		attrs = map[string]any{}
+	}
+	// A clean corpus has no validation errors, so proving acceptance here
+	// skips the library's reflective pass. Rejections still go through it,
+	// which keeps their messages byte-identical.
+	if c.fast != nil && c.fast.accept(attrs) {
+		return nil
 	}
 	err := c.resolved.Validate(attrs)
 	if err == nil {

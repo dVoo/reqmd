@@ -9,13 +9,16 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/dVoo/reqmd/internal/model"
+	"github.com/dVoo/reqmd/internal/parser"
 )
 
 // TestPlanConnectedSplitsTotalExactly guards the layer budget: the corpus must
 // hit -totalreqs exactly, with the shared upper layers at ~15-20% of it.
 func TestPlanConnectedSplitsTotalExactly(t *testing.T) {
 	for _, total := range []int{400, 12345, 20000} {
-		plan := planConnected(total)
+		plan := planConnected(total, componentCount)
 		if got := plan.reqCount(); got != total {
 			t.Errorf("planConnected(%d).reqCount() = %d", total, got)
 		}
@@ -32,7 +35,7 @@ func TestPlanConnectedSplitsTotalExactly(t *testing.T) {
 }
 
 func TestWriteConnectedRejectsTinyTotal(t *testing.T) {
-	if _, err := writeConnected(t.TempDir(), minConnectedReqs-1, ""); err == nil {
+	if _, err := writeConnected(t.TempDir(), connectedOptions{Total: minConnectedReqs - 1}); err == nil {
 		t.Fatal("writeConnected accepted a total too small for every component")
 	}
 }
@@ -46,7 +49,7 @@ func TestWriteConnectedCorpus(t *testing.T) {
 	dst := t.TempDir()
 	resultsPath := filepath.Join(t.TempDir(), "nested", "bench.ctrf.json")
 
-	plan, err := writeConnected(dst, total, resultsPath)
+	plan, err := writeConnected(dst, connectedOptions{Total: total, Results: resultsPath})
 	if err != nil {
 		t.Fatalf("writeConnected: %v", err)
 	}
@@ -436,10 +439,10 @@ func TestWriteConnectedIsDeterministic(t *testing.T) {
 	resultsA := filepath.Join(t.TempDir(), "a.ctrf.json")
 	resultsB := filepath.Join(t.TempDir(), "b.ctrf.json")
 	dstA, dstB := t.TempDir(), t.TempDir()
-	if _, err := writeConnected(dstA, 400, resultsA); err != nil {
+	if _, err := writeConnected(dstA, connectedOptions{Total: 400, Results: resultsA}); err != nil {
 		t.Fatalf("first run: %v", err)
 	}
-	if _, err := writeConnected(dstB, 400, resultsB); err != nil {
+	if _, err := writeConnected(dstB, connectedOptions{Total: 400, Results: resultsB}); err != nil {
 		t.Fatalf("second run: %v", err)
 	}
 	filesA, filesB := listFiles(t, dstA), listFiles(t, dstB)
@@ -476,4 +479,181 @@ func listFiles(t *testing.T, root string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// TestConnectedOptionsDefaults pins the zero options to the historical layout:
+// every new option must be inert unless it is set, or the corpora the earlier
+// bench results were captured against silently change.
+func TestConnectedOptionsDefaults(t *testing.T) {
+	var o connectedOptions
+	if got := o.components(); got != componentCount {
+		t.Errorf("components() = %d, want %d", got, componentCount)
+	}
+	if got, want := o.softwareDir(0), "03-software/comp-001"; got != want {
+		t.Errorf("softwareDir(0) = %q, want %q", got, want)
+	}
+	if got, want := o.testDir(19), "04-tests/comp-020"; got != want {
+		t.Errorf("testDir(19) = %q, want %q", got, want)
+	}
+	if got := o.fileNames("goals.md"); len(got) != 1 || got[0] != "goals.md" {
+		t.Errorf("fileNames(goals.md) = %v, want the default name", got)
+	}
+	if got := o.renderReq(0, generatedReq{ID: "SYS-001", Title: "t"}); strings.Contains(got, "reqmd-suppress") || strings.Contains(got, "Verification notes") {
+		t.Errorf("default renderReq carries prose:\n%s", got)
+	}
+}
+
+// TestWriteConnectedFilesPerDoc asserts -files-per-doc splits every document's
+// requirements over that many .md files without changing the requirement budget.
+func TestWriteConnectedFilesPerDoc(t *testing.T) {
+	const total, perDoc = 6000, 4
+	opts := connectedOptions{Total: total, Docs: 20, FilesPerDoc: perDoc}
+	dst := t.TempDir()
+	plan, err := writeConnected(dst, opts)
+	if err != nil {
+		t.Fatalf("writeConnected: %v", err)
+	}
+
+	var mdFiles int
+	err = filepath.WalkDir(dst, func(p string, d os.DirEntry, walkErr error) error {
+		if walkErr != nil || d.IsDir() || !strings.HasSuffix(p, ".md") {
+			return walkErr
+		}
+		mdFiles++
+		if name := filepath.Base(p); !strings.HasPrefix(name, "part-") {
+			t.Errorf("%s: file name is not a numbered part", p)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walking %s: %v", dst, err)
+	}
+	// 20 document dirs (2 shared + 9 component pairs) times 4 files.
+	if want := 20 * perDoc; mdFiles != want {
+		t.Errorf("%d .md files, want %d", mdFiles, want)
+	}
+
+	docs, err := parser.Discover(dst)
+	if err != nil {
+		t.Fatalf("parser.Discover: %v", err)
+	}
+	reqs := 0
+	for _, doc := range docs {
+		reqs += len(doc.Requirements())
+	}
+	if reqs != plan.reqCount() {
+		t.Errorf("%d requirements parsed, plan says %d", reqs, plan.reqCount())
+	}
+}
+
+// TestWriteConnectedCollidingLeaves asserts -collide-leaf nests every document
+// under a layer-shared leaf name while its upstream sources still resolve — the
+// failure mode is a relative source depth that no longer reaches the parent
+// document, which silently disables the boundary and coverage checks.
+func TestWriteConnectedCollidingLeaves(t *testing.T) {
+	dst := t.TempDir()
+	opts := connectedOptions{Total: 6000, Docs: 20, CollideLeaf: true}
+	if _, err := writeConnected(dst, opts); err != nil {
+		t.Fatalf("writeConnected: %v", err)
+	}
+
+	docs, err := parser.Discover(dst)
+	if err != nil {
+		t.Fatalf("parser.Discover: %v", err)
+	}
+	leaves := map[string]int{}
+	for _, doc := range docs {
+		leaves[filepath.Base(doc.Path)]++
+	}
+	// Every component's software and test document share their leaf name, and
+	// nothing else collides.
+	if leaves["spec"] != opts.components() || leaves["tests"] != opts.components() || len(leaves) != 4 {
+		t.Errorf("document leaf names = %v, want %d colliding spec and tests leaves", leaves, opts.components())
+	}
+
+	// Boundary inference is what a wrong relative source depth breaks: the
+	// shared upper documents stay connected, software is referenced by its test
+	// document, and the test documents stay leaves.
+	want := map[string]model.DocBoundary{
+		"01-stakeholder": {IsRoot: true},
+		"02-system":      {},
+	}
+	for c := range opts.components() {
+		want[opts.softwareDir(c)] = model.DocBoundary{}
+		want[opts.testDir(c)] = model.DocBoundary{IsLeaf: true}
+	}
+	boundaries := model.ComputeDocBoundaries(docs)
+	for _, doc := range docs {
+		rel, relErr := filepath.Rel(dst, doc.Path)
+		if relErr != nil {
+			t.Fatal(relErr)
+		}
+		if got, wantB := boundaries[doc.Path], want[rel]; got != wantB {
+			t.Errorf("%s: boundary = %+v, want %+v (upstream sources do not resolve)", rel, got, wantB)
+		}
+	}
+}
+
+// TestWriteConnectedProse asserts -prose emits the Markdown constructs the
+// corpus exists to exercise, and that reqmd still reads exactly the planned
+// requirements from it: prose must never turn a requirement into a section.
+func TestWriteConnectedProse(t *testing.T) {
+	dst := t.TempDir()
+	opts := connectedOptions{Total: 6000, Docs: 20, FilesPerDoc: 2, Prose: true}
+	plan, err := writeConnected(dst, opts)
+	if err != nil {
+		t.Fatalf("writeConnected: %v", err)
+	}
+
+	docs, err := parser.Discover(dst)
+	if err != nil {
+		t.Fatalf("parser.Discover: %v", err)
+	}
+	reqs := 0
+	for _, doc := range docs {
+		reqs += len(doc.Requirements())
+	}
+	if reqs != plan.reqCount() {
+		t.Errorf("%d requirements parsed from the prose corpus, plan says %d", reqs, plan.reqCount())
+	}
+
+	// The lazy continuation is opt-in: -prose must stay claimable by the fast
+	// scanner, or the fallback rate measures this fixture instead of real prose.
+	stress := t.TempDir()
+	stressOpts := opts
+	stressOpts.ProseStress = true
+	if _, err := writeConnected(stress, stressOpts); err != nil {
+		t.Fatalf("writeConnected(stress): %v", err)
+	}
+	stressBody := readFile(t, filepath.Join(stress, opts.softwareDir(0), "part-002.md"))
+	if !strings.Contains(stressBody, "> A lazy continuation") {
+		t.Error("stress corpus is missing the lazy continuation it exists to exercise")
+	}
+	// The fixture's whole point is that the scanner's claim rate measures real
+	// prose: assert it directly, or someone can add a declining construct to
+	// proseChunk and silently turn the corpus into a 100 % fallback fixture.
+	defaultSrc := []byte(readFile(t, filepath.Join(dst, opts.softwareDir(0), "part-002.md")))
+	if _, claimed := parser.Scan(defaultSrc, parser.ScanOptions{}); !claimed {
+		t.Error("-prose corpus is not claimable by the fast scanner; it cannot measure a fallback regression")
+	}
+	stressSrc := []byte(stressBody)
+	if _, claimed := parser.Scan(stressSrc, parser.ScanOptions{}); claimed {
+		t.Error("-prose-stress corpus must be declined by the fast scanner; the fallback path is unexercised otherwise")
+	}
+
+	body := readFile(t, filepath.Join(dst, opts.softwareDir(0), "part-002.md"))
+	for _, want := range []string{
+		"````text\n```go\n",           // nested backtick fence
+		"~~~~~text\n~~~\n",            // nested tilde fence
+		"    $ reqmd check spec/\n",   // indented code block
+		"- first bullet",              // list
+		"> A blockquote whose marker", // claimable blockquote
+		"Verification notes\n------",  // Setext heading
+		"<!--\n## NOT-A-REQ",          // HTML comment containing a heading
+		"reqmd-suppress: [version-pin]",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("%s: missing prose construct %q", "part-002.md", want)
+		}
+	}
 }

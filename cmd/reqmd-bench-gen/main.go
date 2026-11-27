@@ -11,6 +11,10 @@
 //	-reqsperdoc K  replicate per-doc content to reach ~K reqs per doc
 //	-totalreqs N   connected topology: total requirement count
 //	-emit-results P connected topology: write a CTRF report of the test layer
+//	-docs N        connected topology: target document-dir count (default 42)
+//	-files-per-doc N connected topology: .md files per document (default 1, 3 for software)
+//	-collide-leaf  connected topology: nest each document under a layer-shared leaf name
+//	-prose         connected topology: realistic Markdown prose around every reqmd block
 //
 // When -reqsperdoc is set, each .md file in each copy is appended with
 // (K / source_per_doc) copies of the file's own requirement blocks, each
@@ -66,6 +70,11 @@ func main() {
 	topology := flag.String("topology", topologyClones, "corpus topology: clones (replicate the source tree) or connected (synthetic V-model)")
 	totalReqs := flag.Int("totalreqs", 20000, "connected topology: total requirement count")
 	emitResults := flag.String("emit-results", "", "connected topology: write a CTRF report of the test layer to this path (.ctrf.json)")
+	docs := flag.Int("docs", 0, "connected topology: target document-dir count (0 = the default 42)")
+	filesPerDoc := flag.Int("files-per-doc", 0, "connected topology: .md files per document (0 = the default layout: 1, or 3 for software docs)")
+	collideLeaf := flag.Bool("collide-leaf", false, "connected topology: nest each document under a directory with a leaf name its whole layer shares (…/comp-001/spec, …/comp-001/tests)")
+	prose := flag.Bool("prose", false, "connected topology: emit realistic Markdown prose (nested fences, indented code, lists, blockquotes, Setext headings, HTML comments, reqmd-suppress)")
+	proseStress := flag.Bool("prose-stress", false, "connected topology: with -prose, also emit constructs a fast scanner must decline (a lazy blockquote continuation), so every such file falls back")
 	flag.Parse()
 
 	if *dst == "" {
@@ -79,7 +88,16 @@ func main() {
 
 	switch *topology {
 	case topologyConnected:
-		plan, err := writeConnected(*dst, *totalReqs, *emitResults)
+		opts := connectedOptions{
+			Total:       *totalReqs,
+			Results:     *emitResults,
+			Docs:        *docs,
+			FilesPerDoc: *filesPerDoc,
+			CollideLeaf: *collideLeaf,
+			Prose:       *prose,
+			ProseStress: *proseStress && *prose,
+		}
+		plan, err := writeConnected(*dst, opts)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "connected: %v\n", err)
 			os.Exit(1)
@@ -92,6 +110,10 @@ func main() {
 	case topologyClones:
 		if *emitResults != "" {
 			fmt.Fprintln(os.Stderr, "-emit-results requires -topology connected")
+			os.Exit(2)
+		}
+		if *docs != 0 || *filesPerDoc != 0 || *collideLeaf || *prose {
+			fmt.Fprintln(os.Stderr, "-docs, -files-per-doc, -collide-leaf and -prose require -topology connected")
 			os.Exit(2)
 		}
 		if *src == "" {
@@ -107,6 +129,7 @@ func main() {
 func usage() {
 	fmt.Fprintln(os.Stderr, "usage: -dst <dir> -topology clones -src <dir> [-copies N] [-reqsperdoc K]")
 	fmt.Fprintln(os.Stderr, "       -dst <dir> -topology connected [-totalreqs N] [-emit-results <path.ctrf.json>]")
+	fmt.Fprintln(os.Stderr, "                                 [-docs N] [-files-per-doc N] [-collide-leaf] [-prose]")
 	os.Exit(2)
 }
 

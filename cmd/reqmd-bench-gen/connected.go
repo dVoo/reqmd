@@ -20,11 +20,11 @@ const (
 	topologyClones    = "clones"
 	topologyConnected = "connected"
 
-	// componentCount is how many software/test component pairs a connected
-	// corpus has.
+	// componentCount is how many software/test component pairs a default
+	// connected corpus has (with the two shared upper documents: 42 doc dirs).
 	componentCount = 20
 	// softwareFilesPerDoc splits a component's software requirements over
-	// several .md files so multi-file documents are exercised.
+	// several .md files so multi-file documents are exercised by default.
 	softwareFilesPerDoc = 3
 	// versionEvery gives every Nth requirement `version: 1`; the trace refs
 	// pointing at it carry a matching ~1 pin, so ~1/3 of refs are pinned and
@@ -69,15 +69,16 @@ func sum(ns []int) int {
 	return total
 }
 
-// planConnected splits total into the V-model layers.
-func planConnected(total int) connectedPlan {
+// planConnected splits total into the V-model layers over `components`
+// software/test pairs.
+func planConnected(total, components int) connectedPlan {
 	plan := connectedPlan{
 		Stakeholder: total * stakeholderShare / 100,
 		System:      total * systemShare / 100,
 	}
 	software := total * softwareShare / 100
-	plan.Software = splitEven(software, componentCount)
-	plan.Tests = splitEven(total-plan.Stakeholder-plan.System-software, componentCount)
+	plan.Software = splitEven(software, components)
+	plan.Tests = splitEven(total-plan.Stakeholder-plan.System-software, components)
 	return plan
 }
 
@@ -104,6 +105,72 @@ type generatedReq struct {
 	Version bool
 }
 
+// connectedOptions shapes a connected corpus. Every zero value reproduces the
+// default layout byte for byte, so the defaults stay the benchmark baseline the
+// other bench results were captured against.
+type connectedOptions struct {
+	Total       int    // requirement budget (-totalreqs)
+	Results     string // CTRF report path (-emit-results), empty for none
+	Docs        int    // target document-dir count (-docs); 0 = the default layout
+	FilesPerDoc int    // .md files per document (-files-per-doc); 0 = the default layout
+	CollideLeaf bool   // -collide-leaf: nest every document under a layer-shared leaf name
+	Prose       bool   // -prose: realistic Markdown prose around every reqmd block
+	ProseStress bool   // -prose-stress: include the constructs the scanner must decline
+}
+
+// components is the software/test pair count the option implies: the two shared
+// upper documents plus one pair per component is the document-dir count.
+func (o connectedOptions) components() int {
+	if o.Docs <= 0 {
+		return componentCount
+	}
+	return max(1, (o.Docs-1)/2)
+}
+
+// softwareDir and testDir are the document directories of the c-th (0-based)
+// component. With CollideLeaf each document sits one level deeper under a leaf
+// name its whole layer shares (…/comp-001/spec, …/comp-001/tests), which is the
+// a/tests-versus-b/tests shape that breaks filepath.Base-based export paths.
+func (o connectedOptions) softwareDir(c int) string {
+	dir := fmt.Sprintf("03-software/comp-%03d", c+1)
+	if o.CollideLeaf {
+		dir += "/spec"
+	}
+	return dir
+}
+
+func (o connectedOptions) testDir(c int) string {
+	dir := fmt.Sprintf("04-tests/comp-%03d", c+1)
+	if o.CollideLeaf {
+		dir += "/tests"
+	}
+	return dir
+}
+
+// relSource renders an x-reqmd upstream source entry pointing from doc `from`
+// to doc `to`, relative to the declaring document and directory-terminated.
+func relSource(from, to string) string {
+	rel, err := filepath.Rel(from, to)
+	if err != nil {
+		panic(err)
+	}
+	return rel + "/"
+}
+
+// fileNames returns a document's .md file names: the given defaults, or N
+// numbered parts when -files-per-doc is set (zero padded, so file order is
+// lexical order).
+func (o connectedOptions) fileNames(def ...string) []string {
+	if o.FilesPerDoc <= 0 {
+		return def
+	}
+	names := make([]string, o.FilesPerDoc)
+	for i := range names {
+		names[i] = fmt.Sprintf("part-%03d.md", i+1)
+	}
+	return names
+}
+
 // generatedDoc is one document directory: schema.yaml plus its Markdown files.
 type generatedDoc struct {
 	Dir    string
@@ -117,13 +184,18 @@ type generatedFile struct {
 }
 
 // writeConnected generates a connected corpus under dst and, when
-// emitResults is set, a CTRF report covering the test layer there. It returns
+// opts.Results is set, a CTRF report covering the test layer there. It returns
 // the requirement budget it generated.
-func writeConnected(dst string, total int, emitResults string) (connectedPlan, error) {
-	if total < minConnectedReqs {
-		return connectedPlan{}, fmt.Errorf("-totalreqs %d is too small: need at least %d for %d components", total, minConnectedReqs, componentCount)
+func writeConnected(dst string, opts connectedOptions) (connectedPlan, error) {
+	if opts.Docs < 0 || opts.FilesPerDoc < 0 {
+		return connectedPlan{}, fmt.Errorf("-docs %d / -files-per-doc %d must not be negative", opts.Docs, opts.FilesPerDoc)
 	}
-	plan := planConnected(total)
+	components := opts.components()
+	if min := components * 10; opts.Total < min {
+		return connectedPlan{}, fmt.Errorf("-totalreqs %d is too small: need at least %d for %d components", opts.Total, min, components)
+	}
+	total, emitResults := opts.Total, opts.Results
+	plan := planConnected(total, components)
 
 	// Layer 1: stakeholder goals. The root layer traces to nothing.
 	stakeholder := make([]generatedReq, plan.Stakeholder)
@@ -152,7 +224,7 @@ func writeConnected(dst string, total int, emitResults string) (connectedPlan, e
 	}
 
 	// Layer 3: software requirements, grouped per component.
-	software := make([][]generatedReq, componentCount)
+	software := make([][]generatedReq, components)
 	flatSoftware := 0
 	for c := range software {
 		software[c] = make([]generatedReq, plan.Software[c])
@@ -186,7 +258,7 @@ func writeConnected(dst string, total int, emitResults string) (connectedPlan, e
 			softwareRefs = append(softwareRefs, ref(docID, req))
 		}
 	}
-	tests := make([][]generatedReq, componentCount)
+	tests := make([][]generatedReq, components)
 	flatTests := 0
 	for c := range tests {
 		tests[c] = make([]generatedReq, plan.Tests[c])
@@ -217,23 +289,23 @@ func writeConnected(dst string, total int, emitResults string) (connectedPlan, e
 
 	docs := []generatedDoc{
 		{Dir: "01-stakeholder", Schema: stakeholderSchema,
-			Files: renderReqs("Bench Stakeholder Goals", stakeholder, []string{"goals.md"})},
+			Files: opts.renderReqs("Bench Stakeholder Goals", stakeholder, opts.fileNames("goals.md"))},
 		{Dir: "02-system", Schema: systemSchema,
-			Files: renderReqs("Bench System Requirements", system, []string{"features.md"})},
+			Files: opts.renderReqs("Bench System Requirements", system, opts.fileNames("features.md"))},
 	}
-	softwareFiles := []string{"requirements-a.md", "requirements-b.md", "requirements-c.md"}[:softwareFilesPerDoc]
+	softwareFiles := opts.fileNames([]string{"requirements-a.md", "requirements-b.md", "requirements-c.md"}[:softwareFilesPerDoc]...)
 	for c := range software {
 		docs = append(docs, generatedDoc{
-			Dir:    fmt.Sprintf("03-software/comp-%03d", c+1),
-			Schema: softwareSchema(c + 1),
-			Files:  renderReqs(fmt.Sprintf("Bench Software Components %03d", c+1), software[c], softwareFiles),
+			Dir:    opts.softwareDir(c),
+			Schema: opts.softwareSchema(c),
+			Files:  opts.renderReqs(fmt.Sprintf("Bench Software Components %03d", c+1), software[c], softwareFiles),
 		})
 	}
 	for c := range tests {
 		docs = append(docs, generatedDoc{
-			Dir:    fmt.Sprintf("04-tests/comp-%03d", c+1),
-			Schema: testSchema(c + 1),
-			Files:  renderReqs(fmt.Sprintf("Bench Test Specifications %03d", c+1), tests[c], []string{"specs.md"}),
+			Dir:    opts.testDir(c),
+			Schema: opts.testSchema(c),
+			Files:  opts.renderReqs(fmt.Sprintf("Bench Test Specifications %03d", c+1), tests[c], opts.fileNames("specs.md")),
 		})
 	}
 
@@ -307,13 +379,13 @@ func ref(docID string, upstream generatedReq) string {
 
 // renderReqs splits reqs over len(fileNames) Markdown files; the document title
 // goes into the first file.
-func renderReqs(title string, reqs []generatedReq, fileNames []string) []generatedFile {
+func (o connectedOptions) renderReqs(title string, reqs []generatedReq, fileNames []string) []generatedFile {
 	if len(reqs) < len(fileNames) {
 		fileNames = fileNames[:len(reqs)]
 	}
 	blocks := make([]string, len(reqs))
 	for i, req := range reqs {
-		blocks[i] = renderReq(req)
+		blocks[i] = o.renderReq(i, req)
 	}
 	files := make([]generatedFile, len(fileNames))
 	for f, name := range fileNames {
@@ -330,11 +402,15 @@ func renderReqs(title string, reqs []generatedReq, fileNames []string) []generat
 	return files
 }
 
-// renderReq renders one requirement in the layout reqmd expects: the reqmd
-// block directly after the heading (a prose gap would make it a section), then
-// a body with a rationale line.
-func renderReq(req generatedReq) string {
+// renderReq renders the i-th requirement in the layout reqmd expects: the reqmd
+// block directly after the heading (a prose gap would make it a section), then a
+// body with a rationale line. With Prose, a prose chunk precedes the heading, so
+// it lands in the previous requirement's body (or in the document preamble).
+func (o connectedOptions) renderReq(i int, req generatedReq) string {
 	var b strings.Builder
+	if o.Prose {
+		b.WriteString(proseChunk(i, o.ProseStress))
+	}
 	fmt.Fprintf(&b, "## %s: %s\n%s\n", req.ID, req.Title, attrFenceAlt)
 	if len(req.Traces) > 0 {
 		fmt.Fprintf(&b, "trace: [%s]\n", strings.Join(req.Traces, ", "))
@@ -346,8 +422,43 @@ func renderReq(req generatedReq) string {
 	if req.Version {
 		b.WriteString("version: 1\n")
 	}
+	if o.Prose && i%7 == 0 {
+		b.WriteString("reqmd-suppress: [version-pin]\n")
+	}
 	fmt.Fprintf(&b, "```\nThe requirement %s states a single observable behaviour, with `inline code`, an [example link](https://example.com/%s), and enough prose that Markdown parsing costs what it costs in a hand-written spec.\n\nIt holds for every supported variant and is verified by at least one downstream measure.\n\n*Rationale:* %s exists to satisfy the upstream requirement it traces to.\n\n",
 		req.ID, strings.ToLower(req.ID), req.ID)
+	return b.String()
+}
+
+// proseChunk is one realistic Markdown prose chunk: the constructs a
+// hand-written document mixes into its body, all of them legal CommonMark and
+// none of them a requirement heading. It is deterministic in i so a generated
+// corpus is reproducible byte for byte.
+func proseChunk(i int, stress bool) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "The acceptance suite case %d covers the requirement above; this paragraph exists\nso the block parser sees prose between two reqmd blocks.\n\n", i+1)
+	b.WriteString("An outer fence of four backticks may contain a three-backtick fence:\n\n")
+	fmt.Fprintf(&b, "````text\n```go\nfunc case%d(x int) int {\n\treturn x %% 7\n}\n```\n````\n\n", i+1)
+	b.WriteString("A five-tilde fence is the only way to show a three-tilde fence verbatim:\n\n")
+	b.WriteString("~~~~~text\n~~~\na fence marker: ``` and ~~~\n~~~\n~~~~~\n\n")
+	b.WriteString("An indented code block, four spaces deep:\n\n")
+	fmt.Fprintf(&b, "    $ reqmd check spec/\n    case %d: ok\n\n", i+1)
+	b.WriteString("- first bullet with `inline code`\n- second bullet\n  - nested bullet\n\n1. ordered step\n2. ordered step\n\n")
+	if stress {
+		// A lazy continuation is the one construct here the fast byte scanner
+		// deliberately declines: goldmark keeps a quoted paragraph open without a
+		// marker, and the scanner must not guess. One such chunk costs the whole
+		// file its fast path, so it is opt-in: the default -prose corpus stays
+		// claimable and the fallback rate measures real regressions instead of
+		// this fixture.
+		b.WriteString("> A lazy continuation blockquote where the marker is\nomitted on the second line, so the parser has to keep the quote open.\n\n")
+	} else {
+		b.WriteString("> A blockquote whose marker is repeated, as hand-written prose does:\n> the second line keeps the marker so the quote stays inside its block.\n\n")
+	}
+	b.WriteString("Verification notes\n------------------\n\n")
+	b.WriteString("The Setext level-two heading above opens this section, so its prose belongs to\nthe section and not to the requirement before it.\n\n")
+	fmt.Fprintf(&b, "<!--\n## NOT-A-REQ-%d: a heading inside an HTML comment is not a heading\n-->\n\n", i+1)
+	b.WriteString("<!-- bench: the checker is expected to ignore this comment -->\n\n")
 	return b.String()
 }
 
@@ -485,14 +596,21 @@ x-reqmd:
   requires-trace-from: [software-requirements]
 `
 
-// softwareSchema and testSchema render a component's schema; {comp} is the
-// zero-padded component number.
-func softwareSchema(component int) string {
-	return strings.ReplaceAll(softwareSchemaTemplate, "{comp}", fmt.Sprintf("%03d", component))
+// softwareSchema and testSchema render the c-th (0-based) component's schema;
+// {comp} is the zero-padded component number and {upstream} the upstream source
+// entry that points at the document this schema belongs to.
+func (o connectedOptions) softwareSchema(c int) string {
+	return strings.NewReplacer(
+		"{comp}", fmt.Sprintf("%03d", c+1),
+		"{upstream}", relSource(o.softwareDir(c), "02-system"),
+	).Replace(softwareSchemaTemplate)
 }
 
-func testSchema(component int) string {
-	return strings.ReplaceAll(testSchemaTemplate, "{comp}", fmt.Sprintf("%03d", component))
+func (o connectedOptions) testSchema(c int) string {
+	return strings.NewReplacer(
+		"{comp}", fmt.Sprintf("%03d", c+1),
+		"{upstream}", relSource(o.testDir(c), o.softwareDir(c)),
+	).Replace(testSchemaTemplate)
 }
 
 const softwareSchemaTemplate = `$schema: "https://json-schema.org/draft/2020-12/schema"
@@ -515,7 +633,7 @@ x-reqmd:
   id-prefix: SW-{comp}-
   upstream:
     sources:
-      - ../../02-system/
+      - {upstream}
   requires-trace-from: [test-specs]
 `
 
@@ -542,5 +660,5 @@ x-reqmd:
   mandatory-disposition: true
   upstream:
     sources:
-      - ../../03-software/comp-{comp}/
+      - {upstream}
 `

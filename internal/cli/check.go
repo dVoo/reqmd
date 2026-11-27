@@ -3,6 +3,7 @@ package cli
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -83,20 +84,11 @@ foreground until Ctrl-C.`,
 				return runWatch(path, opts, debounce, cmd.OutOrStdout())
 			}
 
-			// Single-file mode
-			var output string
-			var err error
+			out := cmd.OutOrStdout()
 			if schemaPath != "" {
-				output, err = validateSingleFile(path, schemaPath, opts)
-			} else {
-				output, err = validateDir(path, opts)
+				return validateSingleFile(path, schemaPath, opts, out)
 			}
-			if output != "" {
-				if _, werr := fmt.Fprint(cmd.OutOrStdout(), output); werr != nil {
-					return fmt.Errorf("writing output: %w", werr)
-				}
-			}
-			return err
+			return validateDir(path, opts, out)
 		},
 	}
 
@@ -142,7 +134,10 @@ type checkOptions struct {
 // reported as a warning instead of aborting the run.
 //
 // opts.strict, when true, makes any WARNING-level finding fail the run.
-func runValidationPipeline(docs []model.Document, opts checkOptions) (string, error) {
+//
+// The report is streamed to w as soon as it is complete, so the whole rendered
+// report never sits in memory next to the parsed tree.
+func runValidationPipeline(docs []model.Document, opts checkOptions, w io.Writer) error {
 	report := &reporter.Report{Strict: opts.strict}
 	root := opts.root
 	jsonOutput := opts.jsonOutput
@@ -166,12 +161,12 @@ func runValidationPipeline(docs []model.Document, opts checkOptions) (string, er
 	if filterExpr != "" {
 		f, warnings, err := filter.CompileForDocs(docs, filterExpr, relaxedFilter)
 		if err != nil {
-			return "", fmt.Errorf("compiling filter %q: %w", filterExpr, err)
+			return fmt.Errorf("compiling filter %q: %w", filterExpr, err)
 		}
 		filter.WriteWarnings(os.Stderr, warnings)
 		filterSet, err = f.MatchingIDs(docs)
 		if err != nil {
-			return "", fmt.Errorf("collecting matching IDs for filter %q: %w", filterExpr, err)
+			return fmt.Errorf("collecting matching IDs for filter %q: %w", filterExpr, err)
 		}
 		report.Filter = filterExpr
 	}
@@ -185,7 +180,7 @@ func runValidationPipeline(docs []model.Document, opts checkOptions) (string, er
 	if len(resultsPaths) > 0 {
 		merged, _, warnings, err := verify.LoadVerdicts(resultsPaths)
 		if err != nil {
-			return "", fmt.Errorf("loading verification results: %w", err)
+			return fmt.Errorf("loading verification results: %w", err)
 		}
 		resultWarnings = warnings
 		resultDoc = verify.Synthesize(merged)
@@ -227,14 +222,23 @@ func runValidationPipeline(docs []model.Document, opts checkOptions) (string, er
 		err error
 	}
 	var graphCh chan graphResult
+	var graphDocs []model.Document
 	if root != "" {
-		graphDocs := docs
+		graphDocs = docs
 		if len(resultsPaths) > 0 {
 			graphDocs = append(graphDocs, resultDoc)
 		}
+		// The disjoint-check attributes come from the CLI flags and the schema
+		// declarations, both of which are only on the parsed documents, so they
+		// must be collected before the build: a graph that keeps no model can
+		// only know attributes projected into it at build time.
+		allDisjointAttrs := graph.CollectDisjointAttrs(docs, disjointChecks)
 		graphCh = make(chan graphResult, 1)
 		go func() {
-			g, err := graph.New(graphDocs)
+			// check never exports, repins or patches, so the graph drops both the
+			// parsed model and the source-form trace refs it would otherwise keep
+			// alive for the whole report.
+			g, err := graph.NewWithOptions(graphDocs, graph.BuildOptions{DisjointAttrs: allDisjointAttrs})
 			graphCh <- graphResult{g: g, err: err}
 		}()
 	}
@@ -355,11 +359,6 @@ func runValidationPipeline(docs []model.Document, opts checkOptions) (string, er
 			})
 		} else {
 			g := res.g
-			// Collect disjoint-check attrs from CLI flags + schema declarations.
-			allDisjointAttrs := graph.CollectDisjointAttrs(docs, disjointChecks)
-			if len(allDisjointAttrs) > 0 {
-				g.SetDisjointAttrs(allDisjointAttrs)
-			}
 			if filterSet != nil {
 				g.SetFilter(filterSet)
 			}
@@ -383,39 +382,63 @@ func runValidationPipeline(docs []model.Document, opts checkOptions) (string, er
 		}
 	}
 
-	report.NewIndex()
-	if code := report.ExitCode(); code != 0 {
-		return formatReport(report, jsonOutput), &reporter.ExitCodeError{Code: code}
+	// Every finding above is a value copy (IDs, file paths, messages), and the
+	// report holds its own DocHeader/ValError data, so the parsed tree is
+	// finished with here. Dropping the nodes releases the requirement structs
+	// and their attribute maps; clearing reqsByDoc releases the last pointers
+	// into them, which the old `clear(graphDocs)` alone did not (the docs slice
+	// itself stayed live through report writing). The lean graph keeps no model
+	// of its own, so the report writer now runs on a smaller live heap.
+	for i := range docs {
+		docs[i].Nodes = nil
 	}
-	return formatReport(report, jsonOutput), nil
+	clear(reqsByDoc)
+	clear(graphDocs)
+
+	report.NewIndex()
+	code := report.ExitCode()
+	if err := writeReport(report, jsonOutput, w); err != nil {
+		return fmt.Errorf("writing report: %w", err)
+	}
+	if code != 0 {
+		return &reporter.ExitCodeError{Code: code}
+	}
+	return nil
 }
 
-func validateDir(root string, opts checkOptions) (string, error) {
+func validateDir(root string, opts checkOptions, w io.Writer) error {
 	// A check never renders prose, so parse without retaining it: the bodies are
 	// the largest thing a Markdown parse builds, and dropping them removes both
 	// the builder churn and the retained bytes (measured: -108MB of allocation
 	// and -25..50MB RSS on a 100k-requirement tree).
 	docs, err := parser.DiscoverWithoutBodies(root)
 	if err != nil {
-		return "", fmt.Errorf("discovering documents: %w", err)
+		return fmt.Errorf("discovering documents: %w", err)
+	}
+	if os.Getenv("REQMD_SCAN_STATS") != "" {
+		claimed, fallbacks := parser.ScanStats()
+		if total := claimed + fallbacks; total > 0 {
+			fmt.Fprintf(os.Stderr, "scan: %d files, %d fallback (%.1f%%)\n",
+				total, fallbacks, 100*float64(fallbacks)/float64(total))
+		}
 	}
 	opts.root = root
-	return runValidationPipeline(docs, opts)
+	return runValidationPipeline(docs, opts, w)
 }
 
-func validateSingleFile(filePath, schemaPath string, opts checkOptions) (string, error) {
+func validateSingleFile(filePath, schemaPath string, opts checkOptions, w io.Writer) error {
 	schemaRaw, err := os.ReadFile(schemaPath)
 	if err != nil {
-		return "", fmt.Errorf("reading schema %s: %w", schemaPath, err)
+		return fmt.Errorf("reading schema %s: %w", schemaPath, err)
 	}
 	var schemaAny any
 	if err = yaml.Unmarshal(schemaRaw, &schemaAny); err != nil {
-		return "", fmt.Errorf("parsing schema: %w", err)
+		return fmt.Errorf("parsing schema: %w", err)
 	}
 
 	reqs, err := parser.ParseSingleFile(filePath)
 	if err != nil {
-		return "", fmt.Errorf("parsing %s: %w", filePath, err)
+		return fmt.Errorf("parsing %s: %w", filePath, err)
 	}
 
 	// Wrap as a single Document for the shared pipeline
@@ -432,7 +455,7 @@ func validateSingleFile(filePath, schemaPath string, opts checkOptions) (string,
 	opts.relaxedFilter = false
 	opts.disjointChecks = nil
 	opts.ignoreUnboundResults = false
-	return runValidationPipeline([]model.Document{doc}, opts)
+	return runValidationPipeline([]model.Document{doc}, opts, w)
 }
 
 // filterID reports whether reqID passes the active filter set. A nil set
@@ -445,10 +468,10 @@ func filterID(set map[string]struct{}, reqID string) bool {
 	return ok
 }
 
-// formatReport conditionally returns the report in text or JSON format.
-func formatReport(r *reporter.Report, jsonOutput bool) string {
+// writeReport streams the report to w in text or JSON form.
+func writeReport(r *reporter.Report, jsonOutput bool, w io.Writer) error {
 	if jsonOutput {
-		return r.FormatJSON()
+		return r.FormatJSONTo(w)
 	}
-	return r.Format()
+	return r.FormatTo(w)
 }

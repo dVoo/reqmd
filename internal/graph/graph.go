@@ -17,6 +17,7 @@ package graph
 import (
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -93,15 +94,67 @@ type RepinDelta struct {
 	NewVersion int    `json:"new_version"` // upstream version this delta repins to
 }
 
+// BuildOptions selects what a Graph retains beyond the adjacency the check
+// pass needs. The zero value is the lean build: no parsed documents and no
+// source-form trace refs.
+type BuildOptions struct {
+	// KeepModel retains the parsed documents and their requirement nodes, so
+	// Documents(), SetDisjointAttrs and Patch work after the build.
+	KeepModel bool
+	// KeepSourceRefs retains the source-form text of every resolved trace
+	// reference, which repin needs to rewrite the reqmd blocks in place.
+	KeepSourceRefs bool
+	// DisjointAttrs pre-projects the values of the named attributes onto the
+	// nodes. Without KeepModel the parsed attributes are unavailable, so
+	// SetDisjointAttrs can then only use attributes projected here.
+	DisjointAttrs []string
+}
+
+// outEdge is one resolved trace reference of a CachedNode, aligned with that
+// node's Outbound entries: edges[i] belongs to Outbound[i].
+type outEdge struct {
+	Ref    string // source-form ref; retained only with BuildOptions.KeepSourceRefs
+	Pin    int
+	Pinned bool
+}
+
+// docMeta is the per-document projection every graph keeps, so a node can name
+// its document and the document-level checks work without the parsed model.
+type docMeta struct {
+	dir          string // cleaned document directory
+	documentID   string
+	level        string
+	idPrefix     string
+	upstream     []string // raw x-reqmd.upstream.sources entries
+	start        int      // first node slot owned by this document
+	count        int      // number of node slots owned by this document
+	ignoreStatus bool
+	external     bool
+	synthetic    bool
+}
+
+// dupAlias is a declared requirement whose ID was already claimed by an
+// earlier one. The earlier node wins every lookup, but the duplicate declares
+// its edges, its findings and its inbound links once more — the ID-keyed graph
+// wired the winner one time per declaration, and the findings must not change.
+type dupAlias struct {
+	req  *model.Node
+	slot uint32 // the winning node that every lookup resolves to
+	doc  uint32 // the document that declares the duplicate
+}
+
 // CachedNode is an in-memory typed representation of a requirement node,
 // populated once at graph creation. All check methods iterate this cache.
+// Nodes live in the dense Graph.nodes slice; a slot is stable for the
+// lifetime of the graph, so a *CachedNode never dangles.
 type CachedNode struct {
-	OutboundPins    map[string]int
-	suppressionsSet map[string]struct{}
-	OutboundRefs    map[string]string
-	// Refs holds every declared trace reference in source order, including
-	// dangling and ambiguous ones, so exports can surface link health.
+	edges                []outEdge
+	disjoint             map[string][]string
 	Refs                 []string
+	Outbound             []string
+	Inbound              []string
+	Suppressions         []string
+	RequiresTraceFrom    []string
 	File                 string
 	Dir                  string
 	Disposition          string
@@ -112,10 +165,7 @@ type CachedNode struct {
 	IDPrefix             string
 	Status               string
 	ReqID                string
-	Inbound              []string
-	Outbound             []string
-	Suppressions         []string
-	RequiresTraceFrom    []string
+	docIdx               uint32
 	Version              int
 	MandatoryDisposition bool
 	External             bool
@@ -129,29 +179,34 @@ type CachedNode struct {
 	Synthetic bool
 }
 
-// Graph wraps an in-memory adjacency map with a typed node cache. It is
-// built once from parsed documents and queried by Pass 2 check methods.
+// Graph wraps a dense node slice with the indexes the Pass 2 checks need. It
+// is built once from parsed documents and queried by the check methods.
 type Graph struct {
 	filter           map[string]struct{}
 	ignoreStatusDirs map[string]bool
-	nodesByIDDir     map[[2]string]*CachedNode
-	idDirs           map[string][]string
-	docByID          map[string]string
-	docByDir         map[string]string
-	docOfReqFile     map[string]string
-	nodes            map[string]*CachedNode
-	docByLevel       map[string][]string
-	sevCache         map[string]severity
-	evidenceCache    map[string]evidenceResult
-	cachedLeafDirs   map[string]bool
-	cachedRootDirs   map[string]bool
-	dangling         []CheckResult
-	docErrors        []CheckResult // document-level findings (no owning requirement)
-	docs             []model.Document
-	reqsByDoc        [][]*model.Node
-	disjointAttrs    []string
-	duplicateIDs     []CheckResult
-	hasResults       bool
+	docByID          map[string]uint32   // document-id → docMeta index
+	docByLevel       map[string][]uint32 // level → docMeta indices
+	idToIdx          map[string]uint32   // requirement ID → node slot
+	// ambiguousIDs lists the documents claiming each requirement ID. It stays
+	// nil: a second claim on an ID is a duplicate-id error and its node is
+	// dropped, so an ID always belongs to exactly one document.
+	ambiguousIDs   map[string][]uint32
+	sevCache       map[string]severity
+	evidenceCache  map[string]evidenceResult
+	cachedLeafDirs map[string]bool
+	cachedRootDirs map[string]bool
+	aliases        []dupAlias       // duplicate declarations; nil in a clean tree
+	docs           []model.Document // nil unless BuildOptions.KeepModel
+	reqsFlat       []*model.Node    // slot-aligned with nodes; nil unless KeepModel
+	nodes          []CachedNode
+	docMeta        []docMeta
+	disjointAttrs  []string
+	dangling       []CheckResult
+	docErrors      []CheckResult // document-level findings (no owning requirement)
+	duplicateIDs   []CheckResult
+	hasResults     bool
+	keepModel      bool
+	keepSourceRefs bool
 }
 
 // SetFilter restricts per-requirement checks to the given set of requirement
@@ -170,8 +225,33 @@ func (g *Graph) SetFilter(ids map[string]struct{}) {
 
 // SetDisjointAttrs enables the disjoint-attribute check for the named
 // array-typed attributes. Empty or nil disables it.
+//
+// On a graph built without BuildOptions.KeepModel the parsed attributes are
+// gone, so only the attributes passed as BuildOptions.DisjointAttrs have
+// values: any other name compares as absent, which the check treats as
+// "applies to all" (exempt).
+// SetDisjointAttrs enables the check for the named attributes, projecting their
+// values from the retained model. It requires a full build (KeepModel): a lean
+// graph has no attributes to project from, so the caller MUST pass every
+// --disjoint-check attribute through BuildOptions.DisjointAttrs instead — naming
+// one here would leave every requirement looking exempt, which is a silent skip
+// rather than a finding. `check` does exactly that; the other callers all use
+// New.
 func (g *Graph) SetDisjointAttrs(attrs []string) {
 	g.disjointAttrs = attrs
+	g.projectDisjoint()
+}
+
+// projectDisjoint copies the configured disjoint attribute values from the
+// parsed requirements onto the nodes. It is a no-op without the model, whose
+// values were projected at build time.
+func (g *Graph) projectDisjoint() {
+	if g.reqsFlat == nil {
+		return
+	}
+	for i := range g.nodes {
+		g.nodes[i].disjoint = disjointValues(g.reqsFlat[i], g.disjointAttrs)
+	}
 }
 
 // inFilter reports whether a requirement ID is in the active filter set.
@@ -188,7 +268,9 @@ func (g *Graph) inFilter(reqID string) bool {
 // New builds a pure Go in-memory adjacency graph from all parsed documents.
 // It creates one CachedNode per requirement and populates Inbound/Outbound
 // adjacency from trace attributes. Broken trace references (target ID not
-// found in any document) are collected as WARNING results.
+// found in any document) are collected as WARNING results. It retains the
+// parsed model and the source-form trace refs, which the export, repin and
+// resident-workspace paths need; the check path uses NewWithOptions.
 //
 // Trace reference resolution:
 //   - "doc-id/ID" — prefix is resolved as a document-id first, falling back
@@ -196,75 +278,109 @@ func (g *Graph) inFilter(reqID string) bool {
 //   - "ID" — resolved against the global ID map; emits an ERROR ambiguity
 //     warning if the ID exists in multiple documents.
 func New(docs []model.Document) (*Graph, error) {
-	// Flatten each document's requirement list once; every pass below (and
-	// later check methods) reuses these slices instead of re-walking the
-	// content tree. The slices reference the tree, so they stay current as
-	// long as the tree is not mutated (graph callers never mutate it).
-	reqsByDoc := make([][]*model.Node, len(docs))
+	return NewWithOptions(docs, BuildOptions{KeepModel: true, KeepSourceRefs: true})
+}
+
+// NewWithOptions builds the graph and retains only what opts asks for. It
+// always produces the same findings as a full build; only Documents(),
+// RepinDeltas and Patch need the retained parts.
+func NewWithOptions(docs []model.Document, opts BuildOptions) (*Graph, error) {
+	// Size the node slice for every declared requirement up front. Duplicate
+	// IDs are dropped (see addNode), so the final length never exceeds this
+	// capacity: the backing array is allocated once and &g.nodes[i] stays valid
+	// for the lifetime of the graph, including through Patch.
 	totalReqs := 0
 	for i := range docs {
-		reqsByDoc[i] = docs[i].Requirements()
-		totalReqs += len(reqsByDoc[i])
+		totalReqs += len(docs[i].Requirements())
 	}
 
 	g := &Graph{
-		docs:             docs,
-		reqsByDoc:        reqsByDoc,
-		nodes:            make(map[string]*CachedNode, totalReqs),
-		nodesByIDDir:     make(map[[2]string]*CachedNode, totalReqs),
-		idDirs:           make(map[string][]string, totalReqs),
-		docByID:          make(map[string]string, len(docs)),
-		docByDir:         make(map[string]string, len(docs)),
-		docOfReqFile:     make(map[string]string, totalReqs),
-		docByLevel:       make(map[string][]string, len(docs)),
+		keepModel:        opts.KeepModel,
+		keepSourceRefs:   opts.KeepSourceRefs,
+		disjointAttrs:    opts.DisjointAttrs,
+		nodes:            make([]CachedNode, 0, totalReqs),
+		idToIdx:          make(map[string]uint32, totalReqs),
+		docMeta:          make([]docMeta, 0, len(docs)),
 		ignoreStatusDirs: make(map[string]bool, len(docs)),
+		// Wiring needs the parsed requirements even when they are not retained.
+		reqsFlat: make([]*model.Node, 0, totalReqs),
+	}
+	if opts.KeepModel {
+		g.docs = docs
 	}
 
-	g.indexDocuments()
-
-	// requirement source file → owning document directory, for resolving
-	// inbound-edge origins against coverage-source directories.
-	for i, doc := range docs {
-		dir := filepath.Clean(doc.Path)
-		for _, req := range reqsByDoc[i] {
-			g.docOfReqFile[req.Source] = dir
-		}
-	}
-
-	// Pass 1: create one CachedNode per requirement.
+	// Pass 1: create one node per requirement, in document order, so a node's
+	// slot is also its document-order rank (checks that need a deterministic
+	// start point rely on that).
 	for i := range docs {
-		for _, req := range reqsByDoc[i] {
-			node := newCachedNode(req, docs[i].XReqmd, docs[i].Synthetic)
-			dup, created := g.addNode(node, filepath.Clean(docs[i].Path))
-			if !created {
+		doc := &docs[i]
+		meta := newDocMeta(*doc)
+		meta.start = len(g.nodes)
+		for _, req := range doc.Requirements() {
+			node := newCachedNode(req, doc.XReqmd, doc.Synthetic, opts.DisjointAttrs)
+			node.docIdx = uint32(len(g.docMeta))
+			if dup, created := g.addNode(node); !created {
 				// Duplicate ID across documents — a data integrity error. First
 				// definition wins; two requirements claiming one ID makes every
 				// reference to it undefined.
 				g.duplicateIDs = append(g.duplicateIDs, dup)
+				g.aliases = append(g.aliases, dupAlias{req: req, slot: g.idToIdx[req.ID], doc: node.docIdx})
+				continue
 			}
+			g.reqsFlat = append(g.reqsFlat, req)
 		}
+		meta.count = len(g.nodes) - meta.start
+		g.docMeta = append(g.docMeta, meta)
 	}
 
-	// Passes 2 and 3: adjacency from trace attributes and from the heading
-	// hierarchy. They run after every node exists, so a forward reference
-	// inside one document (or into a later one) resolves.
-	for i := range docs {
-		for _, req := range reqsByDoc[i] {
-			node := g.nodes[req.ID]
-			if node == nil {
-				continue // lost duplicate
-			}
-			g.dangling = append(g.dangling, g.wireNode(node, req)...)
-		}
+	// Document indexes come before wiring: a qualified `doc-id/ID` reference
+	// resolves through them.
+	g.indexDocuments()
+
+	// Pass 2: resolve trace refs in parallel. Every node exists now, so a
+	// forward reference inside one document (or into a later one) resolves.
+	// Each worker owns a disjoint slot range and only touches that range's
+	// nodes, so no two workers share a node.
+	g.wireNodes(0, len(g.nodes))
+	// A dropped duplicate re-declares its winner's edges, in declaration order
+	// and after the winner's own wiring, so its edges land on the winner's node
+	// and the reverse direction replays them at the winner's position. This is
+	// the slow path for a tree that already carries a duplicate-id error.
+	for _, alias := range g.aliases {
+		g.dangling = append(g.dangling, g.wireNode(int(alias.slot), alias.req)...)
 	}
 
+	// Pass 3: the reverse direction. Inbound lists are appended in document
+	// order, which is exactly the order a serial wiring produced.
+	g.rebuildInbound()
+
+	if !opts.KeepModel {
+		g.reqsFlat = nil
+	}
 	return g, nil
+}
+
+// newDocMeta projects a document onto the metadata the checks need.
+func newDocMeta(doc model.Document) docMeta {
+	meta := docMeta{dir: filepath.Clean(doc.Path), synthetic: doc.Synthetic}
+	if doc.XReqmd == nil {
+		return meta
+	}
+	meta.documentID = doc.XReqmd.DocumentID
+	meta.level = doc.XReqmd.Level
+	meta.idPrefix = doc.XReqmd.IDPrefix
+	meta.ignoreStatus = doc.XReqmd.IgnoreStatus
+	meta.external = doc.XReqmd.External
+	if doc.XReqmd.Upstream != nil {
+		meta.upstream = doc.XReqmd.Upstream.Sources
+	}
+	return meta
 }
 
 // newCachedNode builds the typed cache entry for one requirement. The
 // document's x-reqmd block supplies the per-document declarations (prefix,
 // external, mandatory disposition) and the coverage default.
-func newCachedNode(req *model.Node, xr *model.XReqmd, synthetic bool) *CachedNode {
+func newCachedNode(req *model.Node, xr *model.XReqmd, synthetic bool, disjointAttrs []string) CachedNode {
 	// Effective coverage expectation: the requirement's own
 	// `requires-trace-from` attribute when declared; otherwise inherit the
 	// document's x-reqmd.requires-trace-from default when set. A nil result
@@ -277,7 +393,7 @@ func newCachedNode(req *model.Node, xr *model.XReqmd, synthetic bool) *CachedNod
 		// many requirements in one document can reference one backing array.
 		rtf = xr.RequiresTraceFrom
 	}
-	node := &CachedNode{
+	node := CachedNode{
 		ReqID:             req.ID,
 		File:              req.Source,
 		Dir:               filepath.Dir(req.Source),
@@ -291,14 +407,9 @@ func newCachedNode(req *model.Node, xr *model.XReqmd, synthetic bool) *CachedNod
 		Outcome:           model.AttrString(req.Attrs, model.AttrResultOutcome),
 		Verify:            model.AttrString(req.Attrs, model.AttrVerify),
 		Body:              req.Body,
+		disjoint:          disjointValues(req, disjointAttrs),
 		IsResult:          strings.HasPrefix(req.ID, "RESULT:"),
 		Synthetic:         synthetic,
-	}
-	if len(req.Suppressions) > 0 {
-		node.suppressionsSet = make(map[string]struct{}, len(req.Suppressions))
-		for _, s := range req.Suppressions {
-			node.suppressionsSet[s] = struct{}{}
-		}
 	}
 	if xr != nil {
 		node.External = xr.External
@@ -308,68 +419,122 @@ func newCachedNode(req *model.Node, xr *model.XReqmd, synthetic bool) *CachedNod
 	return node
 }
 
-// addNode indexes a node under its requirement ID. It returns the duplicate
-// finding and false when the ID is already taken (first definition wins).
-func (g *Graph) addNode(node *CachedNode, docPath string) (CheckResult, bool) {
-	if existing, exists := g.nodes[node.ReqID]; exists {
+// disjointValues projects the configured disjoint-check attribute values of
+// one requirement. Absent attributes are not stored: an absent value means
+// "applies to all" and is exempt from the check.
+func disjointValues(req *model.Node, attrs []string) map[string][]string {
+	var vals map[string][]string
+	for _, attr := range attrs {
+		if s := model.AttrStrings(req.Attrs, attr); len(s) > 0 {
+			if vals == nil {
+				vals = make(map[string][]string, len(attrs))
+			}
+			vals[attr] = s
+		}
+	}
+	return vals
+}
+
+// addNode appends a node to the dense slice and indexes it under its
+// requirement ID. It returns the duplicate finding and false when the ID is
+// already taken (first definition wins).
+func (g *Graph) addNode(node CachedNode) (CheckResult, bool) {
+	if idx, exists := g.idToIdx[node.ReqID]; exists {
 		return CheckResult{
 			Level:   LevelError,
 			Code:    CodeDuplicateID,
 			ReqID:   node.ReqID,
 			File:    node.File,
-			Message: fmt.Sprintf("duplicate requirement ID: already defined in %s", existing.File),
+			Message: fmt.Sprintf("duplicate requirement ID: already defined in %s", g.nodes[idx].File),
 		}, false
 	}
 	if node.IsResult {
 		g.hasResults = true
 	}
-	g.nodes[node.ReqID] = node
-	g.nodesByIDDir[[2]string{node.Dir, node.ReqID}] = node
-	g.idDirs[node.ReqID] = append(g.idDirs[node.ReqID], node.Dir)
-	g.docOfReqFile[node.File] = docPath
+	g.nodes = append(g.nodes, node)
+	g.idToIdx[node.ReqID] = uint32(len(g.nodes) - 1)
 	return CheckResult{}, true
 }
 
-// removeNode drops a node and the inbound edges it contributed to its trace
-// targets and parent, so a patch cannot leave an edge pointing at gone content.
-func (g *Graph) removeNode(reqID string) {
-	node := g.nodes[reqID]
-	if node == nil {
-		return
+// lookupNode returns the node with the given requirement ID, or nil. Slots are
+// stable, so the returned pointer stays valid for the graph's lifetime.
+func (g *Graph) lookupNode(reqID string) *CachedNode {
+	if idx, ok := g.idToIdx[reqID]; ok {
+		return &g.nodes[idx]
 	}
-	for _, out := range node.Outbound {
-		if target := g.nodes[out]; target != nil {
-			target.Inbound = removeString(target.Inbound, reqID)
-		}
-	}
-	delete(g.nodes, reqID)
-	delete(g.nodesByIDDir, [2]string{node.Dir, reqID})
-	if dirs := removeString(g.idDirs[reqID], node.Dir); len(dirs) == 0 {
-		delete(g.idDirs, reqID)
-	} else {
-		g.idDirs[reqID] = dirs
-	}
-	delete(g.docOfReqFile, node.File)
+	return nil
 }
 
-// removeString returns s without the first occurrence of v.
-func removeString(s []string, v string) []string {
-	for i, item := range s {
-		if item == v {
-			return append(s[:i:i], s[i+1:]...)
-		}
+// nodeInDir returns the node with the given requirement ID when it lives in
+// the given directory, or nil. A path-qualified trace ref names a directory,
+// and the directory comes from the requirement's own source file.
+func (g *Graph) nodeInDir(reqID, dir string) *CachedNode {
+	node := g.lookupNode(reqID)
+	if node == nil || node.Dir != dir {
+		return nil
 	}
-	return s
+	return node
+}
+
+// wireNodes resolves and wires the node slots in [start, end), in parallel.
+// Each worker owns a disjoint slot range and writes only that range's nodes;
+// the id index is read-only here. Findings are merged in slot order, so the
+// result is the order a serial wiring produced.
+func (g *Graph) wireNodes(start, end int) {
+	workers := runtime.NumCPU()
+	if n := end - start; n < workers {
+		workers = n
+	}
+	if workers < 1 {
+		return
+	}
+	chunk := (end - start + workers - 1) / workers
+	findings := make([][]CheckResult, workers)
+	var wg sync.WaitGroup
+	for w := range workers {
+		lo := start + w*chunk
+		hi := min(lo+chunk, end)
+		wg.Go(func() { findings[w] = g.wireRange(lo, hi) })
+	}
+	wg.Wait()
+	for _, slot := range findings {
+		g.dangling = append(g.dangling, slot...)
+	}
+}
+
+// wireRange wires one contiguous slot range, in slot order.
+func (g *Graph) wireRange(start, end int) []CheckResult {
+	var findings []CheckResult
+	for i := start; i < end; i++ {
+		findings = append(findings, g.wireNode(i, g.reqsFlat[i])...)
+	}
+	return findings
 }
 
 // wireNode resolves one requirement's `trace` list and parent reference into
 // Outbound edges, returning the findings the wiring produced (broken or
-// ambiguous references, a missing parent). The targets' Inbound lists are the
-// reverse direction of the same edges.
-func (g *Graph) wireNode(node *CachedNode, req *model.Node) []CheckResult {
+// ambiguous references, a missing parent). The targets' Inbound lists are
+// appended separately (rebuildInbound), in document order.
+func (g *Graph) wireNode(slot int, req *model.Node) []CheckResult {
 	var findings []CheckResult
+	node := &g.nodes[slot]
 
 	if traceList, ok := req.Attrs[model.AttrTrace].([]any); ok {
+		// Pre-size the per-node edge storage from the declared ref count. A
+		// node is wired fresh on every build, but a duplicate declaration
+		// replays its edges onto the winner, so only allocate when the lists
+		// are still nil — never shrink what an earlier declaration added.
+		if n := len(traceList); n > 0 {
+			if node.Outbound == nil {
+				node.Outbound = make([]string, 0, n)
+			}
+			if node.edges == nil {
+				node.edges = make([]outEdge, 0, n)
+			}
+			if g.keepSourceRefs && node.Refs == nil {
+				node.Refs = make([]string, 0, n)
+			}
+		}
 		for _, ref := range traceList {
 			refStr, ok := ref.(string)
 			if !ok {
@@ -380,25 +545,29 @@ func (g *Graph) wireNode(node *CachedNode, req *model.Node) []CheckResult {
 			// pin below; the repin command needs the unmutated form to drive
 			// text edits.
 			originalRef := refStr
-			node.Refs = append(node.Refs, originalRef)
+			// Only repin and the HTML export read the source-form refs; a
+			// lean `check` build would pay a string per edge for nothing.
+			if g.keepSourceRefs {
+				node.Refs = append(node.Refs, originalRef)
+			}
 
 			// Strip the optional version pin via the shared helper.
 			var pin int
 			var pinned bool
 			refStr, pin, pinned = model.StripPin(refStr)
 
-			var target *CachedNode
 			var targetID string
 
 			if strings.Contains(refStr, "/") {
 				// Qualified reference: "<prefix>/<ID>". The prefix is resolved as
 				// a document-id first, falling back to a directory path lookup.
 				prefix, idPart, _ := strings.Cut(refStr, "/")
+				var target *CachedNode
 				if dir, ok := g.docByID[prefix]; ok {
-					target = g.nodesByIDDir[[2]string{dir, idPart}]
+					target = g.nodeInDir(idPart, g.docMeta[dir].dir)
 				}
 				if target == nil {
-					target = g.nodesByIDDir[[2]string{prefix, idPart}]
+					target = g.nodeInDir(idPart, prefix)
 				}
 				if target == nil {
 					findings = append(findings, CheckResult{
@@ -413,8 +582,7 @@ func (g *Graph) wireNode(node *CachedNode, req *model.Node) []CheckResult {
 				targetID = idPart
 			} else {
 				// Unqualified reference: "ID".
-				target = g.nodes[refStr]
-				if target == nil {
+				if g.lookupNode(refStr) == nil {
 					findings = append(findings, CheckResult{
 						Level:   LevelWarning,
 						Code:    CodeBrokenRef,
@@ -424,8 +592,11 @@ func (g *Graph) wireNode(node *CachedNode, req *model.Node) []CheckResult {
 					})
 					continue
 				}
-				// Ambiguous reference: the ID exists in several documents.
-				if dirs := g.idDirs[refStr]; len(dirs) > 1 {
+				// Ambiguous reference: the ID exists in several documents. Duplicate
+				// IDs are dropped at build (first definition wins), so this stays
+				// empty unless that policy changes; the branch keeps the message
+				// and its document-id lookup alive.
+				if dirs := g.ambiguousIDs[refStr]; len(dirs) > 1 {
 					findings = append(findings, CheckResult{
 						Level:   LevelError,
 						Code:    CodeAmbiguousRef,
@@ -438,29 +609,18 @@ func (g *Graph) wireNode(node *CachedNode, req *model.Node) []CheckResult {
 				targetID = refStr
 			}
 			node.Outbound = append(node.Outbound, targetID)
-			target.Inbound = append(target.Inbound, req.ID)
-			if pinned {
-				if node.OutboundPins == nil {
-					node.OutboundPins = make(map[string]int)
-				}
-				node.OutboundPins[targetID] = pin
+			edge := outEdge{Pin: pin, Pinned: pinned}
+			if g.keepSourceRefs {
+				edge.Ref = originalRef
 			}
-			// Record the original ref string for the repin command. Only stored
-			// when the ref resolved to a real target (so dangling/ambiguous refs
-			// do not pollute the map). First-wins: duplicate targetIDs in one
-			// trace list keep the first form.
-			if node.OutboundRefs == nil {
-				node.OutboundRefs = make(map[string]string)
-			}
-			node.OutboundRefs[targetID] = originalRef
+			node.edges = append(node.edges, edge)
 		}
 	}
 
 	// Parent-child edge from the heading hierarchy.
 	if req.ParentID != "" {
-		if target, exists := g.nodes[req.ParentID]; exists {
+		if g.lookupNode(req.ParentID) != nil {
 			node.Outbound = append(node.Outbound, req.ParentID)
-			target.Inbound = append(target.Inbound, req.ID)
 		} else {
 			findings = append(findings, CheckResult{
 				Level:   LevelError,
@@ -480,24 +640,33 @@ func (g *Graph) wireNode(node *CachedNode, req *model.Node) []CheckResult {
 // documents that did not change.
 //
 // It refuses (returning false) when the change is not a pure edit, because
-// those cases re-index everything and the caller must rebuild with New:
+// those cases re-index everything and the caller must rebuild:
+//   - the graph was built without BuildOptions.KeepModel (nothing to re-wire
+//     from; the resident workspace and every re-patching caller use New),
 //   - a document path that does not exist in the graph (a new document),
+//   - a synthetic document,
 //   - an internal duplicate ID, or an existing duplicate-id finding,
 //   - a different set of requirement IDs (an add, delete or rename).
 //
 // A refusal never leaves the graph half-patched: all validation happens
-// before the first mutation.
+// before the first mutation. A replacement keeps the document's node slots, so
+// slots stay in document order and no node pointer is invalidated.
 func (g *Graph) Patch(changed []model.Document) bool {
 	type docSwap struct {
 		doc    model.Document
-		idx    int
+		reqs   []*model.Node
 		oldIDs []string
-		newIDs []string
+		meta   docMeta
+		idx    uint32
 	}
 
-	indexByPath := make(map[string]int, len(g.docs))
-	for i := range g.docs {
-		indexByPath[filepath.Clean(g.docs[i].Path)] = i
+	if !g.keepModel {
+		return false
+	}
+
+	indexByPath := make(map[string]uint32, len(g.docMeta))
+	for i := range g.docMeta {
+		indexByPath[g.docMeta[i].dir] = uint32(i)
 	}
 
 	swaps := make([]docSwap, 0, len(changed))
@@ -511,13 +680,14 @@ func (g *Graph) Patch(changed []model.Document) bool {
 		seenDocs[dir] = struct{}{}
 
 		idx, known := indexByPath[dir]
-		if !known || doc.Synthetic {
+		if !known || doc.Synthetic || g.docMeta[idx].synthetic {
 			return false
 		}
+		meta := g.docMeta[idx]
 
-		oldIDs := make([]string, 0, len(g.reqsByDoc[idx]))
-		for _, req := range g.reqsByDoc[idx] {
-			oldIDs = append(oldIDs, req.ID)
+		oldIDs := make([]string, 0, meta.count)
+		for _, node := range g.nodes[meta.start : meta.start+meta.count] {
+			oldIDs = append(oldIDs, node.ReqID)
 		}
 
 		newReqs := doc.Requirements()
@@ -535,11 +705,6 @@ func (g *Graph) Patch(changed []model.Document) bool {
 		if len(oldIDs) != len(newIDs) {
 			return false
 		}
-		for _, id := range newIDs {
-			if _, ok := seenIDs[id]; !ok {
-				return false
-			}
-		}
 		oldSet := make(map[string]struct{}, len(oldIDs))
 		for _, id := range oldIDs {
 			oldSet[id] = struct{}{}
@@ -550,8 +715,8 @@ func (g *Graph) Patch(changed []model.Document) bool {
 			}
 		}
 
-		// Two documents in one batch may not claim the same ID: that would make
-		// addNode fail after the first mutation.
+		// Two documents in one batch may not claim the same ID: the index
+		// update would depend on the batch order.
 		for _, id := range newIDs {
 			if _, taken := claimed[id]; taken {
 				return false
@@ -559,7 +724,7 @@ func (g *Graph) Patch(changed []model.Document) bool {
 			claimed[id] = struct{}{}
 		}
 
-		swaps = append(swaps, docSwap{doc: doc, idx: idx, oldIDs: oldIDs, newIDs: newIDs})
+		swaps = append(swaps, docSwap{doc: doc, reqs: newReqs, oldIDs: oldIDs, meta: meta, idx: idx})
 	}
 
 	// A document that currently has a duplicate-id finding needs the promotion
@@ -576,32 +741,34 @@ func (g *Graph) Patch(changed []model.Document) bool {
 		}
 	}
 
-	// From here on the change is known to be a pure edit. Drop the old nodes
-	// (and the inbound edges they contributed), swap in the new documents, then
-	// create and wire the replacement nodes.
+	// From here on the change is known to be a pure edit. Each document keeps
+	// its node slots: the replacement requirements are written into the same
+	// range in their new order, so the slice stays in document order.
 	affected := make(map[string]struct{})
 	for _, sw := range swaps {
 		for _, id := range sw.oldIDs {
-			g.removeNode(id)
 			affected[id] = struct{}{}
 		}
 	}
-
-	for _, sw := range swaps {
-		g.docs[sw.idx] = sw.doc
-		g.reqsByDoc[sw.idx] = sw.doc.Requirements()
-	}
-
-	for _, sw := range swaps {
-		dir := filepath.Clean(sw.doc.Path)
-		for _, req := range g.reqsByDoc[sw.idx] {
-			node := newCachedNode(req, sw.doc.XReqmd, sw.doc.Synthetic)
-			if _, created := g.addNode(node, dir); !created {
-				return false
-			}
-			affected[req.ID] = struct{}{}
+	for i := range swaps {
+		sw := &swaps[i]
+		for j, req := range sw.reqs {
+			slot := sw.meta.start + j
+			node := newCachedNode(req, sw.doc.XReqmd, sw.doc.Synthetic, g.disjointAttrs)
+			node.docIdx = sw.idx
+			g.nodes[slot] = node
+			g.idToIdx[req.ID] = uint32(slot)
+			g.reqsFlat[slot] = req
 		}
+		meta := newDocMeta(sw.doc)
+		meta.start, meta.count = sw.meta.start, sw.meta.count
+		g.docMeta[sw.idx] = meta
+		g.docs[sw.idx] = sw.doc
 	}
+
+	// A schema edit can change the document-id, so the document indexes must be
+	// current before the replaced nodes resolve their qualified refs.
+	g.indexDocuments()
 
 	// Wiring findings of the replaced nodes are stale; keep everyone else's.
 	kept := g.dangling[:0]
@@ -613,14 +780,9 @@ func (g *Graph) Patch(changed []model.Document) bool {
 	}
 	g.dangling = kept
 
-	for _, sw := range swaps {
-		for _, req := range g.reqsByDoc[sw.idx] {
-			node := g.nodes[req.ID]
-			if node == nil {
-				continue
-			}
-			g.dangling = append(g.dangling, g.wireNode(node, req)...)
-		}
+	for i := range swaps {
+		sw := &swaps[i]
+		g.wireNodes(sw.meta.start, sw.meta.start+sw.meta.count)
 	}
 
 	// Replaced targets start with empty Inbound lists, while the edges from
@@ -628,10 +790,6 @@ func (g *Graph) Patch(changed []model.Document) bool {
 	// the reverse direction from the Outbound adjacency restores those edges
 	// in document order, which is exactly the order a full build produces.
 	g.rebuildInbound()
-
-	// Document-level indexes and findings depend on the whole set, and are
-	// cheap to recompute (one pass over the documents).
-	g.indexDocuments()
 
 	// Boundaries and the derived caches can all have changed.
 	g.cachedRootDirs, g.cachedLeafDirs = nil, nil
@@ -643,19 +801,14 @@ func (g *Graph) Patch(changed []model.Document) bool {
 // rebuildInbound recomputes every node's Inbound list from the Outbound
 // adjacency, in document order so the result matches a full build.
 func (g *Graph) rebuildInbound() {
-	for _, node := range g.nodes {
-		node.Inbound = node.Inbound[:0]
+	for i := range g.nodes {
+		g.nodes[i].Inbound = g.nodes[i].Inbound[:0]
 	}
-	for i := range g.docs {
-		for _, req := range g.reqsByDoc[i] {
-			node := g.nodes[req.ID]
-			if node == nil {
-				continue
-			}
-			for _, out := range node.Outbound {
-				if target := g.nodes[out]; target != nil {
-					target.Inbound = append(target.Inbound, node.ReqID)
-				}
+	for i := range g.nodes {
+		node := &g.nodes[i]
+		for _, out := range node.Outbound {
+			if idx, ok := g.idToIdx[out]; ok {
+				g.nodes[idx].Inbound = append(g.nodes[idx].Inbound, node.ReqID)
 			}
 		}
 	}
@@ -663,29 +816,26 @@ func (g *Graph) rebuildInbound() {
 
 // indexDocuments (re)builds every document-level index and the document-level
 // findings (a duplicate document-id, an upstream source that resolves to no
-// discovered document) from g.docs.
+// discovered document) from g.docMeta.
 func (g *Graph) indexDocuments() {
-	g.docByID = make(map[string]string, len(g.docs))
-	g.docByDir = make(map[string]string, len(g.docs))
-	g.docByLevel = make(map[string][]string, len(g.docs))
-	g.ignoreStatusDirs = make(map[string]bool, len(g.docs))
+	g.docByID = make(map[string]uint32, len(g.docMeta))
+	g.docByLevel = make(map[string][]uint32, len(g.docMeta))
+	g.ignoreStatusDirs = make(map[string]bool, len(g.docMeta))
 	g.docErrors = nil
-	// Build document-id → directory path map, level → directories map,
-	// and the ignoreStatusDirs opt-out set. Directory keys are cleaned paths
-	// so boundary inference, `upstream.sources` resolution and directory
+	// Build document-id → document index, level → documents, and the
+	// ignoreStatusDirs opt-out set. Directory keys are the cleaned document
+	// paths, so boundary inference, `upstream.sources` resolution and directory
 	// lookups all agree regardless of how the root argument was spelled.
-	knownDocs := make(map[string]struct{}, len(g.docs))
-	for _, doc := range g.docs {
-		knownDocs[filepath.Clean(doc.Path)] = struct{}{}
+	knownDocs := make(map[string]struct{}, len(g.docMeta))
+	for i := range g.docMeta {
+		knownDocs[g.docMeta[i].dir] = struct{}{}
 	}
-	for _, doc := range g.docs {
-		dir := filepath.Clean(doc.Path)
-		if doc.XReqmd == nil {
-			continue
-		}
-		if doc.XReqmd.DocumentID != "" {
-			id := doc.XReqmd.DocumentID
-			if prevDir, exists := g.docByID[id]; exists && prevDir != dir {
+	for i := range g.docMeta {
+		meta := &g.docMeta[i]
+		idx := uint32(i)
+		dir := meta.dir
+		if id := meta.documentID; id != "" {
+			if prev, exists := g.docByID[id]; exists && g.docMeta[prev].dir != dir {
 				// Two documents claiming one document-id would silently
 				// misroute every `id/REQ` reference. First definition wins and
 				// the collision is reported.
@@ -693,17 +843,16 @@ func (g *Graph) indexDocuments() {
 					Level:   LevelError,
 					Code:    CodeDuplicateDocumentID,
 					File:    filepath.Join(dir, "schema.yaml"),
-					Message: fmt.Sprintf("duplicate document-id %q: already declared by %s", id, prevDir),
+					Message: fmt.Sprintf("duplicate document-id %q: already declared by %s", id, g.docMeta[prev].dir),
 				})
 			} else {
-				g.docByID[id] = dir
-				g.docByDir[dir] = id
+				g.docByID[id] = idx
 			}
 		}
-		if doc.XReqmd.Level != "" {
-			g.docByLevel[doc.XReqmd.Level] = append(g.docByLevel[doc.XReqmd.Level], dir)
+		if meta.level != "" {
+			g.docByLevel[meta.level] = append(g.docByLevel[meta.level], idx)
 		}
-		if doc.XReqmd.IgnoreStatus {
+		if meta.ignoreStatus {
 			g.ignoreStatusDirs[dir] = true
 		}
 
@@ -711,10 +860,7 @@ func (g *Graph) indexDocuments() {
 		// is almost always a typo, and it silently changes the inferred
 		// V-model boundaries. Report it; it stays a WARNING so submodule
 		// setups and partially-present upstreams keep working.
-		if doc.XReqmd.Upstream == nil {
-			continue
-		}
-		for _, src := range doc.XReqmd.Upstream.Sources {
+		for _, src := range meta.upstream {
 			resolved := model.ResolveUpstreamSource(dir, src)
 			if _, ok := knownDocs[resolved]; ok {
 				continue
@@ -727,22 +873,20 @@ func (g *Graph) indexDocuments() {
 			})
 		}
 	}
-
 }
 
-// firstDocID returns the first document-id associated with any of the given
-// directory paths, or the first directory path itself if no document-id
-// is declared.
-func (g *Graph) firstDocID(dirs []string) string {
-	for _, d := range dirs {
-		if id, ok := g.docByDir[d]; ok {
+// firstDocID returns the declared document-id of the first of the given
+// documents, or that document's directory path when it declares none.
+func (g *Graph) firstDocID(docs []uint32) string {
+	for _, idx := range docs {
+		if id := g.docMeta[idx].documentID; id != "" {
 			return id
 		}
 	}
-	if len(dirs) == 0 {
+	if len(docs) == 0 {
 		return ""
 	}
-	return dirs[0]
+	return g.docMeta[docs[0]].dir
 }
 
 // inferBoundaries returns two maps describing the V-model topology:
@@ -754,8 +898,8 @@ func (g *Graph) firstDocID(dirs []string) string {
 // It is a projection of model.ComputeDocBoundaries, the same computation the
 // HTML export uses, so the two can never disagree. The returned maps are pure
 // functions of the documents; callers should treat them as read-only.
-func (g *Graph) inferBoundaries(docs []model.Document) (rootDirs, leafDirs map[string]bool) {
-	bounds := model.ComputeDocBoundaries(docs)
+func (g *Graph) inferBoundaries() (rootDirs, leafDirs map[string]bool) {
+	bounds := model.ComputeDocBoundaries(g.boundaryDocs())
 	rootDirs = make(map[string]bool, len(bounds))
 	leafDirs = make(map[string]bool, len(bounds))
 	for dir, b := range bounds {
@@ -769,17 +913,40 @@ func (g *Graph) inferBoundaries(docs []model.Document) (rootDirs, leafDirs map[s
 	return rootDirs, leafDirs
 }
 
-// resolveCoverageSource resolves a coverage-expectation token (a document-id or a
-// level name) to the set of directory paths that satisfy it. Returns
-// nil/empty when nothing matches.
-func (g *Graph) resolveCoverageSource(from string) []string {
-	if dir, ok := g.docByID[from]; ok {
-		return []string{dir}
+// boundaryDocs projects the document metadata back onto the shape
+// model.ComputeDocBoundaries consumes, so boundary inference stays the one
+// implementation shared with the HTML export even when the parsed documents
+// are not retained.
+func (g *Graph) boundaryDocs() []model.Document {
+	docs := make([]model.Document, len(g.docMeta))
+	for i := range g.docMeta {
+		meta := &g.docMeta[i]
+		xr := &model.XReqmd{
+			DocumentID:   meta.documentID,
+			Level:        meta.level,
+			IDPrefix:     meta.idPrefix,
+			IgnoreStatus: meta.ignoreStatus,
+			External:     meta.external,
+		}
+		if meta.upstream != nil {
+			xr.Upstream = &model.TraceUpstream{Sources: meta.upstream}
+		}
+		docs[i] = model.Document{Path: meta.dir, XReqmd: xr}
 	}
-	if dirs, ok := g.docByLevel[from]; ok {
+	return docs
+}
+
+// resolveCoverageSource resolves a coverage-expectation token (a document-id or
+// a level name) to the set of documents that satisfy it. Returns nil/empty
+// when nothing matches.
+func (g *Graph) resolveCoverageSource(from string) []uint32 {
+	if idx, ok := g.docByID[from]; ok {
+		return []uint32{idx}
+	}
+	if docs, ok := g.docByLevel[from]; ok {
 		// Return the map's slice directly. Callers only read it (len/range),
-		// and the map is not mutated after New.
-		return dirs
+		// and the map is not mutated after build.
+		return docs
 	}
 	return nil
 }
@@ -850,7 +1017,7 @@ func (g *Graph) graphBuildFindings() []CheckResult {
 	results = append(results, g.docErrors...)
 	results = append(results, g.duplicateIDs...)
 	for _, d := range g.dangling {
-		if node := g.nodes[d.ReqID]; node != nil && node.isSuppressed(CodeBrokenRef) {
+		if node := g.lookupNode(d.ReqID); node != nil && node.isSuppressed(CodeBrokenRef) {
 			continue
 		}
 		results = append(results, d)
@@ -881,44 +1048,44 @@ func sortCheckResults(results []CheckResult) {
 // Returns ERROR results when a cycle is detected.
 func (g *Graph) checkCircular() []CheckResult {
 	var results []CheckResult
-	visited := make(map[string]bool, len(g.nodes))
-	onStack := make(map[string]bool, len(g.nodes))
+	visited := make([]bool, len(g.nodes))
+	onStack := make([]bool, len(g.nodes))
 
-	var dfs func(reqID string)
-	dfs = func(reqID string) {
-		if node := g.nodes[reqID]; node != nil && node.isSuppressed("circular") {
-			visited[reqID] = true // mark visited so we don't re-process
+	var dfs func(slot uint32)
+	dfs = func(slot uint32) {
+		node := &g.nodes[slot]
+		if node.isSuppressed(CodeCircular) {
+			visited[slot] = true // mark visited so we don't re-process
 			return
 		}
-		visited[reqID] = true
-		onStack[reqID] = true
-		node := g.nodes[reqID]
-		if node != nil {
-			for _, out := range node.Outbound {
-				if !visited[out] {
-					dfs(out)
-				} else if onStack[out] {
-					results = append(results, CheckResult{
-						File:    node.File,
-						ReqID:   reqID,
-						Level:   LevelError,
-						Code:    CodeCircular,
-						Message: fmt.Sprintf("circular dependency: chain involves %q", out),
-					})
-				}
+		visited[slot] = true
+		onStack[slot] = true
+		for _, out := range node.Outbound {
+			target, ok := g.idToIdx[out]
+			if !ok {
+				continue // a wired edge always resolves
+			}
+			if !visited[target] {
+				dfs(target)
+			} else if onStack[target] {
+				results = append(results, CheckResult{
+					File:    node.File,
+					ReqID:   node.ReqID,
+					Level:   LevelError,
+					Code:    CodeCircular,
+					Message: fmt.Sprintf("circular dependency: chain involves %q", out),
+				})
 			}
 		}
-		onStack[reqID] = false
+		onStack[slot] = false
 	}
 
-	// Start the walk in document order, not map order: the first node that
-	// enters a cycle decides which member the finding names, so map iteration
-	// order would make the message vary between runs.
-	for i := range g.reqsByDoc {
-		for _, req := range g.reqsByDoc[i] {
-			if !visited[req.ID] {
-				dfs(req.ID)
-			}
+	// Start the walk in document order (slot order), not map order: the first
+	// node that enters a cycle decides which member the finding names, so map
+	// iteration order would make the message vary between runs.
+	for slot := range g.nodes {
+		if !visited[slot] {
+			dfs(uint32(slot))
 		}
 	}
 	return results
@@ -930,7 +1097,7 @@ func (g *Graph) ensureBoundaries() {
 	if g.cachedRootDirs != nil && g.cachedLeafDirs != nil {
 		return
 	}
-	g.cachedRootDirs, g.cachedLeafDirs = g.inferBoundaries(g.docs)
+	g.cachedRootDirs, g.cachedLeafDirs = g.inferBoundaries()
 }
 
 // coverageState classifies one node using the coverage rules of
@@ -975,11 +1142,11 @@ func (g *Graph) explicitCoverage(node *CachedNode) NodeCoverage {
 }
 
 // inboundFrom reports whether an in-filter, approved inbound requirement comes
-// from one of the expected document directories. drafts counts in-filter
-// inbound requirements ignored by the status gate.
-func (g *Graph) inboundFrom(node *CachedNode, dirs []string) (covered bool, drafts int) {
+// from one of the expected documents. drafts counts in-filter inbound
+// requirements ignored by the status gate.
+func (g *Graph) inboundFrom(node *CachedNode, docs []uint32) (covered bool, drafts int) {
 	for _, inboundID := range node.Inbound {
-		inbound := g.nodes[inboundID]
+		inbound := g.lookupNode(inboundID)
 		if inbound == nil {
 			continue
 		}
@@ -994,7 +1161,7 @@ func (g *Graph) inboundFrom(node *CachedNode, dirs []string) (covered bool, draf
 			drafts++
 			continue
 		}
-		if dir, ok := g.docOfReqFile[inbound.File]; ok && slices.Contains(dirs, dir) {
+		if slices.Contains(docs, inbound.docIdx) {
 			return true, drafts
 		}
 	}
@@ -1011,7 +1178,7 @@ func (g *Graph) genericCoverage(node *CachedNode) NodeCoverage {
 	if g.hasFilteredInbound(node) {
 		return NodeCoverage{State: CoverageCovered}
 	}
-	dir := g.docOfReqFile[node.File]
+	dir := g.docMeta[node.docIdx].dir
 	g.ensureBoundaries()
 	if g.cachedRootDirs[dir] || g.cachedLeafDirs[dir] || node.IsChild || node.isSuppressed("untraced") {
 		return NodeCoverage{State: CoverageNotRequired}
@@ -1031,7 +1198,8 @@ func (g *Graph) genericCoverage(node *CachedNode) NodeCoverage {
 func (g *Graph) checkRequiresTraceFromCoverage(rootDirs, leafDirs map[string]bool) []CheckResult {
 	var results []CheckResult
 
-	for _, node := range g.nodes {
+	for i := range g.nodes {
+		node := &g.nodes[i]
 		// Filter guard: only check requirements in the active filter set.
 		if !g.inFilter(node.ReqID) {
 			continue
@@ -1067,7 +1235,7 @@ func (g *Graph) checkRequiresTraceFromCoverage(rootDirs, leafDirs map[string]boo
 
 		// Case 2: `requires-trace-from` not declared — fall back to generic
 		// boundary-aware untraced and no-downstream checks.
-		dir := g.docOfReqFile[node.File]
+		dir := g.docMeta[node.docIdx].dir
 		isRoot := rootDirs[dir]
 		isLeaf := leafDirs[dir]
 
@@ -1136,7 +1304,8 @@ func (g *Graph) hasFilteredOutbound(node *CachedNode) bool {
 // Returns WARNING for each.
 func (g *Graph) checkDispositionReason() []CheckResult {
 	var results []CheckResult
-	for _, node := range g.nodes {
+	for i := range g.nodes {
+		node := &g.nodes[i]
 		if !g.inFilter(node.ReqID) {
 			continue
 		}
@@ -1164,7 +1333,8 @@ func (g *Graph) checkDispositionReason() []CheckResult {
 // Returns ERROR for each violation.
 func (g *Graph) checkMandatoryDisposition() []CheckResult {
 	var results []CheckResult
-	for _, node := range g.nodes {
+	for i := range g.nodes {
+		node := &g.nodes[i]
 		if !g.inFilter(node.ReqID) {
 			continue
 		}
@@ -1194,67 +1364,76 @@ func (g *Graph) checkMandatoryDisposition() []CheckResult {
 //
 // Prefix ownership is a property of the document directory, not of a file:
 // several .md files inside one document legitimately share the doc's prefix.
-// Walking the documents (then their requirements) in order keeps the "already
-// used by" winner and the finding order deterministic, which iterating the
-// node map would not.
+// Walking the nodes in document order keeps the "already used by" winner and
+// the finding order deterministic, which is why the walk is over node slots.
 func (g *Graph) checkIDPrefixes() []CheckResult {
 	var results []CheckResult
 
-	prefixDir := make(map[string]string, len(g.docs)) // prefix → first owning dir
-	for _, doc := range g.docs {
-		if doc.XReqmd == nil || doc.XReqmd.IDPrefix == "" {
+	prefixOwner := make(map[string]uint32, len(g.docMeta)) // prefix → first owning document
+	for i := range g.docMeta {
+		prefix := g.docMeta[i].idPrefix
+		if prefix == "" {
 			continue
 		}
-		dir := filepath.Clean(doc.Path)
-		if _, taken := prefixDir[doc.XReqmd.IDPrefix]; !taken {
-			prefixDir[doc.XReqmd.IDPrefix] = dir
+		if _, taken := prefixOwner[prefix]; !taken {
+			prefixOwner[prefix] = uint32(i)
 		}
 	}
 
-	for i, doc := range g.docs {
-		dir := filepath.Clean(doc.Path)
-		prefix := ""
-		if doc.XReqmd != nil {
-			prefix = doc.XReqmd.IDPrefix
+	collisionReported := make([]bool, len(g.docMeta))
+	// check validates one declaration: the node it resolves to, and the
+	// document that declares it (a duplicate is declared by another document
+	// whose prefix is what its ID is measured against).
+	check := func(slot, declDoc uint32) {
+		node := &g.nodes[slot]
+		if !g.inFilter(node.ReqID) {
+			return
 		}
-		collisionReported := false
-		for _, req := range g.reqsByDoc[i] {
-			node := g.nodes[req.ID]
-			if node == nil || !g.inFilter(node.ReqID) {
-				continue
-			}
-			if node.isSuppressed(CodeIDPrefix) {
-				continue
-			}
-			if prefix == "" {
-				continue
-			}
-
-			// Check: the prefix must not be claimed by another document. One
-			// finding per document is enough to fix it; repeating it for every
-			// requirement in the directory is noise.
-			if owner := prefixDir[prefix]; owner != dir && !collisionReported {
-				collisionReported = true
-				results = append(results, CheckResult{
-					Level:   LevelError,
-					Code:    CodeIDPrefix,
-					ReqID:   node.ReqID,
-					File:    node.File,
-					Message: fmt.Sprintf("prefix %q already used by %s (collision)", prefix, owner),
-				})
-			}
-
-			// Check: ID must start with the declared prefix
-			if !strings.HasPrefix(node.ReqID, prefix) {
-				results = append(results, CheckResult{
-					Level:   LevelError,
-					Code:    CodeIDPrefix,
-					ReqID:   node.ReqID,
-					File:    node.File,
-					Message: fmt.Sprintf("ID %q does not start with declared prefix %q", node.ReqID, prefix),
-				})
-			}
+		if node.isSuppressed(CodeIDPrefix) {
+			return
 		}
+		prefix := g.docMeta[declDoc].idPrefix
+		if prefix == "" {
+			return
+		}
+		dir := g.docMeta[declDoc].dir
+
+		// Check: the prefix must not be claimed by another document. One
+		// finding per document is enough to fix it; repeating it for every
+		// requirement in the directory is noise.
+		owner := ""
+		if idx, ok := prefixOwner[prefix]; ok {
+			owner = g.docMeta[idx].dir
+		}
+		if owner != dir && !collisionReported[declDoc] {
+			collisionReported[declDoc] = true
+			results = append(results, CheckResult{
+				Level:   LevelError,
+				Code:    CodeIDPrefix,
+				ReqID:   node.ReqID,
+				File:    node.File,
+				Message: fmt.Sprintf("prefix %q already used by %s (collision)", prefix, owner),
+			})
+		}
+
+		// Check: ID must start with the declared prefix
+		if !strings.HasPrefix(node.ReqID, prefix) {
+			results = append(results, CheckResult{
+				Level:   LevelError,
+				Code:    CodeIDPrefix,
+				ReqID:   node.ReqID,
+				File:    node.File,
+				Message: fmt.Sprintf("ID %q does not start with declared prefix %q", node.ReqID, prefix),
+			})
+		}
+	}
+	for slot := range g.nodes {
+		check(uint32(slot), g.nodes[slot].docIdx)
+	}
+	// A duplicate declaration is checked once more, against the winning node
+	// and its own document's prefix, exactly as the per-declaration walk did.
+	for _, alias := range g.aliases {
+		check(alias.slot, alias.doc)
 	}
 	return results
 }
@@ -1284,7 +1463,7 @@ func (g *Graph) pinStatus(node *CachedNode, targetID string, pin int, pinned boo
 	if node.isSuppressed(CodeVersionPin) {
 		return "", false
 	}
-	target := g.nodes[targetID]
+	target := g.lookupNode(targetID)
 	if target == nil || target.External || target.Version == 0 {
 		return "", false
 	}
@@ -1315,19 +1494,24 @@ func (g *Graph) pinStatus(node *CachedNode, targetID string, pin int, pinned boo
 // Skip rules are shared with RepinDeltas via pinStatus.
 func (g *Graph) checkVersionPins() []CheckResult {
 	var results []CheckResult
-	// Iterate the node map directly and sort only what was found: sorting all
-	// requirement IDs up front cost O(N log N) on every run, even when no pin
-	// is outdated.
-	for _, node := range g.nodes {
+	// Walk the node slots and their edges directly and sort only what was
+	// found: sorting all requirement IDs up front cost O(N log N) on every run,
+	// even when no pin is outdated.
+	for i := range g.nodes {
+		node := &g.nodes[i]
 		if !g.inFilter(node.ReqID) {
 			continue
 		}
-		for targetID, pin := range node.OutboundPins {
+		for j, edge := range node.edges {
+			if !edge.Pinned || node.repeatedPinnedEdge(j) {
+				continue
+			}
+			targetID, pin := node.Outbound[j], edge.Pin
 			direction, ok := g.pinStatus(node, targetID, pin, true)
 			if !ok {
 				continue
 			}
-			current := g.nodes[targetID].Version
+			current := g.lookupNode(targetID).Version
 			switch direction {
 			case DirOutdated:
 				results = append(results, CheckResult{
@@ -1384,7 +1568,8 @@ func (g *Graph) checkMissingVerdict() []CheckResult {
 	if !g.hasResultNodes() {
 		return nil
 	}
-	for _, node := range g.nodes {
+	for i := range g.nodes {
+		node := &g.nodes[i]
 		if !g.inFilter(node.ReqID) {
 			continue
 		}
@@ -1423,8 +1608,14 @@ func (g *Graph) checkMissingVerdict() []CheckResult {
 // Severity: ERROR. Suppress per-node with
 // `reqmd-suppress: [failing-verdict]`. Code: "failing-verdict".
 func (g *Graph) checkFailingVerdict() []CheckResult {
+	// Mirrors checkMissingVerdict/checkVerdicts: without result nodes there
+	// is nothing to roll up, so a plain check pass must not walk the tree.
+	if !g.hasResultNodes() {
+		return nil
+	}
 	var results []CheckResult
-	for _, node := range g.nodes {
+	for i := range g.nodes {
+		node := &g.nodes[i]
 		if !g.inFilter(node.ReqID) {
 			continue
 		}
@@ -1555,7 +1746,7 @@ type EvidenceItem struct {
 func (g *Graph) evidenceItem(in *CachedNode) EvidenceItem {
 	it := EvidenceItem{Case: g.evidenceCase(in), Outcome: in.Outcome, File: in.File}
 	for _, outID := range in.Outbound {
-		if out := g.nodes[outID]; out != nil && strings.HasPrefix(outID, "TC:") {
+		if out := g.lookupNode(outID); out != nil && strings.HasPrefix(outID, "TC:") {
 			it.Description = out.Body
 			break
 		}
@@ -1571,7 +1762,7 @@ func (g *Graph) evidenceCase(in *CachedNode) string {
 		return in.ReqID[i+1:]
 	}
 	for _, outID := range in.Outbound {
-		if out := g.nodes[outID]; out != nil && out.Synthetic && strings.HasPrefix(outID, "TC:") {
+		if out := g.lookupNode(outID); out != nil && out.Synthetic && strings.HasPrefix(outID, "TC:") {
 			return strings.TrimPrefix(outID, "TC:")
 		}
 	}
@@ -1612,13 +1803,13 @@ func (g *Graph) measureEvidence(reqID string) (self, items []EvidenceItem, draft
 // ownEvidence returns the evidence attached directly to a requirement (the
 // result pseudo-requirements that trace to it), in inbound order.
 func (g *Graph) ownEvidence(reqID string) []EvidenceItem {
-	node := g.nodes[reqID]
+	node := g.lookupNode(reqID)
 	if node == nil {
 		return nil
 	}
 	var self []EvidenceItem
 	for _, inID := range node.Inbound {
-		if in := g.nodes[inID]; in != nil && in.IsResult {
+		if in := g.lookupNode(inID); in != nil && in.IsResult {
 			self = append(self, g.evidenceItem(in))
 		}
 	}
@@ -1636,13 +1827,13 @@ func (g *Graph) measureEvidenceRec(reqID string, visiting map[string]bool) (res 
 	if visiting[reqID] {
 		return evidenceResult{}, true
 	}
-	node := g.nodes[reqID]
+	node := g.lookupNode(reqID)
 	if node == nil {
 		return evidenceResult{}, false
 	}
 	visiting[reqID] = true
 	for _, inID := range node.Inbound {
-		in := g.nodes[inID]
+		in := g.lookupNode(inID)
 		if in == nil {
 			continue
 		}
@@ -1742,10 +1933,10 @@ func (g *Graph) severityOf(reqID string, visiting map[string]bool) severity {
 	}
 	visiting[reqID] = true
 	best := sevNone
-	node := g.nodes[reqID]
+	node := g.lookupNode(reqID)
 	if node != nil {
 		for _, inID := range node.Inbound {
-			in := g.nodes[inID]
+			in := g.lookupNode(inID)
 			if in == nil {
 				continue
 			}
@@ -1783,12 +1974,12 @@ func (g *Graph) measureSeverity(reqID string) severity {
 // measure, there is at most one result node per measure. Returns
 // ("", "", false) if no result traces to the measure.
 func (g *Graph) latestOutcomeFor(measureID string) (string, string, bool) {
-	node := g.nodes[measureID]
+	node := g.lookupNode(measureID)
 	if node == nil {
 		return "", "", false
 	}
 	for _, inID := range node.Inbound {
-		if in, ok := g.nodes[inID]; ok && in.IsResult {
+		if in := g.lookupNode(inID); in != nil && in.IsResult {
 			return in.Outcome, in.File, true
 		}
 	}
@@ -1808,7 +1999,8 @@ func (g *Graph) checkVerdicts() []CheckResult {
 	if !g.hasResultNodes() {
 		return nil
 	}
-	for _, node := range g.nodes {
+	for i := range g.nodes {
+		node := &g.nodes[i]
 		if !g.inFilter(node.ReqID) {
 			continue
 		}
@@ -1891,15 +2083,16 @@ func (g *Graph) MeasureVerdicts() map[string]NodeVerdict {
 		return nil
 	}
 	out := make(map[string]NodeVerdict)
-	for id, node := range g.nodes {
+	for i := range g.nodes {
+		node := &g.nodes[i]
 		if node.IsResult || node.Synthetic {
 			continue
 		}
-		nv, ok := g.rollupVerdict(id)
+		nv, ok := g.rollupVerdict(node.ReqID)
 		if !ok {
 			continue
 		}
-		out[id] = nv
+		out[node.ReqID] = nv
 	}
 	return out
 }
@@ -1952,7 +2145,7 @@ func (g *Graph) NodeCount() int {
 // UpstreamNeighbors returns the requirement IDs that the given requirement
 // traces TO — its parents/upstream requirements. Returns nil if not found.
 func (g *Graph) UpstreamNeighbors(id string) []string {
-	if node, ok := g.nodes[id]; ok {
+	if node := g.lookupNode(id); node != nil {
 		return node.Outbound
 	}
 	return nil
@@ -1961,7 +2154,7 @@ func (g *Graph) UpstreamNeighbors(id string) []string {
 // DownstreamNeighbors returns the requirement IDs that trace TO the given
 // requirement — its children/downstream requirements. Returns nil if not found.
 func (g *Graph) DownstreamNeighbors(id string) []string {
-	if node, ok := g.nodes[id]; ok {
+	if node := g.lookupNode(id); node != nil {
 		return node.Inbound
 	}
 	return nil
@@ -1978,17 +2171,18 @@ func (g *Graph) ResolveTraceRef(ref string) (id string, ok bool) {
 
 	if prefix, idPart, found := strings.Cut(bare, "/"); found {
 		dir, dirOK := g.docByID[prefix]
-		if !dirOK {
-			dir = prefix
+		if dirOK {
+			if g.nodeInDir(idPart, g.docMeta[dir].dir) != nil {
+				return idPart, true
+			}
 		}
-		target, tOK := g.nodesByIDDir[[2]string{dir, idPart}]
-		if !tOK || target == nil {
+		if g.nodeInDir(idPart, prefix) == nil {
 			return "", false
 		}
 		return idPart, true
 	}
 
-	if _, exists := g.nodes[bare]; !exists {
+	if g.lookupNode(bare) == nil {
 		return "", false
 	}
 	return bare, true
@@ -1997,18 +2191,43 @@ func (g *Graph) ResolveTraceRef(ref string) (id string, ok bool) {
 // Documents returns the document slice the graph was built from, in the
 // order given to New. Exports and reporters use it to look up authored
 // metadata (attributes, titles) that the cached node view does not carry.
+// It returns nil for a graph built with BuildOptions.KeepModel false.
 func (g *Graph) Documents() []model.Document {
 	return g.docs
 }
 
-// isSuppressed returns true if the given check name is in this node's
-// suppression set. O(1) via the precomputed map; falls back to the
-// linear scan only if the set was not built (defensive).
-func (n *CachedNode) isSuppressed(check string) bool {
-	if n.suppressionsSet != nil {
-		_, ok := n.suppressionsSet[check]
-		return ok
+// repeatedPinnedEdge reports whether the edge at index j names a target that a
+// later *pinned* edge also names. The per-target pin map this replaces kept the
+// last pinned entry per target (an unpinned repeat never erased it), so the pin
+// checks and repin must look at the last pinned occurrence only. Trace lists
+// repeat a target only in hand-written specs, so the scan runs over a handful of
+// entries.
+func (n *CachedNode) repeatedPinnedEdge(j int) bool {
+	target := n.Outbound[j]
+	for k := j + 1; k < len(n.edges); k++ {
+		if n.edges[k].Pinned && n.Outbound[k] == target {
+			return true
+		}
 	}
+	return false
+}
+
+// hasPinnedEdge reports whether any pinned edge of this node names target. An
+// unpinned repeat of an already-pinned target is not an "unpinned pin" to
+// promote, so the promote path must skip it.
+func (n *CachedNode) hasPinnedEdge(target string) bool {
+	for k, edge := range n.edges {
+		if edge.Pinned && n.Outbound[k] == target {
+			return true
+		}
+	}
+	return false
+}
+
+// isSuppressed reports whether the node opts out of the named check. The list
+// is the one authored in the reqmd block and holds a handful of names at most,
+// so a scan beats the per-node map it replaces.
+func (n *CachedNode) isSuppressed(check string) bool {
 	return slices.Contains(n.Suppressions, check)
 }
 
@@ -2049,19 +2268,30 @@ func (n *CachedNode) effectiveStatus() string {
 // requirement ID, then source ref.
 func (g *Graph) RepinDeltas(promoteUnpinned bool) []RepinDelta {
 	var deltas []RepinDelta
-	for _, node := range g.nodes {
+	if !g.keepSourceRefs {
+		// Without the source-form refs there is no text to rewrite; only New
+		// retains them.
+		return nil
+	}
+	for i := range g.nodes {
+		node := &g.nodes[i]
 		if node.Synthetic || node.IsResult {
 			continue
 		}
-		for targetID, originalRef := range node.OutboundRefs {
-			pin, pinned := node.OutboundPins[targetID]
+		for j, edge := range node.edges {
+			if edge.Pinned && node.repeatedPinnedEdge(j) {
+				continue
+			}
+			targetID, originalRef := node.Outbound[j], edge.Ref
+			pin, pinned := edge.Pin, edge.Pinned
 
-			// Unpinned promote path: opt-in only.
+			// Unpinned promote path: opt-in only, and never for a target the same
+			// requirement also pins — that occurrence is handled by the pinned path.
 			if !pinned {
-				if !promoteUnpinned {
+				if !promoteUnpinned || node.hasPinnedEdge(targetID) {
 					continue
 				}
-				target := g.nodes[targetID]
+				target := g.lookupNode(targetID)
 				if target == nil || target.External || target.Version == 0 {
 					continue
 				}
@@ -2087,7 +2317,7 @@ func (g *Graph) RepinDeltas(promoteUnpinned bool) []RepinDelta {
 			if !ok {
 				continue
 			}
-			current := g.nodes[targetID].Version
+			current := g.lookupNode(targetID).Version
 			deltas = append(deltas, RepinDelta{
 				Kind:       direction,
 				ReqID:      node.ReqID,
@@ -2117,8 +2347,8 @@ func (g *Graph) RepinDeltas(promoteUnpinned bool) []RepinDelta {
 // provider when its document has opted out of the status lifecycle
 // (x-reqmd.ignore-status) or its effective status is "approved".
 func (g *Graph) isCoverageProvider(reqID string) bool {
-	node, ok := g.nodes[reqID]
-	if !ok {
+	node := g.lookupNode(reqID)
+	if node == nil {
 		return false
 	}
 	if g.ignoreStatusDirs[node.Dir] {
@@ -2137,31 +2367,13 @@ func (g *Graph) checkDisjointAttribute() []CheckResult {
 	if len(g.disjointAttrs) == 0 {
 		return nil
 	}
-	// Build reqID → attr → []string lookup once from g.reqsByDoc. The map is
-	// allocated lazily per requirement: most requirements do not declare
-	// the disjoint attribute, and an absent value means "applies to all"
-	// (exempt) — an empty map entry is indistinguishable from a miss.
-	type attrVals = map[string][]string
-	lookup := make(map[string]attrVals, len(g.nodes))
-	for i := range g.docs {
-		for _, req := range g.reqsByDoc[i] {
-			var vals attrVals
-			for _, attr := range g.disjointAttrs {
-				if s := model.AttrStrings(req.Attrs, attr); len(s) > 0 {
-					if vals == nil {
-						vals = make(attrVals, len(g.disjointAttrs))
-					}
-					vals[attr] = s
-				}
-			}
-			if vals != nil {
-				lookup[req.ID] = vals
-			}
-		}
-	}
-
+	// The attribute values are projected onto the nodes (see
+	// projectDisjoint), so the check needs no per-run lookup table. The map is
+	// allocated only for requirements that declare a value: absent means
+	// "applies to all" (exempt).
 	var results []CheckResult
-	for _, node := range g.nodes {
+	for i := range g.nodes {
+		node := &g.nodes[i]
 		if node.IsResult {
 			continue
 		}
@@ -2171,13 +2383,13 @@ func (g *Graph) checkDisjointAttribute() []CheckResult {
 		if node.isSuppressed(CodeDisjointAttribute) {
 			continue
 		}
-		srcVals := lookup[node.ReqID]
+		srcVals := node.disjoint
 		for _, targetID := range node.Outbound {
-			target, ok := g.nodes[targetID]
-			if !ok || target.IsResult {
+			target := g.lookupNode(targetID)
+			if target == nil || target.IsResult {
 				continue
 			}
-			tgtVals := lookup[targetID]
+			tgtVals := target.disjoint
 			for _, attr := range g.disjointAttrs {
 				src := srcVals[attr]
 				tgt := tgtVals[attr]
