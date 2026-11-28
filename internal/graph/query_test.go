@@ -3,6 +3,8 @@ package graph_test
 import (
 	"fmt"
 	"reflect"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/dVoo/reqmd/internal/graph"
@@ -361,11 +363,10 @@ func assertQueryParity(t *testing.T, g *graph.Graph, docs []model.Document) {
 	if got, want := g.DocCount(), len(docs); got != want {
 		t.Fatalf("DocCount = %d, want %d", got, want)
 	}
-	var empty graph.DocSummary
 	for i, doc := range docs {
 		s := g.DocSummary(uint32(i))
-		if s == empty {
-			t.Fatalf("doc %d (%s) has an empty summary", i, doc.Path)
+		if s.Dir == "" {
+			t.Fatalf("doc %d (%s) has an empty summary: %+v", i, doc.Path, s)
 		}
 		b := boundaries[doc.Path]
 		if s.IsRoot != b.IsRoot || s.IsLeaf != b.IsLeaf {
@@ -406,4 +407,188 @@ func docIndex(t *testing.T, g *graph.Graph, dir string) uint32 {
 	}
 	t.Fatalf("document %s not found", dir)
 	return 0
+}
+
+// TestQueryGraph_CoverageDetailMisses locks the unmet-expectation detail the
+// HTML coverage chip renders: the missing source names, which of them are
+// unknown, and the draft count, all 1:1 with the long-form coverage view.
+func TestQueryGraph_CoverageDetailMisses(t *testing.T) {
+	docs := []model.Document{
+		docWithXReqmd("/docs/a", &model.XReqmd{DocumentID: "a", Level: "a"},
+			req("A-1", "/docs/a/a.md", map[string]any{"requires-trace-from": []any{"b"}}),
+			req("A-2", "/docs/a/a.md", map[string]any{"requires-trace-from": []any{"ghost"}}),
+			req("A-3", "/docs/a/a.md", map[string]any{"requires-trace-from": []any{"b"}}),
+		),
+		docWithXReqmd("/docs/b", &model.XReqmd{DocumentID: "b", Level: "b",
+			Upstream: &model.TraceUpstream{Sources: []string{"../a"}}},
+			req("B-1", "/docs/b/b.md", map[string]any{"status": "draft", "trace": []any{"A-1"}}),
+			req("B-2", "/docs/b/b.md", map[string]any{"trace": []any{"A-3"}}),
+		),
+	}
+	g := buildFixture(t, docs)
+	want := g.CoverageStates()
+
+	for _, id := range []string{"A-1", "A-2", "A-3"} {
+		idx, ok := g.LookupID(id)
+		if !ok {
+			t.Fatalf("%s missing", id)
+		}
+		got := g.CoverageDetail(idx)
+		ref := want[id]
+		if got.State.String() != ref.State {
+			t.Errorf("%s State = %q, want %q", id, got.State.String(), ref.State)
+		}
+		if got.Drafts != ref.Drafts {
+			t.Errorf("%s Drafts = %d, want %d", id, got.Drafts, ref.Drafts)
+		}
+		if !reflect.DeepEqual(got.Misses, ref.Misses) {
+			t.Errorf("%s Misses = %+v, want %+v", id, got.Misses, ref.Misses)
+		}
+	}
+
+	// A-1 is covered only by a draft, so its miss names the source and the
+	// draft is counted; A-2 names an unknown source.
+	a1, _ := g.LookupID("A-1")
+	if d := g.CoverageDetail(a1); len(d.Misses) != 1 || d.Misses[0].Unknown || d.Drafts != 1 {
+		t.Errorf("A-1 = %+v, want one known miss and one draft", d)
+	}
+	a2, _ := g.LookupID("A-2")
+	if d := g.CoverageDetail(a2); len(d.Misses) != 1 || !d.Misses[0].Unknown {
+		t.Errorf("A-2 = %+v, want one unknown miss", d)
+	}
+	// A covered requirement carries no explanation.
+	a3, _ := g.LookupID("A-3")
+	if d := g.CoverageDetail(a3); d.Misses != nil {
+		t.Errorf("A-3 = %+v, want no misses", d)
+	}
+}
+
+// TestQueryGraph_SyntheticFlag pins the authored/evidence split the exporter
+// uses to decide which nodes may appear as trace links.
+func TestQueryGraph_SyntheticFlag(t *testing.T) {
+	g := buildFixture(t, resultDocs())
+
+	res, ok := g.LookupID("RESULT:R1")
+	if !ok {
+		t.Fatal("RESULT:R1 missing")
+	}
+	if !g.Synthetic(res) {
+		t.Error("RESULT:R1 must be synthetic")
+	}
+	mid, _ := g.LookupID("MID-001")
+	if g.Synthetic(mid) {
+		t.Error("MID-001 is an authored requirement")
+	}
+	if g.Synthetic(g.NodeCount32()) || g.Synthetic(g.NodeCount32()+1000) {
+		t.Error("an out-of-range slot must not be synthetic")
+	}
+	// A synthetic document's summary says so.
+	for doc := uint32(0); int(doc) < g.DocCount(); doc++ {
+		s := g.DocSummary(doc)
+		if want := s.Dir == "/docs/results"; s.Synthetic != want {
+			t.Errorf("%s Synthetic = %v, want %v", s.Dir, s.Synthetic, want)
+		}
+	}
+}
+
+// TestQueryGraph_DocSummaryMetadata pins the authored document metadata the
+// HTML export reads (status opt-out, extra status values, upstream sources,
+// ID prefix and the schema-title fallback).
+func TestQueryGraph_DocSummaryMetadata(t *testing.T) {
+	docs := []model.Document{
+		docWithXReqmd("/docs/a", &model.XReqmd{
+			DocumentID:             "a",
+			Level:                  "a",
+			IDPrefix:               "A-",
+			IgnoreStatus:           true,
+			AdditionalStatusValues: []string{"review"},
+		}, req("A-1", "/docs/a/a.md", map[string]any{})),
+		docWithXReqmd("/docs/b", &model.XReqmd{DocumentID: "b", Level: "b",
+			Upstream: &model.TraceUpstream{Sources: []string{"../a"}}},
+			req("B-1", "/docs/b/b.md", map[string]any{})),
+	}
+	g := buildFixture(t, docs)
+
+	a := g.DocSummary(docIndex(t, g, "/docs/a"))
+	if a.IDPrefix != "A-" || !a.IgnoreStatus {
+		t.Errorf("doc a = %+v, want prefix A- and ignore-status", a)
+	}
+	if !reflect.DeepEqual(a.AdditionalStatusValues, []string{"review"}) {
+		t.Errorf("doc a additional status = %v, want [review]", a.AdditionalStatusValues)
+	}
+	// The fixture schema carries a title and the document no h1: the summary
+	// keeps them apart so the exporter can fall back.
+	if a.SchemaTitle != "Test" || a.Title != "" {
+		t.Errorf("doc a titles = %q / schema %q, want empty h1 and schema Test", a.Title, a.SchemaTitle)
+	}
+
+	b := g.DocSummary(docIndex(t, g, "/docs/b"))
+	if !reflect.DeepEqual(b.UpstreamSources, []string{"../a"}) {
+		t.Errorf("doc b upstream = %v, want [../a]", b.UpstreamSources)
+	}
+	if b.IgnoreStatus || len(b.AdditionalStatusValues) != 0 {
+		t.Errorf("doc b = %+v, want no status extensions", b)
+	}
+}
+
+// querySnapshot is a canonical rendering of every QueryGraph answer, so a
+// concurrent read can be compared against a serial one.
+func querySnapshot(g *graph.Graph) string {
+	var sb strings.Builder
+	for doc := uint32(0); int(doc) < g.DocCount(); doc++ {
+		fmt.Fprintf(&sb, "doc %d %+v %v\n", doc, g.DocSummary(doc), g.DocUpstream(doc))
+		start, count := g.DocNodeRange(doc)
+		for s := start; s < start+count; s++ {
+			fmt.Fprintf(&sb, "%d %s|%s|%d|%v|%v|%+v|%+v|%v|%+v|%+v|%+v|%v\n",
+				s, g.IDString(s), g.Title(s), g.DocIndex(s), g.Synthetic(s),
+				g.CoverageState(s), g.CoverageDetail(s), g.VerificationState(s),
+				g.VerificationDetail(s), g.Outbound(s), g.Inbound(s),
+				g.TraceLinks(s), g.InFilter(s))
+		}
+	}
+	for _, q := range []string{"", "MID", "up-00"} {
+		fmt.Fprintf(&sb, "search %q %+v\n", q, g.Search(q, 0))
+	}
+	return sb.String()
+}
+
+// TestQueryGraph_ConcurrentQueries runs the whole query surface from several
+// goroutines at once. Under -race this proves the lazy fill and the verdict
+// memos are single-fill and read-only afterwards, which is what lets the HTML
+// export render pages on a worker pool and serve read a live snapshot.
+func TestQueryGraph_ConcurrentQueries(t *testing.T) {
+	for _, prewarm := range []bool{false, true} {
+		name := "lazy-first-touch"
+		if prewarm {
+			name = "prewarmed"
+		}
+		t.Run(name, func(t *testing.T) {
+			g := buildFixture(t, resultDocs())
+			if prewarm {
+				g.Prewarm()
+			}
+			want := querySnapshot(g)
+
+			const workers = 8
+			var wg sync.WaitGroup
+			fail := make(chan string, workers)
+			start := make(chan struct{})
+			for range workers {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					<-start // all workers hit the fill together
+					if got := querySnapshot(g); got != want {
+						fail <- got
+					}
+				}()
+			}
+			close(start)
+			wg.Wait()
+			close(fail)
+			for got := range fail {
+				t.Fatalf("concurrent query snapshot differs:\n%s\nwant:\n%s", got, want)
+			}
+		})
+	}
 }

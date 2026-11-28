@@ -28,6 +28,7 @@ func newHTMLCmd() *cobra.Command {
 		resultsPaths  []string
 		filterExpr    string
 		relaxedFilter bool
+		singleFile    bool
 	)
 
 	cmd := &cobra.Command{
@@ -35,7 +36,7 @@ func newHTMLCmd() *cobra.Command {
 		Short: "Export requirements to HTML format with trace links",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runExportHTML(args[0], outputDir, resultsPaths, filterExpr, relaxedFilter)
+			return runExportHTML(args[0], outputDir, resultsPaths, filterExpr, relaxedFilter, singleFile)
 		},
 	}
 
@@ -43,11 +44,12 @@ func newHTMLCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&resultsPaths, "results", nil, "Load ephemeral verification results (CTRF .ctrf.json or manual-results dirs) to render verdict badges on measure cards. Repeatable.")
 	cmd.Flags().StringVar(&filterExpr, "filter", "", "Filter requirements using an expr-lang expression. Only matching requirements are exported.")
 	cmd.Flags().BoolVar(&relaxedFilter, "relaxed-filter", false, "Allow the filter to reference attributes not declared in any schema.yaml (warn instead of error).")
+	cmd.Flags().BoolVar(&singleFile, "single-file", false, "Always write one page per document, even above 25,000 requirements (archival output).")
 	return cmd
 }
 
 // runExportHTML writes one page per document plus the project home.
-func runExportHTML(root, outputDir string, resultsPaths []string, filterExpr string, relaxedFilter bool) error {
+func runExportHTML(root, outputDir string, resultsPaths []string, filterExpr string, relaxedFilter, singleFile bool) error {
 	docs, exportDocs, matchedIDs, err := discoverHTMLDocs(root, filterExpr, relaxedFilter)
 	if err != nil {
 		return err
@@ -66,7 +68,7 @@ func runExportHTML(root, outputDir string, resultsPaths []string, filterExpr str
 		}
 	}
 
-	out := newHTMLOutput(root, docs, exportDocs, outputDir)
+	out := newHTMLOutput(root, docs, exportDocs, outputDir, singleFile)
 	if err := out.writeDocumentPages(analysis, rctx); err != nil {
 		return err
 	}
@@ -117,6 +119,9 @@ func analyzeHTMLGraph(docs []model.Document, resultsPaths []string, matchedIDs m
 	if matchedIDs != nil {
 		g.SetFilter(matchedIDs)
 	}
+	// Fill the graph's dense query state once, serially, before the page
+	// workers start: every later query is then a read.
+	g.Prewarm()
 	return exporter.NewAnalysis(g, exporter.BuildTitleMap(docs)), nil
 }
 
@@ -130,34 +135,61 @@ type htmlOutput struct {
 	exportDocs   []model.Document
 	root         string
 	outputDir    string
+	hooks        exporter.RenderHooks
 }
 
 // newHTMLOutput computes the output layout: flat files in outputDir when set,
-// otherwise one page inside each document directory.
-func newHTMLOutput(root string, docs, exportDocs []model.Document, outputDir string) *htmlOutput {
+// otherwise one page inside each document directory. Page names come from
+// exporter.OutputPaths, which keeps the plain leaf-based name unless leaf names
+// collide, and from exporter.DocumentPages, which maps each requirement to the
+// page file that holds it.
+func newHTMLOutput(root string, docs, exportDocs []model.Document, outputDir string, singleFile bool) *htmlOutput {
+	hooks := exporter.RenderHooks{
+		PageURL:      exporter.PageOutputPath,
+		NoPagination: singleFile,
+	}
+	names := exporter.OutputPaths(docs)
 	outPathFor := func(docPath string) string {
-		name := filepath.Base(docPath) + "-requirements.html"
 		if outputDir != "" {
-			return filepath.Join(outputDir, name)
+			return filepath.Join(outputDir, names[docPath])
 		}
-		return filepath.Join(docPath, name)
+		return filepath.Join(docPath, names[docPath])
 	}
 	o := &htmlOutput{
 		docs:         docs,
 		exportDocs:   exportDocs,
 		root:         root,
 		outputDir:    outputDir,
+		hooks:        hooks,
 		outPathFor:   outPathFor,
 		outPathByDir: make(map[string]string, len(docs)),
 		reqOut:       make(map[string]string),
 	}
 	for _, d := range docs {
-		o.outPathByDir[filepath.Base(d.Path)] = outPathFor(d.Path)
-		for _, req := range d.Requirements() {
-			o.reqOut[req.ID] = outPathFor(d.Path)
+		page1 := outPathFor(d.Path)
+		// Chain links resolve by directory name; keep it as a fallback for the
+		// flat layout and let the full path win in the per-directory layout.
+		o.outPathByDir[filepath.Base(d.Path)] = page1
+		o.outPathByDir[d.Path] = page1
+		pages := exporter.DocumentPages(d, hooks)
+		for p, ids := range pages {
+			outPath := pagePath(page1, p+1)
+			for _, id := range ids {
+				o.reqOut[id] = outPath
+			}
 		}
 	}
 	return o
+}
+
+// pagePath is the output path of page p (1-based) of a document whose first
+// page is page1. Page 1 keeps the document's own file name, so a document
+// below the pagination threshold is written to exactly the path it always was.
+func pagePath(page1 string, p int) string {
+	if p <= 1 {
+		return page1
+	}
+	return filepath.Join(filepath.Dir(page1), exporter.PageOutputPath(exporter.DocSlug(page1), p))
 }
 
 // resolveFor maps a requirement ID to an href relative to current's
@@ -186,12 +218,13 @@ func (o *htmlOutput) resolveFor(current string) func(string) string {
 func (o *htmlOutput) writeDocumentPages(analysis *exporter.Analysis, rctx *exporter.RenderContext) error {
 	boundaries := exporter.ComputeDocBoundaries(o.docs)
 	n := len(o.exportDocs)
-	paths := make([]string, n)
+	paths := make([][]string, n)
 	errs := make([]error, n)
 
 	render := func(from, step int) {
 		var exp exporter.HTML
 		exp.SetAnalysis(analysis)
+		exp.SetHooks(o.hooks)
 		for i := from; i < n; i += step {
 			doc := o.exportDocs[i]
 			paths[i], errs[i] = o.writeDocumentPage(&exp, doc, boundaries[doc.Path], rctx)
@@ -227,30 +260,43 @@ func (o *htmlOutput) writeDocumentPages(analysis *exporter.Analysis, rctx *expor
 			}
 			continue
 		}
-		fmt.Fprintf(os.Stderr, "Wrote %s\n", paths[i])
+		for _, p := range paths[i] {
+			fmt.Fprintf(os.Stderr, "Wrote %s\n", p)
+		}
 	}
 	return firstErr
 }
 
-// writeDocumentPage renders one document page, wiring its boundary badge,
-// document chain, and per-page trace link resolver. It returns the output path
-// so the caller can report it in document order.
-func (o *htmlOutput) writeDocumentPage(exp *exporter.HTML, doc model.Document, boundary exporter.DocBoundary, rctx *exporter.RenderContext) (string, error) {
-	outPath := o.outPathFor(doc.Path)
+// writeDocumentPage renders one document, one file per page, wiring its
+// boundary badge, document chain, and per-page trace link resolver. It returns
+// the output paths in page order so the caller can report them in document
+// order.
+func (o *htmlOutput) writeDocumentPage(exp *exporter.HTML, doc model.Document, boundary exporter.DocBoundary, rctx *exporter.RenderContext) ([]string, error) {
+	page1 := o.outPathFor(doc.Path)
+	slug := exporter.DocSlug(page1)
+	pages := exporter.DocPageCount(doc, o.hooks)
+	outPaths := make([]string, pages)
 
 	exp.SetBoundary(boundary)
 	chain := rctx.BuildChainGraph(doc)
 	exporter.ResolveChainOutputs(&chain, func(dirName string) string {
 		return o.outPathByDir[dirName]
 	})
-	exporter.RelativizeChainGraph(&chain, filepath.Dir(outPath))
+	exporter.RelativizeChainGraph(&chain, filepath.Dir(page1))
 	exp.SetDocChainGraph(chain)
-	exp.SetResolveLink(o.resolveFor(outPath))
 
-	err := writeHTMLFile(outPath, func(w io.Writer) error {
-		return exp.Export(w, doc, doc.Properties)
-	})
-	return outPath, err
+	for p := 1; p <= pages; p++ {
+		outPath := pagePath(page1, p)
+		exp.SetResolveLink(o.resolveFor(outPath))
+		err := writeHTMLFile(outPath, func(w io.Writer) error {
+			return exp.ExportPage(w, doc, doc.Properties, slug, p)
+		})
+		if err != nil {
+			return outPaths[:p-1], err
+		}
+		outPaths[p-1] = outPath
+	}
+	return outPaths, nil
 }
 
 // writeProjectIndex writes the project home page.
@@ -267,6 +313,7 @@ func (o *htmlOutput) writeProjectIndex(analysis *exporter.Analysis) error {
 		return filepath.ToSlash(rel)
 	}
 	project := exporter.NewProjectIndex(o.exportDocs, analysis, exporter.BuildTitleMap(o.docs), hrefFor)
+	project.SetHooks(o.hooks)
 	if err := writeHTMLFile(indexPath, project.Export); err != nil {
 		return err
 	}

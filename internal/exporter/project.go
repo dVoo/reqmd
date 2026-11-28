@@ -33,6 +33,7 @@ type ProjectIndex struct {
 	analysis *Analysis
 	titleMap map[string]string
 	docs     []ProjectDoc
+	hooks    RenderHooks
 }
 
 // NewProjectIndex builds the project home model. hrefFor maps a document
@@ -67,43 +68,7 @@ func NewProjectIndex(docs []model.Document, an *Analysis, titleMap map[string]st
 }
 
 // Export writes the project home page.
-func (p *ProjectIndex) Export(w io.Writer) error {
-	b := bufio.NewWriterSize(w, pageBufferSize)
-
-	renderDocHead(b, "Requirements project")
-	_, _ = b.WriteString("<body data-page=\"project\">\n")
-	_, _ = b.WriteString(`<a class="skip-link" href="#main">Skip to content</a>` + "\n")
-	_, _ = b.WriteString(`<header class="app-bar">
-  <a class="app-bar__brand" href="index.html">` + brandMark + `reqmd</a>
-  <span class="app-bar__sep" aria-hidden="true">/</span>
-  <span class="app-bar__title">Project</span>
-  <div class="app-bar__tools">
-    <button type="button" class="icon-btn" data-action="theme" aria-label="Toggle theme" title="Toggle light/dark">◐</button>
-  </div>
-</header>
-<div class="shell shell--project">
-<main class="project" id="main">
-`)
-	_, _ = b.WriteString("<header class=\"doc-head\"><h1>Requirements</h1>\n")
-	_, _ = b.WriteString(`<p class="doc-head__facts">Document catalog, project-wide health, and every requirement that needs attention.</p></header>` + "\n")
-
-	// Discovery first: the catalog is how a reader gets into a document, so it
-	// sits above the (potentially long) exception queues.
-	p.renderSearch(b)
-	p.renderTiles(b)
-	p.renderCatalog(b)
-	p.renderQueues(b)
-
-	_, _ = b.WriteString("</main>\n</div>\n")
-	renderProjectJSON(b, p)
-	renderScript(b)
-	renderBodyClose(b)
-
-	if err := b.Flush(); err != nil {
-		return fmt.Errorf("flushing HTML output: %w", err)
-	}
-	return nil
-}
+func (p *ProjectIndex) Export(w io.Writer) error { return RenderIndex(w, p) }
 
 // renderTiles writes the project-wide summary tiles.
 func (p *ProjectIndex) renderTiles(b *bufio.Writer) {
@@ -183,15 +148,84 @@ func (p *ProjectIndex) renderTiles(b *bufio.Writer) {
 	_, _ = b.WriteString("</section>\n")
 }
 
-// renderSearch writes the cross-document search input and result list.
-func (p *ProjectIndex) renderSearch(b *bufio.Writer) {
-	_, _ = b.WriteString(`<section class="project-search" aria-label="Search requirements">
+// renderSearch writes the cross-document search input and result list. inline
+// is false above the pagination threshold, where the requirement index is not
+// embedded: the live server then searches through its endpoint instead.
+func (p *ProjectIndex) renderSearch(b *bufio.Writer, inline bool) {
+	if !inline && p.hooks.SearchEndpoint == "" {
+		_, _ = fmt.Fprintf(b, `<section class="project-search" aria-label="Search requirements">
   <h2>Search requirements</h2>
-  <input type="search" class="search" data-project-search placeholder="Search ID or title across every document…" autocomplete="off" spellcheck="false" aria-label="Search requirements">
+  <p class="muted">%s</p>
+</section>
+`, html.EscapeString(searchPlaceholder))
+		return
+	}
+	endpoint := ""
+	if p.hooks.SearchEndpoint != "" {
+		endpoint = ` data-search-endpoint="` + html.EscapeString(p.hooks.SearchEndpoint) + `"`
+	}
+	_, _ = fmt.Fprintf(b, `<section class="project-search" aria-label="Search requirements">
+  <h2>Search requirements</h2>
+  <input type="search" class="search" data-project-search%s placeholder="Search ID or title across every document…" autocomplete="off" spellcheck="false" aria-label="Search requirements">
   <ul class="results" data-project-results></ul>
 </section>
-`)
+`, endpoint)
+	if p.hooks.SearchEndpoint != "" {
+		// Only a served index above the threshold searches server-side, so its
+		// client wiring is inline: the shared bundle carries the inline-payload
+		// path and stays byte-identical.
+		_, _ = b.WriteString("<script>\n" + searchEndpointScript + "</script>\n")
+	}
 }
+
+// searchEndpointScript queries the live search endpoint and renders the same
+// rows the inline payload renders.
+const searchEndpointScript = `(function(){
+  var input=document.querySelector('[data-project-search]');
+  var list=document.querySelector('[data-project-results]');
+  if(!input||!list) return;
+  var endpoint=input.getAttribute('data-search-endpoint');
+  var timer;
+  function row(r){
+    var li=document.createElement('li');
+    var a=document.createElement('a');
+    a.setAttribute('href',r.href||'#');
+    var code=document.createElement('code');
+    code.textContent=r.id||'';
+    var title=document.createElement('span');
+    title.className='queue__req-title';
+    title.textContent=r.title||'';
+    a.appendChild(code);a.appendChild(title);
+    var doc=document.createElement('span');
+    doc.className='queue__note';
+    doc.textContent=r.doc||'';
+    li.appendChild(a);li.appendChild(doc);
+    return li;
+  }
+  function show(rows){
+    while(list.firstChild) list.removeChild(list.firstChild);
+    if(!rows.length){
+      var li=document.createElement('li');
+      li.className='muted';li.textContent='No matching requirements.';
+      list.appendChild(li);return;
+    }
+    var count=document.createElement('li');
+    count.className='results__count';
+    count.textContent=rows.length+(rows.length===1?' match.':' matches.');
+    list.appendChild(count);
+    rows.slice(0,50).forEach(function(r){list.appendChild(row(r));});
+  }
+  input.addEventListener('input',function(){
+    clearTimeout(timer);
+    var q=input.value.trim();
+    timer=setTimeout(function(){
+      if(!q){while(list.firstChild) list.removeChild(list.firstChild);return;}
+      fetch(endpoint+'?q='+encodeURIComponent(q)).then(function(r){return r.json();}).then(show).catch(function(){
+        while(list.firstChild) list.removeChild(list.firstChild);
+      });
+    },120);
+  });
+})();`
 
 // queueItem is one actionable finding on the project page.
 type queueItem struct {

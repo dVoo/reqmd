@@ -69,7 +69,11 @@ type HTML struct {
 	resolveLink   func(string) string
 	docChainGraph DocChainGraph
 	boundary      DocBoundary
+	hooks         RenderHooks
 }
+
+// SetHooks configures the shared renderer (pagination, page URLs, live reload).
+func (h *HTML) SetHooks(hk RenderHooks) { h.hooks = hk }
 
 // SetAnalysis supplies the graph-derived coverage, verification, and link
 // state every view renders. A nil analysis renders requirements without
@@ -218,47 +222,27 @@ const pageBufferSize = 32 * 1024
 
 // Export writes requirements as a standalone HTML page. The Document view is
 // server-rendered and fully visible without JavaScript; Table, Trace, and
-// Coverage render on demand from the embedded view model.
+// Coverage render on demand from the embedded view model. It is a thin wrapper
+// over RenderDocPage, the single document renderer.
 func (h *HTML) Export(w io.Writer, doc model.Document, propOrder []string) error {
-	title := docTitle(doc)
-	if title == "" {
-		title = doc.Path
-	}
+	return h.ExportPage(w, doc, propOrder, "", 1)
+}
 
-	rd := buildRenderData(doc)
-	pageData := buildPageModel(doc, rd, h.analysis, h.resolveLink, propOrder)
-
-	b := bufio.NewWriterSize(w, pageBufferSize)
-
-	renderDocHead(b, title)
-	renderBodyOpen(b, title)
-	renderTOC(b, doc, rd)
-	_, _ = b.WriteString(`<div class="shell__main">` + "\n")
-	renderDocHeader(b, doc, title, h.boundary.IsRoot, h.boundary.IsLeaf, rd)
-	renderToolbar(b, doc, rd)
-	_, _ = b.WriteString("<main class=\"views\" id=\"main\">\n")
-	renderDocumentView(b, doc, rd, propOrder, h.analysis, h.resolveLink, h.docChainGraph)
-	// Analytical views are empty shells filled on demand by the client.
-	_, _ = b.WriteString(`<section class="view" data-view-panel="table" hidden></section>` + "\n")
-	_, _ = b.WriteString(`<section class="view" data-view-panel="trace" hidden></section>` + "\n")
-	_, _ = b.WriteString(`<section class="view" data-view-panel="coverage" hidden></section>` + "\n")
-	_, _ = b.WriteString("</main>\n")
-	_, _ = b.WriteString("</div>\n</div>\n")
-
-	renderPalette(b)
-	renderShortcuts(b)
-
-	renderModelJSON(b, pageData)
-	if hasDiagram(doc) {
-		_, _ = b.WriteString(mermaidRuntimeOnce)
-	}
-	renderScript(b)
-	renderBodyClose(b)
-
-	if err := b.Flush(); err != nil {
-		return fmt.Errorf("flushing HTML output: %w", err)
-	}
-	return nil
+// ExportPage writes page `page` (1-based) of a document under the configured
+// hooks. Page 1 of a document below the pagination threshold is the whole
+// document.
+func (h *HTML) ExportPage(w io.Writer, doc model.Document, propOrder []string, slug string, page int) error {
+	return RenderDocPage(w, DocPageSpec{
+		Analysis:    h.analysis,
+		Doc:         doc,
+		Properties:  propOrder,
+		Boundary:    h.boundary,
+		Chain:       h.docChainGraph,
+		ResolveLink: h.resolveLink,
+		Slug:        slug,
+		Page:        page,
+		Hooks:       h.hooks,
+	})
 }
 
 // renderModelJSON writes the shared view model the client renders from.

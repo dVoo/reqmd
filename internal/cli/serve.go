@@ -482,6 +482,10 @@ func (s *serveData) renderDoc(snap *serveSnapshot, outPath string) ([]byte, erro
 	var exp exporter.HTML
 	exp.SetAnalysis(snap.analysis)
 	exp.SetBoundary(snap.boundaries[doc.Path])
+	// serve holds the whole tree and pages are requested by page, not by output
+	// file: pagination needs page routes (a later unit), so until then a
+	// document renders as the single page it always was.
+	exp.SetHooks(exporter.RenderHooks{NoPagination: true})
 
 	chainGraph := snap.rctx.BuildChainGraph(doc)
 	// In serve mode all files are served at HTTP root, so collapse every card

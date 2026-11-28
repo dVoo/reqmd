@@ -2,7 +2,6 @@ package exporter
 
 import (
 	"sort"
-	"strings"
 
 	"github.com/dVoo/reqmd/internal/graph"
 	"github.com/dVoo/reqmd/internal/model"
@@ -46,55 +45,57 @@ type Analysis struct {
 	HasResults bool
 }
 
-// NewAnalysis adapts graph results into presentation state. titleMap supplies
-// link titles; missing entries fall back to the bare ID.
-func NewAnalysis(g *graph.Graph, titleMap map[string]string) *Analysis {
+// NewAnalysis adapts the graph's read-only query surface into presentation
+// state. titleMap supplies link titles; missing entries fall back to the bare
+// ID.
+func NewAnalysis(g graph.QueryGraph, titleMap map[string]string) *Analysis {
 	a := &Analysis{
-		Nodes:      make(map[string]NodeState, g.NodeCount()),
+		Nodes:      make(map[string]NodeState, g.NodeCount32()),
 		HasResults: g.HasResults(),
 	}
 	real := realRequirementIDs(g)
-	coverage := g.CoverageStates()
-	verification := g.VerificationStates()
+	g.Prewarm()
 
-	for _, doc := range g.Documents() {
-		if doc.Synthetic {
+	for doc := uint32(0); int(doc) < g.DocCount(); doc++ {
+		if g.DocSummary(doc).Synthetic {
 			continue
 		}
-		for _, req := range doc.Requirements() {
-			if !real[req.ID] {
+		start, count := g.DocNodeRange(doc)
+		for s := start; s < start+count; s++ {
+			if g.Synthetic(s) {
 				continue
 			}
-			a.Nodes[req.ID] = nodeState(coverage[req.ID], verification[req.ID], real, titleMap, g.TraceRefs(req.ID))
+			a.Nodes[g.IDString(s)] = nodeState(g.CoverageDetail(s), g.VerificationDetail(s), real, titleMap, g.TraceLinks(s))
 		}
 	}
 	a.mirrorDownstream(real, titleMap)
 	return a
 }
 
-// realRequirementIDs returns the IDs of authored requirements. Synthetic nodes
-// (RESULT: pseudo-requirements and synthesized test cases) are evidence, not
-// requirements: they have no page and must not appear as trace links.
-func realRequirementIDs(g *graph.Graph) map[string]bool {
-	real := make(map[string]bool, g.NodeCount())
-	for _, doc := range g.Documents() {
-		if doc.Synthetic {
+// realRequirementIDs returns the IDs of authored requirements, in document
+// order. Synthetic nodes (RESULT: pseudo-requirements and synthesized test
+// cases) are evidence, not requirements: they have no page and must not appear
+// as trace links.
+func realRequirementIDs(g graph.QueryGraph) map[string]bool {
+	real := make(map[string]bool, g.NodeCount32())
+	for doc := uint32(0); int(doc) < g.DocCount(); doc++ {
+		if g.DocSummary(doc).Synthetic {
 			continue
 		}
-		for _, req := range doc.Requirements() {
-			if isSyntheticID(req.ID) {
-				continue
+		start, count := g.DocNodeRange(doc)
+		for s := start; s < start+count; s++ {
+			if !g.Synthetic(s) {
+				real[g.IDString(s)] = true
 			}
-			real[req.ID] = true
 		}
 	}
 	return real
 }
 
 // nodeState assembles one requirement's presentation state.
-func nodeState(cov graph.NodeCoverage, ver graph.NodeVerification, real map[string]bool, titleMap map[string]string, links []graph.TraceLink) NodeState {
+func nodeState(cov graph.CoverageDetail, ver graph.VerificationDetail, real map[string]bool, titleMap map[string]string, links []graph.TraceLink) NodeState {
 	st := NodeState{
-		Coverage:        cov.State,
+		Coverage:        cov.State.String(),
 		Drafts:          cov.Drafts,
 		Verdict:         ver.Outcome,
 		VerdictEligible: ver.Eligible,
@@ -286,12 +287,6 @@ func (a *Analysis) LinksOf(ids []string) LinkSummary {
 		}
 	}
 	return s
-}
-
-// isSyntheticID reports whether an ID belongs to a synthesized node (result
-// pseudo-requirement or test case) rather than an authored requirement.
-func isSyntheticID(id string) bool {
-	return strings.HasPrefix(id, "RESULT:") || strings.HasPrefix(id, "TC:")
 }
 
 // idsOf returns the given document's requirement IDs in document order.

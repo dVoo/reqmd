@@ -45,6 +45,8 @@ type absDocInfo struct {
 }
 
 // NewRenderContext precomputes the cross-document link map and trace chain data.
+// Page names come from OutputPaths, so the chain, the link map and the written
+// files always agree about collision-triggered disambiguation.
 func NewRenderContext(docs []model.Document, root string) (*RenderContext, error) {
 	rctx := &RenderContext{
 		docs:      docs,
@@ -52,11 +54,11 @@ func NewRenderContext(docs []model.Document, root string) (*RenderContext, error
 		reqToHTML: make(map[string]string),
 		absMap:    make(map[string]absDocInfo),
 	}
+	outPaths := OutputPaths(docs)
 
 	for _, doc := range docs {
 		dirName := filepath.Base(doc.Path)
-		htmlName := dirName + "-requirements.html"
-		htmlPath := htmlName
+		htmlPath := outPaths[doc.Path]
 
 		for _, req := range doc.Requirements() {
 			rctx.reqToHTML[req.ID] = htmlPath
@@ -97,8 +99,9 @@ func NewRenderContext(docs []model.Document, root string) (*RenderContext, error
 // ResolveLink returns a function that maps a requirement ID to an HTML
 // anchor link relative to the given output path. Since all HTML files
 // are written as flat siblings in the output directory, the relative
-// path between any two files is just the target filename. The current
-// file is detected by comparing basenames so absolute vs relative path
+// path between any two files is just the target filename (the
+// collision-disambiguated one, see OutputPaths). The current file is
+// detected by comparing basenames so absolute vs relative path
 // mismatches don't cause false negatives.
 func (r *RenderContext) ResolveLink(currentOutPath string) func(string) string {
 	currentBase := filepath.Base(currentOutPath)

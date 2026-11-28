@@ -99,23 +99,35 @@ func verificationCode(outcome string) VerificationState {
 
 // DocSummary is one document's graph-side identity and position: what the
 // project home and the document pages need without the parsed model.
+//
+// IgnoreStatus, AdditionalStatusValues, UpstreamSources and SchemaTitle are the
+// authored document metadata the HTML export renders. They need the retained
+// model (BuildOptions.KeepModel), which the export path always builds; a lean
+// `check` build reports the zero value.
 type DocSummary struct {
-	Dir        string
-	DocumentID string
-	Level      string
-	Title      string
-	Count      uint32 // requirement nodes owned by the document
-	IsRoot     bool   // V-model top (no upstream sources, or declared external)
-	IsLeaf     bool   // V-model bottom (no document names it as upstream)
-	External   bool
-	Synthetic  bool
+	Dir                    string
+	DocumentID             string
+	Level                  string
+	IDPrefix               string
+	Title                  string
+	SchemaTitle            string // fallback title when the file has no h1
+	Count                  uint32 // requirement nodes owned by the document
+	IsRoot                 bool   // V-model top (no upstream sources, or declared external)
+	IsLeaf                 bool   // V-model bottom (no document names it as upstream)
+	External               bool
+	Synthetic              bool
+	IgnoreStatus           bool
+	AdditionalStatusValues []string // x-reqmd.additional-status-values
+	UpstreamSources        []string // raw x-reqmd.upstream.sources entries
 }
 
 // CoverageDetail is a requirement's coverage conclusion together with the
-// draft-inbound count the HTML shows as an explanation of a shortfall.
+// draft-inbound count the HTML shows as an explanation of a shortfall, and the
+// unmet expectations behind a missing or unresolved conclusion.
 type CoverageDetail struct {
 	State  CoverageState
 	Drafts int
+	Misses []CoverageMiss
 }
 
 // VerificationDetail is a requirement's verification state plus the rolled-up
@@ -159,6 +171,12 @@ type QueryGraph interface {
 	DocIndex(idx uint32) uint32
 	DocSummary(docIdx uint32) DocSummary
 	DocNodeRange(docIdx uint32) (start, count uint32)
+	// Synthetic reports whether a node is evidence rather than an authored
+	// requirement: a RESULT: pseudo-requirement or a synthesized test case.
+	Synthetic(idx uint32) bool
+	// Prewarm fills every dense array and memo the queries read, serially and
+	// once per graph revision, so concurrent queries afterwards only read.
+	Prewarm()
 	CoverageState(idx uint32) CoverageState
 	CoverageDetail(idx uint32) CoverageDetail
 	VerificationState(idx uint32) VerificationState
@@ -213,7 +231,9 @@ func (g *Graph) ensureDocs() *queryState {
 }
 
 // fillQuery populates the dense arrays from the one implementation of each
-// check, so a query and a check can never disagree.
+// check, so a query and a check can never disagree. It also runs every verdict
+// roll-up, because those memoize into the graph's unsynchronized caches: doing
+// them inside the once means a later concurrent query only reads.
 func (g *Graph) fillQuery(q *queryState) {
 	q.coverage = make([]uint8, len(g.nodes))
 	q.drafts = make([]uint16, len(g.nodes))
@@ -226,8 +246,20 @@ func (g *Graph) fillQuery(q *queryState) {
 		q.drafts[s] = uint16(min(cov.Drafts, math.MaxUint16))
 		if hasResults {
 			q.verify[s] = uint8(g.verificationCode(s))
+			if !g.hasFlag(s, flagIsResult) && !g.hasFlag(s, flagSynthetic) {
+				g.rollupVerdict(g.ids.str(s)) // fills the evidence/severity memos
+			}
 		}
 	}
+}
+
+// Prewarm fills the dense query state (and with it the verdict memos) and the
+// document summaries before any concurrent reader starts. The lazy fills are
+// internally synchronized; calling this first additionally keeps the fill off
+// the critical path and makes the intent explicit at the render worker pool.
+func (g *Graph) Prewarm() {
+	g.ensureQuery()
+	g.ensureDocs()
 }
 
 // verificationCode is the dense roll-up state of one node: the outcome
@@ -251,18 +283,46 @@ func (g *Graph) docSummaries() []DocSummary {
 	for i := range g.docMeta {
 		m := &g.docMeta[i]
 		out[i] = DocSummary{
-			Dir:        m.dir,
-			DocumentID: m.documentID,
-			Level:      m.level,
-			Title:      g.docTitle(i),
-			Count:      uint32(m.count),
-			IsRoot:     g.cachedRootDirs[m.dir],
-			IsLeaf:     g.cachedLeafDirs[m.dir],
-			External:   m.external,
-			Synthetic:  m.synthetic,
+			Dir:             m.dir,
+			DocumentID:      m.documentID,
+			Level:           m.level,
+			IDPrefix:        m.idPrefix,
+			Title:           g.docTitle(i),
+			SchemaTitle:     g.docSchemaTitle(i),
+			Count:           uint32(m.count),
+			IsRoot:          g.cachedRootDirs[m.dir],
+			IsLeaf:          g.cachedLeafDirs[m.dir],
+			External:        m.external,
+			Synthetic:       m.synthetic,
+			IgnoreStatus:    m.ignoreStatus,
+			UpstreamSources: m.upstream,
+			// A synthetic document has no schema, hence no status additions.
+			AdditionalStatusValues: g.docStatusAdditions(i),
 		}
 	}
 	return out
+}
+
+// docSchemaTitle is a document's schema `title`, the fallback page title when
+// the file carries no h1.
+func (g *Graph) docSchemaTitle(docIdx int) string {
+	if docIdx >= len(g.docs) || g.docs[docIdx].Schema == nil {
+		return ""
+	}
+	m, ok := g.docs[docIdx].Schema.(map[string]any)
+	if !ok {
+		return ""
+	}
+	s, _ := m["title"].(string)
+	return s
+}
+
+// docStatusAdditions is a document's declared extra status values, or nil.
+func (g *Graph) docStatusAdditions(docIdx int) []string {
+	if docIdx >= len(g.docs) || g.docs[docIdx].XReqmd == nil {
+		return nil
+	}
+	return g.docs[docIdx].XReqmd.AdditionalStatusValues
 }
 
 // docTitle returns a document's h1 title. It lives in the retained model, which
@@ -360,13 +420,33 @@ func (g *Graph) CoverageState(idx uint32) CoverageState {
 	return CoverageState(g.ensureQuery().coverage[idx])
 }
 
-// CoverageDetail adds the draft-inbound count to the coverage state.
+// CoverageDetail adds the draft-inbound count and the unmet expectations to the
+// coverage state. Only a missing or unresolved conclusion has misses, so the
+// explanation is recomputed for exactly those nodes instead of being held in a
+// per-node slice for the whole graph.
 func (g *Graph) CoverageDetail(idx uint32) CoverageDetail {
 	if !g.validNode(idx) {
 		return CoverageDetail{}
 	}
 	q := g.ensureQuery()
-	return CoverageDetail{State: CoverageState(q.coverage[idx]), Drafts: int(q.drafts[idx])}
+	d := CoverageDetail{State: CoverageState(q.coverage[idx]), Drafts: int(q.drafts[idx])}
+	if d.State == CovMissing || d.State == CovUnresolved {
+		d.Misses = g.coverageState(idx).Misses
+	}
+	return d
+}
+
+// Synthetic reports whether a node is evidence (a RESULT: pseudo-requirement
+// or a synthesized test case) rather than an authored requirement.
+func (g *Graph) Synthetic(idx uint32) bool {
+	if !g.validNode(idx) {
+		return false
+	}
+	if g.hasFlag(idx, flagIsResult) || g.hasFlag(idx, flagSynthetic) {
+		return true
+	}
+	id := g.ids.str(idx)
+	return strings.HasPrefix(id, "RESULT:") || strings.HasPrefix(id, "TC:")
 }
 
 // VerificationState is one dense array read; it is VerdictNone unless the graph
