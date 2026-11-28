@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/rand"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -283,6 +284,10 @@ func TestFastValidatorRandomParity(t *testing.T) {
 		keys = append(keys, k)
 	}
 	keys = append(keys, "req", "nope", "also_nope")
+	// Map iteration order is random, and the sample sequence is keyed by this
+	// slice: without sorting, a fixed seed still produced a different workload
+	// every run and the test failed roughly one run in eight.
+	slices.Sort(keys)
 
 	r := rand.New(rand.NewSource(20260101))
 	for i := range 20000 {
