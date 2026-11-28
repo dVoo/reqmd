@@ -518,16 +518,6 @@ type jsonParseErr struct {
 	Message string `json:"message"`
 }
 
-type jsonListReport struct {
-	Documents []jsonListDoc `json:"documents"`
-}
-
-type jsonListDoc struct {
-	Path       string        `json:"path"`
-	Properties []string      `json:"properties"`
-	Rows       []jsonListRow `json:"rows"`
-}
-
 type jsonListRow struct {
 	Attrs map[string]any `json:"attrs,omitempty"`
 	Type  string         `json:"type"`
@@ -720,58 +710,142 @@ func jsonChecks(findings []graph.CheckResult, withID bool) []jsonChk {
 // FormatListJSON serializes list output as JSON. All nodes appear in
 // document order in the `rows` array with a `type` discriminator.
 func FormatListJSON(docs []DocumentSummary) string {
-	jr := jsonListReport{
-		Documents: make([]jsonListDoc, 0, len(docs)),
+	var b strings.Builder
+	if err := FormatListJSONTo(&b, docs); err != nil {
+		return fmt.Sprintf(`{"error":"json marshal: %v"}`, err)
 	}
-	for _, doc := range docs {
-		jdoc := jsonListDoc{
-			Path:       doc.Path,
-			Properties: doc.Properties,
-			Rows:       make([]jsonListRow, 0, len(doc.Rows)),
+	return b.String()
+}
+
+// FormatListJSONTo streams the list report to w one row at a time, so peak
+// memory is one row's attributes instead of the whole report's — `ls --json` on
+// a million rows used to materialize every document's rows before writing a
+// byte. The surrounding structure is hand-framed with exactly the
+// prefix/indent pairs json.MarshalIndent(jr, "", "  ") uses at each depth
+// (document at 2, its fields at 3, rows at 4, row fields at 5).
+func FormatListJSONTo(w io.Writer, docs []DocumentSummary) error {
+	bw := bufio.NewWriter(w)
+	if err := writeListJSON(bw, docs); err != nil {
+		return err
+	}
+	return bw.Flush()
+}
+
+func writeListJSON(b *bufio.Writer, docs []DocumentSummary) error {
+	b.WriteString(`{
+  "documents": [`)
+	for i, doc := range docs {
+		if i > 0 {
+			b.WriteString(",")
 		}
-		for _, row := range doc.Rows {
-			jrow := jsonListRow{
-				Type:  row.Kind.String(),
-				ID:    row.ID,
-				Title: row.Title,
+		b.WriteString("\n    {\n      \"path\": ")
+		writeJSONIndented(b, "", doc.Path)
+		b.WriteString(",\n      \"properties\": ")
+		if err := writeJSONIndented(b, "      ", doc.Properties); err != nil {
+			return err
+		}
+		b.WriteString(",\n      \"rows\": [")
+		for j, row := range doc.Rows {
+			if j > 0 {
+				b.WriteString(",")
 			}
+			jrow := jsonListRow{Type: row.Kind.String(), ID: row.ID, Title: row.Title}
 			if row.Kind == model.KindRequirement {
 				jrow.Attrs = row.Attrs
 			}
-			jdoc.Rows = append(jdoc.Rows, jrow)
+			b.WriteString("\n        ")
+			if err := writeJSONIndented(b, listRowPrefix, jrow); err != nil {
+				return err
+			}
 		}
-		jr.Documents = append(jr.Documents, jdoc)
+		if len(doc.Rows) > 0 {
+			b.WriteString("\n      ")
+		}
+		b.WriteString("]\n    }")
 	}
-	b, err := json.MarshalIndent(jr, "", "  ")
+	if len(docs) > 0 {
+		b.WriteString("\n  ")
+	}
+	b.WriteString("]\n}\n")
+	return nil
+}
+
+// listRowPrefix is the indentation of a row object inside a document's `rows`
+// array (depth 4). json.MarshalIndent uses it as the indentation prefix, so the
+// row's own fields land at depth 5 and its attrs object at depth 6, exactly as
+// the whole-report marshal renders them.
+const listRowPrefix = "        "
+
+// writeJSONIndented marshals v with the indentation prefix of its nesting depth
+// — the whitespace json.MarshalIndent would put before v's closing bracket —
+// and appends it. An empty prefix means a single-line value (a string field).
+func writeJSONIndented(b *bufio.Writer, prefix string, v any) error {
+	var (
+		raw []byte
+		err error
+	)
+	if prefix == "" {
+		raw, err = json.Marshal(v)
+	} else {
+		raw, err = json.MarshalIndent(v, prefix, "  ")
+	}
 	if err != nil {
-		return fmt.Sprintf(`{"error":"json marshal: %v"}`, err)
+		return fmt.Errorf("json marshal: %w", err)
 	}
-	return string(b) + "\n"
+	b.Write(raw)
+	return nil
 }
 
 // FormatStatsJSON serializes stats output as JSON.
 func FormatStatsJSON(docs []DocumentSummary, totalReqs int) string {
-	type jsonStatsOut struct {
-		Documents         []jsonStatsDoc `json:"documents"`
-		TotalRequirements int            `json:"total_requirements"`
-		TotalDocuments    int            `json:"total_documents"`
-	}
-	jr := jsonStatsOut{
-		TotalRequirements: totalReqs,
-		TotalDocuments:    len(docs),
-	}
-	for _, doc := range docs {
-		jdoc := jsonStatsDoc{
-			Path:           doc.Path,
-			ReqCount:       doc.ReqCount,
-			ItemCount:      doc.ItemCount,
-			AttributeStats: attributeCounts(doc),
-		}
-		jr.Documents = append(jr.Documents, jdoc)
-	}
-	b, err := json.MarshalIndent(jr, "", "  ")
-	if err != nil {
+	var b strings.Builder
+	if err := FormatStatsJSONTo(&b, docs, totalReqs); err != nil {
 		return fmt.Sprintf(`{"error":"json marshal: %v"}`, err)
 	}
-	return string(b) + "\n"
+	return b.String()
+}
+
+// FormatStatsJSONTo streams the stats report to w one document at a time. Its
+// per-document payload is already row-independent (attribute value counts), so
+// the document is the streaming unit, exactly as in Report.FormatJSONTo.
+func FormatStatsJSONTo(w io.Writer, docs []DocumentSummary, totalReqs int) error {
+	bw := bufio.NewWriter(w)
+	if err := writeStatsJSON(bw, docs, totalReqs); err != nil {
+		return err
+	}
+	return bw.Flush()
+}
+
+func writeStatsJSON(b *bufio.Writer, docs []DocumentSummary, totalReqs int) error {
+	// The pre-streaming value left Documents nil, so an empty run marshals
+	// "documents": null. Keep that byte-exact.
+	b.WriteString(`{
+  "documents": `)
+	if len(docs) == 0 {
+		b.WriteString("null")
+	} else {
+		b.WriteString("[")
+		for i, doc := range docs {
+			if i > 0 {
+				b.WriteString(",")
+			}
+			b.WriteString("\n    ")
+			jdoc := jsonStatsDoc{
+				Path:           doc.Path,
+				ReqCount:       doc.ReqCount,
+				ItemCount:      doc.ItemCount,
+				AttributeStats: attributeCounts(doc),
+			}
+			if err := writeJSONIndented(b, "    ", jdoc); err != nil {
+				return err
+			}
+		}
+		b.WriteString("\n  ]")
+	}
+	b.WriteString(",\n  \"total_requirements\": ")
+	b.WriteString(strconv.Itoa(totalReqs))
+	b.WriteString(",\n  \"total_documents\": ")
+	b.WriteString(strconv.Itoa(len(docs)))
+	b.WriteString("\n}\n")
+	return nil
 }

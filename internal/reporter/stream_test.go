@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/dVoo/reqmd/internal/graph"
+	"github.com/dVoo/reqmd/internal/model"
 )
 
 // streamFixture exercises every branch both writers have: several documents,
@@ -282,4 +283,229 @@ func BenchmarkFormatJSON_Streaming(b *testing.B) {
 			}
 		}
 	})
+}
+
+// ---------------------------------------------------------------------------
+// ls --json / stats --json streaming
+// ---------------------------------------------------------------------------
+
+// referenceListReport is the pre-streaming list value: every document and all
+// of its rows marshalled in one call.
+type referenceListReport struct {
+	Documents []referenceListDoc `json:"documents"`
+}
+
+type referenceListDoc struct {
+	Path       string        `json:"path"`
+	Properties []string      `json:"properties"`
+	Rows       []jsonListRow `json:"rows"`
+}
+
+// listFixture exercises what the hand-framed list writer must reproduce:
+// sections (no attrs) mixed with requirements, a nil and an empty properties
+// list, multi-line and HTML/backslash/quote-escaped attribute values, unicode
+// (multi-byte and astral), an omitted optional field, and an empty document
+// whose rows array must still render as [].
+func listFixture() []DocumentSummary {
+	return []DocumentSummary{
+		{
+			Path:       "spec/03-software",
+			Properties: []string{"status", "asil", "note"},
+			ReqCount:   2,
+			ItemCount:  2,
+			Rows: []NodeRow{
+				{Kind: model.KindSection, ID: "SW-000", Title: "Interfaces & <types>", Attrs: map[string]any{"status": "section"}},
+				{Kind: model.KindRequirement, ID: "SW-001", Title: "Parse \"quoted\" input",
+					Attrs: map[string]any{"status": "approved", "asil": "B", "note": "line one\nline two\ttabbed"}},
+				{Kind: model.KindRequirement, ID: "SW-002", Title: "Übernehmen — 日本語 🚀",
+					Attrs: map[string]any{"status": "draft", "note": `back\slash & <b>bold</b>`}},
+				{Kind: model.KindSection, ID: "SW-003", Title: "Notes"},
+			},
+		},
+		{Path: "spec/04-tests", ReqCount: 1, Rows: []NodeRow{{Kind: model.KindRequirement, ID: "TC-001"}}},
+		{Path: "spec/05-empty", Properties: []string{}},
+	}
+}
+
+func referenceListJSON(t *testing.T, docs []DocumentSummary) string {
+	t.Helper()
+	jr := referenceListReport{Documents: make([]referenceListDoc, 0, len(docs))}
+	for _, doc := range docs {
+		jdoc := referenceListDoc{
+			Path:       doc.Path,
+			Properties: doc.Properties,
+			Rows:       make([]jsonListRow, 0, len(doc.Rows)),
+		}
+		for _, row := range doc.Rows {
+			jrow := jsonListRow{Type: row.Kind.String(), ID: row.ID, Title: row.Title}
+			if row.Kind == model.KindRequirement {
+				jrow.Attrs = row.Attrs
+			}
+			jdoc.Rows = append(jdoc.Rows, jrow)
+		}
+		jr.Documents = append(jr.Documents, jdoc)
+	}
+	b, err := json.MarshalIndent(jr, "", "  ")
+	if err != nil {
+		t.Fatalf("marshal reference: %v", err)
+	}
+	return string(b) + "\n"
+}
+
+func TestFormatListJSONTo_MatchesMarshalIndent(t *testing.T) {
+	for _, docs := range [][]DocumentSummary{listFixture(), {}, {{Path: "only"}}} {
+		var got strings.Builder
+		if err := FormatListJSONTo(&got, docs); err != nil {
+			t.Fatalf("FormatListJSONTo: %v", err)
+		}
+		if want := referenceListJSON(t, docs); got.String() != want {
+			t.Errorf("streamed list JSON differs from json.MarshalIndent\ngot:\n%s\nwant:\n%s", got.String(), want)
+		}
+		if wrapper := FormatListJSON(docs); wrapper != got.String() {
+			t.Errorf("FormatListJSON != FormatListJSONTo\ngot:\n%s\nwant:\n%s", wrapper, got.String())
+		}
+	}
+}
+
+// referenceStatsReport is the pre-streaming stats value.
+type referenceStatsReport struct {
+	Documents         []jsonStatsDoc `json:"documents"`
+	TotalRequirements int            `json:"total_requirements"`
+	TotalDocuments    int            `json:"total_documents"`
+}
+
+func referenceStatsJSON(t *testing.T, docs []DocumentSummary, totalReqs int) string {
+	t.Helper()
+	jr := referenceStatsReport{TotalRequirements: totalReqs, TotalDocuments: len(docs)}
+	for _, doc := range docs {
+		jr.Documents = append(jr.Documents, jsonStatsDoc{
+			Path:           doc.Path,
+			ReqCount:       doc.ReqCount,
+			ItemCount:      doc.ItemCount,
+			AttributeStats: attributeCounts(doc),
+		})
+	}
+	b, err := json.MarshalIndent(jr, "", "  ")
+	if err != nil {
+		t.Fatalf("marshal reference: %v", err)
+	}
+	return string(b) + "\n"
+}
+
+func TestFormatStatsJSONTo_MatchesMarshalIndent(t *testing.T) {
+	for _, tc := range []struct {
+		docs  []DocumentSummary
+		total int
+	}{
+		{listFixture(), 3},
+		{nil, 0},
+		{[]DocumentSummary{{Path: "a"}}, 0},
+	} {
+		var got strings.Builder
+		if err := FormatStatsJSONTo(&got, tc.docs, tc.total); err != nil {
+			t.Fatalf("FormatStatsJSONTo: %v", err)
+		}
+		if want := referenceStatsJSON(t, tc.docs, tc.total); got.String() != want {
+			t.Errorf("streamed stats JSON differs from json.MarshalIndent\ngot:\n%s\nwant:\n%s", got.String(), want)
+		}
+		if wrapper := FormatStatsJSON(tc.docs, tc.total); wrapper != got.String() {
+			t.Errorf("FormatStatsJSON != FormatStatsJSONTo\ngot:\n%s\nwant:\n%s", wrapper, got.String())
+		}
+	}
+}
+
+// flushRecorder counts the writes a report is delivered in and remembers how
+// much of it arrived in the first one. A materializing formatter hands over the
+// whole report in a single Write; a streamer flushes every 4 KiB, long before
+// the last document has been formatted.
+type flushRecorder struct {
+	buf        strings.Builder
+	firstLen   int
+	writes     int
+	firstAtLen int
+}
+
+func (f *flushRecorder) Write(p []byte) (int, error) {
+	if f.writes == 0 {
+		f.firstLen = len(p)
+		f.firstAtLen = f.buf.Len()
+	}
+	f.writes++
+	return f.buf.Write(p)
+}
+
+// bigList spreads n requirement rows over docs documents, the shape of a real
+// spec tree: the non-streaming writer holds every row of every document before
+// the first byte leaves, the streamer one row.
+func bigList(docs, n int) []DocumentSummary {
+	per := n / docs
+	out := make([]DocumentSummary, 0, docs)
+	for d := range docs {
+		props := []string{"status", "note"}
+		rows := make([]NodeRow, 0, per)
+		for i := range per {
+			rows = append(rows, NodeRow{
+				Kind: model.KindRequirement,
+				ID:   fmt.Sprintf("SW-%02d-%05d", d, i),
+				Attrs: map[string]any{
+					"status": "approved", "note": "trace \"SW-000000\" does not resolve",
+				},
+			})
+		}
+		out = append(out, DocumentSummary{
+			Path: fmt.Sprintf("spec/%02d", d), Properties: props, Rows: rows, ReqCount: per,
+		})
+	}
+	return out
+}
+
+// TestFormatListJSONTo_StreamsIncrementally proves the output reaches the
+// writer long before the last document is formatted: a whole-report marshal
+// delivers its only Write after everything is built.
+func TestFormatListJSONTo_StreamsIncrementally(t *testing.T) {
+	docs := bigList(20, 20000)
+	w := &flushRecorder{}
+	if err := FormatListJSONTo(w, docs); err != nil {
+		t.Fatalf("FormatListJSONTo: %v", err)
+	}
+	total := w.buf.Len()
+	if total < 1<<20 {
+		t.Fatalf("fixture rendered %d bytes, too small to prove streaming", total)
+	}
+	if w.firstLen > 64<<10 {
+		t.Errorf("first write carried %d of %d bytes, expected incremental flushes", w.firstLen, total)
+	}
+	if w.writes < 100 {
+		t.Errorf("report delivered in %d writes (%d bytes), expected many", w.writes, total)
+	}
+	if total != len(referenceListJSON(t, docs)) {
+		t.Errorf("streamed %d bytes, reference renders %d", total, len(referenceListJSON(t, docs)))
+	}
+
+	sw := &flushRecorder{}
+	stats := make([]DocumentSummary, 0, len(docs))
+	for i, doc := range docs {
+		stats = append(stats, DocumentSummary{
+			Path: doc.Path, Properties: doc.Properties, Rows: doc.Rows, ReqCount: doc.ReqCount,
+		})
+		_ = i
+	}
+	if err := FormatStatsJSONTo(sw, stats, 20000); err != nil {
+		t.Fatalf("FormatStatsJSONTo: %v", err)
+	}
+	if sw.writes < 2 || sw.firstLen > 64<<10 {
+		t.Errorf("stats JSON: %d writes, first %d bytes — not incremental", sw.writes, sw.firstLen)
+	}
+}
+
+func TestFormatListJSONTo_PropagatesWriteError(t *testing.T) {
+	listLen := len(referenceListJSON(t, listFixture()))
+	for _, limit := range []int{0, 1, 64, listLen / 2} {
+		if err := FormatListJSONTo(&failAfterWriter{limit: limit}, listFixture()); err == nil {
+			t.Errorf("FormatListJSONTo with limit %d returned no error", limit)
+		}
+		if err := FormatStatsJSONTo(&failAfterWriter{limit: limit}, listFixture(), 3); err == nil {
+			t.Errorf("FormatStatsJSONTo with limit %d returned no error", limit)
+		}
+	}
 }

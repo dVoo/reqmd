@@ -42,7 +42,7 @@ func newListCmd() *cobra.Command {
 
 			out := cmd.OutOrStdout()
 			if jsonOutput {
-				_, err = fmt.Fprint(out, reporter.FormatListJSON(summaries))
+				err = reporter.FormatListJSONTo(out, summaries)
 			} else {
 				err = reporter.FormatListTo(out, summaries)
 			}

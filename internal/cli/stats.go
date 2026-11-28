@@ -44,7 +44,7 @@ func newStatsCmd() *cobra.Command {
 			}
 
 			if jsonOutput {
-				_, _ = fmt.Fprint(cmd.OutOrStdout(), reporter.FormatStatsJSON(summaries, totalReqs))
+				_ = reporter.FormatStatsJSONTo(cmd.OutOrStdout(), summaries, totalReqs)
 			} else {
 				_, _ = fmt.Fprint(cmd.OutOrStdout(), reporter.FormatStats(summaries, totalReqs))
 			}
