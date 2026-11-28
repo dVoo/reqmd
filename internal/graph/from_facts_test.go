@@ -145,11 +145,8 @@ func compareGraphs(t *testing.T, want, got *Graph) {
 		t.Fatalf("node count = %d, want %d", len(got.nodes), len(want.nodes))
 	}
 	for i := range want.nodes {
-		w, g := want.nodes[i], got.nodes[i]
-		// Facts carry no prose; no check reads it.
-		g.Body = ""
-		if !reflect.DeepEqual(w, g) {
-			t.Errorf("node %d differs:\nwant %+v\ngot  %+v", i, w, g)
+		if !reflect.DeepEqual(want.nodes[i], got.nodes[i]) {
+			t.Errorf("node %d differs:\nwant %+v\ngot  %+v", i, want.nodes[i], got.nodes[i])
 		}
 	}
 }
@@ -170,16 +167,16 @@ func TestNewFromFacts_KeepsDuplicateReplay(t *testing.T) {
 	if len(g.duplicateIDs) != 1 || g.duplicateIDs[0].ReqID != "SW-001" {
 		t.Fatalf("duplicate findings = %+v, want one for SW-001", g.duplicateIDs)
 	}
-	slot, ok := g.idToIdx["SW-001"]
+	slot, ok := g.lookup("SW-001")
 	if !ok {
 		t.Fatal("SW-001 is not indexed")
 	}
-	if filepath.Base(g.nodes[slot].File) != "a.md" {
-		t.Errorf("SW-001 resolves to %s, want the first definition in a.md", g.nodes[slot].File)
+	if filepath.Base(g.fileOf(slot)) != "a.md" {
+		t.Errorf("SW-001 resolves to %s, want the first definition in a.md", g.fileOf(slot))
 	}
 	// The winner keeps its own edge and gains the duplicate's: mid/MID-001~1
 	// from a.md and MID-003 from b.md.
-	out := strings.Join(g.nodes[slot].Outbound, ",")
+	out := strings.Join(g.outIDs(slot), ",")
 	if !strings.Contains(out, "MID-001") || !strings.Contains(out, "MID-003") {
 		t.Errorf("SW-001 outbound = %q, want both declarations' edges", out)
 	}
@@ -256,5 +253,65 @@ func TestNewFromFacts_ResultDocumentJoinsGraph(t *testing.T) {
 	}
 	if !failing {
 		t.Error("no failing-verdict finding for the measure with a failing result")
+	}
+}
+
+// TestCSR_EdgeOrder pins the adjacency assembly: a node's outbound edges are its
+// trace refs in declaration order followed by the parent edge, an unresolved ref
+// contributes a finding but no edge, and the reverse direction is in document
+// (slot) order. Every finding and every repin delta depends on that order.
+func TestCSR_EdgeOrder(t *testing.T) {
+	docs := []model.DocFacts{{
+		Path:   "/spec/csr",
+		XReqmd: &model.XReqmd{DocumentID: "csr", IDPrefix: "C-"},
+		Files: []model.FileFacts{{Kind: model.FileKindReq, Reqs: []model.ReqFact{
+			{ID: "C-001", File: "/spec/csr/a.md"},
+			{ID: "C-002", File: "/spec/csr/a.md", ParentID: "C-001", IsChild: true,
+				TraceRefs: []model.TraceRefFact{
+					{Ref: "C-001", Pin: 2, Pinned: true},
+					{Ref: "C-009"},
+					{Ref: "csr/C-001", SourceRef: "csr/C-001"},
+				}},
+		}}},
+	}, {
+		Path:   "/spec/csr2",
+		XReqmd: &model.XReqmd{DocumentID: "csr2", IDPrefix: "D-"},
+		Files: []model.FileFacts{{Kind: model.FileKindReq, Reqs: []model.ReqFact{
+			{ID: "D-001", File: "/spec/csr2/b.md", TraceRefs: []model.TraceRefFact{{Ref: "C-001"}}},
+		}}},
+	}}
+	g, err := NewFromFacts(docs, BuildOptions{KeepSourceRefs: true})
+	if err != nil {
+		t.Fatalf("NewFromFacts: %v", err)
+	}
+
+	slot, ok := g.lookup("C-002")
+	if !ok {
+		t.Fatal("C-002 is not indexed")
+	}
+	targets, meta := g.edges.outs(slot)
+	if len(targets) != 3 {
+		t.Fatalf("C-002 outbound = %v, want the two resolved refs and the parent edge", g.outIDs(slot))
+	}
+	for _, dst := range targets {
+		if got := g.ids.str(dst); got != "C-001" {
+			t.Errorf("outbound target = %q, want C-001", got)
+		}
+	}
+	if !meta[0].isTrace() || !meta[1].isTrace() {
+		t.Error("the first two edges must be trace edges")
+	}
+	if meta[2].isTrace() {
+		t.Error("the parent edge must be the last one and flagged as a parent edge")
+	}
+	if refs := g.sourceRefs(slot); len(refs) != 3 {
+		t.Errorf("source refs = %v, want every authored ref including the unresolved one", refs)
+	}
+
+	// The reverse direction is in document order: C-002 (slot 1) three times,
+	// then D-001 (slot 2).
+	root, _ := g.lookup("C-001")
+	if got := strings.Join(g.inIDs(root), ","); got != "C-002,C-002,C-002,D-001" {
+		t.Errorf("C-001 inbound = %q, want document order", got)
 	}
 }

@@ -1,0 +1,171 @@
+package graph
+
+// Per-edge flags. An outbound edge either comes from a `trace` reference or
+// from the heading hierarchy (ParentID, appended after the trace refs). The
+// adjacency does not distinguish them — circular, coverage and disjoint checks
+// walk both — but the pin checks and repin must skip parent edges, which carry
+// no version pin.
+const (
+	edgePinned uint8 = 1 << iota
+	edgeParent
+)
+
+// outEdgeMeta is one outbound edge's state, aligned with edgeCSR.outTargets.
+type outEdgeMeta struct {
+	pin   int32 // authored ~N pin; meaningful only when edgePinned is set
+	flags uint8
+}
+
+// isTrace reports whether the edge comes from a `trace` reference.
+func (m outEdgeMeta) isTrace() bool { return m.flags&edgeParent == 0 }
+
+// stagedEdge is one resolved outbound edge before it is sorted into CSR order.
+// The wiring pass appends edges in (slot, declaration) order, so the CSR build
+// is a counting sort that keeps that order within each node — the order a
+// serial build has always produced.
+type stagedEdge struct {
+	// ref is the source-form reference, retained only with
+	// BuildOptions.KeepSourceRefs (repin rewrites it in place).
+	ref  string
+	meta outEdgeMeta
+	src  uint32
+	dst  uint32
+}
+
+// edgeCSR is the graph's adjacency in compressed-sparse-row form: outbound
+// edges grouped per source slot and inbound edges grouped per target slot, each
+// direction two dense arrays plus an offsets array of length nodes+1. A lookup
+// is one bounds pair and a subslice, so a node carries no slice of its own.
+type edgeCSR struct {
+	outOffsets []uint32
+	outTargets []uint32
+	outMeta    []outEdgeMeta
+	outRefs    []string // per-edge source-form refs; nil unless KeepSourceRefs
+	inOffsets  []uint32
+	inSources  []uint32
+}
+
+// build assembles both directions from the staged edge list in nodes slots,
+// keeping the source-form ref of every edge when withRefs is set.
+func (c *edgeCSR) build(staged []stagedEdge, nodes int, withRefs bool) {
+	c.outOffsets = make([]uint32, nodes+1)
+	for i := range staged {
+		c.outOffsets[staged[i].src+1]++
+	}
+	for i := 1; i <= nodes; i++ {
+		c.outOffsets[i] += c.outOffsets[i-1]
+	}
+	c.outTargets = make([]uint32, len(staged))
+	c.outMeta = make([]outEdgeMeta, len(staged))
+	if withRefs {
+		c.outRefs = make([]string, len(staged))
+	}
+	cursor := make([]uint32, nodes)
+	copy(cursor, c.outOffsets[:nodes])
+	for i := range staged {
+		e := &staged[i]
+		j := cursor[e.src]
+		cursor[e.src] = j + 1
+		c.outTargets[j] = e.dst
+		c.outMeta[j] = e.meta
+		if withRefs {
+			c.outRefs[j] = e.ref
+		}
+	}
+
+	// The reverse direction is built from the finished outbound adjacency, in
+	// source slot order and then that source's own edge order. That is the
+	// order the serial build appended inbound entries in — including a
+	// duplicate's replayed edges, which sit at the end of its winner's list —
+	// and the coverage check's draft count depends on it.
+	c.inOffsets = make([]uint32, nodes+1)
+	for src := range nodes {
+		for k := c.outOffsets[src]; k < c.outOffsets[src+1]; k++ {
+			c.inOffsets[c.outTargets[k]+1]++
+		}
+	}
+	for i := 1; i <= nodes; i++ {
+		c.inOffsets[i] += c.inOffsets[i-1]
+	}
+	c.inSources = make([]uint32, len(staged))
+	for i := range cursor {
+		cursor[i] = c.inOffsets[i]
+	}
+	for src := range nodes {
+		for k := c.outOffsets[src]; k < c.outOffsets[src+1]; k++ {
+			dst := c.outTargets[k]
+			c.inSources[cursor[dst]] = uint32(src)
+			cursor[dst]++
+		}
+	}
+}
+
+// outs returns slot's outbound targets and their edge state, in declaration
+// order.
+func (c *edgeCSR) outs(slot uint32) ([]uint32, []outEdgeMeta) {
+	lo, hi := c.outOffsets[slot], c.outOffsets[slot+1]
+	return c.outTargets[lo:hi], c.outMeta[lo:hi]
+}
+
+// ins returns the slots that trace to slot, in document order.
+func (c *edgeCSR) ins(slot uint32) []uint32 {
+	return c.inSources[c.inOffsets[slot]:c.inOffsets[slot+1]]
+}
+
+// outEdges returns slot's outbound targets, their edge state and their
+// source-form refs (nil unless KeepSourceRefs), in declaration order.
+func (c *edgeCSR) outEdges(slot uint32) ([]uint32, []outEdgeMeta, []string) {
+	lo, hi := c.outOffsets[slot], c.outOffsets[slot+1]
+	if len(c.outRefs) == 0 {
+		return c.outTargets[lo:hi], c.outMeta[lo:hi], nil
+	}
+	return c.outTargets[lo:hi], c.outMeta[lo:hi], c.outRefs[lo:hi]
+}
+
+// outIDs returns slot's outbound targets as requirement IDs.
+func (g *Graph) outIDs(slot uint32) []string {
+	targets, _ := g.edges.outs(slot)
+	if len(targets) == 0 {
+		return nil
+	}
+	ids := make([]string, len(targets))
+	for i, dst := range targets {
+		ids[i] = g.ids.str(dst)
+	}
+	return ids
+}
+
+// inIDs returns the requirement IDs that trace to slot.
+func (g *Graph) inIDs(slot uint32) []string {
+	sources := g.edges.ins(slot)
+	if len(sources) == 0 {
+		return nil
+	}
+	ids := make([]string, len(sources))
+	for i, src := range sources {
+		ids[i] = g.ids.str(src)
+	}
+	return ids
+}
+
+// lastPinnedEdgeIndex returns the index in targets/meta of the last *pinned*
+// edge naming dst, or -1. The per-target pin map this replaces kept the last
+// pinned occurrence per target (an unpinned repeat never erased it), so the pin
+// checks and repin must look at the last pinned occurrence only. Trace lists
+// repeat a target only in hand-written specs, so the scan runs over a handful
+// of entries.
+func lastPinnedEdgeIndex(targets []uint32, meta []outEdgeMeta, dst uint32) int {
+	for k := len(meta) - 1; k >= 0; k-- {
+		if meta[k].flags&edgePinned != 0 && targets[k] == dst {
+			return k
+		}
+	}
+	return -1
+}
+
+// hasPinnedEdge reports whether any pinned edge of targets names dst. An
+// unpinned repeat of an already-pinned target is not an "unpinned pin" to
+// promote, so the promote path must skip it.
+func hasPinnedEdge(targets []uint32, meta []outEdgeMeta, dst uint32) bool {
+	return lastPinnedEdgeIndex(targets, meta, dst) >= 0
+}

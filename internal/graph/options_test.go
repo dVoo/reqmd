@@ -351,21 +351,24 @@ func bigDocs(n int) []model.Document {
 	}}
 }
 
-// TestLeanBuild_NoPerNodeMaps pins the representation: the pin, source-ref and
-// suppression data live in slices (aligned with Outbound and in Suppressions),
-// so a node carries no map of its own. The disjoint projection is the one
-// optional per-node map, and it is only filled when the check is enabled.
+// TestLeanBuild_NoPerNodeMaps pins the representation: a node record is a
+// fixed-size value of integer indices only — no string, slice, map or pointer —
+// so a million nodes are one dense array with no per-node allocation. The
+// collections live in graph-level tables, the adjacency in the CSR arrays and
+// the strings in the ID arena and interner.
 func TestLeanBuild_NoPerNodeMaps(t *testing.T) {
 	typ := reflect.TypeOf(graph.CachedNode{})
 	for i := range typ.NumField() {
 		f := typ.Field(i)
-		if f.Type.Kind() != reflect.Map {
-			continue
+		switch f.Type.Kind() {
+		case reflect.Uint16, reflect.Uint32, reflect.Int32:
+			// An index or an interned value id, which is what a record may hold.
+		default:
+			t.Errorf("CachedNode.%s is a %s; the record must hold only integer indices", f.Name, f.Type.Kind())
 		}
-		if f.Name == "disjoint" {
-			continue // opt-in projection of the disjoint-check attributes
-		}
-		t.Errorf("CachedNode.%s is a map; per-node collections must be slices", f.Name)
+	}
+	if size := typ.Size(); size > 48 {
+		t.Errorf("CachedNode is %d bytes, want <= 48", size)
 	}
 
 	const nodes = 5000

@@ -94,7 +94,7 @@ func TestMeasureEvidence_Memoized(t *testing.T) {
 	g := evidenceChain(t, model.StatusApproved)
 	_, before, _ := g.measureEvidence("SYS-001")
 
-	g.lookupNode("TEST-001").Inbound = nil
+	g.dropInbound("TEST-001")
 	if _, items, _ := g.measureEvidence("SYS-001"); !reflect.DeepEqual(items, before) {
 		t.Errorf("second call recomputed instead of using the cache: %+v", items)
 	}

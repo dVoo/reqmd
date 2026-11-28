@@ -59,9 +59,8 @@ type NodeVerification struct {
 // CoverageStates returns the coverage state of every requirement node.
 func (g *Graph) CoverageStates() map[string]NodeCoverage {
 	out := make(map[string]NodeCoverage, len(g.nodes))
-	for i := range g.nodes {
-		node := &g.nodes[i]
-		out[node.ReqID] = g.coverageState(node)
+	for slot := range g.nodes {
+		out[g.ids.str(uint32(slot))] = g.coverageState(uint32(slot))
 	}
 	return out
 }
@@ -71,21 +70,25 @@ func (g *Graph) CoverageStates() map[string]NodeCoverage {
 // version and the authored version pin. References that do not resolve are
 // returned with Resolved=false so the caller can surface link health.
 func (g *Graph) TraceRefs(id string) []TraceLink {
-	node := g.lookupNode(id)
-	if node == nil || len(node.Refs) == 0 {
+	slot, ok := g.lookup(id)
+	if !ok {
 		return nil
 	}
-	links := make([]TraceLink, 0, len(node.Refs))
-	for _, ref := range node.Refs {
+	refs := g.sourceRefs(slot)
+	if len(refs) == 0 {
+		return nil
+	}
+	links := make([]TraceLink, 0, len(refs))
+	for _, ref := range refs {
 		_, pin, pinned := model.StripPin(ref)
 		link := TraceLink{Ref: ref, Pin: pin, Pinned: pinned}
 		if targetID, ok := g.ResolveTraceRef(ref); ok {
 			link.ID = targetID
 			link.Resolved = true
-			if target := g.lookupNode(targetID); target != nil {
-				link.Version = target.Version
+			if target, found := g.lookup(targetID); found {
+				link.Version = int(g.nodes[target].version)
 			}
-			if direction, comparable := g.pinStatus(node, targetID, pin, pinned); comparable {
+			if direction, comparable := g.pinStatus(slot, targetID, pin, pinned); comparable {
 				link.Direction = direction
 			}
 		}
@@ -96,8 +99,8 @@ func (g *Graph) TraceRefs(id string) []TraceLink {
 
 // VersionOf returns the declared `version` of a requirement, or 0.
 func (g *Graph) VersionOf(id string) int {
-	if node := g.lookupNode(id); node != nil {
-		return node.Version
+	if slot, ok := g.lookup(id); ok {
+		return int(g.nodes[slot].version)
 	}
 	return 0
 }
@@ -110,20 +113,21 @@ func (g *Graph) VersionOf(id string) int {
 func (g *Graph) VerificationStates() map[string]NodeVerification {
 	out := make(map[string]NodeVerification, len(g.nodes))
 	hasResults := g.hasResultNodes()
-	for i := range g.nodes {
-		node := &g.nodes[i]
-		if node.IsResult || node.Synthetic {
+	for slot := range g.nodes {
+		s := uint32(slot)
+		if g.hasFlag(s, flagIsResult) || g.hasFlag(s, flagSynthetic) {
 			continue
 		}
-		st := NodeVerification{Eligible: g.measureGate(node)}
+		st := NodeVerification{Eligible: g.measureGate(s)}
 		if hasResults {
-			if nv, ok := g.rollupVerdict(node.ReqID); ok {
+			reqID := g.ids.str(s)
+			if nv, ok := g.rollupVerdict(reqID); ok {
 				st.Outcome = nv.Outcome
 				st.Source = nv.Source
 				st.Evidence = nv.Evidence
 			}
 		}
-		out[node.ReqID] = st
+		out[g.ids.str(s)] = st
 	}
 	return out
 }

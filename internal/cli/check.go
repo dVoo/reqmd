@@ -225,6 +225,13 @@ func runFactsPipeline(facts *parser.Facts, opts checkOptions, w io.Writer) error
 	// findings). The disjoint-check attributes were projected by the stream, so
 	// the graph must be told the same set.
 	g, err := graph.NewFromFacts(graphDocs, graph.BuildOptions{DisjointAttrs: facts.DisjointAttrs})
+	// Every finding above is a value copy (IDs, file paths, messages) and the
+	// report holds its own DocHeader/ValError data, so the facts are finished
+	// with once the graph is built: dropping the per-requirement records here
+	// keeps a second requirement set from staying live beside the graph through
+	// the whole check pass and the report writer.
+	facts.Docs = nil
+	graphDocs = nil
 	if err != nil {
 		report.ParseErrors = append(report.ParseErrors, reporter.ParseError{
 			File:    opts.root,
@@ -252,14 +259,6 @@ func runFactsPipeline(facts *parser.Facts, opts checkOptions, w io.Writer) error
 			})
 		}
 	}
-
-	// Every finding above is a value copy (IDs, file paths, messages) and the
-	// report holds its own DocHeader/ValError data, so the facts and the graph
-	// are finished with here: dropping them releases the per-requirement
-	// records before the report is written, and the writer then runs on the
-	// small heap instead of next to a whole requirement set.
-	facts.Docs = nil
-	graphDocs = nil
 
 	report.NewIndex()
 	code := report.ExitCode()
