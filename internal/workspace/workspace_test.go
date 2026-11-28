@@ -2,12 +2,20 @@ package workspace
 
 import (
 	"context"
+	"fmt"
+	"maps"
+	"math/rand"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dVoo/reqmd/internal/filter"
+	"github.com/dVoo/reqmd/internal/model"
+	"github.com/dVoo/reqmd/internal/parser"
 )
 
 const testSchema = `$schema: "https://json-schema.org/draft/2020-12/schema"
@@ -210,8 +218,8 @@ func TestOpen_OnlyTouchedFileIsReparsed(t *testing.T) {
 	}
 }
 
-// TestOpen_DropBodies keeps the memory diet honest: check --watch must not
-// retain prose, while serve must.
+// TestOpen_KeepBodiesOption keeps the memory diet honest: check --watch keeps
+// the per-file facts and no parsed tree at all, while serve keeps the tree.
 func TestOpen_KeepBodiesOption(t *testing.T) {
 	root := writeSpec(t)
 
@@ -219,12 +227,18 @@ func TestOpen_KeepBodiesOption(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	for _, doc := range lean.Documents() {
-		for _, n := range doc.Nodes {
-			if n.Body != "" || n.Rationale != "" {
-				t.Errorf("%s: body/rationale retained with KeepBodies false: %q", n.Title, n.Body)
+	var facts int
+	for _, doc := range lean.allDocs() {
+		for _, path := range doc.Ordered {
+			fe := doc.Files[path]
+			if fe.Nodes != nil || fe.Meta != nil {
+				t.Errorf("%s: parsed tree retained with KeepBodies false", fe.Path)
 			}
+			facts += len(fe.Facts.Reqs)
 		}
+	}
+	if facts != 2 {
+		t.Errorf("requirement facts = %d, want 2", facts)
 	}
 
 	full, _, err := Open(Options{Root: root, KeepBodies: true})
@@ -429,5 +443,506 @@ func TestApply_ParseErrorKeepsSessionAlive(t *testing.T) {
 	}
 	if got, want := ws.Report().Format(), freshReport(t, root); got != want {
 		t.Errorf("repaired report differs from a cold run:\n got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// --- randomized edit fuzz ------------------------------------------------
+//
+// The fuzz tree is an in-memory model rendered to disk, so a random edit is one
+// model change plus a re-render, and the watcher contract (report the changed
+// paths, deletions included) stays realistic.
+
+// fuzzReq is one requirement, rendered into its file's Markdown.
+type fuzzReq struct {
+	attrs   map[string]any
+	id      string
+	title   string
+	section string // non-empty: nested under this section heading
+	body    string
+}
+
+// fuzzFile is one .md file of a document, with its requirements in order.
+type fuzzFile struct {
+	reqs []*fuzzReq
+	name string
+}
+
+// fuzzDoc is one document directory of the fuzz tree.
+type fuzzDoc struct {
+	requiresTraceFrom    []string // nil = undeclared, empty = explicit opt-out
+	dir                  string
+	docID                string
+	level                string
+	prefix               string
+	title                string
+	upstream             []string
+	disjointCheck        []string
+	mandatoryDisposition bool
+	ignoreStatus         bool
+	files                []*fuzzFile
+}
+
+// fuzzProperties is the shared property block: every attribute the mutations
+// touch, declared so no run is dominated by undeclared-attribute noise.
+const fuzzProperties = `  priority:
+    type: string
+    enum: [Low, High]
+  status:
+    type: string
+  disposition:
+    type: string
+  disposition-reason:
+    type: string
+  trace:
+    type: array
+    items:
+      type: string
+  version:
+    type: integer
+  reqmd-suppress:
+    type: array
+    items:
+      type: string
+  variant:
+    type: array
+    items:
+      type: string
+`
+
+// seedTree is the fuzz start state: three linked layers with pins, a coverage
+// expectation, a suppression, a parked disposition, a broken ref and a
+// disjoint-attribute conflict — so every edit lands in a tree that already has
+// findings.
+func seedTree() []*fuzzDoc {
+	return []*fuzzDoc{
+		{
+			dir: "01-stakeholder", docID: "stakeholder", level: "stakeholder-needs",
+			prefix: "STK-", title: "Stakeholder Needs",
+			files: []*fuzzFile{{name: "needs.md", reqs: []*fuzzReq{
+				{id: "STK-001", title: "Need one", attrs: map[string]any{
+					"priority": "High", "version": 2, "variant": []any{"a", "b"},
+				}},
+				{id: "STK-002", title: "Need two", attrs: map[string]any{
+					"priority": "Low", "reqmd-suppress": []any{"untraced"},
+				}},
+			}}},
+		},
+		{
+			dir: "02-system", docID: "system", level: "system-requirements",
+			prefix: "SYS-", title: "System Requirements",
+			upstream:             []string{"../01-stakeholder/"},
+			requiresTraceFrom:    []string{"software-requirements"},
+			mandatoryDisposition: true,
+			files: []*fuzzFile{{name: "sys.md", reqs: []*fuzzReq{
+				{id: "SYS-001", title: "Platform", attrs: map[string]any{
+					"priority": "High", "trace": []any{"STK-001~2"}, "variant": []any{"a", "b"},
+				}},
+				{id: "SYS-002", title: "Subsystem part", section: "Subsystem", attrs: map[string]any{
+					"priority": "Low", "trace": []any{"stakeholder/STK-001~2"},
+					"disposition": "deferred", "variant": []any{"b"},
+				}},
+			}}},
+		},
+		{
+			dir: "03-software", docID: "software", level: "software-requirements",
+			prefix: "SW-", title: "Software Requirements",
+			upstream:      []string{"../02-system/"},
+			disjointCheck: []string{"variant"},
+			files: []*fuzzFile{
+				{name: "sw.md", reqs: []*fuzzReq{
+					{id: "SW-001", title: "Client", attrs: map[string]any{
+						"priority": "High", "trace": []any{"system/SYS-001", "SYS-002"}, "variant": []any{"b"},
+					}},
+					{id: "SW-002", title: "Draft client", attrs: map[string]any{
+						"priority": "Low", "status": "draft", "trace": []any{"GONE-001"},
+					}},
+				}},
+				{name: "extra.md", reqs: []*fuzzReq{
+					{id: "SW-010", title: "Extra", attrs: map[string]any{
+						"priority": "High", "trace": []any{"system/SYS-002"}, "variant": []any{"c"},
+					}},
+				}},
+			},
+		},
+	}
+}
+
+// flowList renders a YAML flow sequence; an empty slice is the explicit `[]`
+// opt-out, which is not the same as an undeclared attribute.
+func flowList(items []string) string {
+	if len(items) == 0 {
+		return "[]"
+	}
+	return "[" + strings.Join(items, ", ") + "]"
+}
+
+// schema renders the document's schema.yaml.
+func (d *fuzzDoc) schema() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "$schema: \"https://json-schema.org/draft/2020-12/schema\"\n")
+	fmt.Fprintf(&b, "$id: %q\n", d.docID+"-fuzz")
+	fmt.Fprintf(&b, "title: %q\ntype: object\nrequired: [priority]\nproperties:\n%s", d.title, fuzzProperties)
+	fmt.Fprintf(&b, "x-reqmd:\n  document-id: %s\n  level: %s\n  id-prefix: %s\n", d.docID, d.level, d.prefix)
+	if len(d.upstream) > 0 {
+		b.WriteString("  upstream:\n    sources:\n")
+		for _, src := range d.upstream {
+			fmt.Fprintf(&b, "      - %s\n", src)
+		}
+	}
+	if d.requiresTraceFrom != nil {
+		fmt.Fprintf(&b, "  requires-trace-from: %s\n", flowList(d.requiresTraceFrom))
+	}
+	if len(d.disjointCheck) > 0 {
+		fmt.Fprintf(&b, "  disjoint-check: %s\n", flowList(d.disjointCheck))
+	}
+	if d.mandatoryDisposition {
+		b.WriteString("  mandatory-disposition: true\n")
+	}
+	if d.ignoreStatus {
+		b.WriteString("  ignore-status: true\n")
+	}
+	return b.String()
+}
+
+// markdown renders one file of the document.
+func (f *fuzzFile) markdown(title string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# %s\n\n", title)
+	section := ""
+	for _, r := range f.reqs {
+		if r.section != section {
+			section = r.section
+			if section != "" {
+				fmt.Fprintf(&b, "## %s\n\n", section)
+			}
+		}
+		level := "##"
+		if r.section != "" {
+			level = "###"
+		}
+		fmt.Fprintf(&b, "%s %s: %s\n```reqmd\n%s```\n", level, r.id, r.title, renderAttrs(r.attrs))
+		if r.body != "" {
+			fmt.Fprintf(&b, "%s\n", r.body)
+		}
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+// renderAttrs renders a reqmd block body in a stable (sorted-key) form.
+func renderAttrs(attrs map[string]any) string {
+	var b strings.Builder
+	for _, k := range slices.Sorted(maps.Keys(attrs)) {
+		switch v := attrs[k].(type) {
+		case string:
+			fmt.Fprintf(&b, "%s: %s\n", k, v)
+		case int:
+			fmt.Fprintf(&b, "%s: %d\n", k, v)
+		case []any:
+			items := make([]string, len(v))
+			for i, item := range v {
+				items[i] = fmt.Sprint(item)
+			}
+			fmt.Fprintf(&b, "%s: [%s]\n", k, strings.Join(items, ", "))
+		default:
+			panic(fmt.Sprintf("fuzz: unrenderable attribute %s: %T", k, attrs[k]))
+		}
+	}
+	return b.String()
+}
+
+// writeFuzzTree renders the model to root, writing only files whose content
+// changed. It returns every rendered path plus the paths that had to be deleted,
+// which is exactly a watcher's change batch.
+func writeFuzzTree(t *testing.T, root string, docs []*fuzzDoc) (paths, removed []string) {
+	t.Helper()
+	rendered := make(map[string]string)
+	for _, d := range docs {
+		dir := filepath.Join(root, d.dir)
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		rendered[filepath.Join(dir, "schema.yaml")] = d.schema()
+		for _, f := range d.files {
+			rendered[filepath.Join(dir, f.name)] = f.markdown(d.title)
+		}
+	}
+	for path, content := range rendered {
+		paths = append(paths, path)
+		if cur, err := os.ReadFile(path); err == nil && string(cur) == content {
+			continue
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	paths = slices.Sorted(slices.Values(paths))
+
+	// Whatever is on disk and no longer rendered was deleted by this edit.
+	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() {
+			return nil //nolint:nilerr // best-effort test helper
+		}
+		if _, ok := rendered[path]; ok {
+			return nil
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		removed = append(removed, path)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return paths, removed
+}
+
+// reqSlot locates one requirement in the model so a mutation can edit or drop
+// it in place.
+type reqSlot struct {
+	doc  *fuzzDoc
+	file *fuzzFile
+	idx  int
+}
+
+// slots flattens the model into requirement positions, in document/file order.
+func slots(docs []*fuzzDoc) []reqSlot {
+	var out []reqSlot
+	for _, d := range docs {
+		for _, f := range d.files {
+			for i := range f.reqs {
+				out = append(out, reqSlot{doc: d, file: f, idx: i})
+			}
+		}
+	}
+	return out
+}
+
+// mutateTree applies one random edit, of the kinds a developer actually makes:
+// attribute edits, prose edits, add, delete, rename, duplicate-ID promotion and
+// schema edits. It may also add or drop a whole file or document directory.
+func mutateTree(rnd *rand.Rand, docs []*fuzzDoc, nextID *int) {
+	all := slots(docs)
+	if len(all) == 0 {
+		return
+	}
+	pick := all[rnd.Intn(len(all))]
+	target := pick.file.reqs[pick.idx]
+
+	switch rnd.Intn(14) {
+	case 0: // flip the status
+		if target.attrs["status"] == "draft" {
+			target.attrs["status"] = "approved"
+		} else {
+			target.attrs["status"] = "draft"
+		}
+	case 1: // bump or reset the version (feeds the version-pin check)
+		target.attrs["version"] = 1 + rnd.Intn(4)
+	case 2: // add a trace ref to another requirement
+		other := all[rnd.Intn(len(all))]
+		refs, _ := target.attrs["trace"].([]any)
+		target.attrs["trace"] = append(refs, other.file.reqs[other.idx].id)
+	case 3: // drop the last trace ref
+		if refs, ok := target.attrs["trace"].([]any); ok && len(refs) > 0 {
+			target.attrs["trace"] = refs[:len(refs)-1]
+		}
+	case 4: // break a trace ref
+		if refs, ok := target.attrs["trace"].([]any); ok && len(refs) > 0 {
+			refs[rnd.Intn(len(refs))] = "GONE-999"
+		}
+	case 5: // park a requirement without a reason
+		target.attrs["disposition"] = "deferred"
+		delete(target.attrs, "disposition-reason")
+	case 6: // toggle a suppression
+		if _, ok := target.attrs["reqmd-suppress"]; ok {
+			delete(target.attrs, "reqmd-suppress")
+		} else {
+			target.attrs["reqmd-suppress"] = []any{"untraced"}
+		}
+	case 7: // pin or unpin a ref
+		if refs, ok := target.attrs["trace"].([]any); ok && len(refs) > 0 {
+			if str, ok := refs[0].(string); ok {
+				if bare, _, pinned := model.StripPin(str); pinned {
+					refs[0] = bare
+				} else {
+					refs[0] = fmt.Sprintf("%s~%d", bare, 1+rnd.Intn(3))
+				}
+			}
+		}
+	case 8: // rename the requirement
+		*nextID++
+		target.id = fmt.Sprintf("%s%d-%s", pick.doc.prefix, *nextID, "R")
+	case 9: // add a requirement
+		*nextID++
+		pick.file.reqs = append(pick.file.reqs, &fuzzReq{
+			id:    fmt.Sprintf("%s%d", pick.doc.prefix, *nextID),
+			title: "Added",
+			attrs: map[string]any{"priority": "High", "trace": []any{target.id}},
+		})
+	case 10: // delete a requirement
+		pick.file.reqs = append(pick.file.reqs[:pick.idx], pick.file.reqs[pick.idx+1:]...)
+	case 11: // duplicate an ID into another document (promotion material)
+		other := docs[rnd.Intn(len(docs))]
+		if len(other.files) > 0 {
+			other.files[0].reqs = append(other.files[0].reqs, &fuzzReq{
+				id:    target.id,
+				title: "Dup",
+				attrs: map[string]any{"priority": "Low", "trace": []any{target.id}},
+			})
+		}
+	case 12: // schema edit: coverage expectation, status opt-out or disjoint set
+		doc := docs[rnd.Intn(len(docs))]
+		switch rnd.Intn(3) {
+		case 0:
+			if doc.requiresTraceFrom == nil {
+				doc.requiresTraceFrom = []string{}
+			} else {
+				doc.requiresTraceFrom = nil
+			}
+		case 1:
+			doc.ignoreStatus = !doc.ignoreStatus
+		case 2:
+			if len(doc.disjointCheck) == 0 {
+				doc.disjointCheck = []string{"variant"}
+			} else {
+				doc.disjointCheck = nil
+			}
+		}
+	case 13: // file-level edit: add a requirement file, or drop one
+		doc := docs[rnd.Intn(len(docs))]
+		switch {
+		case len(doc.files) > 1 && rnd.Intn(2) == 0:
+			doc.files = doc.files[:len(doc.files)-1]
+		default:
+			*nextID++
+			doc.files = append(doc.files, &fuzzFile{
+				name: fmt.Sprintf("added%d.md", *nextID),
+				reqs: []*fuzzReq{{
+					id:    fmt.Sprintf("%s%d", doc.prefix, *nextID),
+					title: "File",
+					attrs: map[string]any{"priority": "Low", "trace": []any{target.id}},
+				}},
+			})
+		}
+	}
+}
+
+// TestApply_FuzzMatchesColdCheck is the soundness gate for the resident
+// workspace: after every random edit the rebuilt findings must be exactly what a
+// cold check of the same tree produces — same codes, messages, order and
+// counts. A single mismatch means `check --watch` can report a different truth
+// than `reqmd check`.
+func TestApply_FuzzMatchesColdCheck(t *testing.T) {
+	const steps = 200
+	cases := []struct {
+		name string
+		opts Options
+	}{
+		{name: "facts"},
+		{name: "bodies", opts: Options{KeepBodies: true}},
+		{name: "filter", opts: Options{FilterExpr: `priority == "High"`}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			docs := seedTree()
+			writeFuzzTree(t, root, docs)
+			opts := tc.opts
+			opts.Root = root
+			ws, _, err := Open(opts)
+			if err != nil {
+				t.Fatalf("Open: %v", err)
+			}
+
+			rnd := rand.New(rand.NewSource(20261127))
+			nextID := 100
+			codes := make(map[string]bool)
+			for step := range steps {
+				mutateTree(rnd, docs, &nextID)
+				paths, removed := writeFuzzTree(t, root, docs)
+				// Alternate the full rescan: a watcher sends one when a
+				// directory appears or the event queue overflows, and neither
+				// variant may change a finding.
+				cs := ChangeSet{Paths: append(paths, removed...), FullRescan: step%2 == 0}
+				if _, err := ws.Apply(cs); err != nil {
+					t.Fatalf("step %d: Apply: %v", step, err)
+				}
+				cold, _, err := Open(opts)
+				if err != nil {
+					t.Fatalf("step %d: cold Open: %v", step, err)
+				}
+				want, got := cold.CheckResults(), ws.CheckResults()
+				if !reflect.DeepEqual(got, want) {
+					t.Fatalf("step %d: rebuilt findings diverged from a cold check\n rebuilt: %v\n    cold: %v", step, got, want)
+				}
+				if len(want) == 0 {
+					t.Fatalf("step %d: the fixture produced no findings, so the comparison is vacuous", step)
+				}
+				for _, c := range want {
+					codes[c.Code] = true
+				}
+			}
+			if len(codes) < 4 {
+				t.Errorf("the fuzz only ever produced %d distinct finding codes (%v)", len(codes), slices.Sorted(maps.Keys(codes)))
+			}
+		})
+	}
+}
+
+// TestOpen_FilterParity pins the --filter contract of the resident session: the
+// expression runs per requirement while its attribute map is still alive, the
+// relaxed warnings come out exactly as a cold whole-tree compile produces them,
+// and an expression that matches nothing scopes the graph to the empty set
+// instead of resetting to check-everything.
+func TestOpen_FilterParity(t *testing.T) {
+	root := writeSpec(t)
+	// `owner` is present on a requirement but declared in no schema.yaml, which
+	// is the case --relaxed-filter exists for.
+	write(t, root, "sw/sw.md", "# Software\n\n## SW-001: Client\n```reqmd\npriority: Low\nowner: bob\ntrace: [sys/SYS-001]\n```\nProse.\n")
+
+	docs, err := parser.Discover(root)
+	if err != nil {
+		t.Fatalf("Discover: %v", err)
+	}
+	_, wantWarnings, err := filter.CompileForDocs(docs, `owner == "bob"`, true)
+	if err != nil {
+		t.Fatalf("CompileForDocs: %v", err)
+	}
+	if len(wantWarnings) == 0 {
+		t.Fatal("fixture should produce a relaxed warning")
+	}
+
+	ws, _, err := Open(Options{Root: root, FilterExpr: `owner == "bob"`, RelaxedFilter: true})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if got := ws.FilterWarnings(); !slices.Equal(got, wantWarnings) {
+		t.Errorf("relaxed warnings = %q, want %q", got, wantWarnings)
+	}
+	if got := ws.Report().TotalReqs; got != 1 {
+		t.Errorf("filtered requirements = %d, want 1 (%v)", got, ws.Report().DocHeaders)
+	}
+
+	// An expression matching nothing must scope the graph to the empty set, not
+	// reset it to check everything.
+	empty, _, err := Open(Options{Root: root, FilterExpr: `priority == "None"`})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if got := empty.Report().TotalReqs; got != 0 {
+		t.Errorf("requirements = %d, want 0 for a filter matching nothing", got)
+	}
+	for _, c := range empty.CheckResults() {
+		if c.ReqID != "" {
+			t.Fatalf("a filter matching nothing still checked %s: %v", c.ReqID, c)
+		}
+	}
+
+	// A name no schema declares is a compile error in strict mode, with the
+	// wording a cold run uses.
+	if _, _, err := Open(Options{Root: root, FilterExpr: `owner == "bob"`}); err == nil ||
+		!strings.Contains(err.Error(), `unknown attribute "owner"`) {
+		t.Errorf("strict filter error = %v, want the unknown-attribute error", err)
 	}
 }

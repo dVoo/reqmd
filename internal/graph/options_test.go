@@ -2,17 +2,83 @@ package graph_test
 
 import (
 	"fmt"
-	"math/rand"
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/dVoo/reqmd/internal/graph"
 	"github.com/dVoo/reqmd/internal/model"
 	"github.com/dVoo/reqmd/internal/parser"
 )
+
+// fuzzDocs builds the fixture the build-option parity tests use: three layers
+// with cross-document traces, version pins, a coverage expectation, drafts,
+// suppressions, a parent-child edge and one requirement per interesting check.
+func fuzzDocs() []model.Document {
+	node := func(id, src string, attrs map[string]any, children ...*model.Node) *model.Node {
+		return &model.Node{Kind: model.KindRequirement, ID: id, Source: src, Attrs: attrs, Children: children}
+	}
+	section := func(title string, children ...*model.Node) *model.Node {
+		return &model.Node{Kind: model.KindSection, Title: title, Level: 2, Children: children}
+	}
+
+	up := model.Document{
+		Path:   "/spec/01-stakeholder",
+		XReqmd: &model.XReqmd{DocumentID: "stakeholder", Level: "stakeholder-needs", IDPrefix: "STK-"},
+		Nodes: []*model.Node{
+			node("STK-001", "/spec/01-stakeholder/needs.md", map[string]any{
+				"version": 2,
+			}),
+			node("STK-002", "/spec/01-stakeholder/needs.md", map[string]any{
+				"reqmd-suppress": []any{"untraced"},
+			}),
+		},
+	}
+	mid := model.Document{
+		Path: "/spec/02-system",
+		XReqmd: &model.XReqmd{
+			DocumentID:           "system",
+			Level:                "system-requirements",
+			IDPrefix:             "SYS-",
+			Upstream:             &model.TraceUpstream{Sources: []string{"../01-stakeholder/"}},
+			RequiresTraceFrom:    []string{"software-requirements"},
+			MandatoryDisposition: true,
+		},
+		Nodes: []*model.Node{
+			node("SYS-001", "/spec/02-system/sys.md", map[string]any{
+				"trace": []any{"STK-001~2"},
+			}),
+			// A parent-child pair, so the missing-parent and IsChild paths are
+			// exercised by the same fixture.
+			section("Subsystem", node("SYS-002", "/spec/02-system/sys.md", map[string]any{
+				"trace":       []any{"stakeholder/STK-001~2"},
+				"disposition": "deferred",
+			})),
+		},
+	}
+	down := model.Document{
+		Path: "/spec/03-software",
+		XReqmd: &model.XReqmd{
+			DocumentID: "software",
+			Level:      "software-requirements",
+			IDPrefix:   "SW-",
+			Upstream:   &model.TraceUpstream{Sources: []string{"../02-system/"}},
+		},
+		Nodes: []*model.Node{
+			node("SW-001", "/spec/03-software/sw.md", map[string]any{
+				"trace":  []any{"system/SYS-001", "SYS-002"},
+				"status": model.StatusApproved,
+			}),
+			node("SW-002", "/spec/03-software/sw.md", map[string]any{
+				"trace":  []any{"NOPE-001"},
+				"status": model.StatusDraft,
+			}),
+		},
+	}
+	// Fix up the ParentID the section implies so the parent edge exists.
+	return []model.Document{up, mid, down}
+}
 
 // parityFixtures are the graph fixtures every build option must agree on:
 // fuzzDocs (traces, pins, coverage, drafts, suppressions, parent edges) plus a
@@ -94,8 +160,8 @@ func TestBuildOptions_CheckResultsParity(t *testing.T) {
 }
 
 // TestBuildOptions_KeepModelContract pins what a model-less graph does and does
-// not offer: Documents() is nil and Patch refuses before touching anything, so
-// a resident (watch/serve) graph must be built with BuildOptions.KeepModel.
+// not offer: Documents() is nil, so a resident (watch/serve) session that needs
+// the parsed model must build with BuildOptions.KeepModel.
 func TestBuildOptions_KeepModelContract(t *testing.T) {
 	docs := fuzzDocs()
 	lean, err := graph.NewWithOptions(docs, graph.BuildOptions{})
@@ -104,14 +170,6 @@ func TestBuildOptions_KeepModelContract(t *testing.T) {
 	}
 	if lean.Documents() != nil {
 		t.Errorf("Documents() = %v, want nil for a model-less build", lean.Documents())
-	}
-	before := lean.CheckResults()
-	changed := cloneDoc(docs[0])
-	if lean.Patch([]model.Document{changed}) {
-		t.Fatal("Patch accepted a patch on a graph built without the model")
-	}
-	if got := lean.CheckResults(); !reflect.DeepEqual(got, before) {
-		t.Error("a refused patch mutated the graph")
 	}
 	if got, err := graph.NewWithOptions(docs, graph.BuildOptions{KeepModel: true}); err != nil {
 		t.Fatalf("NewWithOptions: %v", err)
@@ -213,114 +271,6 @@ func lessFinding(a, b graph.CheckResult) bool {
 		return a.Code < b.Code
 	}
 	return a.Message < b.Message
-}
-
-// TestPatchEquivalence_LeanBuild runs the incremental-patch differential on a
-// graph built with NewWithOptions: it must hold for every build option that
-// keeps the model, not just for New.
-func TestPatchEquivalence_LeanBuild(t *testing.T) {
-	docs := fuzzDocs()
-
-	fresh, err := graph.NewWithOptions(docs, graph.BuildOptions{KeepModel: true})
-	if err != nil {
-		t.Fatalf("NewWithOptions: %v", err)
-	}
-	patched := fresh
-	applied := 0
-
-	rnd := rand.New(rand.NewSource(20261126))
-	const steps = 200
-	for step := range steps {
-		changed := fuzzMutate(rnd, docs)
-		if len(changed) == 0 {
-			continue
-		}
-		if patched.Patch(changed) {
-			applied++
-		} else if patched, err = graph.NewWithOptions(docs, graph.BuildOptions{KeepModel: true}); err != nil {
-			t.Fatalf("step %d: rebuild: %v", step, err)
-		}
-		fresh, err = graph.NewWithOptions(docs, graph.BuildOptions{KeepModel: true})
-		if err != nil {
-			t.Fatalf("step %d: NewWithOptions: %v", step, err)
-		}
-		if want, got := fresh.CheckResults(), patched.CheckResults(); !reflect.DeepEqual(got, want) {
-			t.Fatalf("step %d: patched graph diverged from a fresh build\n patched: %v\n  fresh: %v", step, got, want)
-		}
-	}
-	if applied < steps/2 {
-		t.Fatalf("only %d of %d edits were patched in place", applied, steps)
-	}
-}
-
-// TestPatch_KeepsEdgesResolvable patches a graph with a thousand nodes and then
-// checks that every edge still resolves to a live node: nodes live in one dense
-// slice, so a patch that moved the backing array would leave dangling edges.
-func TestPatch_KeepsEdgesResolvable(t *testing.T) {
-	const perDoc = 500
-	build := func(tag string) []model.Document {
-		doc := func(path, id string, reqs []*model.Node) model.Document {
-			return model.Document{Path: path, XReqmd: &model.XReqmd{DocumentID: id, IDPrefix: strings.ToUpper(id) + "-"}, Nodes: reqs}
-		}
-		up, down := make([]*model.Node, 0, perDoc), make([]*model.Node, 0, perDoc)
-		for i := range perDoc {
-			up = append(up, &model.Node{Kind: model.KindRequirement, ID: fmt.Sprintf("UP-%03d", i),
-				Source: "/spec/up/up.md", Attrs: map[string]any{"version": 1, "variant": []any{"a", "b"}}})
-			attrs := map[string]any{"trace": []any{fmt.Sprintf("UP-%03d~1", i), "down/DN-000"}, "variant": []any{"b"}}
-			if tag != "" {
-				attrs["status"] = model.StatusDraft
-			}
-			down = append(down, &model.Node{Kind: model.KindRequirement, ID: fmt.Sprintf("DN-%03d", i),
-				Source: "/spec/down/dn.md", Attrs: attrs})
-		}
-		return []model.Document{
-			doc("/spec/up", "up", up),
-			// The last node of the down document is a parent of the first, so
-			// the hierarchy edge is exercised too.
-			doc("/spec/down", "down", down),
-		}
-	}
-
-	docs := build("")
-	g, err := graph.New(docs)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	g.SetDisjointAttrs([]string{"variant"})
-	before := len(g.CheckResults())
-
-	changed := cloneDoc(docs[1])
-	for _, node := range changed.Nodes {
-		node.Attrs["disposition"] = "deferred"
-	}
-	if !g.Patch([]model.Document{changed}) {
-		t.Fatal("Patch refused a pure edit")
-	}
-	if g.NodeCount() != 2*perDoc {
-		t.Fatalf("node count = %d, want %d", g.NodeCount(), 2*perDoc)
-	}
-	for _, doc := range docs {
-		for _, req := range doc.Requirements() {
-			for _, out := range g.UpstreamNeighbors(req.ID) {
-				if got := g.VersionOf(out); out != req.ID && got == 0 && !strings.HasPrefix(out, "DN-") {
-					t.Fatalf("%s: edge to %q does not resolve", req.ID, out)
-				}
-				if len(g.DownstreamNeighbors(out)) == 0 {
-					t.Fatalf("%s: edge to %q has no reverse edge", req.ID, out)
-				}
-			}
-		}
-	}
-	// The disposition edit must be visible, i.e. the patch actually re-wired.
-	after := 0
-	for _, r := range g.CheckResults() {
-		if r.Code == graph.CodeDispositionReason {
-			after++
-		}
-	}
-	if after != perDoc {
-		t.Errorf("disposition findings = %d, want %d (before: %d total findings)", after, perDoc, before)
-	}
 }
 
 // bigDocs builds a synthetic tree with n requirements, every one of them

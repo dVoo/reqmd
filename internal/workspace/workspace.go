@@ -3,12 +3,13 @@
 // instead of a full tree walk. It backs both `reqmd check --watch` and
 // `reqmd serve`.
 //
-// The resident model is per file, never per requirement: every document
-// directory keeps its parsed files, and a document is the ordered
-// concatenation of its files. That keeps a single-file edit cheap (re-parse
-// one file, splice it back) while the check pass always sees the complete
-// tree, so trace references resolve against every document — incremental
-// speed never weakens the checks.
+// The resident model is per file, never per requirement, and it is the fact
+// form `check` itself streams (model.FileFacts): a file's requirements, already
+// schema-validated and filter-matched while their attribute maps were alive,
+// with every attribute map and every prose body released. An edit re-parses the
+// changed file(s), swaps their facts and then rebuilds the whole graph linearly
+// — the check pass always sees the complete tree, so trace references resolve
+// against every document and incremental speed never weakens the checks.
 package workspace
 
 import (
@@ -45,27 +46,32 @@ type Options struct {
 	RelaxedVersions      bool
 	Strict               bool
 	IgnoreUnboundResults bool
-	// KeepBodies retains each node's prose body and rationale. Only `serve`
-	// needs them (it renders pages); `check --watch` drops them, which cuts
-	// resident memory roughly in half on a large tree.
+	// KeepBodies retains each file's parsed content tree. Only `serve` needs it
+	// (it renders pages); `check --watch` keeps the facts alone, which is what
+	// makes a resident session cost about what a cold check costs.
 	KeepBodies bool
 }
 
-// FileEntry is one parsed .md file of a document directory.
+// FileEntry is one .md file of a document directory.
 type FileEntry struct {
 	Path string
 	// Hash is the SHA-256 of the raw bytes. An editor touch, chmod or a
 	// duplicate event that leaves content unchanged costs one read and no
 	// parse.
-	Hash  [32]byte
-	Title string
-	Meta  map[string]any
+	Hash [32]byte
+	// Facts is the file's streamed Pass-1 output: its requirements in document
+	// order, each schema-validated and filter-matched while its attribute map
+	// was alive, plus the resulting validation findings. The report and the
+	// graph read this, so nothing resident holds a map[string]any.
+	Facts model.FileFacts
+	// Nodes and Meta are the parsed content tree and frontmatter, kept only
+	// when Options.KeepBodies is set. No check reads them.
 	Nodes []*model.Node
-	// ValErrors are the Pass 1 findings for this file, recomputed whenever the
-	// file or its document's schema changes.
-	ValErrors []reporter.ValidationError
-	// ReqIDs are the requirement IDs in this file, in document order.
-	ReqIDs []string
+	Meta  map[string]any
+	// FoundRefs lists the --filter variables this file's requirements declare,
+	// which is what --relaxed-filter needs to tell "unknown attribute" apart
+	// from "not declared in any schema.yaml".
+	FoundRefs []string
 }
 
 // DocEntry is one document directory: its schema and its files.
@@ -83,6 +89,14 @@ type DocEntry struct {
 	Ordered []string
 	// Document is the assembled view over Files.
 	Document model.Document
+}
+
+// drop releases a document's file facts: the files are re-parsed on the next
+// load pass.
+func (e *DocEntry) drop() {
+	e.Files = make(map[string]*FileEntry)
+	e.Ordered = nil
+	e.Document = model.Document{}
 }
 
 // ChangeSet is a debounced batch of paths that changed on disk. Apply treats
@@ -120,6 +134,11 @@ type Workspace struct {
 	report         *reporter.Report
 	dirs           []string
 	checks         []graph.CheckResult
+	// disjoint is the disjoint-check attribute set every resident fact was
+	// projected with. It is derived from the schemas, so it can change when a
+	// schema does, which invalidates the projection and forces a re-parse.
+	disjoint       []string
+	filterCompiled bool
 	opts           Options
 }
 
@@ -133,16 +152,14 @@ func Open(opts Options) (*Workspace, Result, error) {
 		parseErrors: make(map[string]string),
 	}
 
-	if err := w.discover(); err != nil {
+	if err := w.discover(false); err != nil {
 		return nil, Result{}, err
 	}
-	if err := w.compileFilter(); err != nil {
-		return nil, Result{}, err
-	}
+	w.filterWarnings = w.relaxedWarnings()
 	if err := w.loadResults(); err != nil {
 		return nil, Result{}, err
 	}
-	res, err := w.refresh(start, true, nil)
+	res, err := w.refresh(start, true)
 	if err != nil {
 		return nil, Result{}, err
 	}
@@ -154,7 +171,8 @@ func Open(opts Options) (*Workspace, Result, error) {
 func (w *Workspace) Report() *reporter.Report { return w.report }
 
 // Documents returns the authored documents in directory order. The synthetic
-// results document is not included.
+// results document is not included. Full content is retained only when
+// Options.KeepBodies is set; the check pipeline reads the per-file facts.
 func (w *Workspace) Documents() []model.Document {
 	docs := make([]model.Document, 0, len(w.dirs))
 	for _, dir := range w.dirs {
@@ -174,50 +192,52 @@ func (w *Workspace) Graph() *graph.Graph { return w.graph }
 // CheckResults returns the findings of the last check.
 func (w *Workspace) CheckResults() []graph.CheckResult { return w.checks }
 
-// discover (re)builds the document directory list and loads the documents that
-// are new on disk, dropping the ones that vanished.
-func (w *Workspace) discover() error {
+// allDocs lists the resident documents in directory order.
+func (w *Workspace) allDocs() []*DocEntry {
+	entries := make([]*DocEntry, 0, len(w.dirs))
+	for _, dir := range w.dirs {
+		if e := w.docs[dir]; e != nil {
+			entries = append(entries, e)
+		}
+	}
+	return entries
+}
+
+// schemaDocs projects the resident schemas onto the document shape the shared
+// attribute-set helpers expect. It is what keeps the filter's declared
+// attributes and the disjoint-check set identical to a cold run's.
+func (w *Workspace) schemaDocs() []model.Document {
+	docs := make([]model.Document, 0, len(w.dirs))
+	for _, entry := range w.allDocs() {
+		docs = append(docs, model.Document{
+			Path:       entry.Dir,
+			XReqmd:     entry.XReqmd,
+			Properties: entry.Properties,
+		})
+	}
+	return docs
+}
+
+// discover (re)builds the document directory list, loads the schemas of the
+// documents that are new on disk, drops the ones that vanished and then parses
+// the files that have no facts yet. staleAll re-parses every resident document,
+// which is what a changed projection set requires.
+func (w *Workspace) discover(staleAll bool) error {
 	dirs, err := parser.DocDirs(w.opts.Root)
 	if err != nil {
 		return fmt.Errorf("discovering documents: %w", err)
 	}
 	seen := make(map[string]bool, len(dirs))
-	var pending []string
+	var pending []*DocEntry
 	for _, dir := range dirs {
 		dir = filepath.Clean(dir)
 		seen[dir] = true
 		if _, ok := w.docs[dir]; ok {
 			continue
 		}
-		pending = append(pending, dir)
-	}
-
-	// Load the new documents on one pool, the same way parser.Discover does, so a
-	// cold watch/serve start costs what a cold check costs. Results are
-	// collected by index, so the error reported is the first directory in walk
-	// order regardless of completion order.
-	loaded := make([]*DocEntry, len(pending))
-	loadErrs := make([]error, len(pending))
-	workers := min(runtime.NumCPU(), len(pending))
-	work := make(chan int)
-	var wg sync.WaitGroup
-	for range workers {
-		wg.Go(func() {
-			for i := range work {
-				loaded[i], loadErrs[i] = w.loadDoc(pending[i])
-			}
-		})
-	}
-	for i := range pending {
-		work <- i
-	}
-	close(work)
-	wg.Wait()
-	for i, dir := range pending {
-		if loadErrs[i] != nil {
-			return loadErrs[i]
-		}
-		w.docs[dir] = loaded[i]
+		entry := &DocEntry{Dir: dir, Files: make(map[string]*FileEntry)}
+		w.docs[dir] = entry
+		pending = append(pending, entry)
 	}
 	for dir := range w.docs {
 		if !seen[dir] {
@@ -228,31 +248,54 @@ func (w *Workspace) discover() error {
 	for _, dir := range dirs {
 		w.dirs = append(w.dirs, filepath.Clean(dir))
 	}
-	return nil
+
+	// Schemas come first: the --filter typo check and the disjoint-check
+	// projection set both need every document's schema before one requirement
+	// is projected.
+	if err := parallelEntries(pending, w.loadSchema); err != nil {
+		return err
+	}
+	if err := w.compileFilter(); err != nil {
+		return err
+	}
+	if w.syncDisjoint() || staleAll {
+		// Every resident fact was projected with the old set, and the attribute
+		// maps it read are gone, so the whole tree is re-parsed.
+		pending = w.allDocs()
+		for _, entry := range pending {
+			entry.drop()
+		}
+	}
+	return parallelEntries(pending, w.loadFiles)
 }
 
-// loadDoc reads one document directory: its schema, its compiled schema and
-// all of its .md files.
-func (w *Workspace) loadDoc(dir string) (*DocEntry, error) {
-	entry := &DocEntry{Dir: dir, Files: make(map[string]*FileEntry)}
-	if err := w.loadSchema(entry); err != nil {
-		return nil, err
+// parallelEntries runs fn over entries on one worker pool, the same way
+// parser.Discover does, so a cold watch/serve start costs what a cold check
+// costs. The error reported is the first entry in walk order regardless of
+// completion order.
+func parallelEntries(entries []*DocEntry, fn func(*DocEntry) error) error {
+	errs := make([]error, len(entries))
+	workers := min(runtime.NumCPU(), len(entries))
+	work := make(chan int)
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Go(func() {
+			for i := range work {
+				errs[i] = fn(entries[i])
+			}
+		})
 	}
-	files, err := parser.MDFiles(dir)
-	if err != nil {
-		return nil, fmt.Errorf("loading %s: %w", dir, err)
+	for i := range entries {
+		work <- i
 	}
-	for _, path := range files {
-		fe, err := w.loadFile(path)
+	close(work)
+	wg.Wait()
+	for _, err := range errs {
 		if err != nil {
-			return nil, err
+			return err
 		}
-		entry.Files[path] = fe
-		entry.Ordered = append(entry.Ordered, path)
 	}
-	w.validateDoc(entry)
-	w.assemble(entry)
-	return entry, nil
+	return nil
 }
 
 // loadSchema reads and compiles a document's schema.yaml.
@@ -273,48 +316,106 @@ func (w *Workspace) loadSchema(entry *DocEntry) error {
 	return nil
 }
 
-// loadFile parses one .md file.
-func (w *Workspace) loadFile(path string) (*FileEntry, error) {
+// loadFiles parses every .md file of a document, in name order.
+func (w *Workspace) loadFiles(entry *DocEntry) error {
+	files, err := parser.MDFiles(entry.Dir)
+	if err != nil {
+		return fmt.Errorf("loading %s: %w", entry.Dir, err)
+	}
+	entry.drop()
+	entry.Files = make(map[string]*FileEntry, len(files))
+	for _, path := range files {
+		fe, err := w.loadFile(entry, path)
+		if err != nil {
+			return err
+		}
+		entry.Files[path] = fe
+		entry.Ordered = append(entry.Ordered, path)
+	}
+	w.assemble(entry)
+	return nil
+}
+
+// loadFile reads, parses and projects one .md file.
+func (w *Workspace) loadFile(entry *DocEntry, path string) (*FileEntry, error) {
 	src, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("reading %s: %w", path, err)
 	}
-	nodes, title, meta, err := parser.ParseSrc(src, path, parser.ParseOptions{
-		AllowChunking: true,
-		DropBodies:    !w.opts.KeepBodies,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("parsing %s: %w", path, err)
-	}
-	fe := &FileEntry{Path: path, Hash: sha256.Sum256(src), Title: title, Meta: meta, Nodes: nodes}
-	for _, n := range model.CollectRequirements(nodes) {
-		fe.ReqIDs = append(fe.ReqIDs, n.ID)
+	fe := &FileEntry{Path: path, Hash: sha256.Sum256(src)}
+	if err := w.project(entry, fe, src); err != nil {
+		return nil, err
 	}
 	return fe, nil
 }
 
-// validateDoc re-runs Pass 1 for every requirement of a document. It is
-// invalidated by a schema change (or a new document), never by nothing.
-func (w *Workspace) validateDoc(entry *DocEntry) {
-	if entry.Compiled == nil {
-		return
+// project parses one file and reduces it to its fact form: every requirement's
+// schema validation and --filter match happen here, while its attribute map is
+// alive, and the map is gone on return.
+func (w *Workspace) project(entry *DocEntry, fe *FileEntry, src []byte) error {
+	nodes, title, meta, err := parser.ParseSrc(src, fe.Path, parser.ParseOptions{
+		AllowChunking: true,
+		DropBodies:    !w.opts.KeepBodies,
+	})
+	if err != nil {
+		return fmt.Errorf("parsing %s: %w", fe.Path, err)
 	}
-	for _, path := range entry.Ordered {
-		fe := entry.Files[path]
-		if fe == nil {
-			continue
+
+	reqs := model.CollectRequirements(nodes)
+	facts := model.FileFacts{
+		Kind: model.FileKindReq,
+		Meta: model.DocFileMeta{Title: title},
+		Reqs: make([]model.ReqFact, 0, len(reqs)),
+	}
+	factOpts := model.FactOptions{DisjointAttrs: w.disjoint}
+	// Only a relaxed filter can reference an attribute no schema declares, and
+	// only the names on this file's requirements can settle it, so presence is
+	// recorded while the attribute map is still here.
+	var refs []string
+	if w.compiledFilter != nil && w.opts.RelaxedFilter {
+		refs = w.compiledFilter.Refs()
+	}
+	found := make(map[string]struct{}, len(refs))
+
+	for _, req := range reqs {
+		fact := model.FactFromNode(req, entry.XReqmd, factOpts)
+		fact.FilteredIn = true
+		if w.compiledFilter != nil {
+			match, merr := w.compiledFilter.Match(req)
+			if merr != nil {
+				// The expression runs per requirement in a cold run too, so its
+				// failure is reported with the wording that run uses.
+				return fmt.Errorf("collecting matching IDs: %w", merr)
+			}
+			fact.FilteredIn = match
 		}
-		fe.ValErrors = fe.ValErrors[:0]
-		for _, req := range model.CollectRequirements(fe.Nodes) {
-			if err := entry.Compiled.Validate(req.Attrs); err != nil {
-				fe.ValErrors = append(fe.ValErrors, reporter.ValidationError{
+		// Only a requirement inside the filter view is validated, and only when
+		// its document's schema compiled.
+		if entry.Compiled != nil && fact.FilteredIn {
+			if verr := entry.Compiled.Validate(req.Attrs); verr != nil {
+				facts.ValErrors = append(facts.ValErrors, model.FactFinding{
 					File:    req.Source,
 					ReqID:   req.ID,
-					Message: err.Error(),
+					Message: verr.Error(),
 				})
 			}
 		}
+		for _, ref := range refs {
+			if _, ok := req.Attrs[ref]; ok {
+				found[ref] = struct{}{}
+			}
+		}
+		facts.Reqs = append(facts.Reqs, fact)
 	}
+
+	fe.Facts = facts
+	if len(found) > 0 {
+		fe.FoundRefs = slices.Sorted(maps.Keys(found))
+	}
+	if w.opts.KeepBodies {
+		fe.Nodes, fe.Meta = nodes, meta
+	}
+	return nil
 }
 
 // assemble rebuilds a document's merged content tree from its files.
@@ -329,7 +430,7 @@ func (w *Workspace) assemble(entry *DocEntry) {
 		}
 		nodes = append(nodes, fe.Nodes...)
 		if i == 0 {
-			title = fe.Title
+			title = fe.Facts.Meta.Title
 		}
 		for k, v := range fe.Meta {
 			if _, exists := meta[k]; !exists {
@@ -352,20 +453,74 @@ func (w *Workspace) assemble(entry *DocEntry) {
 // filter was compiled. The caller prints them once, as a cold check does.
 func (w *Workspace) FilterWarnings() []string { return w.filterWarnings }
 
-// compileFilter compiles the filter expression against the loaded documents,
-// so declared-attribute typos are caught exactly as a cold run would catch
-// them.
+// compileFilter compiles the --filter expression once, against the attributes
+// the schemas declare. The expression then runs per requirement in project,
+// while that requirement's attribute map is alive, so no later pass needs it.
 func (w *Workspace) compileFilter() error {
+	if w.filterCompiled {
+		return nil
+	}
+	w.filterCompiled = true
 	if w.opts.FilterExpr == "" {
 		return nil
 	}
-	f, warnings, err := filter.CompileForDocs(w.Documents(), w.opts.FilterExpr, w.opts.RelaxedFilter)
+	declared := filter.BuildValidAttrs(w.schemaDocs())
+	// Relaxed mode compiles against the declared set alone: the compile only
+	// decides which warnings to print, and whether an undeclared name is
+	// "unknown" depends on the requirements, which are not loaded yet. The
+	// warnings are rendered afterwards by relaxedWarnings, from the same
+	// expression.
+	if w.opts.RelaxedFilter {
+		f, _, err := filter.CompileRelaxed(w.opts.FilterExpr, declared, declared)
+		if err != nil {
+			return fmt.Errorf("compiling filter %q: %w", w.opts.FilterExpr, err)
+		}
+		w.compiledFilter = f
+		return nil
+	}
+	f, err := filter.Compile(w.opts.FilterExpr, declared)
 	if err != nil {
 		return fmt.Errorf("compiling filter %q: %w", w.opts.FilterExpr, err)
 	}
 	w.compiledFilter = f
-	w.filterWarnings = warnings
 	return nil
+}
+
+// relaxedWarnings renders the --relaxed-filter warnings a cold run prints: one
+// per referenced name that is not declared in any schema.yaml, with the
+// requirements' own attributes settling whether it is undeclared-but-present
+// or unknown.
+func (w *Workspace) relaxedWarnings() []string {
+	if w.compiledFilter == nil || !w.opts.RelaxedFilter {
+		return nil
+	}
+	declared := filter.BuildValidAttrs(w.schemaDocs())
+	valid := maps.Clone(declared)
+	for _, entry := range w.allDocs() {
+		for _, path := range entry.Ordered {
+			if fe := entry.Files[path]; fe != nil {
+				for _, ref := range fe.FoundRefs {
+					valid[ref] = struct{}{}
+				}
+			}
+		}
+	}
+	// The expression is already compiled and validated; this second compile
+	// only renders the warnings, exactly as a cold whole-tree run does.
+	_, warnings, _ := filter.CompileRelaxed(w.opts.FilterExpr, valid, declared)
+	return warnings
+}
+
+// syncDisjoint recomputes the disjoint-check attribute set from the resident
+// schemas and reports whether it changed. A change invalidates every projected
+// fact, whose values were copied while the attribute map was alive.
+func (w *Workspace) syncDisjoint() bool {
+	attrs := graph.CollectDisjointAttrs(w.schemaDocs(), w.opts.DisjointChecks)
+	if slices.Equal(attrs, w.disjoint) {
+		return false
+	}
+	w.disjoint = attrs
+	return true
 }
 
 // loadResults (re)loads ephemeral verification results.
@@ -387,11 +542,8 @@ func (w *Workspace) Apply(cs ChangeSet) (Result, error) {
 	start := time.Now()
 	changedDocs := make(map[string]bool)
 	rescan := cs.FullRescan
+	staleAll := false
 	resultsDirty := false
-	// A pure .md edit inside existing documents can be patched into the
-	// resident graph. Anything that changes the document set, a schema or the
-	// results layer needs a full graph build.
-	patchable := true
 
 	for _, path := range cs.Paths {
 		path = filepath.Clean(path)
@@ -405,7 +557,6 @@ func (w *Workspace) Apply(cs ChangeSet) (Result, error) {
 
 		switch {
 		case base == "schema.yaml":
-			patchable = false
 			if entry == nil {
 				rescan = true // a new document directory
 				continue
@@ -424,55 +575,35 @@ func (w *Workspace) Apply(cs ChangeSet) (Result, error) {
 				continue
 			}
 			delete(w.parseErrors, path)
-			w.validateDoc(entry)
-			w.assemble(entry)
 			changedDocs[dir] = true
+			if w.syncDisjoint() {
+				// The projection set moved, so no resident fact is trustworthy.
+				staleAll = true
+				continue
+			}
+			if err := w.reparseDoc(entry); err != nil {
+				return Result{Duration: time.Since(start)}, err
+			}
 
 		case strings.HasSuffix(base, ".md"):
 			if entry == nil {
 				rescan = true
-				patchable = false
 				continue
 			}
-			fe, err := w.loadFile(path)
-			if err != nil {
-				if errors.Is(err, fs.ErrNotExist) {
-					w.removeFile(entry, path)
-					delete(w.parseErrors, path)
-					changedDocs[dir] = true
-					continue
-				}
-				// A file that does not parse must not kill the session: drop its
-				// (now unrepresentable) requirements and report the problem as a
-				// parse error, exactly as a cold run does.
-				w.removeFile(entry, path)
-				w.parseErrors[path] = err.Error()
+			if w.reloadFile(entry, path) {
+				w.assemble(entry)
 				changedDocs[dir] = true
-				continue
 			}
-			delete(w.parseErrors, path)
-			if old := entry.Files[path]; old != nil && old.Hash == fe.Hash {
-				continue
-			} else if old == nil {
-				entry.Ordered = append(entry.Ordered, path)
-				slices.Sort(entry.Ordered)
-			}
-			entry.Files[path] = fe
-			changedDocs[dir] = true
-			w.revalidateFile(entry, fe)
-			w.assemble(entry)
 		}
 	}
 
 	if resultsDirty {
-		patchable = false
 		if err := w.loadResults(); err != nil {
 			return Result{Duration: time.Since(start)}, err
 		}
 	}
-	if rescan {
-		patchable = false
-		if err := w.discover(); err != nil {
+	if rescan || staleAll {
+		if err := w.discover(staleAll); err != nil {
 			return Result{Duration: time.Since(start)}, err
 		}
 		for dir := range w.docs {
@@ -486,45 +617,76 @@ func (w *Workspace) Apply(cs ChangeSet) (Result, error) {
 	}
 	slices.Sort(changed)
 
-	var patchDocs []model.Document
-	if patchable {
-		for _, dir := range changed {
-			if entry := w.docs[dir]; entry != nil {
-				patchDocs = append(patchDocs, entry.Document)
-			}
-		}
-	}
-	res, err := w.refresh(start, false, patchDocs)
+	res, err := w.refresh(start, false)
 	res.Docs = changed
 	res.Changed = len(changed)
 	return res, err
 }
 
-// removeFile drops a deleted file from its document.
+// reloadFile re-reads one file, records a parse failure as a parse error (a
+// broken file must not kill the session) and splices it back into its document.
+// It reports whether the document's content changed. The hash is compared
+// before the file is parsed, so a duplicate watcher event or a content-identical
+// touch costs one read and nothing else.
+func (w *Workspace) reloadFile(entry *DocEntry, path string) bool {
+	src, err := os.ReadFile(path)
+	if err != nil {
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			w.removeFile(entry, path)
+			delete(w.parseErrors, path)
+		default:
+			w.removeFile(entry, path)
+			w.parseErrors[path] = fmt.Errorf("reading %s: %w", path, err).Error()
+		}
+		return true
+	}
+	hash := sha256.Sum256(src)
+	if old := entry.Files[path]; old != nil && old.Hash == hash {
+		return false
+	}
+	fe := &FileEntry{Path: path, Hash: hash}
+	if err := w.project(entry, fe, src); err != nil {
+		// A file that does not parse must not kill the session: drop its (now
+		// unrepresentable) requirements and report the problem as a parse
+		// error, exactly as a cold run does.
+		w.removeFile(entry, path)
+		w.parseErrors[path] = err.Error()
+		return true
+	}
+	delete(w.parseErrors, path)
+	if _, known := entry.Files[path]; !known {
+		entry.Ordered = append(entry.Ordered, path)
+		slices.Sort(entry.Ordered)
+	}
+	entry.Files[path] = fe
+	return true
+}
+
+// reparseDoc re-reads and re-projects every file of a document. A schema change
+// invalidates each requirement's validation and every projected disjoint value,
+// and the attribute maps those came from are gone, so the document is re-parsed
+// rather than re-validated.
+func (w *Workspace) reparseDoc(entry *DocEntry) error {
+	files, err := parser.MDFiles(entry.Dir)
+	if err != nil {
+		return fmt.Errorf("loading %s: %w", entry.Dir, err)
+	}
+	entry.drop()
+	for _, path := range files {
+		w.reloadFile(entry, path)
+	}
+	w.assemble(entry)
+	return nil
+}
+
+// removeFile drops a deleted file from its document. The caller reassembles.
 func (w *Workspace) removeFile(entry *DocEntry, path string) {
 	delete(entry.Files, path)
 	for i, p := range entry.Ordered {
 		if p == path {
 			entry.Ordered = append(entry.Ordered[:i], entry.Ordered[i+1:]...)
 			break
-		}
-	}
-	w.assemble(entry)
-}
-
-// revalidateFile re-runs Pass 1 for one file's requirements.
-func (w *Workspace) revalidateFile(entry *DocEntry, fe *FileEntry) {
-	if entry.Compiled == nil || fe == nil {
-		return
-	}
-	fe.ValErrors = fe.ValErrors[:0]
-	for _, req := range model.CollectRequirements(fe.Nodes) {
-		if err := entry.Compiled.Validate(req.Attrs); err != nil {
-			fe.ValErrors = append(fe.ValErrors, reporter.ValidationError{
-				File:    req.Source,
-				ReqID:   req.ID,
-				Message: err.Error(),
-			})
 		}
 	}
 }
@@ -544,41 +706,39 @@ func (w *Workspace) isResultPath(path string) bool {
 	return false
 }
 
-// refresh rebuilds the filter matches, the graph and the report. It is the
-// only places that knows the order of the passes, so `check --watch` and
-// `serve` can never drift from a cold `check` run.
-func (w *Workspace) refresh(start time.Time, cold bool, patchDocs []model.Document) (Result, error) {
-	docs := w.Documents()
-
-	if w.compiledFilter != nil {
-		ids, err := w.compiledFilter.MatchingIDs(docs)
-		if err != nil {
-			return Result{}, fmt.Errorf("collecting matching IDs: %w", err)
-		}
-		w.filterSet = ids
-	}
-
-	graphDocs := docs
-	if w.resultDoc.Nodes != nil {
-		graphDocs = make([]model.Document, 0, len(docs)+1)
-		graphDocs = append(graphDocs, docs...)
-		graphDocs = append(graphDocs, w.resultDoc)
-	}
-	// Patching the resident graph avoids re-creating every unchanged node and
-	// edge; it either succeeds completely or the graph is rebuilt from scratch.
-	g := w.graph
-	if len(patchDocs) == 0 || g == nil || !g.Patch(patchDocs) {
-		var err error
-		g, err = graph.New(graphDocs)
-		if err != nil {
-			return Result{}, fmt.Errorf("building trace graph: %w", err)
+// refresh rebuilds the filter set, the graph and the report. It is the only
+// place that knows the order of the passes, so `check --watch` and `serve` can
+// never drift from a cold `check` run.
+func (w *Workspace) refresh(start time.Time, cold bool) (Result, error) {
+	// --filter scoping: the expression already ran per requirement while its
+	// attribute map was alive, so the ID set is one walk over resident facts. A
+	// nil set means no filter is active; an empty non-nil set means the filter
+	// matched nothing.
+	var filterSet map[string]struct{}
+	if w.opts.FilterExpr != "" {
+		filterSet = make(map[string]struct{})
+		for _, entry := range w.allDocs() {
+			for _, path := range entry.Ordered {
+				fe := entry.Files[path]
+				if fe == nil {
+					continue
+				}
+				for i := range fe.Facts.Reqs {
+					if fe.Facts.Reqs[i].FilteredIn {
+						filterSet[fe.Facts.Reqs[i].ID] = struct{}{}
+					}
+				}
+			}
 		}
 	}
-	if attrs := graph.CollectDisjointAttrs(docs, w.opts.DisjointChecks); len(attrs) > 0 {
-		g.SetDisjointAttrs(attrs)
+	w.filterSet = filterSet
+
+	g, err := w.buildGraph()
+	if err != nil {
+		return Result{}, fmt.Errorf("building trace graph: %w", err)
 	}
-	if w.filterSet != nil {
-		g.SetFilter(w.filterSet)
+	if filterSet != nil {
+		g.SetFilter(filterSet)
 	}
 	checks := g.CheckResults()
 	if w.opts.RelaxedVersions {
@@ -617,6 +777,64 @@ func (w *Workspace) refresh(start time.Time, cold bool, patchDocs []model.Docume
 	return res, nil
 }
 
+// buildGraph rebuilds the whole graph from the resident facts. There is no
+// in-place patch: a linear rebuild cannot disagree with a cold run, and it is
+// the reason an edit may add, delete or rename a requirement freely.
+//
+// `serve` still renders from the graph's retained model, so its build is the
+// model build; the facts path is what `check --watch` uses and what `serve`
+// moves to with its own renderer.
+func (w *Workspace) buildGraph() (*graph.Graph, error) {
+	if w.opts.KeepBodies {
+		docs := w.Documents()
+		if w.resultDoc.Nodes != nil {
+			docs = append(docs, w.resultDoc)
+		}
+		g, err := graph.New(docs)
+		if err != nil {
+			return nil, err
+		}
+		if len(w.disjoint) > 0 {
+			g.SetDisjointAttrs(w.disjoint)
+		}
+		return g, nil
+	}
+
+	facts := w.docFacts()
+	if w.resultDoc.Nodes != nil {
+		// Results are synthesized requirement facts, so they join the same
+		// build. They carry no disjoint values, exactly as in a cold run.
+		facts = append(facts, model.DocFactsFromDocument(w.resultDoc, model.FactOptions{}))
+	}
+	return graph.NewFromFacts(facts, graph.BuildOptions{DisjointAttrs: w.disjoint})
+}
+
+// docFacts projects the resident entries onto the graph's input form. The
+// per-file fact slices are shared, never copied: only the small document
+// records are assembled per refresh.
+func (w *Workspace) docFacts() []model.DocFacts {
+	facts := make([]model.DocFacts, 0, len(w.dirs))
+	for _, entry := range w.allDocs() {
+		files := make([]model.FileFacts, 0, len(entry.Ordered))
+		for _, path := range entry.Ordered {
+			if fe := entry.Files[path]; fe != nil {
+				files = append(files, fe.Facts)
+			}
+		}
+		doc := model.DocFacts{
+			Path:        entry.Dir,
+			XReqmd:      entry.XReqmd,
+			SchemaTitle: schema.Title(entry.Schema),
+			Files:       files,
+		}
+		if entry.CompileErr != nil {
+			doc.SchemaErr = entry.CompileErr.Error()
+		}
+		facts = append(facts, doc)
+	}
+	return facts
+}
+
 // buildReport assembles the same structure a cold `check` run produces, so
 // the report formatter is shared verbatim.
 func (w *Workspace) buildReport() *reporter.Report {
@@ -650,17 +868,22 @@ func (w *Workspace) buildReport() *reporter.Report {
 			if fe == nil {
 				continue
 			}
-			for _, id := range fe.ReqIDs {
+			for i := range fe.Facts.Reqs {
+				id := fe.Facts.Reqs[i].ID
 				if !w.inFilter(id) {
 					continue
 				}
 				header.ReqIDs = append(header.ReqIDs, id)
 			}
-			for _, ve := range fe.ValErrors {
+			for _, ve := range fe.Facts.ValErrors {
 				if !w.inFilter(ve.ReqID) {
 					continue
 				}
-				report.ValErrors = append(report.ValErrors, ve)
+				report.ValErrors = append(report.ValErrors, reporter.ValidationError{
+					File:    ve.File,
+					ReqID:   ve.ReqID,
+					Message: ve.Message,
+				})
 			}
 		}
 		header.ReqCount = len(header.ReqIDs)
