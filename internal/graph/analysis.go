@@ -1,9 +1,5 @@
 package graph
 
-import (
-	"github.com/dVoo/reqmd/internal/model"
-)
-
 // Coverage states reported by CoverageStates. They describe what the
 // requires-trace-from check concluded for a single requirement, so exports
 // never infer coverage from link presence.
@@ -74,27 +70,7 @@ func (g *Graph) TraceRefs(id string) []TraceLink {
 	if !ok {
 		return nil
 	}
-	refs := g.sourceRefs(slot)
-	if len(refs) == 0 {
-		return nil
-	}
-	links := make([]TraceLink, 0, len(refs))
-	for _, ref := range refs {
-		_, pin, pinned := model.StripPin(ref)
-		link := TraceLink{Ref: ref, Pin: pin, Pinned: pinned}
-		if targetID, ok := g.ResolveTraceRef(ref); ok {
-			link.ID = targetID
-			link.Resolved = true
-			if target, found := g.lookup(targetID); found {
-				link.Version = int(g.nodes[target].version)
-			}
-			if direction, comparable := g.pinStatus(slot, targetID, pin, pinned); comparable {
-				link.Direction = direction
-			}
-		}
-		links = append(links, link)
-	}
-	return links
+	return g.TraceLinks(slot)
 }
 
 // VersionOf returns the declared `version` of a requirement, or 0.

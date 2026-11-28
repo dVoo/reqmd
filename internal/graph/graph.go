@@ -206,6 +206,7 @@ type Graph struct {
 	evidenceCache  map[string]evidenceResult
 	cachedLeafDirs map[string]bool
 	cachedRootDirs map[string]bool
+	query          *queryState      // dense per-node query state, filled on first query
 	aliases        []dupAlias       // duplicate declarations; nil in a clean tree
 	docs           []model.Document // nil unless BuildOptions.KeepModel
 	reqsFlat       []*model.Node    // slot-aligned with nodes; nil unless KeepModel
@@ -245,6 +246,7 @@ func (g *Graph) SetFilter(ids map[string]struct{}) {
 	g.filter = ids
 	g.sevCache = nil      // roll-up results depend on the active filter
 	g.evidenceCache = nil // evidence sets are filter-scoped too
+	g.resetQuery()        // the dense coverage state is filter-scoped too
 }
 
 // SetDisjointAttrs enables the check for the named attributes, projecting their
@@ -315,7 +317,7 @@ func (g *Graph) inFilter(reqID string) bool {
 //   - "ID" — resolved against the global ID map; emits an ERROR ambiguity
 //     warning if the ID exists in multiple documents.
 func New(docs []model.Document) (*Graph, error) {
-	return NewWithOptions(docs, BuildOptions{KeepModel: true, KeepSourceRefs: true})
+	return NewWithOptions(docs, BuildOptions{KeepModel: true, KeepSourceRefs: true, KeepTitles: true})
 }
 
 // NewWithOptions builds the graph and retains only what opts asks for. It
@@ -381,6 +383,7 @@ func newGraph(opts BuildOptions, totalReqs, idBytes, totalDocs int) *Graph {
 		ignoreStatusDirs: make(map[string]bool, totalDocs),
 		strs:             newU16Interner(),
 		titles:           newStrTable(),
+		query:            newQueryState(),
 		rtfLists:         [][]string{nil, {}},
 		suppressions:     [][]string{nil},
 		disjoints:        []map[string][]string{nil},
@@ -877,6 +880,7 @@ func (g *Graph) dropInbound(reqID string) {
 	if lo == hi {
 		return
 	}
+	g.resetQuery()
 	g.edges.inSources = slices.Delete(slices.Clone(g.edges.inSources), int(lo), int(hi))
 	for i := slot + 1; i < uint32(len(g.edges.inOffsets)); i++ {
 		g.edges.inOffsets[i] -= hi - lo
