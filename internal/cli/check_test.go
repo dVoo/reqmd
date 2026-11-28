@@ -388,3 +388,56 @@ func TestCheckCmd_StrictGate(t *testing.T) {
 		}
 	}
 }
+
+// TestCheckCmd_MultiFileDocumentOrder pins the order a streamed Pass 1 has to
+// preserve for the report: a document's files contribute their requirements in
+// file order, and --filter narrows the view without reordering it.
+func TestCheckCmd_MultiFileDocumentOrder(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "sw/schema.yaml", variantSchema+"x-reqmd:\n  document-id: sw\n")
+	writeFile(t, root, "sw/a.md", "# Software A\n\n"+
+		mdReq("SW-001", "First", "status: approved\nvariant: [Base]\n")+
+		mdReq("SW-002", "Second", "status: approved\nvariant: [Premium]\n"))
+	writeFile(t, root, "sw/b.md", "# Software B\n\n"+
+		mdReq("SW-003", "Third", "status: approved\nvariant: [Base]\n"))
+
+	// decodeIDs reads the requirement IDs of the first document section, which
+	// the reporter emits in document order.
+	decodeIDs := func(out string, args ...string) []string {
+		t.Helper()
+		var rep struct {
+			Documents []struct {
+				Requirements []struct {
+					ID string `json:"id"`
+				} `json:"requirements"`
+			} `json:"documents"`
+		}
+		if err := json.Unmarshal([]byte(out), &rep); err != nil {
+			t.Fatalf("unmarshal: %v\n%s", err, out)
+		}
+		if len(rep.Documents) != 1 {
+			t.Fatalf("documents = %d, want 1", len(rep.Documents))
+		}
+		ids := make([]string, 0, len(rep.Documents[0].Requirements))
+		for _, req := range rep.Documents[0].Requirements {
+			ids = append(ids, req.ID)
+		}
+		return ids
+	}
+
+	out, err := runCmd(t, newCheckCmd(), "--json", root)
+	if err != nil {
+		t.Fatalf("check failed: %v\n%s", err, out)
+	}
+	if got, want := strings.Join(decodeIDs(out), ","), "SW-001,SW-002,SW-003"; got != want {
+		t.Fatalf("requirement order = %s, want %s", got, want)
+	}
+
+	out, err = runCmd(t, newCheckCmd(), "--json", "--filter", `"Base" in variant`, root)
+	if err != nil {
+		t.Fatalf("filtered check failed: %v\n%s", err, out)
+	}
+	if got, want := strings.Join(decodeIDs(out), ","), "SW-001,SW-003"; got != want {
+		t.Fatalf("filtered requirement order = %s, want %s", got, want)
+	}
+}
