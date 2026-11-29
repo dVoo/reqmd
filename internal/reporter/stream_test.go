@@ -16,17 +16,22 @@ import (
 // streamFixture exercises every branch both writers have: several documents,
 // duplicate requirement IDs (suppression), pass-1 errors, graph checks at all
 // three levels, a verdict, a multi-line "→ hint" message, parse errors, both
-// finding sections, and an active filter.
+// finding sections, an active filter, and a document whose schema failed to
+// compile (listed with unvalidated rows).
+//
+// The numbers below are the ones the invariant allows: TotalReqs counts the 5
+// rendered rows of the validated document, so total 5 == 3 valid + 2 invalid
+// (SW-002 has a Pass-1 error, SW-003 a graph ERROR). The results-level ERROR,
+// the document-level ERROR and the unbound-result warning are not counted.
 func streamFixture() *Report {
 	r := &Report{
-		TotalReqs: 7,
-		ValidReqs: 4,
+		TotalReqs: 5,
 		Filter:    `"Premium" in variant`,
 		Strict:    true,
 		DocHeaders: []DocHeader{
 			{Path: "spec/03-software", Title: "Software", ReqCount: 5,
 				ReqIDs: []string{"SW-001", "SW-002", "SW-001", "SW-003", "SW-004", "SW-005"}},
-			{Path: "spec/04-tests", Title: "Tests", ReqCount: 2,
+			{Path: "spec/04-tests", Title: "Tests", ReqCount: 2, Unvalidated: true,
 				ReqIDs: []string{"TC-001", "TC-002"}},
 		},
 		ValErrors: []ValidationError{
@@ -79,7 +84,7 @@ func referenceJSON(t *testing.T, r *Report) string {
 		ExitCode: r.ExitCode(),
 		Summary: jsonSummary{
 			Total:       r.TotalReqs,
-			Valid:       r.ValidReqs,
+			Valid:       r.TotalReqs - invalid,
 			Invalid:     invalid,
 			ParseErrors: len(r.ParseErrors),
 			Warnings:    warnCount,
@@ -136,6 +141,20 @@ func TestFormatTo_MatchesFormat(t *testing.T) {
 	}
 	if !reflect.DeepEqual(streamed, reference) {
 		t.Errorf("decoded streamed JSON differs\nstreamed: %+v\nreference: %+v", streamed, reference)
+	}
+
+	// The fixture's summary must satisfy the invariant the writers only render:
+	// total == valid + invalid, counted from the rendered rows.
+	sm := streamed.Summary
+	if sm.Total != 5 || sm.Valid != 3 || sm.Invalid != 2 {
+		t.Errorf("summary = %d total, %d valid, %d invalid; want 5 total, 3 valid, 2 invalid",
+			sm.Total, sm.Valid, sm.Invalid)
+	}
+	if sm.Total != sm.Valid+sm.Invalid {
+		t.Errorf("summary is not self-consistent: %d total != %d valid + %d invalid", sm.Total, sm.Valid, sm.Invalid)
+	}
+	if got := text.String(); !strings.Contains(got, "Summary: 5 total, 3 valid, 2 invalid") {
+		t.Errorf("text summary disagrees with the JSON summary\ngot:\n%s", got)
 	}
 }
 
@@ -198,7 +217,7 @@ func TestFormatTo_SuccessfulWriter(t *testing.T) {
 // requirements at once, the streamer only the current document's.
 func bigReport(docs, n int) *Report {
 	per := n / docs
-	r := &Report{TotalReqs: per * docs, ValidReqs: per * docs}
+	r := &Report{TotalReqs: per * docs}
 	for d := range docs {
 		ids := make([]string, 0, per)
 		for i := range per {

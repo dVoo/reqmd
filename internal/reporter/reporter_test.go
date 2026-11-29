@@ -121,7 +121,6 @@ func TestExitCode(t *testing.T) {
 		{
 			name: "all valid returns 0",
 			report: Report{
-				ValidReqs: 5,
 				TotalReqs: 5,
 			},
 			want: 0,
@@ -152,7 +151,6 @@ func TestFormat_Empty(t *testing.T) {
 func TestFormat_WithValidationErrors(t *testing.T) {
 	r := Report{
 		TotalReqs: 5,
-		ValidReqs: 3,
 		DocHeaders: []DocHeader{
 			{Path: "docs", Title: "test", ReqCount: 5, ReqIDs: []string{"IVI-FUN-001", "IVI-FUN-002", "IVI-FUN-003", "IVI-FUN-004", "IVI-FUN-005"}},
 		},
@@ -190,7 +188,6 @@ func TestFormat_WithValidationErrors(t *testing.T) {
 func TestFormat_WithNewFormat(t *testing.T) {
 	r := Report{
 		TotalReqs: 2,
-		ValidReqs: 1,
 		DocHeaders: []DocHeader{
 			{Path: "spec/example", Title: "ivi-srs-001 — IVI Attributes", ReqCount: 2, ReqIDs: []string{"R1", "R2"}},
 		},
@@ -242,12 +239,13 @@ func TestFormat_WithNewFormat(t *testing.T) {
 // --- Duplicate requirement IDs ---
 
 // A document holding the same requirement ID three times lists that ID three
-// times in ReqIDs; every finding bucketed to the ID must still print once.
+// times in ReqIDs; every finding bucketed to the ID must still print once, and
+// the ID counts as the one requirement it is — not as three.
 func TestFormat_DuplicateReqIDPrintsFindingsOnce(t *testing.T) {
 	r := Report{
-		TotalReqs: 3,
+		TotalReqs: 1,
 		DocHeaders: []DocHeader{
-			{Path: "spec/dup", Title: "dup-srs", ReqCount: 3, ReqIDs: []string{"DUP-001", "DUP-001", "DUP-001"}},
+			{Path: "spec/dup", Title: "dup-srs", ReqCount: 1, ReqIDs: []string{"DUP-001", "DUP-001", "DUP-001"}},
 		},
 		GraphChecks: []graph.CheckResult{
 			{Level: graph.LevelError, ReqID: "DUP-001", File: "spec/dup/a.md", Message: "duplicate requirement ID: already defined in a.md"},
@@ -265,13 +263,18 @@ func TestFormat_DuplicateReqIDPrintsFindingsOnce(t *testing.T) {
 	if n := strings.Count(got, "DUP-001  attributes valid"); n != 1 {
 		t.Errorf("requirement line printed %d times, want 1\ngot:\n%s", n, got)
 	}
+	// The duplicated ID is one rendered requirement, invalid by its graph
+	// error: the triple must not count the dropped declaration as a second one.
+	if !strings.Contains(got, "Summary: 1 total, 0 valid, 1 invalid, 0 parse errors") {
+		t.Errorf("summary should count the three declarations as one invalid requirement\ngot:\n%s", got)
+	}
 }
 
 func TestFormatJSON_DuplicateReqIDRendersOnce(t *testing.T) {
 	r := Report{
-		TotalReqs: 3,
+		TotalReqs: 1,
 		DocHeaders: []DocHeader{
-			{Path: "spec/dup", Title: "dup-srs", ReqCount: 3, ReqIDs: []string{"DUP-001", "DUP-001", "DUP-001"}},
+			{Path: "spec/dup", Title: "dup-srs", ReqCount: 1, ReqIDs: []string{"DUP-001", "DUP-001", "DUP-001"}},
 		},
 		GraphChecks: []graph.CheckResult{
 			{Level: graph.LevelError, ReqID: "DUP-001", File: "spec/dup/a.md", Message: "duplicate requirement ID: already defined in a.md"},
@@ -279,6 +282,11 @@ func TestFormatJSON_DuplicateReqIDRendersOnce(t *testing.T) {
 	}
 	r.NewIndex()
 	m := mustUnmarshal(t, jsonReport(t, &r))
+
+	summary := m["summary"].(map[string]any)
+	if summary["total"].(float64) != 1 || summary["valid"].(float64) != 0 || summary["invalid"].(float64) != 1 {
+		t.Errorf("summary = %v, want 1 total, 0 valid, 1 invalid", summary)
+	}
 
 	reqs := m["documents"].([]any)[0].(map[string]any)["requirements"].([]any)
 	if len(reqs) != 1 {
@@ -319,7 +327,6 @@ func TestFormat_EmptyWithDocHeaders(t *testing.T) {
 func TestExitCode_GraphErrorChangesExitCode(t *testing.T) {
 	r := Report{
 		TotalReqs: 2,
-		ValidReqs: 2,
 		GraphChecks: []graph.CheckResult{
 			{Level: "ERROR", ReqID: "R1", File: "spec/example/ivi.md", Message: "cycle detected: R1 → R2 → R1"},
 		},
@@ -334,7 +341,6 @@ func TestExitCode_GraphErrorChangesExitCode(t *testing.T) {
 func TestFormat_WithParseErrors(t *testing.T) {
 	r := Report{
 		TotalReqs: 1,
-		ValidReqs: 1,
 		ParseErrors: []ParseError{
 			{File: "docs/broken.md", Message: "yaml: line 3: unmarshal errors"},
 		},
@@ -512,7 +518,6 @@ func TestFormatStatsTo(t *testing.T) {
 func TestFormatJSON_Simple(t *testing.T) {
 	r := Report{
 		TotalReqs: 5,
-		ValidReqs: 4,
 		DocHeaders: []DocHeader{
 			{Path: "spec/example", Title: "ivi-srs-001", ReqCount: 5, ReqIDs: []string{"R1", "R2", "R3", "R4", "R5"}},
 		},
@@ -634,10 +639,14 @@ func TestFormatJSON_ParseErrors(t *testing.T) {
 	}
 }
 
+// TestFormatJSON_GraphErrors pins the summary of a report whose only failure is
+// a graph ERROR on a requirement that passed the schema. The old numbers were
+// 2 valid + 1 invalid for one invalid requirement: the same requirement was
+// counted as valid (Pass 1 clean) and as invalid (graph error) at once. The
+// requirement is invalid exactly once, so valid is 2-1 and the triple closes.
 func TestFormatJSON_GraphErrors(t *testing.T) {
 	r := Report{
 		TotalReqs: 2,
-		ValidReqs: 2,
 		DocHeaders: []DocHeader{
 			{Path: "docs", Title: "test", ReqCount: 2, ReqIDs: []string{"A", "B"}},
 		},
@@ -653,8 +662,15 @@ func TestFormatJSON_GraphErrors(t *testing.T) {
 		t.Errorf("exit_code with graph error = %v, want 1", ec)
 	}
 	sm := m["summary"].(map[string]any)
-	if sm["invalid"].(float64) != 1 {
-		t.Errorf("summary.invalid = %v, want 1", sm["invalid"])
+	total, valid, invalid := int(sm["total"].(float64)), int(sm["valid"].(float64)), int(sm["invalid"].(float64))
+	if total != 2 || valid != 1 || invalid != 1 {
+		t.Errorf("summary = %d total, %d valid, %d invalid; want 2 total, 1 valid, 1 invalid", total, valid, invalid)
+	}
+	if total != valid+invalid {
+		t.Errorf("summary is not self-consistent: %d total != %d valid + %d invalid", total, valid, invalid)
+	}
+	if !strings.Contains(textReport(t, &r), "Summary: 2 total, 1 valid, 1 invalid, 0 parse errors") {
+		t.Errorf("text summary disagrees with the JSON summary\ngot:\n%s", textReport(t, &r))
 	}
 }
 

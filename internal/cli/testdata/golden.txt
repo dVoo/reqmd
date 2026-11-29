@@ -188,7 +188,7 @@ File   : testdata/golden/spec/tests  (2 requirements)
   ✅  TC-001  all attributes valid
   ✅  TC-002  all attributes valid
 
-Summary: 9 total, 9 valid, 1 invalid, 0 parse errors, 5 warnings
+Summary: 9 total, 8 valid, 1 invalid, 0 parse errors, 5 warnings
 
 === check-filter ===
 exit 0

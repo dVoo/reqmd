@@ -47,6 +47,10 @@ type DocHeader struct {
 	Title    string
 	ReqIDs   []string
 	ReqCount int
+	// Unvalidated records that the document's schema failed to compile. Its
+	// requirements were never validated, so they are listed with no validity
+	// claim and are counted in neither the summary total nor valid/invalid.
+	Unvalidated bool
 }
 
 // Report holds all results from a validation run.
@@ -58,7 +62,6 @@ type Report struct {
 	ParseErrors      []ParseError
 	GraphChecks      []graph.CheckResult
 	DocHeaders       []DocHeader
-	ValidReqs        int
 	TotalReqs        int
 	// Strict promotes any WARNING-level finding to a failing exit code.
 	// BROKEN references and missing coverage stay WARNING by default so
@@ -122,15 +125,44 @@ func (r *Report) counts() (warnings, errors int) {
 }
 
 // summaryCounts returns the two summary tallies the text and JSON reports
-// share. The invalid count is derived from the counted totals rather than from
-// the finding slices: a requirement is invalid once however many findings it
-// has — including the same ID declared twice and failing both times — so
-// TotalReqs == ValidReqs + invalid holds for the Pass-1 findings. Graph
-// findings are added on top because they are reported against the graph, not
-// against the requirements TotalReqs counts.
+// share: how many counted requirements are invalid, and how many graph findings
+// are warnings. A requirement is invalid when it has at least one ERROR-level
+// finding — a Pass-1 schema error or a graph check — and it is invalid exactly
+// once however many findings it has, so the same ID declared twice and failing
+// both times is one invalid requirement, not two. The count is taken over the
+// rendered requirement rows, so it can never disagree with them: a requirement
+// that passes the schema but fails a graph check is invalid and not also valid.
+// Findings with no counted requirement — document-level findings, results-level
+// findings attributed to synthesized nodes, findings in a document whose schema
+// did not compile, findings for a requirement the --filter excluded — cannot
+// inflate the tally.
 func (r *Report) summaryCounts() (invalid, warnings int) {
-	warnings, graphErrors := r.counts()
-	return r.TotalReqs - r.ValidReqs + graphErrors, warnings
+	warnings, _ = r.counts()
+	failed := make(map[string]struct{}, len(r.ValErrors))
+	for _, ve := range r.ValErrors {
+		failed[ve.ReqID] = struct{}{}
+	}
+	for _, gc := range r.GraphChecks {
+		if gc.Level == graph.LevelError {
+			failed[gc.ReqID] = struct{}{}
+		}
+	}
+	for _, dh := range r.DocHeaders {
+		if dh.Unvalidated {
+			continue // never validated, so neither valid nor invalid
+		}
+		seen := make(map[string]struct{}, len(dh.ReqIDs))
+		for _, id := range dh.ReqIDs {
+			if _, dup := seen[id]; dup {
+				continue
+			}
+			seen[id] = struct{}{}
+			if _, bad := failed[id]; bad {
+				invalid++
+			}
+		}
+	}
+	return invalid, warnings
 }
 
 // resultFindings returns graph checks that belong to the verification
@@ -217,8 +249,11 @@ func (r *Report) writeText(b *bufio.Writer) {
 				}
 			}
 
-			// Render status line
-			if pass1Err != "" {
+			// Render status line. A requirement of a document whose schema did
+			// not compile carries no validity claim at all.
+			if dh.Unvalidated {
+				fmt.Fprintf(b, "  ⚠  %s  not validated: schema did not compile\n", reqID)
+			} else if pass1Err != "" {
 				fmt.Fprintf(b, "  ❌  %s  %s\n", reqID, pass1Err)
 			} else {
 				hasWarn := false
@@ -309,9 +344,12 @@ func (r *Report) writeText(b *bufio.Writer) {
 
 	// Summary line
 	invalid, warnCount := r.summaryCounts()
+	// TotalReqs is the number of rendered requirement rows of validated
+	// documents, so the triple is self-consistent by construction.
+	valid := r.TotalReqs - invalid
 
 	fmt.Fprintf(b, "Summary: %d total, %d valid, %d invalid, %d parse errors",
-		r.TotalReqs, r.ValidReqs, invalid, len(r.ParseErrors))
+		r.TotalReqs, valid, invalid, len(r.ParseErrors))
 	if warnCount > 0 {
 		fmt.Fprintf(b, ", %d warnings", warnCount)
 	}
@@ -498,7 +536,9 @@ type jsonDocSection struct {
 type jsonReqResult struct {
 	ID     string    `json:"id"`
 	Checks []jsonChk `json:"checks,omitempty"`
-	Valid  bool      `json:"valid"`
+	// Valid is omitted when the document's schema never compiled: there is
+	// nothing to claim either way about such a requirement.
+	Valid *bool `json:"valid,omitempty"`
 }
 
 type jsonChk struct {
@@ -547,7 +587,7 @@ func (r *Report) writeJSON(b *bufio.Writer) error {
 
 	summary := jsonSummary{
 		Total:       r.TotalReqs,
-		Valid:       r.ValidReqs,
+		Valid:       r.TotalReqs - invalid,
 		Invalid:     invalid,
 		ParseErrors: len(r.ParseErrors),
 		Warnings:    warnCount,
@@ -639,18 +679,21 @@ func (r *Report) jsonSection(dh DocHeader) jsonDocSection {
 			})
 		}
 
-		// Valid = no ERROR-level checks
-		valid := true
-		for _, c := range checks {
-			if c.Level == "ERROR" {
-				valid = false
-				break
-			}
-		}
-
-		req := jsonReqResult{ID: reqID, Valid: valid}
+		// Valid = no ERROR-level checks. A document whose schema did not
+		// compile made no claim, so the field stays absent.
+		req := jsonReqResult{ID: reqID}
 		if len(checks) > 0 {
 			req.Checks = checks
+		}
+		if !dh.Unvalidated {
+			valid := true
+			for _, c := range checks {
+				if c.Level == graph.LevelError {
+					valid = false
+					break
+				}
+			}
+			req.Valid = &valid
 		}
 		doc.Reqs = append(doc.Reqs, req)
 	}
