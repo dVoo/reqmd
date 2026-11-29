@@ -162,31 +162,46 @@ type scanner struct {
 // YAML dialect. An unterminated block is an error, not a fallback, because
 // parseMDFile rejects that file before any parse happens.
 func (s *scanner) frontmatter() bool {
-	// parseMDFile rejects an unterminated metadata block before any parse happens,
-	// using its own (looser) separator rule; that error must survive here.
-	if _, ok := frontmatterEnd(s.src); !ok {
+	// parseMDFile also rejects an unterminated metadata block, with this same
+	// check: the error must survive into the scanner's result.
+	valueStart, valueEnd, end, ok := frontmatterEnd(s.src)
+	if !ok {
 		s.res.Err = errUnclosedFrontmatter
 		return true
 	}
-	first, _ := nextLine(s.src, 0)
-	if !isFrontmatterOpen(first) {
+	if valueStart == 0 {
 		return true
 	}
-	valueStart := len(first) + 1
-	for pos := valueStart; pos < len(s.src); {
-		line, _ := nextLine(s.src, pos)
+	meta, ok := scanFrontmatterYAML(s.src[valueStart:valueEnd])
+	if !ok {
+		return false
+	}
+	s.res.Frontmatter = meta
+	s.pos = end
+	return true
+}
+
+// frontmatterEnd locates a leading YAML metadata block: valueStart and valueEnd
+// delimit its YAML, and end is the offset just past its closing line. All three
+// are zero when the file does not open with one. ok is false when a block is
+// opened on the first line and never closed.
+//
+// This is the one frontmatter rule: the block parser's entry checks call it for
+// the unterminated-block error and the scanner consumes the value range from it,
+// so the two cannot disagree about where metadata starts and ends.
+func frontmatterEnd(src []byte) (valueStart, valueEnd, end int, ok bool) {
+	first, _ := nextLine(src, 0)
+	if !isFrontmatterOpen(first) {
+		return 0, 0, 0, true
+	}
+	for pos := len(first) + 1; pos < len(src); {
+		line, _ := nextLine(src, pos)
 		if isFrontmatterClose(line) {
-			meta, ok := scanFrontmatterYAML(s.src[valueStart:pos])
-			if !ok {
-				return false
-			}
-			s.res.Frontmatter = meta
-			s.pos = min(pos+len(line)+1, len(s.src))
-			return true
+			return len(first) + 1, pos, min(pos+len(line)+1, len(src)), true
 		}
 		pos += len(line) + 1
 	}
-	return true
+	return 0, 0, 0, false
 }
 
 // isFrontmatterOpen reports whether line opens a YAML metadata block: at most 3
@@ -298,10 +313,7 @@ func (s *scanner) finish() bool {
 
 // line advances the block state by one source line.
 func (s *scanner) line(start int, raw []byte) bool {
-	text := raw
-	if n := len(text); n > 0 && text[n-1] == '\n' {
-		text = text[:n-1]
-	}
+	text := lineText(raw)
 
 	// An open code fence owns every following line: `## x` inside it is code.
 	if s.fenceLen > 0 {
@@ -565,7 +577,7 @@ func (s *scanner) topLevel(start int, text, raw []byte) bool {
 			s.para = false
 			// The renderer's generated-content marker is tool metadata: keeping it
 			// would open a phantom headingless node in every generated document.
-			if !isGeneratedMarkerLine(text) {
+			if !isGeneratedMarker(text) {
 				s.ensureNode()
 			}
 			if !htmlClosesOnOpen(kind, text) {
@@ -650,7 +662,7 @@ func (s *scanner) heading(level int, lines [][]byte, end int, setext bool) bool 
 	// A setext heading replaced the paragraph it was underlined on, so that
 	// paragraph never becomes a content node.
 	s.pending = false
-	hasAttr := s.attrFenceAfter(end)
+	hasAttr := attrFenceAfter(s.src, end)
 
 	// Level 1 is the document title, never content: it cannot be a requirement,
 	// and it must be the first heading in the file.
@@ -684,23 +696,24 @@ func (s *scanner) heading(level int, lines [][]byte, end int, setext bool) bool 
 	return true
 }
 
-// attrFenceAfter reports whether the next non-blank line after pos opens a
-// reqmd block. Adjacency is all that decides requirement-versus-section
-// (isNextAttrBlock walks AST siblings and blank lines produce no siblings), so
-// only blank lines may intervene, which is why this needs no block state.
-func (s *scanner) attrFenceAfter(pos int) bool {
-	for pos < len(s.src) {
-		line := lineAt(s.src, pos)
-		text := line
-		if n := len(text); n > 0 && text[n-1] == '\n' {
-			text = text[:n-1]
-		}
+// attrFenceAfter reports whether the next non-blank line after byte offset pos
+// opens a reqmd block. Adjacency is all that decides requirement-versus-section
+// (blank lines between a heading and its fence produce no AST siblings), so only
+// blank lines may intervene, which is why this needs no block state. The fence
+// is read with the block parser's own rules (openFence, isAttrFenceInfo), so a
+// fence this accepts is a fence goldmark parses as a reqmd block.
+func attrFenceAfter(src []byte, pos int) bool {
+	for pos < len(src) {
+		line := lineAt(src, pos)
+		text := lineText(line)
 		if isBlankLine(text) {
 			pos += len(line)
 			continue
 		}
 		w, indented := indentWidth(text)
-		if w > 3 {
+		// A fence opens with a run of backticks or tildes; this rejects a
+		// heading's prose successor before building any fence state.
+		if w > 3 || indented >= len(text) || (text[indented] != '`' && text[indented] != '~') {
 			return false
 		}
 		_, info, ok := openFence(line, indented)
@@ -709,11 +722,82 @@ func (s *scanner) attrFenceAfter(pos int) bool {
 	return false
 }
 
-// isAttrFenceInfo reports whether a fence's info string opens a reqmd block. The
-// block parser trims the stored info string with strings.TrimSpace before
-// comparing, which eats a form feed or vertical tab the fence parser itself kept.
-func isAttrFenceInfo(info string) bool {
-	return IsAttrFenceInfo(strings.TrimSpace(info))
+// infoBytes are the info strings that open a reqmd block, in the form the line
+// scans compare: the per-heading adjacency test runs once per requirement and
+// must not build a string. They are attrFenceInfo/attrFenceInfoAlt, which the
+// exported string predicate compares.
+var infoBytes = [][]byte{[]byte(attrFenceInfo), []byte(attrFenceInfoAlt)}
+
+// isAttrFenceInfo reports whether a fence's info string, as openFence returns it,
+// opens a reqmd block. The block parser trims the stored info string with
+// strings.TrimSpace before comparing, which eats a form feed or vertical tab the
+// fence parser itself kept.
+func isAttrFenceInfo(info []byte) bool {
+	info = trimRightSpace(trimLeftSpace(info))
+	for _, want := range infoBytes {
+		if bytes.Equal(info, want) {
+			return true
+		}
+	}
+	return false
+}
+
+// AttrRange is the byte range of one reqmd block's inner YAML: what lies between
+// its opening and its closing fence.
+type AttrRange struct{ Start, End int }
+
+// AttrBlockRanges returns the inner-YAML byte range of every reqmd block in src.
+// It applies the fence rules the parse applies (openFence, closesFence,
+// isAttrFenceInfo), so a block `reqmd check` read as a requirement's attributes
+// is the same block a source rewrite sees — including a fence indented by up to
+// three columns or opened with `~~~`, which a plain "```" scan would miss.
+func AttrBlockRanges(src []byte) []AttrRange {
+	var ranges []AttrRange
+	// An open fence owns its following lines whether or not it is a reqmd
+	// block: a reqmd fence quoted inside another fence is an example, not a
+	// requirement's attributes.
+	var char byte
+	length := 0
+	for pos := 0; pos < len(src); {
+		line := lineAt(src, pos)
+		text := lineText(line)
+		if length > 0 {
+			if closesFence(text, char, length) {
+				length = 0
+			}
+			pos += len(line)
+			continue
+		}
+		w, indented := indentWidth(text)
+		header, info, isFence := openFence(line, indented)
+		if w > 3 || !isFence {
+			pos += len(line)
+			continue
+		}
+		if !isAttrFenceInfo(info) {
+			char, length = header.char, header.len
+			pos += len(line)
+			continue
+		}
+		start := pos + len(line)
+		end := -1
+		for inner := start; inner < len(src); {
+			innerLine := lineAt(src, inner)
+			if closesFence(lineText(innerLine), header.char, header.len) {
+				end = inner
+				pos = inner + len(innerLine)
+				break
+			}
+			inner += len(innerLine)
+		}
+		if end < 0 {
+			// An unclosed reqmd block is a parse error, never a range a rewrite
+			// may touch: everything after the opening fence is its content.
+			break
+		}
+		ranges = append(ranges, AttrRange{Start: start, End: end})
+	}
+	return ranges
 }
 
 // paragraphTransformable reports whether closing the open paragraph would hand it
@@ -854,25 +938,11 @@ func startsInterruptingBlock(text []byte) bool {
 
 // collectAttr decodes the pending reqmd block into its requirement node.
 func (s *scanner) collectAttr() bool {
-	attrs, err := decodeAttrs(string(s.attrBuf))
-	s.attrBuf = s.attrBuf[:0]
-	if err != nil {
-		s.res.Err = fmt.Errorf("req %s: invalid attr YAML: %w", s.attrNode.ID, err)
+	if err := applyAttrYAML(s.attrNode, s.attrBuf); err != nil {
+		s.res.Err = err
 		return true
 	}
-	s.attrNode.Attrs = attrs
-	// reqmd-suppress is extracted before schema validation, like every other
-	// tool-owned key: it is not an attribute.
-	if raw, ok := attrs["reqmd-suppress"]; ok {
-		if list, ok := raw.([]any); ok {
-			for _, item := range list {
-				if sup, ok := item.(string); ok {
-					s.attrNode.Suppressions = append(s.attrNode.Suppressions, sup)
-				}
-			}
-		}
-		delete(attrs, "reqmd-suppress")
-	}
+	s.attrBuf = s.attrBuf[:0]
 	return true
 }
 
@@ -1347,9 +1417,9 @@ type fenceHeader struct {
 // delimiter and info string. raw keeps its line ending: the fence parser only
 // reads an info string when the fence is followed by at least two bytes, so a
 // one-character info at EOF is dropped (a quirk worth reproducing exactly).
-func openFence(raw []byte, off int) (fenceHeader, string, bool) {
+func openFence(raw []byte, off int) (fenceHeader, []byte, bool) {
 	if off >= len(raw) || (raw[off] != '`' && raw[off] != '~') {
-		return fenceHeader{}, "", false
+		return fenceHeader{}, nil, false
 	}
 	ch := raw[off]
 	i := off
@@ -1358,24 +1428,24 @@ func openFence(raw []byte, off int) (fenceHeader, string, bool) {
 	}
 	n := i - off
 	if n < 3 {
-		return fenceHeader{}, "", false
+		return fenceHeader{}, nil, false
 	}
 	h := fenceHeader{char: ch, len: n, indent: off}
 	if i >= len(raw)-1 {
-		return h, "", true
+		return h, nil, true
 	}
 	rest := raw[i:]
 	left := spaceLenLeft(rest)
 	right := spaceLenRight(rest)
 	if left >= len(rest)-right {
-		return h, "", true
+		return h, nil, true
 	}
 	info := rest[left : len(rest)-right]
 	if ch == '`' && bytes.IndexByte(info, '`') >= 0 {
 		// A backtick fence whose info string holds a backtick is not a fence.
-		return fenceHeader{}, "", false
+		return fenceHeader{}, nil, false
 	}
-	return h, string(info), true
+	return h, info, true
 }
 
 // listMarker parses a list item marker at the start of p, returning the byte
@@ -1533,7 +1603,19 @@ func isThematicBreak(p []byte) bool {
 	return count > 2
 }
 
-func isGeneratedMarkerLine(text []byte) bool {
+// generatedMarker is the sentinel the renderer writes into every file it owns.
+// Its pre-rename spelling is still recognized so trees generated before the
+// renderer moved to reqmd-import keep parsing cleanly.
+const (
+	generatedMarker       = "<!-- reqmd: generated -->"
+	legacyGeneratedMarker = "<!-- reqmd-code: generated -->"
+)
+
+// isGeneratedMarker reports whether text — an HTML comment block, or the line
+// the scanner read — is one of the renderer's generated-content markers. Such a
+// block is tool metadata: keeping it would open a phantom headingless content
+// node in every generated document.
+func isGeneratedMarker(text []byte) bool {
 	switch strings.TrimSpace(string(text)) {
 	case generatedMarker, legacyGeneratedMarker:
 		return true
@@ -1618,4 +1700,13 @@ func lineAt(src []byte, pos int) []byte {
 		return src[pos : pos+i+1]
 	}
 	return src[pos:]
+}
+
+// lineText returns line without its trailing newline, which is the form the
+// block parsers see.
+func lineText(line []byte) []byte {
+	if n := len(line); n > 0 && line[n-1] == '\n' {
+		return line[:n-1]
+	}
+	return line
 }

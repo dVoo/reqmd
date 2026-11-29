@@ -12,10 +12,19 @@ import (
 // cannot produce (float, timestamp, hex, big integer) report errUnsupported
 // so decodeAttrs re-parses the block with yaml.v3 instead of silently
 // turning them into strings.
+//
+// A value carrying a mapping indicator (`a: b`, or a trailing colon) is not a
+// scalar at all — yaml.v3 reads it as a nested map — so it reports
+// errUnsupported too. This is the one place the scanner decides "that is a
+// mapping, not a scalar", which is why both the value and the list-item paths
+// get it.
 func parseScalar(s string) (any, error) {
 	// Strip inline comments: value # comment
 	if idx := strings.Index(s, " #"); idx >= 0 {
 		s = strings.TrimSpace(s[:idx])
+	}
+	if isMappingValue(s) {
+		return nil, errUnsupported
 	}
 	// bool
 	switch s {
@@ -41,6 +50,18 @@ func parseScalar(s string) (any, error) {
 		return nil, errUnsupported
 	}
 	return s, nil
+}
+
+// isMappingValue reports whether a plain value carries a nested mapping, which
+// yaml.v3 parses into a map and this scanner would otherwise read as one scalar
+// string.
+func isMappingValue(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] == ':' {
+			return i == len(s)-1 || s[i+1] == ' '
+		}
+	}
+	return false
 }
 
 // isPlainStringStart reports whether c can begin a plain YAML scalar that

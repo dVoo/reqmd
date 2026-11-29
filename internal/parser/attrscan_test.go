@@ -3,7 +3,11 @@ package parser
 import (
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
+
+	"github.com/dVoo/reqmd/internal/model"
+	"github.com/dVoo/reqmd/internal/schema"
 
 	"gopkg.in/yaml.v3"
 )
@@ -160,6 +164,11 @@ func TestDecodeAttrYAML_MixedTypes(t *testing.T) {
 	}
 }
 
+// TestDecodeAttrYAML_ParityWithYAMLv3 pins the scanner against yaml.v3 on every
+// shape a reqmd block is allowed to contain: a shape yaml.v3 accepts must reach
+// it (never a scanner error), and a shape yaml.v3 rejects must fail here too.
+// The scanner is a fast path, never a judge of what a block may contain — that
+// is the schema's job.
 func TestDecodeAttrYAML_ParityWithYAMLv3(t *testing.T) {
 	cases := []string{
 		"status: approved\npriority: Critical\n",
@@ -186,18 +195,49 @@ func TestDecodeAttrYAML_ParityWithYAMLv3(t *testing.T) {
 		"trace:\n  - \"A\" # inline comment\n",
 		// A `#` inside quotes is a literal, not a comment.
 		"title: \"a # b\" # trailing\n",
+		// Comments inside the block, indented or not.
+		"status: approved # trailing\n  # indented comment\n\npriority: High\n",
+		// Quoted scalars that look like other types stay strings.
+		"a: \"null\"\nb: \"true\"\nc: \"123\"\n",
+		// The same scalars unquoted are retyped exactly as yaml.v3 retypes them.
+		"a: null\nb: true\nc: 123\n",
+		// Nested maps and nested lists of maps reach the schema, not an error.
+		"meta:\n  owner: someone\n",
+		"meta:\n  owner: someone\n  reviewer: other\n",
+		"meta:\n  - owner: someone\n  - owner: other\n",
+		// A multi-line plain scalar.
+		"title: some long\n  continued text\n",
+		// Flow mappings and block scalars.
+		"flow: {a: 1}\n",
+		"body: |\n  text\n",
+		"body: |\n  trailing   \n",
+		"body: >\n  folded text\n",
+		// A root-level mapping indented as a whole is valid YAML.
+		"  indented: x\n",
+		// Input yaml.v3 rejects: the scanner must reject it too.
+		"dup: a\ndup: b\n",
+		": value\n",
+		": : invalid yaml\n",
+		"just text\n",
+		"a: 1\n b: 2\n",
+		"\tkey: v\n",
 	}
 	for i, src := range cases {
-		got, err := decodeAttrs(src)
-		if err != nil {
-			t.Fatalf("case %d: decode error: %v", i, err)
-		}
 		var want map[string]any
-		if err := yaml.Unmarshal([]byte(src), &want); err != nil {
-			t.Fatalf("case %d: yaml.v3 error: %v", i, err)
+		yamlErr := yaml.Unmarshal([]byte(src), &want)
+		got, err := decodeAttrs(src)
+		if yamlErr != nil {
+			if err == nil {
+				t.Errorf("case %d %q: scanner accepted what yaml.v3 rejects: %#v", i, src, got)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("case %d %q: scanner rejected valid YAML: %v", i, src, err)
+			continue
 		}
 		if !reflect.DeepEqual(got, want) {
-			t.Errorf("case %d:\n  got  = %#v\n  want = %#v", i, got, want)
+			t.Errorf("case %d %q:\n  got  = %#v\n  want = %#v", i, src, got, want)
 		}
 	}
 }
@@ -422,5 +462,57 @@ func TestSplitFlowItems(t *testing.T) {
 		if got := splitFlowItems(c.in); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("splitFlowItems(%q) = %#v, want %#v", c.in, got, c.want)
 		}
+	}
+}
+
+// TestNestedAttrReachesSchema pins the boundary the attribute scanner must not
+// police: a reqmd block with a nested mapping parses (it reaches yaml.v3 through
+// errUnsupported), and the JSON Schema — not the scanner — decides whether the
+// document may declare it.
+func TestNestedAttrReachesSchema(t *testing.T) {
+	src := []byte("## REQ-001: nested\n\n```reqmd\nstatus: approved\nmeta:\n  owner: someone\n```\n")
+	nodes, _, _, err := ParseSrc(src, "n.md", ParseOptions{DropBodies: true})
+	if err != nil {
+		t.Fatalf("parsing a nested-map reqmd block: %v", err)
+	}
+	reqs := model.CollectRequirements(nodes)
+	if len(reqs) != 1 {
+		t.Fatalf("requirements = %d, want 1", len(reqs))
+	}
+	meta, ok := reqs[0].Attrs["meta"].(map[string]any)
+	if !ok || meta["owner"] != "someone" {
+		t.Fatalf("meta = %#v, want the nested mapping yaml.v3 produces", reqs[0].Attrs["meta"])
+	}
+
+	// A schema that does not declare the attribute rejects it.
+	strict, err := schema.Compile(map[string]any{
+		"$schema":              "https://json-schema.org/draft/2020-12/schema",
+		"type":                 "object",
+		"properties":           map[string]any{"kind": map[string]any{"type": "string"}},
+		"additionalProperties": false,
+	}, ".")
+	if err != nil {
+		t.Fatalf("Compile strict: %v", err)
+	}
+	if verr := strict.Validate(reqs[0].Attrs); verr == nil || !strings.Contains(verr.Error(), "meta") {
+		t.Errorf("strict schema error = %v, want one naming the undeclared meta attribute", verr)
+	}
+
+	// A schema that declares it as an object accepts it.
+	loose, err := schema.Compile(map[string]any{
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type":    "object",
+		"properties": map[string]any{
+			"meta": map[string]any{
+				"type":       "object",
+				"properties": map[string]any{"owner": map[string]any{"type": "string"}},
+			},
+		},
+	}, ".")
+	if err != nil {
+		t.Fatalf("Compile loose: %v", err)
+	}
+	if verr := loose.Validate(reqs[0].Attrs); verr != nil {
+		t.Errorf("a schema declaring meta rejected it: %v", verr)
 	}
 }

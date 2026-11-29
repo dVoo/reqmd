@@ -377,7 +377,7 @@ func TestServePageMatchesExport(t *testing.T) {
 		t.Fatalf("newServeData: %v", err)
 	}
 
-	docs, err := parser.Discover(root)
+	docs, err := parser.Discover(root, parser.ParseOptions{})
 	if err != nil {
 		t.Fatalf("Discover: %v", err)
 	}

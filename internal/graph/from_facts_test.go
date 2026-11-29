@@ -98,7 +98,7 @@ func TestNewFromFacts_MatchesNew(t *testing.T) {
 
 	// The model side parses body-less like `check` does, so prose is not part
 	// of the comparison: facts never carry it.
-	docs, err := parser.DiscoverWithoutBodies(root)
+	docs, err := parser.Discover(root, parser.ParseOptions{DropBodies: true})
 	if err != nil {
 		t.Fatalf("DiscoverWithoutBodies: %v", err)
 	}

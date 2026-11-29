@@ -11,7 +11,6 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"github.com/dVoo/reqmd/internal/model"
 	"github.com/dVoo/reqmd/internal/schema"
@@ -33,16 +32,10 @@ const attrFenceInfo = "reqmd"
 // emit attrFenceInfo, so the bare fence stays the master form.
 const attrFenceInfoAlt = "yaml " + attrFenceInfo
 
-// Package-level patterns reused in the hot per-line scan helpers. Hoisted
-// so the hot paths don't allocate a []byte pattern on every call.
-var (
-	attrFenceBytes    = []byte("```" + attrFenceInfo)
-	attrFenceAltBytes = []byte("```" + attrFenceInfoAlt)
-)
-
 // IsAttrFenceInfo reports whether a code block's info string opens a reqmd
-// block. Callers that need the exact fence the writer emits compare against
-// attrFenceInfo instead.
+// block. It is the rule for callers that already hold a trimmed Go string (the
+// goldmark block's info); the per-line scans read the same two constants through
+// isAttrFenceInfo, which compares bytes so a heading check never allocates.
 func IsAttrFenceInfo(info string) bool {
 	return info == attrFenceInfo || info == attrFenceInfoAlt
 }
@@ -125,9 +118,9 @@ type fileJob struct {
 	path string
 }
 
-// Discover walks root recursively, locating schema.yaml files.
-// Every directory containing schema.yaml is a document directory.
-// Returns one Document per document directory.
+// Discover walks root recursively, locating schema.yaml files, and parses every
+// document with the given options. Every directory containing schema.yaml is a
+// document directory; one Document is returned per document directory.
 //
 // Discovery runs in two phases: a serial metadata walk (one schema read and
 // one directory listing per document directory) that builds a flat list of
@@ -136,28 +129,7 @@ type fileJob struct {
 // document around a per-document pool around a per-file chunk pool spawned
 // thousands of goroutines on large trees, and the resulting scheduler and
 // allocator contention dominated the run.
-func Discover(root string) ([]model.Document, error) {
-	return discover(root, parseOptions{})
-}
-
-// DiscoverWithoutBodies is Discover for a caller that only validates: node
-// prose and rationales are released after parsing, so the parse-time builder
-// churn and the retained bytes disappear for a tree that is never rendered.
-// Every requirement, its attributes and its suppression list are unaffected.
-func DiscoverWithoutBodies(root string) ([]model.Document, error) {
-	return discover(root, parseOptions{dropBodies: true})
-}
-
-// DiscoverForListing is Discover for a caller that lists every node but renders
-// no prose (`ls`, `stats`): bodies and rationales are released, but the level-0
-// section node that holds the prose before the first heading is kept, because
-// those commands list it.
-func DiscoverForListing(root string) ([]model.Document, error) {
-	return discover(root, parseOptions{dropBodies: true, emitHeadinglessRoot: true})
-}
-
-// discover walks root and parses every document with the given parse options.
-func discover(root string, opts parseOptions) ([]model.Document, error) {
+func Discover(root string, opts ParseOptions) ([]model.Document, error) {
 	docDirs, err := findDocDirs(root)
 	if err != nil {
 		return nil, err
@@ -191,9 +163,7 @@ func discover(root string, opts parseOptions) ([]model.Document, error) {
 	for i := range results {
 		results[i] = make([]fileResult, len(fileLists[i]))
 	}
-	allowChunking := len(jobs) < runtime.NumCPU()*2
-	workerOpts := opts
-	workerOpts.allowChunking = allowChunking
+	opts.AllowChunking = len(jobs) < runtime.NumCPU()*2
 
 	workers := min(runtime.NumCPU(), len(jobs))
 	jobCh := make(chan fileJob)
@@ -206,7 +176,7 @@ func discover(root string, opts parseOptions) ([]model.Document, error) {
 					results[job.doc][job.file] = fileResult{err: fmt.Errorf("reading %s: %w", job.path, readErr)}
 					continue
 				}
-				nodes, title, fm, parseErr := parseMDFile(src, job.path, workerOpts)
+				nodes, title, fm, parseErr := parseMDFile(src, job.path, opts)
 				if parseErr != nil {
 					results[job.doc][job.file] = fileResult{err: fmt.Errorf("parsing %s: %w", job.path, parseErr)}
 					continue
@@ -362,14 +332,15 @@ const parseParallelThreshold = 256 << 10
 // points is a cheap line scan that replicates the stack logic without
 // building a goldmark AST.
 func parseMD(src []byte, sourcePath string) ([]*model.Node, string, map[string]any, error) {
-	return parseMDFile(src, sourcePath, parseOptions{allowChunking: true})
+	return parseMDFile(src, sourcePath, ParseOptions{AllowChunking: true})
 }
 
-// ParseOptions tunes a single-file parse.
+// ParseOptions tunes a parse.
 type ParseOptions struct {
 	// AllowChunking permits the nested intra-file chunk pool. A caller that
 	// fans out over many files itself leaves it false so the two pools never
 	// oversubscribe each other. The produced tree is identical either way.
+	// Discover derives it from the file count.
 	AllowChunking bool
 	// DropBodies releases every node's prose body and rationale once the
 	// headings, reqmd blocks and suppression comments have been read. Callers
@@ -386,24 +357,7 @@ type ParseOptions struct {
 // options. Callers that already hold the bytes (the resident workspace hashes
 // them to detect no-op events) avoid a second read.
 func ParseSrc(src []byte, path string, opts ParseOptions) ([]*model.Node, string, map[string]any, error) {
-	return parseMDFile(src, path, parseOptions{
-		allowChunking:       opts.AllowChunking,
-		dropBodies:          opts.DropBodies,
-		emitHeadinglessRoot: opts.EmitHeadinglessRoot,
-	})
-}
-
-// parseOptions are the internal knobs of a file parse.
-type parseOptions struct {
-	// allowChunking permits the nested intra-file chunk pool. A caller that
-	// already saturates every core with file-level work passes false so the
-	// two pools never oversubscribe each other. The produced tree is
-	// identical either way.
-	allowChunking bool
-	// dropBodies releases prose bodies and rationales after parsing.
-	dropBodies bool
-	// emitHeadinglessRoot keeps the level-0 prose node of a body-less parse.
-	emitHeadinglessRoot bool
+	return parseMDFile(src, path, opts)
 }
 
 // stampNodeSource sets the file path on every node of an assembled tree; the
@@ -415,12 +369,12 @@ func stampNodeSource(nodes []*model.Node, source string) {
 	}
 }
 
-func parseMDFile(src []byte, sourcePath string, opts parseOptions) ([]*model.Node, string, map[string]any, error) {
+func parseMDFile(src []byte, sourcePath string, opts ParseOptions) ([]*model.Node, string, map[string]any, error) {
 	// A file that opens a frontmatter block and never closes it would have the
 	// rest of its content swallowed by the metadata extension, silently and with
 	// no diagnostic. Fail instead: this is the one shape where nothing else in
 	// the pipeline can notice the loss.
-	if _, ok := frontmatterEnd(src); !ok {
+	if _, _, _, ok := frontmatterEnd(src); !ok {
 		return nil, "", nil, fmt.Errorf("%s: frontmatter opened on the first line is never closed; add a closing --- line or remove the leading dashes", sourcePath)
 	}
 
@@ -428,8 +382,8 @@ func parseMDFile(src []byte, sourcePath string, opts parseOptions) ([]*model.Nod
 	// over the file, no goldmark AST, and no chunking (splitting a file only ever
 	// paid for parallel goldmark parses). When it declines the file, the block
 	// parser below produces the same tree.
-	if opts.dropBodies {
-		if res, ok := Scan(src, ScanOptions{EmitHeadinglessRoot: opts.emitHeadinglessRoot}); ok {
+	if opts.DropBodies {
+		if res, ok := Scan(src, ScanOptions{EmitHeadinglessRoot: opts.EmitHeadinglessRoot}); ok {
 			if res.Err != nil {
 				return nil, "", res.Frontmatter, fmt.Errorf("%s: %w", sourcePath, res.Err)
 			}
@@ -441,7 +395,7 @@ func parseMDFile(src []byte, sourcePath string, opts parseOptions) ([]*model.Nod
 	// Small files, and callers whose outer pool already keeps the cores busy:
 	// skip the root-split pre-scan entirely. The serial path produces the same
 	// tree (assembleTree on one flat stream).
-	if len(src) < parseParallelThreshold || !opts.allowChunking {
+	if len(src) < parseParallelThreshold || !opts.AllowChunking {
 		nodes, title, fm, err := parseMDChunk(src, sourcePath, opts)
 		if err != nil {
 			return nil, "", fm, err
@@ -529,9 +483,9 @@ func parseMDFile(src []byte, sourcePath string, opts parseOptions) ([]*model.Nod
 // most recently opened node's Body. Nodes are NOT assembled into a tree here —
 // callers must assemble the concatenated streams so nesting across chunk
 // boundaries is preserved.
-func parseMDChunk(src []byte, sourcePath string, opts parseOptions) ([]*model.Node, string, map[string]any, error) {
+func parseMDChunk(src []byte, sourcePath string, opts ParseOptions) ([]*model.Node, string, map[string]any, error) {
 	p := mdParser
-	if opts.dropBodies {
+	if opts.DropBodies {
 		p = blockParser
 	}
 	pc := parser.NewContext()
@@ -560,10 +514,10 @@ func parseMDChunk(src []byte, sourcePath string, opts parseOptions) ([]*model.No
 	}
 	// dropBodies releases prose once headings, reqmd blocks and suppression
 	// comments have been read: a validation-only session never renders it.
-	keepBody := !opts.dropBodies
+	keepBody := !opts.DropBodies
 	// keepRoot opens the level-0 headingless node for the blocks that carry
 	// prose even when that prose is discarded, because `ls` and `stats` list it.
-	keepRoot := keepBody || opts.emitHeadinglessRoot
+	keepRoot := keepBody || opts.EmitHeadinglessRoot
 	// closeNode flushes the open node's body and resets the cursor so the
 	// next content starts a fresh node.
 	closeNode := func() {
@@ -580,7 +534,7 @@ func parseMDChunk(src []byte, sourcePath string, opts parseOptions) ([]*model.No
 			level := v.Level
 			hasAdjacentAttr := isNextAttrBlock(n, src)
 			var heading string
-			if opts.dropBodies {
+			if opts.DropBodies {
 				heading = blockHeadingText(v, src)
 			} else {
 				heading = collectInlineText(v, src)
@@ -638,21 +592,8 @@ func parseMDChunk(src []byte, sourcePath string, opts parseOptions) ([]*model.No
 				continue
 			}
 			if cur != nil && waitingForAttr && IsAttrFenceInfo(codeInfo(v, src)) {
-				attrs, err := decodeAttrs(string(v.Value.Bytes(src)))
-				if err != nil {
-					return nil, "", frontmatter, fmt.Errorf("%s: req %s: invalid attr YAML: %w", sourcePath, cur.ID, err)
-				}
-				cur.Attrs = attrs
-				// Extract reqmd-suppress before it reaches schema validation
-				if suppressRaw, ok := attrs["reqmd-suppress"]; ok {
-					if suppressList, ok := suppressRaw.([]any); ok {
-						for _, item := range suppressList {
-							if s, ok := item.(string); ok {
-								cur.Suppressions = append(cur.Suppressions, s)
-							}
-						}
-					}
-					delete(attrs, "reqmd-suppress")
+				if err := applyAttrYAML(cur, v.Value.Bytes(src)); err != nil {
+					return nil, "", frontmatter, fmt.Errorf("%s: %w", sourcePath, err)
 				}
 				waitingForAttr = false
 			} else if keepRoot {
@@ -703,7 +644,7 @@ func parseMDChunk(src []byte, sourcePath string, opts parseOptions) ([]*model.No
 			// renderer writes. Both markers are recognized (the second is the
 			// pre-rename one). The renderer lives in another module, so the
 			// literals are duplicated here; TestE2E_* proves they still agree.
-			if isGeneratedMarker(v, src) || !keepRoot {
+			if isGeneratedMarker(v.Value.Bytes(src)) || !keepRoot {
 				continue
 			}
 			ensureOpenNode()
@@ -800,8 +741,9 @@ func popStackToLevel(stack []reqStackEntry, targetLevel int) []reqStackEntry {
 // If only 0 or 1 roots are found, the caller parses the whole file serially.
 func findRootSplits(src []byte) (splits []int) {
 	// Skip a leading frontmatter block so its lines are never scanned for
-	// headings; an unterminated block is rejected by parseMD before we get here.
-	pos, _ := frontmatterEnd(src)
+	// headings; an unterminated block is rejected by parseMDFile before we get
+	// here.
+	_, _, pos, _ := frontmatterEnd(src)
 
 	var stack []reqStackEntry
 
@@ -810,19 +752,20 @@ func findRootSplits(src []byte) (splits []int) {
 		line, _ := nextLine(src, pos)
 		lineEnd := pos + len(line)
 
-		if level, ok := headingLevelBytes(line); ok {
-			// Level 1 is the document title: it can never be a requirement,
-			// so it only closes any open headings (matching the chunk parse).
-			if level == 1 {
+		// A heading marker is the line's first non-space byte; anything else is
+		// rejected before the ATX rule runs on it. The rule itself is the one
+		// atxHeading the byte scanner uses.
+		if len(line) > 0 && (line[0] == '#' || line[0] == ' ' || line[0] == '\t') {
+			w, indented := indentWidth(line)
+			if level, _, ok := atxHeading(line[indented:]); ok && w <= 3 {
 				stack = popStackToLevel(stack, level)
-			} else if hasAttr := nextNonBlankIsAttrBytes(src, lineEnd+1); hasAttr {
-				stack = popStackToLevel(stack, level)
-				if len(stack) == 0 {
-					splits = append(splits, lineStart)
+				// Level 1 is the document title: it can never be a requirement.
+				if level > 1 && attrFenceAfter(src, lineEnd+1) {
+					if len(stack) == 0 {
+						splits = append(splits, lineStart)
+					}
+					stack = append(stack, reqStackEntry{level: level})
 				}
-				stack = append(stack, reqStackEntry{level: level})
-			} else {
-				stack = popStackToLevel(stack, level)
 			}
 		}
 
@@ -830,41 +773,6 @@ func findRootSplits(src []byte) (splits []int) {
 	}
 
 	return splits
-}
-
-// frontmatterEnd returns the offset just past a leading YAML frontmatter block,
-// or 0 when the file does not start with one. ok is false when the block is
-// opened on the first line and never closed.
-func frontmatterEnd(src []byte) (end int, ok bool) {
-	firstLine, _ := nextLine(src, 0)
-	if !isDashLine(firstLine) {
-		return 0, true
-	}
-	for pos := len(firstLine) + 1; pos < len(src); {
-		line, _ := nextLine(src, pos)
-		if isDashLine(line) {
-			return min(pos+len(line)+1, len(src)), true
-		}
-		pos += len(line) + 1
-	}
-	return 0, false
-}
-
-// isDashLine reports whether line is a non-empty run of dashes, surrounding
-// spaces ignored. It mirrors the frontmatter extension's own separator rule so
-// the split scan and the parser agree on where a metadata block starts and ends
-// (the extension accepts "--", "----", and any longer run, not just "---").
-func isDashLine(line []byte) bool {
-	line = bytes.TrimSpace(line)
-	if len(line) == 0 {
-		return false
-	}
-	for _, c := range line {
-		if c != '-' {
-			return false
-		}
-	}
-	return true
 }
 
 // nextLine returns the line at byte offset pos (without the trailing \n)
@@ -878,45 +786,12 @@ func nextLine(src []byte, pos int) (line []byte, hasNL bool) {
 	return line, hasNL
 }
 
-// headingLevelBytes returns the heading level (1-6) and true if the line
-// is a markdown heading (e.g. "## Title"). Returns 0, false otherwise.
-// Works on []byte to avoid string allocation.
-func headingLevelBytes(line []byte) (int, bool) {
-	if len(line) == 0 || line[0] != '#' {
-		return 0, false
-	}
-	level := 0
-	for level < 6 && level < len(line) && line[level] == '#' {
-		level++
-	}
-	if level < len(line) && line[level] == ' ' {
-		return level, true
-	}
-	return 0, false
-}
-
-// nextNonBlankIsAttrBytes checks if the next non-blank line after byte
-// offset pos opens a reqmd block (either fence variant). Scans src directly —
-// no allocation.
-func nextNonBlankIsAttrBytes(src []byte, pos int) bool {
-	for pos < len(src) {
-		line, hasNL := nextLine(src, pos)
-		trimmed := bytes.TrimSpace(line)
-		if len(trimmed) == 0 {
-			pos += len(line) + 1
-			if !hasNL {
-				break
-			}
-			continue
-		}
-		return bytes.HasPrefix(trimmed, attrFenceBytes) || bytes.HasPrefix(trimmed, attrFenceAltBytes)
-	}
-	return false
-}
-
-// isNextAttrBlock returns true if n's next sibling opens a reqmd block.
-// Blank lines between heading and fence are consumed by goldmark and don't
-// create AST nodes, so they don't affect this check.
+// isNextAttrBlock reports whether n's next sibling opens a reqmd block. Blank
+// lines between a heading and its fence produce no AST nodes, so sibling
+// adjacency is the same rule attrFenceAfter scans for; the info-string test is
+// the one predicate both paths share. The sibling walk stays because a heading's
+// byte extent does not include a setext underline, so an offset-based check
+// would misread a setext requirement's fence.
 func isNextAttrBlock(n ast.Node, src []byte) bool {
 	next := n.NextSibling()
 	if next == nil {
@@ -947,10 +822,6 @@ func splitHeadingID(heading string) (id string, title string) {
 // drops the markers, resolves the escapes and decodes the entities.
 const headingInlineMarkup = "\\*_`[<&"
 
-// blockHeadingInlineParses counts the headings blockHeadingText had to
-// inline-parse. Plain headings must leave it untouched; the tests assert that.
-var blockHeadingInlineParses atomic.Int64
-
 // blockHeadingText returns the text collectInlineText returns for h, without
 // inline parsing the file: the block-only parser leaves the heading's source
 // unparsed, so a plain heading's text is that source, one line at a time.
@@ -964,7 +835,6 @@ func blockHeadingText(h *ast.Heading, src []byte) string {
 	for _, seg := range segs {
 		line := util.TrimRightSpace(seg.Bytes(src))
 		if strings.ContainsAny(util.BytesToReadOnlyString(line), headingInlineMarkup) {
-			blockHeadingInlineParses.Add(1)
 			return inlineHeadingText(segs, src, h)
 		}
 		_, _ = b.Write(line)
@@ -1129,23 +999,4 @@ func ParseSingleFile(path string) ([]*model.Node, error) {
 	}
 	nodes, _, _, err := parseMD(src, path)
 	return nodes, err
-}
-
-// generatedMarker is the sentinel the renderer writes into every file it owns.
-// Its pre-rename spelling is still recognized so trees generated before the
-// renderer moved to reqmd-import keep parsing cleanly.
-const (
-	generatedMarker       = "<!-- reqmd: generated -->"
-	legacyGeneratedMarker = "<!-- reqmd-code: generated -->"
-)
-
-// isGeneratedMarker reports whether an HTML block is one of the renderer's
-// generated-content markers. Such a block is tool metadata: keeping it would
-// open a phantom headingless content node in every generated document.
-func isGeneratedMarker(block *ast.HTMLBlock, src []byte) bool {
-	switch strings.TrimSpace(string(block.Value.Bytes(src))) {
-	case generatedMarker, legacyGeneratedMarker:
-		return true
-	}
-	return false
 }

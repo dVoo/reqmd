@@ -275,7 +275,7 @@ func loadDir(dir string) ([]Result, []graph.CheckResult, error) {
 // loadManualDir parses a manual-results document dir via the standard
 // parser pipeline and extracts result attrs from each requirement.
 func loadManualDir(dir string) ([]Result, error) {
-	docs, err := parser.Discover(dir)
+	docs, err := parser.Discover(dir, parser.ParseOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("discovering %s: %w", dir, err)
 	}

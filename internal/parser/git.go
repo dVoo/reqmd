@@ -67,7 +67,7 @@ func DiscoverAtTag(root, tag, subdir string) ([]model.Document, map[string]map[s
 	if subdir != "" {
 		discoverRoot = filepath.Join(tmpDir, subdir)
 	}
-	docs, err := Discover(discoverRoot)
+	docs, err := Discover(discoverRoot, ParseOptions{})
 	if err != nil {
 		return nil, nil, fmt.Errorf("discovering docs at tag %q: %w", tag, err)
 	}

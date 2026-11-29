@@ -90,7 +90,7 @@ func TestE2E_ExchangeBundleToCheckAndExports(t *testing.T) {
 
 	// 2. A section is structure, a reqmd-block heading is content: the same
 	//    split must hold in the parsed tree.
-	docs, err := parser.Discover(root)
+	docs, err := parser.Discover(root, parser.ParseOptions{})
 	if err != nil {
 		t.Fatalf("discover: %v", err)
 	}
@@ -207,7 +207,7 @@ Superseded chapter.
 A leaf information item with no requirements.
 `)
 
-	docs, err := parser.Discover(root)
+	docs, err := parser.Discover(root, parser.ParseOptions{})
 	if err != nil {
 		t.Fatalf("discover: %v", err)
 	}

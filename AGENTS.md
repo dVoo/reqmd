@@ -149,10 +149,11 @@ cmd/reqmd/main.go → internal/cli (cobra commands)
   when it contains `\ * _ ` [ < &`, so titles stay byte-identical to a full
   parse. That body-less mode tries `fastscan.Scan` first (one byte pass, no AST)
   and falls back to the block-only parser for the constructs it declines.
-  `ls`/`stats` use `DiscoverForListing` (`DropBodies` + `EmitHeadinglessRoot`),
-  which keeps the level-0 headingless prose section they list while still
-  releasing every body; a `--filter` run keeps the bodies, because filter
-  pruning reads node prose to decide whether a leaf section survives.
+  `ls`/`stats` call `Discover(root, ParseOptions{DropBodies: true,
+  EmitHeadinglessRoot: true})`, which keeps the level-0 headingless prose
+  section they list while still releasing every body; a `--filter` run keeps the
+  bodies, because filter pruning reads node prose to decide whether a leaf
+  section survives.
   `check` does not use either: `parser.StreamFacts` (`parser/facts.go`) reads,
   parses, validates, filter-matches and projects each file into
   `model.FileFacts` while that file's attribute maps are still alive, then drops
@@ -310,14 +311,14 @@ cmd/reqmd/main.go → internal/cli (cobra commands)
   profile (the 1M corpus claims 100 %, the `-prose-stress` fixture is declined by
   design). `REQMD_CPUPROFILE` / `REQMD_MEMPROFILE` write pprof profiles; `main` is
   split into `main`/`run` so those flush before `os.Exit`.
-  `parser.DiscoverWithoutBodies` is the body-less entry point for a caller that
-  keeps the content tree but never renders it (`export json`/`export graph`,
-  `repin`; `check` streams facts instead, `export html`/`csv` keep bodies) and
-  runs `parser.ParseSrc` through
-  `internal/parser/fastscan.go`'s single-pass byte scanner, falling back to the
-  block-only goldmark parse for any file the scanner declines.
-  `parser.DiscoverForListing` is the same body-less mode with the level-0
-  headingless section node kept, which is what `ls`/`stats` need. The fallback's
+  `parser.Discover(root, opts)` is the one discovery entry point; `ParseOptions`
+  carries the three parse knobs. A caller that keeps the content tree but never
+  renders it (`export json`/`export graph`, `repin`; `check` streams facts
+  instead, `export html`/`csv` keep bodies) passes `DropBodies`, and the parse
+  then runs through `internal/parser/fastscan.go`'s single-pass byte scanner,
+  falling back to the block-only goldmark parse for any file the scanner
+  declines. `EmitHeadinglessRoot` additionally keeps the level-0 headingless
+  section node, which is what `ls`/`stats` need. The fallback's
   goldmark parser registers only the structural GFM extensions (tables, task
   lists): bodies are stored as Markdown verbatim and heading text comes from
   `ast.Text`, so the inline extensions (linkify, e-mail scan, strikethrough)

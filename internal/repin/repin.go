@@ -58,7 +58,7 @@ type ApplyReport struct {
 func Build(root string, promoteUnpinned bool) (Result, error) {
 	// Apply rewrites the reqmd blocks from the source file, never from a node's
 	// Body, so the prose can be released at parse time.
-	docs, err := parser.DiscoverWithoutBodies(root)
+	docs, err := parser.Discover(root, parser.ParseOptions{DropBodies: true})
 	if err != nil {
 		return Result{}, fmt.Errorf("discovering docs: %w", err)
 	}
@@ -159,10 +159,12 @@ func Apply(root string, deltas []graph.RepinDelta) (ApplyReport, error) {
 }
 
 // applyToFile rewrites the reqmd-block portions of src so that each
-// delta's SourceRef is replaced with the new ref form. A delta is
-// considered a no-op if its SourceRef isn't found in any reqmd block
-// (or every match is at a non-boundary position); in that case the
-// file is returned unchanged.
+// delta's SourceRef is replaced with the new ref form. The blocks come from
+// the parser's own fence scanner (parser.AttrBlockRanges), so a block `reqmd
+// check` read as a requirement's attributes is a block repin rewrites — an
+// indented fence or a `~~~` fence included. A delta is considered a no-op if
+// its SourceRef isn't found in any reqmd block (or every match is at a
+// non-boundary position); in that case the file is returned unchanged.
 //
 // Returns the (possibly rewritten) bytes and the total number of
 // ref replacements actually made across all reqmd blocks.
@@ -174,7 +176,7 @@ func Apply(root string, deltas []graph.RepinDelta) (ApplyReport, error) {
 // substring match from corrupting an already-pinned ref like
 // `UP-001~3` when the same ref is being promoted from unpinned.
 func applyToFile(src []byte, deltas []graph.RepinDelta) ([]byte, int) {
-	ranges := locateAttrBlocks(src)
+	ranges := parser.AttrBlockRanges(src)
 	if len(ranges) == 0 {
 		return src, 0
 	}
@@ -190,11 +192,11 @@ func applyToFile(src []byte, deltas []graph.RepinDelta) ([]byte, int) {
 	out := src
 	totalMatches := 0
 	for _, r := range slices.Backward(ranges) {
-		block := out[r.start:r.end]
+		block := out[r.Start:r.End]
 		newBlock, matches := applyPairsToBlock(block, pairs)
 		totalMatches += matches
 		if matches > 0 {
-			out = bytesSliceReplace(out, r.start, r.end, newBlock)
+			out = append(append(append([]byte{}, out[:r.Start]...), newBlock...), out[r.End:]...)
 		}
 	}
 	return out, totalMatches
@@ -328,74 +330,6 @@ func newRefFrom(d graph.RepinDelta) string {
 	return bare + "~" + strconv.Itoa(d.NewPin)
 }
 
-// attrRange is an inclusive [start, end) byte range covering the
-// inner YAML of a reqmd block (NOT including the ``` fences).
-type attrRange struct{ start, end int }
-
-// locateAttrBlocks scans src for reqmd blocks (```reqmd or ```yaml reqmd) and
-// returns the inner-YAML byte ranges. Blank lines between the
-// opening fence and the first YAML line are skipped over by the
-// parser; the same applies here: we treat the byte immediately
-// after the opening fence's newline as the range start.
-//
-// The opening fence is accepted by the parser's own predicate, so the rewrite
-// can never drift from what the parser treats as a reqmd block.
-func locateAttrBlocks(src []byte) []attrRange {
-	const close = "```"
-	var ranges []attrRange
-	for i := 0; i+len(close) <= len(src); {
-		idx := bytes.Index(src[i:], []byte(close))
-		if idx < 0 {
-			break
-		}
-		openStart := i + idx
-		// Require the fence to be on its own logical line: the byte
-		// immediately before is either a newline or the start of file.
-		if openStart > 0 && src[openStart-1] != '\n' {
-			i = openStart + 1
-			continue
-		}
-		// Find the end of the opening fence line.
-		eol := bytes.IndexByte(src[openStart:], '\n')
-		if eol < 0 {
-			break
-		}
-		info := strings.TrimSpace(string(src[openStart+len(close) : openStart+eol]))
-		if !parser.IsAttrFenceInfo(info) {
-			// Not a reqmd block: skip this line and keep scanning.
-			i = openStart + eol + 1
-			continue
-		}
-		contentStart := openStart + eol + 1
-		// Find the closing fence. The closing fence is a line that
-		// begins with ``` (optionally followed by a language tag we
-		// ignore) and is followed by a newline or EOF.
-		rest := src[contentStart:]
-		closeIdx := bytes.Index(rest, []byte("\n"+close))
-		if closeIdx < 0 {
-			// EOF or no closing fence — leave the rest as-is.
-			break
-		}
-		contentEnd := contentStart + closeIdx
-		ranges = append(ranges, attrRange{start: contentStart, end: contentEnd})
-		i = contentEnd + len(close) + 1
-	}
-	return ranges
-}
-
-// bytesSliceReplace returns a new []byte with src[start:end]
-// replaced by replacement. Single allocation via nested appends.
-func bytesSliceReplace(src []byte, start, end int, replacement []byte) []byte {
-	return append(append(append([]byte{}, src[:start]...), replacement...), src[end:]...)
-}
-
-// stripPinForDisplay removes a trailing ~N from a ref so the dry-run
-// diff reads naturally. Delegates to model.StripPin.
-func stripPinForDisplay(ref string) string {
-	bare, _, _ := model.StripPin(ref)
-	return bare
-}
-
 // FormatText renders the Result as the human-readable change list
 // shown by `reqmd repin` in dry-run mode. The format is:
 //
@@ -408,7 +342,7 @@ func FormatText(res Result) string {
 	}
 	var b strings.Builder
 	for _, d := range res.Deltas {
-		oldRef := stripPinForDisplay(d.SourceRef)
+		oldRef, _, _ := model.StripPin(d.SourceRef)
 		fmt.Fprintf(&b, "%s  %s  %s → %s\n",
 			filepath.ToSlash(d.File),
 			d.ReqID,

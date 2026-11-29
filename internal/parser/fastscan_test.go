@@ -359,3 +359,61 @@ func proseDocument(n int) []byte {
 	}
 	return []byte(b.String())
 }
+
+// TestAttrBlockRanges pins the fence scanner a source rewrite (repin) uses: it
+// must return the inner YAML of every block the parse reads as a requirement's
+// reqmd block — an indented fence and a `~~~` fence included — and nothing
+// else.
+func TestAttrBlockRanges(t *testing.T) {
+	cases := []struct {
+		name string
+		src  string
+		want []string
+	}{
+		{
+			name: "two blocks",
+			src:  "# preamble\n```reqmd\na: 1\n```\nprose\n## heading\n```reqmd\nb: 2\n```\n",
+			want: []string{"a: 1\n", "b: 2\n"},
+		},
+		{
+			name: "indented two",
+			src:  "## REQ-001\n  ```reqmd\n    a: 1\n  ```\n",
+			want: []string{"    a: 1\n"},
+		},
+		{
+			name: "tilde fence",
+			src:  "## REQ-001\n~~~reqmd\na: 1\n~~~\n",
+			want: []string{"a: 1\n"},
+		},
+		{
+			name: "yaml variant",
+			src:  "## REQ-001\n```yaml reqmd\nversion: 3\n```\n\n```yaml\nnot: a block\n```\n",
+			want: []string{"version: 3\n"},
+		},
+		{
+			name: "longer info string is not a block",
+			src:  "## REQ-001\n```reqmdtool\na: 1\n```\n",
+		},
+		{
+			name: "indented four is code",
+			src:  "## REQ-001\n    ```reqmd\na: 1\n    ```\n",
+		},
+		{
+			name: "reqmd fence inside another fence is an example",
+			src:  "## REQ-001\n````markdown\n```reqmd\na: 1\n```\n````\n",
+		},
+		{
+			name: "unclosed block yields no range",
+			src:  "## REQ-001\n```reqmd\na: 1\n",
+		},
+	}
+	for _, c := range cases {
+		var got []string
+		for _, r := range AttrBlockRanges([]byte(c.src)) {
+			got = append(got, c.src[r.Start:r.End])
+		}
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: ranges = %q, want %q", c.name, got, c.want)
+		}
+	}
+}

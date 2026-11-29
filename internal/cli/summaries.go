@@ -11,9 +11,9 @@ import (
 // section has content and survives, so a filtered run keeps the bodies.
 func discoverForListing(root, filterExpr string) ([]model.Document, error) {
 	if filterExpr != "" {
-		return parser.Discover(root)
+		return parser.Discover(root, parser.ParseOptions{})
 	}
-	return parser.DiscoverForListing(root)
+	return parser.Discover(root, parser.ParseOptions{DropBodies: true, EmitHeadinglessRoot: true})
 }
 
 // buildDocSummaries converts parsed documents into a slice of DocumentSummary

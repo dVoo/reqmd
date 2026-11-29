@@ -275,40 +275,6 @@ func TestBlockParserMarksUpHeadingsExactly(t *testing.T) {
 	}
 }
 
-// TestBlockParserSkipsPlainHeadings proves the fast path actually skips the
-// inline parse: only a marked-up heading pays for the fallback.
-func TestBlockParserSkipsPlainHeadings(t *testing.T) {
-	var b strings.Builder
-	b.WriteString("# Plain Title\n\n")
-	for i := range 200 {
-		fmt.Fprintf(&b, "## REQ-%03d: Plain heading number %d\n\n```reqmd\nstatus: approved\n```\n\n", i, i)
-	}
-
-	before := blockHeadingInlineParses.Load()
-	nodes, title, _, err := ParseSrc([]byte(b.String()), "plain.md", ParseOptions{DropBodies: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := blockHeadingInlineParses.Load() - before; got != 0 {
-		t.Errorf("inline parses for %d plain headings = %d, want 0", len(nodes), got)
-	}
-	if title != "Plain Title" || nodes[0].Title != "Plain heading number 0" {
-		t.Errorf("titles = %q / %q, want the plain raw headings", title, nodes[0].Title)
-	}
-
-	before = blockHeadingInlineParses.Load()
-	nodes, _, _, err = ParseSrc([]byte("## REQ-001: Follow the **bold** path\n"), "markup.md", ParseOptions{DropBodies: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := blockHeadingInlineParses.Load() - before; got != 1 {
-		t.Errorf("inline parses for one marked-up heading = %d, want 1", got)
-	}
-	if nodes[0].Title != "REQ-001: Follow the bold path" {
-		t.Errorf("title = %q, want the inline-parsed text", nodes[0].Title)
-	}
-}
-
 // TestDropBodiesParseUsesScanner pins the body-less parse mode to the byte
 // scanner: a construct Scan declines must show up as a fallback, so the scan
 // really runs (the block parser alone would never touch the counter).

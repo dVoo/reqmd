@@ -55,6 +55,27 @@ type Node struct {
 	Level        int
 }
 
+// ApplyAttrs installs a requirement's decoded reqmd block: the map becomes
+// n.Attrs and the tool-owned suppression list moves out of it into
+// n.Suppressions, so schema validation never sees it. Both parse paths (the
+// goldmark block parser and the byte scanner) call this, so they cannot
+// disagree about which keys are attributes.
+func ApplyAttrs(n *Node, attrs map[string]any) {
+	n.Attrs = attrs
+	raw, ok := attrs[AttrSuppress]
+	if !ok {
+		return
+	}
+	if list, ok := raw.([]any); ok {
+		for _, item := range list {
+			if s, ok := item.(string); ok {
+				n.Suppressions = append(n.Suppressions, s)
+			}
+		}
+	}
+	delete(attrs, AttrSuppress)
+}
+
 // XReqmd holds reqmd-specific directory metadata from schema.yaml.
 // All fields map directly to the x-reqmd extension block.
 type XReqmd struct {

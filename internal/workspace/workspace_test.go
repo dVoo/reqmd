@@ -924,7 +924,7 @@ func TestOpen_FilterParity(t *testing.T) {
 	// is the case --relaxed-filter exists for.
 	write(t, root, "sw/sw.md", "# Software\n\n## SW-001: Client\n```reqmd\npriority: Low\nowner: bob\ntrace: [sys/SYS-001]\n```\nProse.\n")
 
-	docs, err := parser.Discover(root)
+	docs, err := parser.Discover(root, parser.ParseOptions{})
 	if err != nil {
 		t.Fatalf("Discover: %v", err)
 	}

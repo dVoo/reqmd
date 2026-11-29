@@ -389,52 +389,55 @@ func TestNewRefFrom(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// locateAttrBlocks
-// ---------------------------------------------------------------------------
+// TestApply_RewritesIndentedAndTildeFences rewrites a ref inside the fence
+// shapes only the parser's fence scanner recognises: a fence indented by up to
+// three columns and a `~~~` fence. A rewrite scan that required column 0 or
+// "```" skipped both silently, reporting the delta as a no-op and leaving a
+// stale pin behind.
+func TestApply_RewritesIndentedAndTildeFences(t *testing.T) {
+	cases := []struct {
+		name  string
+		open  string
+		close string
+	}{
+		{name: "indented two", open: "  ```reqmd", close: "  ```"},
+		{name: "indented three", open: "   ```reqmd", close: "   ```"},
+		{name: "tilde fence", open: "~~~reqmd", close: "~~~"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFile(t, root, "upstream/schema.yaml", minimalSchema)
+			writeFile(t, root, "upstream/up.md", "## UP-001\n```reqmd\nversion: 3\n```\n")
+			writeFile(t, root, "downstream/schema.yaml", minimalSchema)
+			writeFile(t, root, "downstream/dn.md",
+				"## DN-001\n"+c.open+"\ntrace: [UP-001~1]\n"+c.close+"\n")
 
-func TestLocateAttrBlocks(t *testing.T) {
-	src := []byte(strings.Join([]string{
-		"# preamble",
-		"```reqmd",
-		"a: 1",
-		"```",
-		"prose",
-		"## heading",
-		"```reqmd",
-		"b: 2",
-		"```",
-		"more prose",
-	}, "\n"))
-	ranges := locateAttrBlocks(src)
-	if len(ranges) != 2 {
-		t.Fatalf("locateAttrBlocks = %d, want 2", len(ranges))
-	}
-	// First block: bytes covering "a: 1"
-	first := string(src[ranges[0].start:ranges[0].end])
-	if !strings.Contains(first, "a: 1") {
-		t.Errorf("first block content = %q, want contains 'a: 1'", first)
-	}
-	// Second block: bytes covering "b: 2"
-	second := string(src[ranges[1].start:ranges[1].end])
-	if !strings.Contains(second, "b: 2") {
-		t.Errorf("second block content = %q, want contains 'b: 2'", second)
-	}
-}
-
-func TestLocateAttrBlocks_NoBlocks(t *testing.T) {
-	ranges := locateAttrBlocks([]byte("no fences here, just prose\n"))
-	if len(ranges) != 0 {
-		t.Errorf("locateAttrBlocks = %d, want 0", len(ranges))
-	}
-}
-
-func TestLocateAttrBlocks_IgnoresFencedButNotAttr(t *testing.T) {
-	// A ```python fence must not be picked up.
-	src := []byte("```python\nprint('hi')\n```\n")
-	ranges := locateAttrBlocks(src)
-	if len(ranges) != 0 {
-		t.Errorf("locateAttrBlocks picked up non-reqmd fence: %d ranges", len(ranges))
+			res, err := Build(root, false)
+			if err != nil {
+				t.Fatalf("Build: %v", err)
+			}
+			if len(res.Deltas) != 1 || res.Deltas[0].Kind != "outdated" {
+				t.Fatalf("Build = %+v, want 1 outdated delta", res)
+			}
+			rep, err := Apply(root, res.Deltas)
+			if err != nil {
+				t.Fatalf("Apply: %v", err)
+			}
+			if rep.Applied != 1 || rep.Files != 1 {
+				t.Errorf("Apply = %+v, want 1 applied in 1 file", rep)
+			}
+			got, err := os.ReadFile(filepath.Join(root, "downstream/dn.md"))
+			if err != nil {
+				t.Fatalf("ReadFile: %v", err)
+			}
+			if !strings.Contains(string(got), "UP-001~3") {
+				t.Errorf("pin not rewritten, got:\n%s", got)
+			}
+			if strings.Contains(string(got), "UP-001~1") {
+				t.Errorf("stale pin remains, got:\n%s", got)
+			}
+		})
 	}
 }
 
@@ -552,18 +555,5 @@ func TestApply_PreservesFileMode(t *testing.T) {
 	}
 	if got, want := info.Mode().Perm(), os.FileMode(0o640); got != want {
 		t.Errorf("file mode = %o, want %o", got, want)
-	}
-}
-
-func TestLocateAttrBlocks_YAMLReqmdVariant(t *testing.T) {
-	// The yaml-prefixed fence is a reqmd block too, and a plain ```yaml fence
-	// is not: the rewrite scope must follow the parser, not the prefix.
-	src := []byte("## REQ\n```yaml reqmd\nversion: 3\n```\n\n```yaml\nnot: a block\n```\n")
-	ranges := locateAttrBlocks([]byte(src))
-	if len(ranges) != 1 {
-		t.Fatalf("locateAttrBlocks = %d, want 1", len(ranges))
-	}
-	if got := string(src[ranges[0].start:ranges[0].end]); !strings.Contains(got, "version: 3") {
-		t.Errorf("block content = %q, want contains 'version: 3'", got)
 	}
 }

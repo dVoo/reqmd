@@ -2086,7 +2086,7 @@ func TestStatus_AdditionalPropertiesFalseGraphBuilds(t *testing.T) {
 // gate. The graph must reflect the new status values without errors.
 func TestStatus_FullPipelineAgainstMigratedSpec(t *testing.T) {
 	// The test runs from internal/graph/, so spec/ is ../../spec/.
-	docs, err := parser.Discover("../../spec")
+	docs, err := parser.Discover("../../spec", parser.ParseOptions{})
 	if err != nil {
 		t.Fatalf("parser.Discover: %v", err)
 	}

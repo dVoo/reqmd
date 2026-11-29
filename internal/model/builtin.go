@@ -18,6 +18,11 @@ const (
 	AttrVerify            = "verify"
 )
 
+// AttrSuppress is the reqmd-block key that lists the finding codes a
+// requirement suppresses. It is tool metadata, not an attribute: ApplyAttrs
+// moves it into Node.Suppressions so schema validation never sees it.
+const AttrSuppress = "reqmd-suppress"
+
 // Tool-owned attribute keys used on synthesized verification-result
 // pseudo-requirements (internal/verify). They are namespaced under
 // x-reqmd.* — the same convention as reqmd-code's provenance attributes —

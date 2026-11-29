@@ -226,11 +226,11 @@ Prose-only leaf section.
 func TestListStats_ListingParseParity(t *testing.T) {
 	root := writeListingSpec(t)
 
-	full, err := parser.Discover(root)
+	full, err := parser.Discover(root, parser.ParseOptions{})
 	if err != nil {
 		t.Fatalf("full parse: %v", err)
 	}
-	listing, err := parser.DiscoverForListing(root)
+	listing, err := parser.Discover(root, parser.ParseOptions{DropBodies: true, EmitHeadinglessRoot: true})
 	if err != nil {
 		t.Fatalf("listing parse: %v", err)
 	}

@@ -383,28 +383,10 @@ func (w *Workspace) loadFile(entry *DocEntry, path string) (*FileEntry, error) {
 	return fe, nil
 }
 
-// project parses one file and reduces it to its fact form: every requirement's
-// schema validation and --filter match happen here, while its attribute map is
-// alive, and the map is gone on return.
+// project reduces one file to its fact form with the pipeline's one file→facts
+// projection (parser.ProjectFile). Only the bytes and the place the result is
+// stored differ from what `check` streams.
 func (w *Workspace) project(entry *DocEntry, fe *FileEntry, src []byte) error {
-	nodes, title, meta, err := parser.ParseSrc(src, fe.Path, parser.ParseOptions{
-		AllowChunking: true,
-		DropBodies:    !w.opts.KeepBodies,
-	})
-	if err != nil {
-		return fmt.Errorf("parsing %s: %w", fe.Path, err)
-	}
-
-	reqs := model.CollectRequirements(nodes)
-	facts := model.FileFacts{
-		Meta: model.DocFileMeta{Title: title},
-		Reqs: make([]model.ReqFact, 0, len(reqs)),
-	}
-	factOpts := model.FactOptions{
-		DisjointAttrs:  w.disjoint,
-		KeepTitles:     w.opts.KeepTitles,
-		KeepSourceRefs: w.opts.KeepSourceRefs,
-	}
 	// Only a relaxed filter can reference an attribute no schema declares, and
 	// only the names on this file's requirements can settle it, so presence is
 	// recorded while the attribute map is still here.
@@ -412,45 +394,29 @@ func (w *Workspace) project(entry *DocEntry, fe *FileEntry, src []byte) error {
 	if w.compiledFilter != nil && w.opts.RelaxedFilter {
 		refs = w.compiledFilter.Refs()
 	}
-	found := make(map[string]struct{}, len(refs))
 
-	for _, req := range reqs {
-		fact := model.FactFromNode(req, entry.XReqmd, factOpts)
-		fact.FilteredIn = true
-		if w.compiledFilter != nil {
-			match, merr := w.compiledFilter.Match(req)
-			if merr != nil {
-				// The expression runs per requirement in a cold run too, so its
-				// failure is reported with the wording that run uses.
-				return fmt.Errorf("collecting matching IDs: %w", merr)
-			}
-			fact.FilteredIn = match
+	out, err := parser.ProjectFile(fe.Path, src, parser.FileProjection{
+		XReqmd:        entry.XReqmd,
+		Compiled:      entry.Compiled,
+		Filter:        w.compiledFilter,
+		Refs:          refs,
+		Fact:          model.FactOptions{DisjointAttrs: w.disjoint, KeepTitles: w.opts.KeepTitles, KeepSourceRefs: w.opts.KeepSourceRefs},
+		AllowChunking: true,
+		KeepBodies:    w.opts.KeepBodies,
+	})
+	if err != nil {
+		// The expression runs per requirement in a cold run too, so its failure
+		// is reported with the wording that run uses.
+		var filterErr *parser.FilterError
+		if errors.As(err, &filterErr) && filterErr.Eval {
+			return fmt.Errorf("collecting matching IDs: %w", filterErr.Err)
 		}
-		// Only a requirement inside the filter view is validated, and only when
-		// its document's schema compiled.
-		if entry.Compiled != nil && fact.FilteredIn {
-			if verr := entry.Compiled.Validate(req.Attrs); verr != nil {
-				facts.ValErrors = append(facts.ValErrors, model.FactFinding{
-					File:    req.Source,
-					ReqID:   req.ID,
-					Message: verr.Error(),
-				})
-			}
-		}
-		for _, ref := range refs {
-			if _, ok := req.Attrs[ref]; ok {
-				found[ref] = struct{}{}
-			}
-		}
-		facts.Reqs = append(facts.Reqs, fact)
+		return err
 	}
-
-	fe.Facts = facts
-	if len(found) > 0 {
-		fe.FoundRefs = slices.Sorted(maps.Keys(found))
-	}
+	fe.Facts = out.Facts
+	fe.FoundRefs = out.FoundRefs
 	if w.opts.KeepBodies {
-		fe.Nodes, fe.Meta = nodes, meta
+		fe.Nodes, fe.Meta = out.Nodes, out.Meta
 	}
 	return nil
 }

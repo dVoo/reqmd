@@ -873,7 +873,7 @@ func TestParseMD_ChunkedMatchesSerial(t *testing.T) {
 		t.Fatalf("parseMD (chunked): %v", err)
 	}
 	// The serial reference: one parse of the whole file, assembled the same way.
-	flat, serialTitle, _, err := parseMDChunk(src, "big.md", parseOptions{allowChunking: true})
+	flat, serialTitle, _, err := parseMDChunk(src, "big.md", ParseOptions{AllowChunking: true})
 	if err != nil {
 		t.Fatalf("parseMDChunk (serial reference): %v", err)
 	}
@@ -1051,7 +1051,7 @@ func TestDiscover_FrontmatterFirstFileWins(t *testing.T) {
 	writeFile("a.md", "---\ndescription: first\nowner: alice\n---\n\n# A\n")
 	writeFile("b.md", "---\ndescription: second\nowner: bob\n---\n\n# B\n")
 
-	docs, err := Discover(dir)
+	docs, err := Discover(dir, ParseOptions{})
 	if err != nil {
 		t.Fatalf("Discover: %v", err)
 	}

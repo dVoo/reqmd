@@ -111,7 +111,7 @@ func specDocs(t *testing.T) []model.Document {
 	if _, err := os.Stat(root); err != nil {
 		t.Skipf("spec tree not available: %v", err)
 	}
-	docs, err := parser.Discover(root)
+	docs, err := parser.Discover(root, parser.ParseOptions{})
 	if err != nil {
 		t.Fatalf("Discover(%s): %v", root, err)
 	}

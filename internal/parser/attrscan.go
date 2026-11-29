@@ -5,14 +5,18 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/dVoo/reqmd/internal/model"
+
 	"gopkg.in/yaml.v3"
 )
 
 // errUnsupported is returned by the scanner for input outside the subset it
-// can parse *exactly*: nested maps, multi-line scalars, duplicate keys, and
-// scalars yaml.v3 would type differently (floats, timestamps, hex, big
-// integers). decodeAttrs then re-parses the whole block with yaml.v3, so the
-// result never depends on which path produced it.
+// can parse *exactly*: nested collections, block and multi-line scalars,
+// duplicate keys, and scalars yaml.v3 would type differently (floats,
+// timestamps, hex, big integers). decodeAttrs then re-parses the whole block
+// with yaml.v3, so the result never depends on which path produced it. A shape
+// yaml.v3 accepts must never be a hard error here: the schema, not this
+// scanner, decides what a reqmd block may contain.
 var errUnsupported = errors.New("attr scanner: unsupported syntax")
 
 // decodeAttrs parses the contents of an ```reqmd block into a map. It runs the
@@ -35,6 +39,19 @@ func decodeAttrs(src string) (map[string]any, error) {
 	return m, nil
 }
 
+// applyAttrYAML decodes a reqmd block into n. It is the one place a reqmd block
+// becomes a requirement's attributes — the block parser and the byte scanner
+// both call it — so neither the decoding nor the suppression extraction can
+// drift between the two parse paths.
+func applyAttrYAML(n *model.Node, block []byte) error {
+	attrs, err := decodeAttrs(string(block))
+	if err != nil {
+		return fmt.Errorf("req %s: invalid attr YAML: %w", n.ID, err)
+	}
+	model.ApplyAttrs(n, attrs)
+	return nil
+}
+
 // decodeAttrYAML is the fast path: it parses a small flat YAML map (the
 // contents of an ```reqmd block) into map[string]any without building the
 // intermediate YAML document AST that yaml.v3 allocates.
@@ -55,11 +72,12 @@ func decodeAttrs(src string) (map[string]any, error) {
 //   - quoted → string (always, even if contents look like a number)
 //   - list items → []any of strings
 //
-// Anything it cannot reproduce exactly — malformed input, nested maps, flow
-// mappings, duplicate keys, a scalar yaml.v3 would retype (float,
-// timestamp, hex, big integer), or a quoted/flow value followed by a trailing
-// comment — returns errUnsupported so decodeAttrs re-parses the block with
-// yaml.v3. Callers should use decodeAttrs, not this function directly.
+// Anything it cannot reproduce exactly — malformed input, nested maps or
+// lists of maps, flow mappings, block and multi-line scalars, duplicate keys, a
+// scalar yaml.v3 would retype (float, timestamp, hex, big integer), or a
+// quoted/flow value followed by a trailing comment — returns errUnsupported so
+// decodeAttrs re-parses the block with yaml.v3. Callers should use decodeAttrs,
+// not this function directly.
 func decodeAttrYAML(src string) (map[string]any, error) {
 	m := make(map[string]any, 8)
 	lines := strings.Split(src, "\n")
@@ -73,23 +91,30 @@ func decodeAttrYAML(src string) (map[string]any, error) {
 			continue
 		}
 
-		// Lines must start at indent 0 (top-level keys).
+		// Top-level keys start at column 0. An indented line is a continuation
+		// of the previous value, a nested block or invalid YAML, none of which
+		// this scanner models: let yaml.v3 decide.
 		if line[0] == ' ' || line[0] == '\t' {
-			return nil, fmt.Errorf("unexpected indentation: %q", line)
+			return nil, errUnsupported
 		}
 
 		// Split key: value.
 		keyRaw, valueRaw, found := strings.Cut(trimmed, ":")
 		if !found {
-			return nil, fmt.Errorf("missing key:value on line: %q", trimmed)
+			// A line that is not `key: value` is a document marker, a bare
+			// scalar or invalid YAML: yaml.v3 decides.
+			return nil, errUnsupported
 		}
 		key := strings.TrimSpace(keyRaw)
 		valuePart := strings.TrimSpace(valueRaw)
 
 		if key == "" {
+			// yaml.v3 rejects an empty mapping key too, in every shape this
+			// scanner can see it.
 			return nil, fmt.Errorf("empty key on line: %q", trimmed)
 		}
 		if _, dup := m[key]; dup {
+			// yaml.v3 rejects a duplicate mapping key as well.
 			return nil, fmt.Errorf("duplicate key %q", key)
 		}
 
@@ -144,14 +169,17 @@ func decodeAttrYAML(src string) (map[string]any, error) {
 			if indent == 0 {
 				break
 			}
-			// Indented but not a list item → unsupported nested structure.
+			// Indented but not a list item → a nested block or a multi-line
+			// scalar, which yaml.v3 handles.
 			if nextTrim[0] != '-' {
-				return nil, fmt.Errorf("unsupported nested structure under key %q", key)
+				return nil, errUnsupported
 			}
 			if listIndent < 0 {
 				listIndent = indent
 			} else if indent != listIndent {
-				return nil, fmt.Errorf("inconsistent list indentation under key %q", key)
+				// yaml.v3 reads an uneven item as a continuation of the previous
+				// scalar, which this scanner cannot reproduce.
+				return nil, errUnsupported
 			}
 			itemText := strings.TrimSpace(nextTrim[1:])
 			if itemText == "" {

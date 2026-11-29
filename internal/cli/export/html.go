@@ -79,7 +79,7 @@ func runExportHTML(root, outputDir string, resultsPaths []string, filterExpr str
 // matching requirement IDs for graph scoping plus the pruned export set. The
 // graph is still built from the full docs so trace links resolve.
 func discoverHTMLDocs(root, filterExpr string, relaxedFilter bool) (docs, exportDocs []model.Document, matchedIDs map[string]struct{}, err error) {
-	docs, err = parser.Discover(root)
+	docs, err = parser.Discover(root, parser.ParseOptions{})
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("discovering documents: %w", err)
 	}

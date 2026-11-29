@@ -57,7 +57,7 @@ HTML exports).`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root := args[0]
 
-			docs, err := parser.DiscoverWithoutBodies(root)
+			docs, err := parser.Discover(root, parser.ParseOptions{DropBodies: true})
 			if err != nil {
 				return fmt.Errorf("discovering documents: %w", err)
 			}

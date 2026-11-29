@@ -189,8 +189,12 @@ func StreamFacts(root string, opts FactsOptions) (*Facts, error) {
 		results[i] = make([]factsResult, len(plans[i].files))
 	}
 
-	parseOpts := ParseOptions{
-		DropBodies:    true,
+	// The projection knobs every file shares; the document-level half
+	// (compiled schema, x-reqmd block) is filled in per job.
+	projection := FileProjection{
+		Filter:        f,
+		Refs:          refs,
+		Fact:          factOpts,
 		AllowChunking: len(jobs) < runtime.NumCPU()*2,
 	}
 	budget := newFactsBudget()
@@ -201,7 +205,9 @@ func StreamFacts(root string, opts FactsOptions) (*Facts, error) {
 	for range workers {
 		wg.Go(func() {
 			for jb := range jobCh {
-				results[jb.doc][jb.file] = fileFacts(jb.path, parseOpts, plans[jb.doc].compiled, plans[jb.doc].xr, f, refs, factOpts, budget)
+				proj := projection
+				proj.Compiled, proj.XReqmd = plans[jb.doc].compiled, plans[jb.doc].xr
+				results[jb.doc][jb.file] = fileFacts(jb.path, proj, budget)
 			}
 		})
 	}
@@ -390,12 +396,9 @@ func collectDisjointAttrs(flags []string, plans []docPlan) []string {
 	return out
 }
 
-// fileFacts streams one file: bounded read, parse, then per-requirement filter
-// matching, schema validation and projection while the attribute maps are
-// still alive. The parsed tree is dropped on return.
-func fileFacts(path string, parseOpts ParseOptions, compiled *schema.Compiled, xr *model.XReqmd,
-	f *filter.Filter, refs []string, factOpts model.FactOptions, budget *factsBudget) factsResult {
-
+// fileFacts streams one file: a bounded read, then the shared file→facts
+// projection, whose parsed tree is dropped before it returns.
+func fileFacts(path string, projection FileProjection, budget *factsBudget) factsResult {
 	release := budget.acquire(fileSize(path))
 	defer release()
 
@@ -403,51 +406,11 @@ func fileFacts(path string, parseOpts ParseOptions, compiled *schema.Compiled, x
 	if err != nil {
 		return factsResult{err: fmt.Errorf("reading %s: %w", path, err)}
 	}
-	nodes, title, _, parseErr := ParseSrc(src, path, parseOpts)
-	if parseErr != nil {
-		return factsResult{err: fmt.Errorf("parsing %s: %w", path, parseErr)}
+	out, err := ProjectFile(path, src, projection)
+	if err != nil {
+		return factsResult{err: err}
 	}
-	reqs := model.CollectRequirements(nodes)
-
-	file := model.FileFacts{
-		Meta: model.DocFileMeta{Title: title},
-		Reqs: make([]model.ReqFact, 0, len(reqs)),
-	}
-	for _, req := range reqs {
-		fact := model.FactFromNode(req, xr, factOpts)
-		if f != nil {
-			match, matchErr := f.Match(req)
-			if matchErr != nil {
-				return factsResult{err: &FilterError{Expr: f.Expr(), Err: matchErr, Eval: true}}
-			}
-			fact.FilteredIn = match
-		} else {
-			fact.FilteredIn = true
-		}
-		// Only a requirement inside the filter view is validated, and only
-		// when its document's schema compiled.
-		if compiled != nil && fact.FilteredIn {
-			if verr := compiled.Validate(req.Attrs); verr != nil {
-				file.ValErrors = append(file.ValErrors, model.FactFinding{
-					File:    req.Source,
-					ReqID:   req.ID,
-					Message: verr.Error(),
-				})
-			}
-		}
-		file.Reqs = append(file.Reqs, fact)
-	}
-
-	var foundRefs []string
-	for _, ref := range refs {
-		for _, req := range reqs {
-			if _, ok := req.Attrs[ref]; ok {
-				foundRefs = append(foundRefs, ref)
-				break
-			}
-		}
-	}
-	return factsResult{file: file, foundRefs: foundRefs}
+	return factsResult{file: out.Facts, foundRefs: out.FoundRefs}
 }
 
 // fileSize returns path's size in bytes, or 0 when it cannot be read — the

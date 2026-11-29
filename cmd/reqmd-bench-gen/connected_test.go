@@ -533,7 +533,7 @@ func TestWriteConnectedFilesPerDoc(t *testing.T) {
 		t.Errorf("%d .md files, want %d", mdFiles, want)
 	}
 
-	docs, err := parser.Discover(dst)
+	docs, err := parser.Discover(dst, parser.ParseOptions{})
 	if err != nil {
 		t.Fatalf("parser.Discover: %v", err)
 	}
@@ -557,7 +557,7 @@ func TestWriteConnectedCollidingLeaves(t *testing.T) {
 		t.Fatalf("writeConnected: %v", err)
 	}
 
-	docs, err := parser.Discover(dst)
+	docs, err := parser.Discover(dst, parser.ParseOptions{})
 	if err != nil {
 		t.Fatalf("parser.Discover: %v", err)
 	}
@@ -605,7 +605,7 @@ func TestWriteConnectedProse(t *testing.T) {
 		t.Fatalf("writeConnected: %v", err)
 	}
 
-	docs, err := parser.Discover(dst)
+	docs, err := parser.Discover(dst, parser.ParseOptions{})
 	if err != nil {
 		t.Fatalf("parser.Discover: %v", err)
 	}
