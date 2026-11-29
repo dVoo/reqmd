@@ -214,6 +214,15 @@ func TestDecodeAttrYAML_ParityWithYAMLv3(t *testing.T) {
 		"body: >\n  folded text\n",
 		// A root-level mapping indented as a whole is valid YAML.
 		"  indented: x\n",
+		// Quoted and explicit mapping keys (yaml.v3 unquotes them).
+		"\"a\": x\n",
+		"'a': x\n",
+		"\"größe\": 3\n",
+		// Escapes the scanner does not reproduce: yaml.v3 decodes them.
+		`a: "caf\u00e9"` + "\n",
+		`a: "x\tY\x41\e"` + "\n",
+		`a: "x\q"` + "\n",
+		`trace: ["caf\u00e9"]` + "\n",
 		// Input yaml.v3 rejects: the scanner must reject it too.
 		"dup: a\ndup: b\n",
 		": value\n",
@@ -236,9 +245,135 @@ func TestDecodeAttrYAML_ParityWithYAMLv3(t *testing.T) {
 			t.Errorf("case %d %q: scanner rejected valid YAML: %v", i, src, err)
 			continue
 		}
+		// decodeAttrs rewrites yaml.v3's non-JSON values (a timestamp becomes a
+		// time.Time) to their JSON form, so the reference gets the same treatment;
+		// the exact strings are pinned by TestDecodeAttrs_TimestampIsJSONString.
+		for k, v := range want {
+			want[k] = normalizeYAMLValue(v)
+		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("case %d %q:\n  got  = %#v\n  want = %#v", i, src, got, want)
 		}
+	}
+}
+
+// TestDecodeAttrs_TimestampIsJSONString pins that a timestamp yaml.v3 retypes
+// to a time.Time reaches the schema as the string its JSON encoding has, which
+// is exactly what `export json` emits for the same block. A time.Time is not a
+// JSON value, so it used to fail `type: string` in check while export produced a
+// string the same schema accepted.
+func TestDecodeAttrs_TimestampIsJSONString(t *testing.T) {
+	for _, c := range []struct{ src, key, want string }{
+		{"when: 2024-01-01\n", "when", "2024-01-01T00:00:00Z"},
+		{"when: 2024-01-01T10:30:00+02:00\n", "when", "2024-01-01T10:30:00+02:00"},
+	} {
+		m, err := decodeAttrs(c.src)
+		if err != nil {
+			t.Fatalf("decodeAttrs(%q): %v", c.src, err)
+		}
+		if m[c.key] != c.want {
+			t.Errorf("decodeAttrs(%q)[%q] = %#v (%T), want %q", c.src, c.key, m[c.key], m[c.key], c.want)
+		}
+	}
+
+	// Nested mappings and sequences are normalized too: yaml.v3 keeps the
+	// timestamps in the nested values.
+	m, err := decodeAttrs("meta:\n  when: 2024-01-01\n  stamps:\n    - 2024-01-02\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta := m["meta"].(map[string]any)
+	if meta["when"] != "2024-01-01T00:00:00Z" {
+		t.Errorf("meta.when = %#v, want the RFC3339 string", meta["when"])
+	}
+	if stamp := meta["stamps"].([]any)[0]; stamp != "2024-01-02T00:00:00Z" {
+		t.Errorf("meta.stamps[0] = %#v, want the RFC3339 string", stamp)
+	}
+}
+
+// TestParseSrc_TimestampAttributeValidates pins the bug end-to-end: an unquoted
+// YAML date in a reqmd block satisfies `type: string` in the directory schema,
+// because the attribute value is the string export emits.
+func TestParseSrc_TimestampAttributeValidates(t *testing.T) {
+	src := []byte("## D-001: dated\n\n```reqmd\nid: D-001\nwhen: 2024-01-01\n```\n")
+	nodes, _, _, err := ParseSrc(src, "n.md", ParseOptions{DropBodies: true})
+	if err != nil {
+		t.Fatalf("parsing: %v", err)
+	}
+	reqs := model.CollectRequirements(nodes)
+	if len(reqs) != 1 {
+		t.Fatalf("requirements = %d, want 1", len(reqs))
+	}
+	s, err := schema.Compile(map[string]any{
+		"$schema":              "https://json-schema.org/draft/2020-12/schema",
+		"type":                 "object",
+		"properties":           map[string]any{"id": map[string]any{"type": "string"}, "when": map[string]any{"type": "string"}},
+		"additionalProperties": false,
+	}, ".")
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	if verr := s.Validate(reqs[0].Attrs); verr != nil {
+		t.Errorf("validating {when: 2024-01-01}: %v", verr)
+	}
+}
+
+// TestDecodeAttrYAML_UnsupportedEscapeIsReported guards the fast path: an escape
+// it cannot reproduce byte-for-byte must be reported as errUnsupported so
+// decodeAttrs uses yaml.v3, never a value with the backslash dropped
+// (`caf\u00e9` used to become `cafu00e9` while the yaml.v3 path gave `café`).
+func TestDecodeAttrYAML_UnsupportedEscapeIsReported(t *testing.T) {
+	for _, src := range []string{
+		`a: "caf\u00e9"` + "\n",
+		`a: "x\x41"` + "\n",
+		`a: "x\U0001F600"` + "\n",
+		`a: "x\e"` + "\n",
+		`a: "x\0"` + "\n",
+		`a: "x\N"` + "\n",
+		`a: "x\L"` + "\n",
+		`a: "x\P"` + "\n",
+		`a: "x\/"` + "\n",
+		"trace:\n  - \"caf\\u00e9\"\n",
+		`trace: ["caf\u00e9"]` + "\n",
+	} {
+		if _, err := decodeAttrYAML(src); !errors.Is(err, errUnsupported) {
+			t.Errorf("%q: err = %v, want errUnsupported", src, err)
+		}
+	}
+
+	// The fallback decodes the escape instead of dropping its backslash.
+	m, err := decodeAttrs("a: \"caf\\u00e9\"\nb: \"caf\\u00e9\" # comment\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"a", "b"} {
+		if m[k] != "café" {
+			t.Errorf("%s = %#v, want \"café\"", k, m[k])
+		}
+	}
+}
+
+// TestDecodeAttrYAML_QuotedKeyIsReported guards the fast path: a quoted mapping
+// key keeps its quotes in a raw line split, so the scanner must defer to
+// yaml.v3 instead of defining an attribute literally named `"a"`.
+func TestDecodeAttrYAML_QuotedKeyIsReported(t *testing.T) {
+	for _, src := range []string{
+		"\"a\": x\n",
+		"'a': x\n",
+		"\"größe\": 3\n",
+		"? \"\": v\n",
+	} {
+		if _, err := decodeAttrYAML(src); !errors.Is(err, errUnsupported) {
+			t.Errorf("%q: err = %v, want errUnsupported", src, err)
+		}
+	}
+
+	m, err := decodeAttrs("\"a\": x\n'b': y\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(m, map[string]any{"a": "x", "b": "y"}) {
+		t.Errorf("attrs = %#v, want the unquoted keys yaml.v3 produces", m)
 	}
 }
 
@@ -369,7 +504,10 @@ func TestUnquoteYAML(t *testing.T) {
 		{in: `"plain"`, want: "plain"},
 		{in: `'it''s'`, want: "it's"},
 		{in: `"tab\there"`, want: "tab\there"},
-		{in: `"unknown\q"`, want: "unknownq"},
+		// Flipped: `\q` is not a YAML escape (yaml.v3 rejects it), so the
+		// scanner must not invent a mapping for it.
+		{in: `"unknown\q"`, err: true},
+		{in: `"caf\u00e9"`, err: true},
 		{in: `"1.5"`, want: "1.5"},
 		{in: `unquoted`, want: "unquoted"},
 		{in: `"unterminated`, err: true},
@@ -393,11 +531,18 @@ func TestUnquoteYAML(t *testing.T) {
 }
 
 func TestUnescapeYAMLDouble(t *testing.T) {
-	if got := unescapeYAMLDouble(`no escapes`); got != "no escapes" {
-		t.Errorf("got %q", got)
+	if got, err := unescapeYAMLDouble(`no escapes`); err != nil || got != "no escapes" {
+		t.Errorf("got %q, %v", got, err)
 	}
-	if got := unescapeYAMLDouble(`a\\b\"c\r\n`); got != "a\\b\"c\r\n" {
-		t.Errorf("got %q", got)
+	if got, err := unescapeYAMLDouble(`a\\b\"c\r\n`); err != nil || got != "a\\b\"c\r\n" {
+		t.Errorf("got %q, %v", got, err)
+	}
+	// Escapes outside the reproduced set defer to yaml.v3 instead of dropping
+	// the backslash.
+	for _, in := range []string{`\u00e9`, `\x41`, `\U0001F600`, `\e`, `\0`, `\N`, `\L`, `\P`, `\q`, `\`} {
+		if got, err := unescapeYAMLDouble(in); !errors.Is(err, errUnsupported) {
+			t.Errorf("unescapeYAMLDouble(%q) = %q, %v; want errUnsupported", in, got, err)
+		}
 	}
 }
 

@@ -36,6 +36,11 @@ func decodeAttrs(src string) (map[string]any, error) {
 	if yamlErr := yaml.Unmarshal([]byte(src), &m); yamlErr != nil {
 		return nil, fmt.Errorf("parsing reqmd block as YAML: %w", yamlErr)
 	}
+	// yaml.v3 retypes some scalars to non-JSON Go values (a timestamp becomes
+	// a time.Time); normalize them so the schema sees what JSON encoding sees.
+	for k, v := range m {
+		m[k] = normalizeYAMLValue(v)
+	}
 	return m, nil
 }
 
@@ -64,6 +69,10 @@ func applyAttrYAML(n *model.Node, block []byte) error {
 //   - item2
 //   - # comment           (ignored)
 //   - blank lines          (ignored)
+//
+// A quoted or explicit-key mapping key (`"a": v`, `'a': v`, `? a: v`) is not
+// modelled here — the key is taken raw from the line — so it reports
+// errUnsupported and yaml.v3 unquotes it.
 //
 // Values are typed as yaml.v3 would type them:
 //   - unquoted → string (unless it's an int or bool literal)
@@ -95,6 +104,13 @@ func decodeAttrYAML(src string) (map[string]any, error) {
 		// of the previous value, a nested block or invalid YAML, none of which
 		// this scanner models: let yaml.v3 decide.
 		if line[0] == ' ' || line[0] == '\t' {
+			return nil, errUnsupported
+		}
+
+		// A quoted or explicit-key (`?`) mapping key keeps its quotes in a raw
+		// line split: yaml.v3 unquotes it, so let it parse the block.
+		switch trimmed[0] {
+		case '"', '\'', '?':
 			return nil, errUnsupported
 		}
 

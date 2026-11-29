@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // parseScalar converts an unquoted YAML plain scalar to the Go type yaml.v3
@@ -109,37 +110,73 @@ func unquoteYAML(s string) (string, error) {
 		return strings.ReplaceAll(inner, "''", "'"), nil
 	}
 	// YAML double quotes: handle common escapes.
-	return unescapeYAMLDouble(inner), nil
+	return unescapeYAMLDouble(inner)
 }
 
-func unescapeYAMLDouble(s string) string {
+// unescapeYAMLDouble decodes the escapes the scanner reproduces byte-for-byte
+// (\n \t \r \" \\) and reports errUnsupported for every other escape
+// (\uXXXX, \xNN, \U########, \e, \0, \N, \L, \P, unknown ones) so
+// decodeAttrs re-parses the block with yaml.v3 instead of dropping the
+// backslash and inventing a value.
+func unescapeYAMLDouble(s string) (string, error) {
 	if !strings.ContainsRune(s, '\\') {
-		return s
+		return s, nil
 	}
 	var b strings.Builder
 	b.Grow(len(s))
 	for i := 0; i < len(s); i++ {
-		if s[i] == '\\' && i+1 < len(s) {
-			switch s[i+1] {
-			case 'n':
-				b.WriteByte('\n')
-			case 't':
-				b.WriteByte('\t')
-			case 'r':
-				b.WriteByte('\r')
-			case '"':
-				b.WriteByte('"')
-			case '\\':
-				b.WriteByte('\\')
-			default:
-				b.WriteByte(s[i+1])
-			}
-			i++
-		} else {
+		if s[i] != '\\' {
 			b.WriteByte(s[i])
+			continue
+		}
+		if i+1 == len(s) {
+			return "", errUnsupported
+		}
+		i++
+		switch s[i] {
+		case 'n':
+			b.WriteByte('\n')
+		case 't':
+			b.WriteByte('\t')
+		case 'r':
+			b.WriteByte('\r')
+		case '"':
+			b.WriteByte('"')
+		case '\\':
+			b.WriteByte('\\')
+		default:
+			return "", errUnsupported
 		}
 	}
-	return b.String()
+	return b.String(), nil
+}
+
+// normalizeYAMLValue rewrites the types yaml.v3 produces that no JSON Schema
+// can see into the value the same tree encodes to as JSON: a timestamp becomes
+// a time.Time, whose JSON form is an RFC3339Nano string. Recursing through
+// mappings and sequences keeps `check` validating exactly what `export json`
+// emits for the same block.
+func normalizeYAMLValue(v any) any {
+	switch t := v.(type) {
+	case time.Time:
+		return t.Format(time.RFC3339Nano)
+	case map[string]any:
+		for k, e := range t {
+			t[k] = normalizeYAMLValue(e)
+		}
+		return t
+	case map[any]any:
+		for k, e := range t {
+			t[k] = normalizeYAMLValue(e)
+		}
+		return t
+	case []any:
+		for i, e := range t {
+			t[i] = normalizeYAMLValue(e)
+		}
+		return t
+	}
+	return v
 }
 
 func leadingSpaces(s string) int {
