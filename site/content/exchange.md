@@ -43,9 +43,11 @@ The built-in producer is [reqmd-code](/import/reqmd-code/); the renderer is
 into your producer's tests and validate a bundle before you ever run the
 renderer.
 
-**v1 is unstable.** The format is still in alpha and may change without a
-version bump until the first tagged release. Every breaking change afterwards
-moves the `$schema` URL to a new version.
+**The v1 wire shape is frozen.** Field names, nesting, and value types will not
+change within v1 — a producer written today keeps working. Additive, optional
+fields may still appear (a consumer must ignore keys it does not know); any
+change that would break a v1 reader moves the `$schema` URL to a new version
+instead.
 
 ```sh
 reqmd-code ./src                     | reqmd-import - -o spec/code   # a built-in producer

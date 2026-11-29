@@ -87,7 +87,7 @@ Two formats, both via the repeatable `--results` flag:
 - **CTRF JSON** from automated test runs. `extra.x-reqmd.id` attaches a result to a measure; `extra.x-reqmd.case` + `verifies` (or `verifies` alone, keyed by suite and name) synthesizes a `TC:<case>` that traces to the requirements it exercises.
 - **Manual Markdown** for reviews, inspections, and analyses, using `x-reqmd.outcome`, `x-reqmd.verifier`, `x-reqmd.evidence`, `x-reqmd.verified-at`, and a `trace` to the measure.
 
-Results merge latest-wins per (measure, case), and each measure's verdict rolls up over its own results plus its approved downstream test cases (any fail → fail, else inconclusive, else skipped, else pass). Draft and deferred/rejected measures are skipped. Tests that declare `x-reqmd` but bind nothing warn as `unbound-result`; `--ignore-unbound-results` silences them.
+Results merge latest-wins per (measure, case), and each measure's verdict rolls up over its own results plus its approved downstream test cases (any fail → fail, else inconclusive, else skipped, else pass). Draft and deferred/rejected measures are skipped. Tests that declare `x-reqmd` but bind nothing warn as `unbound-result`; `--ignore unbound-result` silences them.
 {{< /details >}}
 
 {{< details summary="Is there a web UI?" card="true" >}}
@@ -258,7 +258,7 @@ Two properties make it safe to run on every build:
 - **Pure function of (tree + results).** No cursor, no `--since`, no state: re-running on the same tree produces byte-identical files.
 - **No history in reqmd.** Add a `run_at` or `git_tag` column when loading, and keep each build's snapshot as a partition. Spec history stays in Git (`reqmd baseline diff` compares it).
 
-A dangling trace appears twice on purpose: once in `traces.ndjson` with `"resolved": false`, once in `findings.ndjson` — count broken links or filter them out, your choice. For Cypher instead of SQL, `reqmd export graph` writes a [LadybugDB](https://ladybugdb.com/) database (needs the `ladybug` build tag). Full flags: [cheat sheet](/cheat-sheet/#reqmd-export-json--export-ndjson-tables-for-reporting-platforms).
+A dangling trace appears twice on purpose: once in `traces.ndjson` with `"resolved": false`, once in `findings.ndjson` — count broken links or filter them out, your choice. Full flags: [cheat sheet](/cheat-sheet/#reqmd-export-json--export-ndjson-tables-for-reporting-platforms).
 {{< /details >}}
 
 </div>
@@ -296,16 +296,15 @@ For every trace link it checks that both requirements share at least one value o
 {{< /details >}}
 
 {{< details summary="How do I produce a &quot;what Premium adds over Base&quot; report?" card="true" >}}
-`baseline diff` has a same-commit two-view mode — no branches or tags needed:
+Run the same ref pair twice, once per view — the spec root is the first
+positional argument, and no branches or tags are needed:
 
 ```sh
-reqmd baseline diff \
-  --filter-a 'variant == nil or "Base" in variant' \
-  --filter-b '"Premium" in variant' \
-  HEAD
+reqmd baseline diff . HEAD~1 HEAD --filter 'variant == nil or "Base" in variant'
+reqmd baseline diff . HEAD~1 HEAD --filter '"Premium" in variant or variant == nil'
 ```
 
-The output is a semantic diff (added, removed, modified, with attribute-level detail) generated from one commit — a configuration-management evidence artifact. A normal two-tag diff accepts `--filter` too: `reqmd baseline diff v1.0.0 v1.1.0 --filter '"Premium" in variant'`.
+Each output is a semantic diff (added, removed, modified, with attribute-level detail) generated from one commit — a configuration-management evidence artifact. The same flag scopes a two-tag diff: `reqmd baseline diff . v1.0.0 v1.1.0 --filter '"Premium" in variant'`.
 {{< /details >}}
 
 {{< details summary="Can I validate every variant in CI?" card="true" >}}
@@ -323,11 +322,11 @@ Yes — one `reqmd check` per configuration in a CI matrix, each with `--filter 
 
 Built-in variables: `id`, `title`, `status`, `disposition`, `trace`, `version`. A reference to an attribute declared in no `schema.yaml` is a compile-time error, so typos fail fast instead of silently matching nothing. `--relaxed-filter` downgrades that to a warning and also allows attributes present on requirements but declared in no schema.
 
-`--filter` is available on `check`, `ls`, `stats`, `export csv`, `export html`, `export json`, and `baseline diff`. `serve` has no filter flag — the viewer filters in the browser.
+`--filter` is available on `check`, `watch`, `ls`, `stats`, `export csv`, `export html`, `export json`, and `baseline diff`. `serve` has no filter flag — the viewer filters in the browser.
 {{< /details >}}
 
 {{< details summary="Do I need separate branches for each variant?" card="true" >}}
-No — that is the point. Variant differences live in the `variant` attribute of individual requirements, not in forked trees. The filter creates the views, `baseline diff --filter-a/--filter-b` creates the "A vs B" evidence, and the CI matrix validates each view. One tree, one review process, no divergent branches to reconcile.
+No — that is the point. Variant differences live in the `variant` attribute of individual requirements, not in forked trees. The filter creates the views, `baseline diff --filter` creates the "A vs B" evidence, and the CI matrix validates each view. One tree, one review process, no divergent branches to reconcile.
 
 A branch is for change-in-progress that reconciles: it merges back or is discarded. It is the wrong tool when the difference is permanent — long-lived variant branches lose single-tree validation, and long-lived branches that are really a separate product rot and cannot release independently (that is a fork). **If your branch will never merge and never die, it is not a branch.** See [Branches](/structure/#branches).
 {{< /details >}}
@@ -396,7 +395,7 @@ By default, no: only ERROR-level findings exit 1, so broken references, unknown 
 {{< /details >}}
 
 {{< details summary="Why can't I check just the directory that changed?" card="true" >}}
-Because a `trace:` reference is resolved against the tree you hand to `reqmd check`, and trace chains cross document directories. Check one document in isolation and its outgoing references resolve nowhere: the run either fails on references that exist elsewhere in the repo, or passes without ever proving the chain is intact. The graph is built from the whole tree in a fraction of a second for a normal spec, so check the assembled root (submodules included) and narrow the *reporting* with `--filter`, which still resolves refs against the full tree. While editing, `reqmd check <root> --watch` keeps the tree resident and re-runs the complete check after each save.
+Because a `trace:` reference is resolved against the tree you hand to `reqmd check`, and trace chains cross document directories. Check one document in isolation and its outgoing references resolve nowhere: the run either fails on references that exist elsewhere in the repo, or passes without ever proving the chain is intact. The graph is built from the whole tree in a fraction of a second for a normal spec, so check the assembled root (submodules included) and narrow the *reporting* with `--filter`, which still resolves refs against the full tree. While editing, `reqmd watch <root>` keeps the tree resident and re-runs the complete check after each save.
 {{< /details >}}
 
 {{< details summary="What do the check / warning / error symbols mean?" card="true" >}}
@@ -409,16 +408,13 @@ Three levels:
 Only errors change the exit code by default; `--strict` is the CI gate that also fails on warnings.
 {{< /details >}}
 
-{{< details summary="What's the deal with the ladybug build tag?" card="true" >}}
-`reqmd export graph` writes a [LadybugDB](https://ladybugdb.com/) database — requirements, traces, and results as a graph you can query with Cypher. Load it in the [Ladybug explorer](https://docs.ladybugdb.com/visualization/lbug-explorer/) for multi-hop coverage paths, cross-V-model impact analysis, or "which tests reach this stakeholder need through any chain of traces".
-
-The driver is cgo-backed, so the command is gated behind a build tag:
-
-```sh
-go build -tags ladybug -o reqmd ./cmd/reqmd
-```
-
-Without the tag, `export graph` is a stub that exits with a rebuild hint. The rest of the CLI is unchanged.
+{{< details summary="Can I query the trace graph with a database language?" card="true" >}}
+Yes — with SQL, not Cypher. `reqmd export json <root> -o out/` writes
+`traces.ndjson`, one row per declared trace ref with `from`, `to`, `resolved`,
+`pin` and `doc_id`, alongside `requirements.ndjson`. Load both into any
+warehouse (Databricks, Snowflake, BigQuery) or `jq`/DuckDB locally and the
+graph is a join. There is no bundled graph database, no build tag, and no Cgo:
+the binaries are pure Go.
 {{< /details >}}
 
 </div>

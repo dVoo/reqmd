@@ -1,6 +1,6 @@
 ---
 title: "Benchmarks"
-description: "How fast is reqmd? Real numbers: 1,878 requirements in ~0.1 s, and a connected 100,000-requirement V-model in ~1.6 s."
+description: "How fast is reqmd? Real numbers: a few thousand requirements in ~0.1 s, and a connected 100,000-requirement V-model in ~1.6 s."
 weight: 5
 ---
 
@@ -10,7 +10,7 @@ Every number here is wall-clock time (how long the command takes) and peak resid
 
 ## The real spec tree
 
-The tool's own spec: 1,878 requirements across 32 document directories — six hand-authored V-model layers plus the generated code-proxy documents.
+The tool's own spec: on the order of 2,000 requirements across ~35 document directories — six hand-authored V-model layers plus the generated code-proxy documents. Run `reqmd stats spec/` for the exact totals on your checkout.
 
 | Command | Time | Peak RSS |
 |---|---|---|
@@ -79,7 +79,7 @@ So `ls`, `stats`, and `export csv` are the cheapest commands and the least usefu
 
 ## Watching instead of re-running
 
-For editing, `reqmd check <root> --watch` keeps the tree resident and re-checks on save. On the 100,000-requirement connected corpus:
+For editing, `reqmd watch <root>` keeps the tree resident and re-checks on save. On the 100,000-requirement connected corpus:
 
 | Operation | Time |
 |---|---|
@@ -106,7 +106,7 @@ A tight `GOMEMLIMIT` is *not* a cure: pinned to 512 MiB on a 200,000-requirement
 
 ## Memory
 
-Peak memory tracks the tree size: 36 MB for the real spec, ~430 MB at 100,000 requirements, ~800 MB at 200,000. `reqmd check --watch` holds the resident tree, so a watch session sits at roughly the cold-run peak for as long as it runs; a 100,000-requirement corpus is hundreds of megabytes resident.
+Peak memory tracks the tree size: 36 MB for the real spec, ~430 MB at 100,000 requirements, ~800 MB at 200,000. `reqmd watch` holds the resident tree, so a watch session sits at roughly the cold-run peak for as long as it runs; a 100,000-requirement corpus is hundreds of megabytes resident.
 
 ## What this means for CI
 
@@ -121,13 +121,13 @@ reqmd check --strict requirements/
 Two things that do **not** work as a way to make CI cheaper:
 
 - **Checking a subtree instead of the whole tree.** A check on one document directory cannot validate cross-document trace chains: the references that leave the directory resolve nowhere, so the run either fails on references that exist elsewhere or passes while proving nothing about the chain. The check is cheap enough on the assembled tree; splitting it removes the guarantee you were buying.
-- **Caching `--json` output keyed on a tree hash.** `check` builds its graph in memory on every run and takes 124 ms on a 1,878-requirement tree. There is no cache to maintain because there is nothing worth caching.
+- **Caching `--json` output keyed on a tree hash.** `check` builds its graph in memory on every run and takes ~120 ms on a 2k-requirement tree. There is no cache to maintain because there is nothing worth caching.
 
 For reporting views, narrow with `--filter` rather than a smaller root: the graph is still built from the full tree, so trace refs keep resolving, while the output only shows the requirements you asked for.
 
 ## Known limits
 
-- **Resident memory scales with the tree.** `--watch` at 100,000 requirements is a few hundred megabytes; a million-requirement resident tree does not fit yet, so watch mode is for trees in the hundreds of thousands. Cold runs are fine at 200,000.
+- **Resident memory scales with the tree.** `reqmd watch` at 100,000 requirements is a few hundred megabytes; a million-requirement resident tree does not fit yet, so watch mode is for trees in the hundreds of thousands. Cold runs are fine at 200,000.
 - **`export html` is not incremental.** At 100,000 requirements it is seconds, not milliseconds. Use `serve` for browsing and keep the export a build step.
 - **A subtree check does not validate trace chains.** Covered above; it is the one measurement-adjacent mistake that silently weakens CI.
 

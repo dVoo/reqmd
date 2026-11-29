@@ -1,9 +1,9 @@
 # reqmd quickstart
 
 Get from zero to a validated, linked requirements tree in about five minutes.
-For the full tutorial — 15 numbered steps covering every feature — see the
-[`quickstart/`](quickstart/) tree or the rendered guide at
-<https://reqmd.dev/quickstart/>.
+For the full tutorial — 15 numbered steps covering every feature — see
+<https://reqmd.dev/quickstart/>. The `quickstart/` tree in the repo holds only
+the example spec files each step runs against.
 
 ## 1. Install
 
@@ -16,7 +16,7 @@ cd reqmd
 go build -o reqmd ./cmd/reqmd
 ```
 
-Requires Go 1.26 or newer for the source build.
+Requires Go 1.27 or newer for the source build.
 
 ## 2. Scaffold and validate a project
 
@@ -115,7 +115,7 @@ resolved cross-file trace links, and a document-chain view — no server needed.
 
 | If you want to… | Read |
 |---|---|
-| Walk every feature, step by step | [`quickstart/`](quickstart/) (14 steps) |
+| Walk every feature, step by step | [reqmd.dev/quickstart](https://reqmd.dev/quickstart/) (15 steps) |
 | Look up a flag or built-in attribute | [README.md](README.md) |
 | Wire `reqmd check` into CI | [Step 6 — CI integration](quickstart/06-ci-integration/) |
 | Compare two baselines | [Step 9 — Baseline diff](quickstart/09-baseline-diff/) |

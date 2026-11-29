@@ -12,18 +12,20 @@ Serve a live-reloading HTML preview of the [boot-sequence spec](/quickstart/02-t
 reqmd serve 02-trace-your-spec/
 ```
 
-This opens a browser at `http://localhost:8080` showing the HTML export with live reload. Every time you save a `.md` or `schema.yaml` file, the browser auto-refreshes via SSE (Server-Sent Events).
+This serves the preview at `http://localhost:8080` (pass `--open` to launch a browser) showing the HTML export with live reload. Every time you save a `.md` or `schema.yaml` file, the browser auto-refreshes via SSE (Server-Sent Events).
 
-Every file event goes through the `--debounce` window (default `500ms`) before a rebuild runs. A rebuild re-parses the tree and re-runs the graph checks, but it does **not** re-run JSON Schema validation — run `reqmd check` to validate attribute values.
+Every file event goes through the `--debounce` window (default `200ms`) before
+a re-check runs. Each cycle runs the same passes as `reqmd check` — schema
+validation, trace graph, coverage — and renders pages from that snapshot, so a
+save republishes both attribute errors and trace findings.
 
 ## Flags
 
 | Flag | Default | What it does |
 |------|---------|--------------|
 | `--addr` | `localhost:8080` | Listen address |
-| `--headless` | `false` | Terminal-only mode (no HTTP server) |
-| `--no-open` | `false` | Don't open a browser on start |
-| `--debounce` | `500ms` | Debounce window for file-change events |
+| `--open` | `false` | Open the preview URL in the default browser once listening |
+| `--debounce` | `200ms` | Debounce window for file-change events |
 | `--results` | _(none)_ | Load verification results (CTRF `.ctrf.json` or manual-results dirs). Repeatable. Result file changes also trigger rebuild. |
 
 `serve` always serves the whole tree: there is no `--filter`/`--relaxed-filter` flag. Filtering happens in the served HTML — the toolbar writes `f=attr:value` URL state that narrows the views.
@@ -31,11 +33,11 @@ Every file event goes through the `--debounce` window (default `500ms`) before a
 ## Usage
 
 ```sh
-# Default — opens browser
+# Serve the preview (open it yourself at the printed URL)
 reqmd serve 02-trace-your-spec/
 
-# Terminal-only re-check loop (no HTTP server)
-reqmd serve 02-trace-your-spec/ --headless
+# ...or let reqmd open the browser
+reqmd serve 02-trace-your-spec/ --open
 
 # With verification results — verdict badges on measure cards
 reqmd serve 02-trace-your-spec/ --results 11-verification-results-ctrf/

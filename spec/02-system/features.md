@@ -124,11 +124,11 @@ The validation pipeline shall execute four passes in this order: Parse (goldmark
 - `disposition-reason` (WARNING) — a non-`implemented` disposition carries no reason.
 - `mandatory-disposition` (ERROR) — a document with `mandatory-disposition: true` has a requirement without a disposition.
 - `id-prefix` (ERROR) — an ID does not match its document's `id-prefix`, or two documents claim the same prefix.
-- `version-pin` (ERROR) — a `~N` pin disagrees with the upstream's `version`; direction `outdated` is demotable to WARNING by `--relaxed-versions`, direction `predated` never is.
+- `version-pin` (ERROR) — a `~N` pin disagrees with the upstream's `version`; findings of either direction (`outdated` and `predated`) are dropped by `--ignore version-pin`.
 - `missing-verdict` (WARNING) — an approved verification measure has no result.
 - `failing-verdict` (ERROR) — a measure's rolled-up evidence is `fail`.
 - `disjoint-attribute` (ERROR) — a trace link connects requirements with no overlapping value for a disjoint-checked attribute.
-- `unbound-result` (WARNING) — a loaded verification entry declares `x-reqmd` but binds to no requirement; suppressed by `--ignore-unbound-results`.
+- `unbound-result` (WARNING) — a loaded verification entry declares `x-reqmd` but binds to no requirement; dropped by `--ignore unbound-result`.
 - `verdict` (INFO) — the rolled-up outcome of a measure that has evidence; never affects the exit code.
 
 Graph construction shall run concurrently with Pass 1 validation — it only reads the parsed tree — and its result shall be consumed after Pass 1 completes, so graph checks still run after validation.
@@ -180,7 +180,7 @@ trace:
   - ASP-SR-004
   - ASP-SR-008
 ```
-`reqmd check --watch` shall keep the whole parsed tree resident and re-check it after every file change, so a save produces feedback without re-reading, re-parsing or re-validating the rest of the tree. Re-parsing shall be scoped to the file that changed, and a change whose bytes are identical to the resident copy (an editor touch, a duplicate event, an atomic save that produced an identical file) shall cost one read and no work. The interactive session shall never drop documents out of the check: every cycle shall run the complete Pass 1 validation and the complete graph check pass over the whole tree, so a cross-document trace reference resolves exactly as in a cold run. `--strict`, `--results`, `--filter`, `--relaxed-filter`, `--relaxed-versions`, `--disjoint-check` and `--ignore-unbound-results` shall apply unchanged.
+`reqmd watch` shall keep the whole parsed tree resident and re-check it after every file change, so a save produces feedback without re-reading, re-parsing or re-validating the rest of the tree. Re-parsing shall be scoped to the file that changed, and a change whose bytes are identical to the resident copy (an editor touch, a duplicate event, an atomic save that produced an identical file) shall cost one read and no work. The interactive session shall never drop documents out of the check: every cycle shall run the complete Pass 1 validation and the complete graph check pass over the whole tree, so a cross-document trace reference resolves exactly as in a cold run. `--strict`, `--results`, `--filter`, `--relaxed-filter`, `--ignore` and `--disjoint-check` shall apply unchanged; `watch` never exits non-zero, because a developer who is watching is about to fix what it reports.
 
 The watcher shall collect the changed paths across a configurable debounce window (`--debounce`, default 200 ms) and deliver them as a batch, so a burst of events causes one cycle. Events produced by an atomic save — writing a temporary file and renaming it over the target — shall be treated as a change of the target file, and editor scratch and backup files shall be ignored. File deletion and a new document directory shall be handled without a full restart of the session, and an event-queue overflow shall force a full re-read so that no edit can be lost. When the platform watcher is unavailable the session shall fall back to polling that reports the exact changed paths.
 
@@ -204,7 +204,7 @@ Results are loaded per invocation and are not persisted in the spec repo. CTRF t
 
 Each merged result is synthesized as a pseudo-requirement (`RESULT:<measure>`, or `RESULT:<measure>#<case>` for a case-keyed result, with `trace: [MEASURE-ID~N]`, `x-reqmd.outcome: <verdict>`) appended to the document slice before graph build. Result attributes are tool-owned and namespaced under `x-reqmd.*` so they never collide with authored schema attributes. Two outcome-gated checks run when result nodes are present: `missing-verdict` (approved measure with no result, WARNING, suppressible) and `failing-verdict` (latest result is fail, ERROR, suppressible). The existing `version-pin` check applies to result→measure traces, reusing stale-verdict detection with no new logic. Draft measures are skipped by `missing-verdict`.
 
-CTRF entries may additionally carry `x-reqmd.case`, `x-reqmd.verifies`, and `x-reqmd.description` so a run binds through an explicit test case: `id` alone attaches the result directly to a measure; `case` + `verifies` (or `verifies` alone, keyed by the normalized `(suite, name)`) synthesizes a test case whose `trace` edges target the verified requirements and whose body is the `description`. Results merge latest-wins per (measure, case) by CTRF `stop`. Outcome-gated checks roll up a measure's evidence over its own results and its approved downstream test cases (authored or synthesized) with strict aggregation (any fail → fail, else inconclusive → inconclusive, else skipped → skipped, else pass); draft downstream cases are reported as ignored, and deferred/rejected measures are exempt. `check` accepts `--ignore-unbound-results` to suppress `unbound-result` warnings for entries that declare `x-reqmd` but bind to nothing; instrumented entries binding nowhere surface as broken references.
+CTRF entries may additionally carry `x-reqmd.case`, `x-reqmd.verifies`, and `x-reqmd.description` so a run binds through an explicit test case: `id` alone attaches the result directly to a measure; `case` + `verifies` (or `verifies` alone, keyed by the normalized `(suite, name)`) synthesizes a test case whose `trace` edges target the verified requirements and whose body is the `description`. Results merge latest-wins per (measure, case) by CTRF `stop`. Outcome-gated checks roll up a measure's evidence over its own results and its approved downstream test cases (authored or synthesized) with strict aggregation (any fail → fail, else inconclusive → inconclusive, else skipped → skipped, else pass); draft downstream cases are reported as ignored, and deferred/rejected measures are exempt. `check` drops `unbound-result` warnings for entries that declare `x-reqmd` but bind to nothing with `--ignore unbound-result`; instrumented entries binding nowhere surface as broken references.
 
 A measure whose evidence set is non-empty additionally emits an INFO `verdict` result naming the rolled-up outcome, so a clean run with `--results` is visibly distinct from a run without results. Findings attributed to result nodes are grouped in a verification-results section of the text report and in a `results` array of the JSON report.
 
@@ -264,7 +264,7 @@ The `check`, `ls`, `stats`, `export csv`, `export html`, `export json`, and `bas
 
 Those commands and `baseline diff` shall also accept `--relaxed-filter`, which shall downgrade the typo check to a warning and admit any attribute actually present on a requirement even when no schema declares it, so an attribute set used in reqmd blocks without a schema change remains filterable.
 
-Coverage checking shall be filter-aware: a filtered-out requirement cannot satisfy the `requires-trace-from` expectation of a filtered-in requirement, so filtered-out requirements do not cause false coverage failures. The graph is always built from the full tree so trace refs to filtered-out requirements still resolve; only per-requirement checks and coverage are scoped. `baseline diff` shall additionally accept `--filter-a` and `--filter-b` to compare two filtered views of a single commit (e.g. "what does Premium add over Base").
+Coverage checking shall be filter-aware: a filtered-out requirement cannot satisfy the `requires-trace-from` expectation of a filtered-in requirement, so filtered-out requirements do not cause false coverage failures. The graph is always built from the full tree so trace refs to filtered-out requirements still resolve; only per-requirement checks and coverage are scoped. `baseline diff` shall take a single `--filter` expression and apply it to both snapshots before diffing, so a scoped comparison never needs a second flag.
 
 *Rationale:* Large specs make full-tree review and incremental CI expensive. Attribute filtering lets teams scope `check`, exports, and diffs to the slice of the tree that a change touches, without losing the ability to resolve traces globally. Rejecting undeclared attribute names at compile time catches typos before they silently match nothing (with `--relaxed-filter` available where a tree intentionally carries informal attributes), and filter-aware coverage (RFC §3.2) keeps filtered-out requirements from causing false failures.
 
@@ -354,19 +354,6 @@ The export shall be a pure function of the parsed tree plus results, so repeated
 
 *Rationale:* CSV serves suppliers and HTML serves reviewers; neither is joinable in a warehouse without preprocessing. Fixed-shape one-row-per-line tables let a dashboard SQL-join requirements, traces, verdicts, and findings without a parser, and byte-determinism makes the export diffable in CI.
 
-### SYS-GRA-001: Graph database export
-```reqmd
-status: approved
-priority: Medium
-trace:
-  - STK-GOAL-004
-  - ASP-SR-011
-  - ASP-SR-017
-```
-`reqmd export graph <root> [-o <dir>] [--results <path>...]` shall write a LadybugDB graph database containing one node per requirement and a `TracesTo` edge per trace link. With `--results` it shall additionally write one `RESULT:` node per verification result carrying `outcome` and source properties, so the graph can be traversed from requirement through measure to verdict. The subcommand shall be compiled only behind the `ladybug` build tag, and a build without the tag shall fail with an explicit message rather than produce an empty database.
-
-*Rationale:* Impact analysis ("which requirements become suspect if this system requirement changes?") is a graph query, and re-implementing it as a bespoke command would duplicate what Cypher already does. The build tag keeps the storage dependency out of the default binary.
-
 ### SYS-BAS-001: Baseline comparison via git tags
 ```reqmd
 status: approved
@@ -374,7 +361,7 @@ priority: High
 trace:
   - STK-GOAL-002
 ```
-The tool shall provide a `reqmd baseline diff <tag1> <tag2>` subcommand that compares requirement specifications between two git tags without requiring a working-tree checkout. The command shall extract the repository at each tag using `git archive | tar`, parse both versions with the standard pipeline, and produce a semantic diff showing added, removed, and modified requirements with attribute-level detail, plus schema changes (new/removed properties, changed required fields). A requirement that moved to a different chapter shall be reported as modified with a `parent` delta carrying the old and new section path, because a move changes which part of the document the requirement belongs to even when no attribute changed; the section path is the joined titles of the requirement's ancestor sections. Sections themselves are context and are not diffed as entries. Output shall be colored text by default with a `--json` flag for structured output.
+The tool shall provide a `reqmd baseline diff <root> <refA> [<refB>]` subcommand that compares requirement specifications between two git refs of the repository at `<root>`, without requiring a working-tree checkout; `<refB>` defaults to `HEAD`. The command shall extract the repository at each ref using `git archive | tar`, parse both versions with the standard pipeline, and produce a semantic diff showing added, removed, and modified requirements with attribute-level detail, plus schema changes (new/removed properties, changed required fields). A requirement that moved to a different chapter shall be reported as modified with a `parent` delta carrying the old and new section path, because a move changes which part of the document the requirement belongs to even when no attribute changed; the section path is the joined titles of the requirement's ancestor sections. Sections themselves are context and are not diffed as entries. Output shall be colored text by default with a `--json` flag for structured output.
 
 *Rationale:* Requirement-level diffs enable change-impact analysis and release notes generation. Using git tags as baseline anchors means the diff inherits the team's existing version-control workflow — no separate baseline store to maintain. `git archive` avoids the need to check out tags in separate worktrees, keeping the operation fast and side-effect-free.
 

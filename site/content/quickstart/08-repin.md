@@ -89,7 +89,7 @@ The per-requirement `reqmd-suppress: [version-pin]` opt-out is respected by `rep
 
 ## Where to look things up
 
-- `--yes`, `--json`, `--promote-unpinned`, `--relaxed-versions`: [`reqmd repin` in the cheat sheet](/cheat-sheet/#reqmd-repin--update-version-pins)
+- `--yes`, `--json`, `--promote-unpinned`: [`reqmd repin` in the cheat sheet](/cheat-sheet/#reqmd-repin--update-version-pins)
 
 ## What's next
 

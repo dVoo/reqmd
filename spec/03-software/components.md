@@ -16,7 +16,7 @@ trace:
 ```
 The parser package shall use goldmark to walk the Markdown AST, extracting requirement IDs from headings and YAML attributes from fenced ` ```reqmd ``` ` blocks. The package shall also extract YAML frontmatter from `.md` files, with first-file-wins merge semantics across files in the same document directory, and parse files in parallel via a worker pool sized to `runtime.NumCPU()` with deterministic (file-order) result merging. Heading structure, parent chains, and content capture are defined in SW-PAR-002.
 
-When the caller does not need prose (`DropBodies`, which `check --watch`, `repin`, `export json`/`export graph`, `ls` and `stats` use, and which `check` uses indirectly by streaming each file into per-file requirement facts rather than into a content tree), the parser shall extract the content tree with a single-pass byte scanner, and fall back to a block-only goldmark parse for any construct the scanner does not reproduce exactly. That block-only parse keeps the same CommonMark block parsers and the same structural extensions, but no inline parsers and no link-reference paragraph transformer; a heading's text shall then be read from its raw source segments, and inline-parsed individually only when it contains a character that inline parsing would consume (`\`, `*`, `_`, backtick, `[`, `<`, `&`). Both paths shall produce titles, sections, attributes and order identical to a full parse. Node prose and rationale may be released, except that a caller that lists every node (`ls`, `stats`) shall still receive the level-0 headingless prose node.
+When the caller does not need prose (`DropBodies`, which `watch`, `repin`, `export json`, `ls` and `stats` use, and which `check` uses indirectly by streaming each file into per-file requirement facts rather than into a content tree), the parser shall extract the content tree with a single-pass byte scanner, and fall back to a block-only goldmark parse for any construct the scanner does not reproduce exactly. That block-only parse keeps the same CommonMark block parsers and the same structural extensions, but no inline parsers and no link-reference paragraph transformer; a heading's text shall then be read from its raw source segments, and inline-parsed individually only when it contains a character that inline parsing would consume (`\`, `*`, `_`, backtick, `[`, `<`, `&`). Both paths shall produce titles, sections, attributes and order identical to a full parse. Node prose and rationale may be released, except that a caller that lists every node (`ls`, `stats`) shall still receive the level-0 headingless prose node.
 
 *Rationale:* goldmark provides a battle-tested CommonMark AST. Deterministic merge ordering keeps output stable regardless of goroutine scheduling. Content-tree semantics live in SW-PAR-002.
 
@@ -196,7 +196,7 @@ The graph package shall index document directories by their `x-reqmd.level` and 
 
 *Rationale:* Level indexing is built once at graph construction from data the parser already exposes, so coverage checks stay O(1) per token while remaining correct as directories within a level are added or removed.
 
-### SW-SAF-001: Version-pin demotion in check
+### SW-SAF-001: Finding-code suppression in check
 ```reqmd
 status: approved
 package: cli
@@ -204,9 +204,9 @@ priority: Medium
 trace:
   - SYS-VAL-001
 ```
-The `check` command shall accept a `--relaxed-versions` flag that demotes `version-pin` findings with `direction: "outdated"` (upstream newer than the pin) from ERROR to WARNING. Predated findings (pin ahead of upstream) remain ERROR regardless of the flag, since they indicate a downstream referencing a version that does not exist on the upstream.
+The `check` command shall accept one repeatable `--ignore <code>` flag that drops every finding carrying that machine-readable check code before the report and the exit code are computed, so `--ignore version-pin` and `--ignore unbound-result` suppress those codes by name instead of through a per-check flag. Suppression is per code and complete: it removes `version-pin` findings of either direction rather than demoting one of them, and a code that matches no finding is a no-op rather than an error, so a stale ignore list cannot fail a run.
 
-*Rationale:* Outdated pins are often intentional (a downstream validated against a known-good older version and has not yet revalidated); demoting them to WARNING lets teams adopt version pinning without blocking CI on every upstream bump. Predated pins are data-integrity errors and must always block.
+*Rationale:* The check code is already the stable handle that CI annotations and dashboards key on, so it is the right unit of suppression: one repeatable flag covers version pins, unbound results and every future code, and dropping a finding the team has explicitly accepted keeps the exit code a statement about what is actually left.
 
 ### SW-SAF-002: Graph construction safety
 ```reqmd
@@ -246,7 +246,7 @@ priority: High
 trace:
   - SYS-VAL-002
 ```
-The `internal/verify` package shall parse CTRF JSON reports (top-level `results.tests[]`) and map each test to a measure ID via the `tests[].extra.x-reqmd.id` field. CTRF `status` shall map to reqmd `outcome` as: `passed→pass`, `failed→fail`, `skipped→skipped`, `pending|other→inconclusive`, and any status with `flaky: true→inconclusive`. Tests with no `x-reqmd` block shall be skipped silently (incremental adoption), and tests carrying `verifies` shall bind through a synthesized `TC:<case>` test case rather than a measure ID. A test that declares `x-reqmd` but binds nothing (neither `id` nor `verifies`) shall emit an `unbound-result` WARNING, suppressible with `--ignore-unbound-results`. The `~N` version pin in the measure ID shall be preserved.
+The `internal/verify` package shall parse CTRF JSON reports (top-level `results.tests[]`) and map each test to a measure ID via the `tests[].extra.x-reqmd.id` field. CTRF `status` shall map to reqmd `outcome` as: `passed→pass`, `failed→fail`, `skipped→skipped`, `pending|other→inconclusive`, and any status with `flaky: true→inconclusive`. Tests with no `x-reqmd` block shall be skipped silently (incremental adoption), and tests carrying `verifies` shall bind through a synthesized `TC:<case>` test case rather than a measure ID. A test that declares `x-reqmd` but binds nothing (neither `id` nor `verifies`) shall emit an `unbound-result` WARNING, suppressible with `--ignore unbound-result`. The `~N` version pin in the measure ID shall be preserved.
 
 *Rationale:* CTRF is the open standard for JSON test reports. Using its `extra` extension point for the measure ID survives test renaming and avoids brittle name-parsing. Flaky tests are inconclusive because a pass-after-fail is not a clean pass.
 
@@ -292,7 +292,7 @@ Each check shall operate on the measure's rolled-up evidence set: its own attach
 
 The three output formats and the trace-link resolution they share.
 
-### SW-EXP-001: CSV, HTML, and graph export
+### SW-EXP-001: CSV, HTML, and NDJSON export
 ```reqmd
 status: approved
 package: exporter
@@ -300,9 +300,8 @@ priority: High
 trace:
   - SYS-CLI-001
   - SYS-HTM-001
-  - SYS-GRA-001
 ```
-The exporter package shall produce the CSV, HTML, NDJSON, and graph output formats. CSV streams attribute columns through a `bufio.Writer`; HTML is described below; NDJSON is defined in SW-EXP-003; the graph export writes a persistent LadybugDB database for external Cypher query tools and is compiled only behind the `ladybug` build tag.
+The exporter package shall produce the CSV, HTML, and NDJSON output formats. CSV streams attribute columns through a `bufio.Writer`; HTML is described below; NDJSON is defined in SW-EXP-003.
 
 The HTML export shall render a server-rendered Document view per document (compact app bar with brand, document breadcrumb, view switcher, outline and theme toggles; server-rendered, user-resizable sidebar outline with scroll-spy highlighting; one sticky search-and-filter toolbar whose attribute menus are built from every attribute present on a requirement, including undeclared ones; neutral requirement cards with status/coverage/verdict chips, goldmark-rendered body, and a collapsible detail block for the attribute grid, rationale, evidence, and trace links; a doc-level trace chain section; and nested sub-requirement cards). The Document view shall be visible by default — no `x-cloak` or other client-only hiding — so the reading view survives a failed script or an offline `file://` open.
 
@@ -312,13 +311,13 @@ The HTML export and the live preview shall share one renderer: the exporter shal
 
 The HTML export shall adapt coverage, verification, and link health from the graph's per-node coverage, verification and trace-link queries, including `no verdict` in the verification denominator over eligible measures, and shall carry version-pin direction per link so stale links are never inferred from link presence.
 
-A document above 25,000 requirements shall be exported as pages of 1,000 requirements each, with whole top-level subtrees kept on one page so a section is never split, and the first page keeping the document's own file name; a page link shall address the page a requirement is on, and the live preview shall slice by requirement rank instead so the page of a requirement is one graph read. A document at or below the threshold shall render as exactly one page, and `--single-file` shall force one page per document regardless of size for archival output. Page file names shall be derived from the document's directory name, and shall be disambiguated by the shortest unique run of parent path segments only when several documents share that name, with the cross-document chain and every rendered link using the same resolved names. A project home above the threshold shall not embed the requirement index: a static export shall show a note in its place, and the live preview shall search through its search endpoint.
+A document above 25,000 requirements shall be exported as pages of 1,000 requirements each, with whole top-level subtrees kept on one page so a section is never split, and the first page keeping the document's own file name; a page link shall address the page a requirement is on, and the live preview shall slice by requirement rank instead so the page of a requirement is one graph read. A document at or below the threshold shall render as exactly one page, and pagination shall never be selectable from the command line: the threshold alone decides, so an ordinary tree keeps the single-page form without a flag. Page file names shall be derived from the document's directory name, and shall be disambiguated by the shortest unique run of parent path segments only when several documents share that name, with the cross-document chain and every rendered link using the same resolved names. A project home above the threshold shall not embed the requirement index: a static export shall show a note in its place, and the live preview shall search through its search endpoint.
 
 The HTML export shall embed its stylesheet and client controller and load no external scripts (no CDN), and shall render a project home page (`index.html`) whose content order puts cross-document search, project-wide health, and the document catalog ahead of the actionable exception queues, so a reader can open a document without scrolling past long exception lists. The one external request a page may make is the pinned Mermaid runtime on a page that contains a diagram (SW-EXP-004).
 
 The HTML export SHALL render requirement body and rationale through goldmark to support inline Markdown syntax (code spans, emphasis, emoji, alerts, fenced code blocks) and client-side diagrams rather than plain text escaping.
 
-*Rationale:* CSV covers bulk data exchange; HTML supports human traceability review with full Markdown rendering and navigation features. Nested child cards preserve V-model decomposition visually. Graph export via ladybugdb provides a persistent queryable graph database for the planned `reqmd-query` standalone analysis tool. One renderer for the export and the preview means a reviewer and an author see the same page, and pagination is what lets a single huge document be reviewed at all: the threshold keeps every ordinary tree's output byte-identical to the single-page form, and `--single-file` keeps that form available for archival copies.
+*Rationale:* CSV covers bulk data exchange; HTML supports human traceability review with full Markdown rendering and navigation features. Nested child cards preserve V-model decomposition visually. One renderer for the export and the preview means a reviewer and an author see the same page, and pagination is what lets a single huge document be reviewed at all: the threshold keeps every ordinary tree's output byte-identical to the single-page form without asking the author to choose.
 
 ### SW-EXP-002: Item-aware export
 ```reqmd
@@ -383,7 +382,7 @@ priority: Critical
 trace:
   - SYS-CLI-001
 ```
-The `internal/cli` package shall use cobra to dispatch subcommands (the `export` subcommands live in `internal/cli/export`) and coordinate the full pipeline: parse documents, compile schemas, validate attributes, build the graph, load verification results, run graph checks, and stream the report to stdout with the appropriate exit code. The report shall be written incrementally to the command's output writer — the text form as it is produced, the JSON form one document section at a time — so the whole report is never held in memory. `check` shall never materialize a document tree at all: it shall stream every file into per-file requirement facts, evaluating schema validation and `--filter` while each requirement's attribute map is alive, release the parsed tree, build the graph from those facts (no parsed documents, no source-form references, disjoint-attribute values projected up front), and release the requirement facts once the graph and report have consumed them, because it needs only the check results. `--relaxed-filter` registration is shared (`addRelaxedFilterFlag`), and filter compilation, `Filter.WriteWarnings` output and command-specific `--results` loading live in the packages that own them (`internal/filter`, `internal/verify`), so the semantics cannot drift between `check`, `ls`, `stats`, the exporters, and `baseline diff` even though each command wires its own flags; `serve` takes no filtering flag because its preview always contains the whole tree and the viewer scopes itself from URL state. `check` shall additionally accept `--strict`, which makes every WARNING-level finding fail the run, and `--watch` (`-w`) with `--debounce`, which keeps the session resident and re-checks incrementally until interrupted; `--watch` shall be rejected in single-file mode.
+The `internal/cli` package shall use cobra to dispatch subcommands (the `export` subcommands live in `internal/cli/export`) and coordinate the full pipeline: parse documents, compile schemas, validate attributes, build the graph, load verification results, run graph checks, and stream the report to stdout with the appropriate exit code. The report shall be written incrementally to the command's output writer — the text form as it is produced, the JSON form one document section at a time — so the whole report is never held in memory. `check` shall never materialize a document tree at all: it shall stream every file into per-file requirement facts, evaluating schema validation and `--filter` while each requirement's attribute map is alive, release the parsed tree, build the graph from those facts (no parsed documents, no source-form references, disjoint-attribute values projected up front), and release the requirement facts once the graph and report have consumed them, because it needs only the check results. `--relaxed-filter` registration is shared (`addRelaxedFilterFlag`), and filter compilation, `Filter.WriteWarnings` output and command-specific `--results` loading live in the packages that own them (`internal/filter`, `internal/verify`), so the semantics cannot drift between `check`, `ls`, `stats`, the exporters, and `baseline diff` even though each command wires its own flags; `serve` takes no filtering flag because its preview always contains the whole tree and the viewer scopes itself from URL state. `check` shall additionally accept `--strict`, which makes every WARNING-level finding fail the run. The resident session shall be the `watch` subcommand rather than a `check` flag: `watch <root>` takes exactly the policy flags of `check` (`--strict`, `--results`, `--filter`, `--relaxed-filter`, `--ignore`, `--disjoint-check`, `--json`) plus `--debounce`, keeps the tree resident and re-checks incrementally until interrupted, and never exits non-zero.
 
 The following diagram shows the component data flow the dispatcher coordinates, from discovery through the graph checks to each consumer, including the two entry points that bypass the check pass (`repin`, `baseline diff`):
 
@@ -395,7 +394,7 @@ flowchart LR
     G["graph: NewFromFacts or New"]
     K["graph.CheckResults: concurrent check groups, sorted"]
     R["reporter: text or JSON report, exit code"]
-    E["exporter: csv, html, ndjson, ladybug"]
+    E["exporter: csv, html, ndjson"]
     V["verify: CTRF and manual results"]
     F["filter: expr-lang pruning"]
     RP["repin: version-pin rewrite"]
@@ -431,7 +430,7 @@ trace:
   - SYS-CLI-001
   - SYS-HTM-001
 ```
-The `serve` subcommand shall keep the requirements tree resident on the same workspace session `check --watch` uses, so a save re-checks incrementally instead of rebuilding from disk. Each cycle shall run the complete Pass 1 validation and the complete graph check pass, and the status line shall report requirement, error and warning counts from both. Pages shall be rendered on request from the latest session snapshot rather than all at once, the project home included, and the reload event shall be pushed to connected browsers via Server-Sent Events as soon as the re-check completes. A request shall never observe a half-updated graph.
+The `serve` subcommand shall keep the requirements tree resident on the same workspace session `reqmd watch` uses, so a save re-checks incrementally instead of rebuilding from disk. Each cycle shall run the complete Pass 1 validation and the complete graph check pass, and the status line shall report requirement, error and warning counts from both. Pages shall be rendered on request from the latest session snapshot rather than all at once, the project home included, and the reload event shall be pushed to connected browsers via Server-Sent Events as soon as the re-check completes. A request shall never observe a half-updated graph.
 
 A snapshot shall hold the graph, the document stubs, the computed document boundaries, the output paths and the per-file content hashes, and shall not hold a whole-tree analysis: a page shall be rendered from the graph's query surface, and a document's Markdown shall be read and hash-checked against the snapshot only when one of its pages is requested. A hash mismatch means a re-check is in flight, so the request shall wait up to two seconds for the next snapshot, retry once against it, and otherwise answer `503` with `Retry-After: 1` rather than render prose the graph does not describe. A rendered page shall be cached in a byte-bounded LRU with per-key single-flight, and a render that finishes for a superseded snapshot shall be neither cached nor served.
 

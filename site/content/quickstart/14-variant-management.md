@@ -160,19 +160,19 @@ The `--json` summary includes a `"filter"` field so each report records exactly 
 
 ## Per-configuration baselines
 
-`--filter` works with `baseline diff` too — compare two tags restricted to one configuration:
+`--filter` works with `baseline diff` too — the spec root is the first
+positional argument and both snapshots are scoped to one configuration:
 
 ```sh
-reqmd baseline diff v1.0.0 v1.1.0 --filter '"Premium" in variant or variant == nil'
+reqmd baseline diff . v1.0.0 v1.1.0 --filter '"Premium" in variant or variant == nil'
 ```
 
-And the same-commit two-view mode answers "what does Premium add over Base" without needing two branches:
+To read "what Premium adds over Base" out of one commit range, run the same
+pair twice, once per view, and compare the two reports:
 
 ```sh
-reqmd baseline diff \
-  --filter-a 'variant == nil or "Base" in variant' \
-  --filter-b '"Premium" in variant' \
-  HEAD
+reqmd baseline diff . HEAD~1 HEAD --filter 'variant == nil or "Base" in variant'
+reqmd baseline diff . HEAD~1 HEAD --filter '"Premium" in variant or variant == nil'
 ```
 
 The output is a real diff report (added / removed / modified with attribute-level detail) — the configuration-management evidence artifact for the ASPICE record, generated from a single commit.

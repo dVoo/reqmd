@@ -77,14 +77,17 @@ python python/examples/csv_import.py quickstart/15-custom-importers/brakes.csv \
   --trace-column Links --attr priority=Priority \
   --kind-column "Object Type"
 
-# check the bundle without writing anything, then render
+# check the bundle without writing anything, then render and check the tree
 ./reqmd-import /tmp/brakes.json --validate-only
-./reqmd-import /tmp/brakes.json -o /tmp/doors-spec --check
+./reqmd-import /tmp/brakes.json -o /tmp/doors-spec
+./reqmd check /tmp/doors-spec
 ```
 
 `--validate-only` reports every violation in one run and writes nothing — the
-fastest loop when you are writing your own producer. `--check` runs `reqmd
-check` on the output afterwards (it needs `reqmd` on `PATH`).
+fastest loop when you are writing your own producer. Rendering with `-o` writes
+the tree; validating it is a separate `reqmd check <outdir>` step, because the
+renderer only guarantees the bundle's own rules and the reader of those files is
+`reqmd`.
 
 `--kind-column "Object Type"` turns DOORS' `Heading` and `Text` rows into
 sections: a heading groups the requirements under it, a text row is a leaf prose

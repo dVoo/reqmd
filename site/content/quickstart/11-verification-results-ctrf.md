@@ -33,7 +33,7 @@ CTRF test entries bind to the spec via the `extra.x-reqmd` block (all fields opt
 | `verifies` | Upstream requirement IDs the test exercises. Without `id`, `verifies` alone synthesizes a test case that traces to them (tests-as-code) — keyed by `case` when given, otherwise by the normalized `suite/name` (bare `name` when the report has no suite). |
 | `description` | Markdown body of a synthesized test case. |
 
-A test with neither `id` nor `verifies` is skipped silently; a test that declares `x-reqmd` but binds nothing warns as `unbound-result` (suppress with `--ignore-unbound-results`).
+A test with neither `id` nor `verifies` is skipped silently; a test that declares `x-reqmd` but binds nothing warns as `unbound-result` (silence it with `--ignore unbound-result`).
 
 CTRF `status` → reqmd `outcome`:
 

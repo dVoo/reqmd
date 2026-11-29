@@ -44,14 +44,14 @@ go test ./internal/workspace/ -run TestApply_Fuzz
 
 ## Repo Layout
 
-- `SPEC.md` & `spec/` — authoritative spec and V-model dogfood fixture (`spec/workspace.dsl` holds the C4 Structurizr model).
+- `spec/` — the authoritative, dogfooded V-model spec tree (`spec/workspace.dsl` holds the C4 Structurizr model; there is no generator for it, hand-edit).
 - `cmd/reqmd/main.go` — `reqmd` CLI entry point; cobra commands live in `internal/cli/`.
 - `internal/` — core packages (`model`, `parser`, `schema`, `graph`, `reporter`, `exporter`, `diff`, `verify`, `repin`, `filter`, `workspace`).
 - `reqmd-code/` — tree-sitter source extractor (C, C++, Go, Python, Rust) emitting exchange-format v1 JSON to stdout. Language plugins self-register in `reqmd-code/internal/lang/` via `init()`.
-- `reqmd-import/` — exchange-format v1 renderer. Owns the **only** Markdown/YAML writer (`internal/writer`) and the shared `exchange` contract package imported by `reqmd-code`.
+- `reqmd-import/` — exchange-format v1 renderer. Owns the only Markdown/YAML writer for exchange bundles (`internal/writer`) and the shared `exchange` contract package imported by `reqmd-code`. (`reqmd init` also writes files, from its own `internal/cli/init_templates` presets, not through `writer`.)
 - `python/` — `reqmd-io` exchange-format producer library + CSV importer example.
 - `quickstart/` & `site/` — tutorial and Hugo source for `reqmd.dev`.
-- `bench.sh` & `cmd/reqmd-bench-*` — benchmark harness (supports `-ab <old-bin>`, `-parity`, `-runs`).
+- `bench.sh` & `cmd/reqmd-bench-*` — benchmark harness. `bench.sh` is a thin wrapper; the flags (`-ab <old-bin>`, `-parity`, `-runs`, `-scales`, `-topology`) belong to `cmd/reqmd-bench-run`, which owns their defaults.
 - `discussions/` — design RFCs and review notes.
 
 ## Architecture & Key Invariants
@@ -60,7 +60,7 @@ go test ./internal/workspace/ -run TestApply_Fuzz
 - **Document tree:** `#` (h1) is `Document.Title`, never a node, and cannot hold a `reqmd` block. `h2+` with a `reqmd` block (`yaml reqmd` or `reqmd`) is `KindRequirement`; everything else (including level-0 headingless prose) is `KindSection`. `ParentID` is the nearest ancestor *requirement*.
 - **Two parse paths:**
   - `parser.StreamFacts(root)` (`check`): streams, validates, filter-matches, and projects each file into `model.FileFacts`, then drops the tree and attribute maps.
-  - `parser.Discover(root, opts)` (`export`, `serve`, `repin`, `ls`, `stats`): builds the content tree. With `DropBodies: true`, tries `fastscan.Scan` (single-pass byte scanner) before falling back to a block-only goldmark parser.
+  - `parser.Discover(root, opts)` (`export`, `repin`, `ls`, `stats`): builds the content tree. With `DropBodies: true`, tries `fastscan.Scan` (single-pass byte scanner) before falling back to a block-only goldmark parser.
 - **goldmark v2 gotcha:** The repo uses `github.com/yuin/goldmark/v2` (incompatible with v1 extensions). Any new extension must import `/v2` and register as a `parser.Extension` (on `mdParser`) or `renderer.Extension[C]` (on the exporter). Fenced and indented code blocks share `ast.CodeBlock`.
 
 ### Schema & Validation
@@ -70,8 +70,8 @@ go test ./internal/workspace/ -run TestApply_Fuzz
 
 ### Compact Graph & Resident Workspace
 - `Graph.nodes` is a dense `[]CachedNode` (40-byte pointer-free records) with interned strings and CSR adjacency (`arena.go`, `csr.go`). `QueryGraph` (`query.go`) is the read-only surface for `exporter` and `serve`.
-- `internal/workspace` backs `check --watch` and `serve` using per-file `FileFacts`. **There is no incremental graph patch path:** edits re-parse only changed files (gated by SHA-256) and rebuild the graph linearly so watch/serve results always match a cold `check`.
-- `reqmd serve` runs with `KeepBodies: false`, reads/hash-checks prose on demand per document, and caches rendered pages in a 256 MB byte-bounded LRU.
+- `internal/workspace` backs `reqmd watch` and `serve` (both open `workspace.Open`) using per-file `FileFacts`. **There is no incremental graph patch path:** edits re-parse only changed files (gated by SHA-256) and rebuild the graph linearly so watch/serve results always match a cold `check`.
+- `reqmd serve` keeps no bodies (`parser.Discover` with `DropBodies`), reads/hash-checks prose on demand per document, and caches rendered pages in a 256 MB byte-bounded LRU.
 
 ### Exporters & Exchange Pipeline
 - **Single HTML renderer:** `internal/exporter` (`RenderDocPage`, `RenderIndex`) powers both `export html` and `serve` via `RenderHooks`. Assets (`static/style.css`, `static/app.js`) are `go:embed`-ed for offline use (the only CDN exception is client-side Mermaid UMD for `mermaid` fenced blocks). Documents over 2,000 requirements paginate at 1,000/page.

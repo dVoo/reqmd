@@ -29,7 +29,7 @@ Command details, flags, and reference tables live in the [cheat sheet](/cheat-sh
 | 0 | [Installation](/quickstart/00-installation/) | `go install`, build from source, or prebuilt binary |
 | 1 | [Get started](/quickstart/01-get-started/) | Scaffold a new project and run your first validation |
 | 2 | [Trace your spec](/quickstart/02-trace-your-spec/) | Build the four-level V-model boot-sequence example with trace links |
-| 3 | [Export](/quickstart/03-export/) | CSV, HTML, and graph export formats |
+| 3 | [Export](/quickstart/03-export/) | CSV, HTML, and NDJSON export formats |
 | 4 | [Live preview](/quickstart/04-live-preview/) | `reqmd serve` with live-reloading HTML |
 | 5 | [Status & disposition](/quickstart/05-status-disposition/) | The `draft`/`approved` lifecycle and `deferred`/`rejected` workflow |
 | 6 | [CI integration](/quickstart/06-ci-integration/) | JSON reports, exit codes, GitHub Actions |

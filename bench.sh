@@ -2,14 +2,15 @@
 # bench.sh — reproduce the reqmd benchmark from the Hugo /benchmarks/ page.
 #
 # Builds reqmd, reqmd-bench-gen, and reqmd-bench-run, then measures:
-#   1. Baseline: the real bundled spec/ tree (1,693 requirements, 32 doc dirs).
+#   1. Baseline: the real bundled spec/ tree (a few thousand requirements).
 #   2. Scaling:  synthetic corpora at 71k, 180k, 360k, 720k requirements.
 #
-# Each command at each scale runs 3 times; the median wall time is reported.
+# Each command at each scale runs 5 times by default (`--runs N` raises it);
+# the median wall time is reported.
 # Results (with CPU/OS/Go metadata) are saved to a timestamped JSON file.
 #
 # Usage:
-#   ./bench.sh                      # full benchmark, default 3 runs
+#   ./bench.sh                      # full benchmark, runner defaults
 #   ./bench.sh --runs 5             # more runs (slower, more stable)
 #   ./bench.sh --baseline-only      # just the real spec, no scaling
 #   ./bench.sh --scales 71000,360000   # custom scales (total requirement targets)
@@ -27,11 +28,13 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 # --- defaults ---
-RUNS=3
-SCALES="71000,180000,360000,720000"
+# Only handled here: anything unset is left to reqmd-bench-run's own defaults,
+# so the two never drift.
+RUNS=""
+SCALES=""
 OUT=""
 EXTRA_ARGS=""
-TOPOLOGY="clones"
+TOPOLOGY=""
 RESULTS_DIR="bench-results"
 AB=""
 BENCH_ENV=""
@@ -91,7 +94,12 @@ go build -o "$BIN_DIR/reqmd"          ./cmd/reqmd          >&2
 go build -o "$BIN_DIR/reqmd-bench-gen" ./cmd/reqmd-bench-gen >&2
 go build -o "$BIN_DIR/reqmd-bench-run" ./cmd/reqmd-bench-run >&2
 
-echo ">>> Starting benchmark (runs=$RUNS, scales=$SCALES)" >&2
+RUN_ARGS=()
+[[ -n "$RUNS" ]]     && RUN_ARGS+=(-runs "$RUNS")
+[[ -n "$SCALES" ]]   && RUN_ARGS+=(-scales "$SCALES")
+[[ -n "$TOPOLOGY" ]] && RUN_ARGS+=(-topology "$TOPOLOGY")
+
+echo ">>> Starting benchmark (runs=${RUNS:-default}, scales=${SCALES:-default})" >&2
 echo ">>> Output: $OUT" >&2
 
 "$BIN_DIR/reqmd-bench-run" \
@@ -100,9 +108,7 @@ echo ">>> Output: $OUT" >&2
   -reqmd "$BIN_DIR/reqmd" \
   -out "$OUT" \
   -work "$WORK" \
-  -runs "$RUNS" \
-  -scales "$SCALES" \
-  -topology "$TOPOLOGY" \
+  ${RUN_ARGS[@]+"${RUN_ARGS[@]}"} \
   ${AB_ARGS[@]+"${AB_ARGS[@]}"} \
   $EXTRA_ARGS \
   > /dev/null   # bench-run also prints JSON to stdout; we have it in $OUT

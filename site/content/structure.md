@@ -135,8 +135,8 @@ reqmd check . --filter '"Sport" in variant or variant == nil'
 # catch a trace link between incompatible configurations
 reqmd check . --disjoint-check variant
 # the "what Premium adds over Base" evidence, from a single commit
-reqmd baseline diff --filter-a 'variant == nil or "Base" in variant' \
-  --filter-b '"Premium" in variant' HEAD
+reqmd baseline diff . HEAD~1 HEAD --filter 'variant == nil or "Base" in variant'
+reqmd baseline diff . HEAD~1 HEAD --filter '"Premium" in variant or variant == nil'
 ```
 
 In CI, run one `reqmd check --filter "${{ matrix.filter }}" --json` per configuration, plus a `--disjoint-check variant` job. Declare `x-reqmd.disjoint-check: variant` in `schema.yaml` to enforce it on every check.

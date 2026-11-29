@@ -1,6 +1,6 @@
 ---
 title: "Step 0 — Installation"
-description: "Install reqmd in 30 seconds from a prebuilt binary or a source build, then verify the install against the bundled 1,878-requirement spec."
+description: "Install reqmd in 30 seconds from a prebuilt binary or a source build, then verify the install against the bundled dogfooded spec (~2k requirements)."
 weight: -1
 ---
 
@@ -34,28 +34,20 @@ go install github.com/dVoo/reqmd/cmd/reqmd@latest
 ## Prerequisites
 
 - **Go 1.27 or newer** — required for the source build.
-- **Cgo toolchain** (gcc or clang) — only if you build the optional `export graph` subcommand with the `ladybug` build tag.
 
-## With graph export (optional)
-
-`reqmd export graph` writes a LadybugDB database for Cypher queries. It pulls in Cgo and an extra dependency, so it's gated behind a build tag:
-
-```sh
-go build -tags ladybug -o reqmd ./cmd/reqmd
-```
-
-Without the tag, `reqmd export graph` prints an error and does nothing. The rest of the CLI works exactly the same.
+That's it. `reqmd` is pure Go: no Cgo toolchain, no build tags, no runtime
+library to install.
 
 ## Verify the install
 
 ```sh
-reqmd check spec/       # validate the bundled dogfooded spec (1878 requirements)
+reqmd check spec/       # validate the bundled dogfooded spec (~2k requirements)
 ```
 
 The last line should read:
 
 ```text
-Summary: 1878 total, 1878 valid, 0 invalid, 0 parse errors
+Summary: <N> total, <N> valid, 0 invalid, 0 parse errors
 ```
 
 The warnings are expected — they come from the external ASPICE base practices in `spec/00-aspice/`, which have no upstream traces.

@@ -71,12 +71,9 @@ and verify with:
 sha256sum -c SHA256SUMS.txt --ignore-missing
 ```
 
-> Note: the released `reqmd` binaries are built **without** the `ladybug`
-> build tag, so `reqmd export graph` is a stub that prints an error. This
-> keeps the release binaries pure-Go and dependency-free (no `liblbug`,
-> no OpenSSL, no runtime library setup). To enable `export graph`, build
-> from source with `-tags ladybug` (requires liblbug; see
-> [go-ladybug's docs](https://github.com/LadybugDB/go-ladybug#installation)).
+> Note: every released `reqmd` binary is pure Go — no Cgo, no build tags, no
+> runtime library to install. The former `export graph` subcommand and its
+> `ladybug` build tag are gone; `export json` covers machine-readable output.
 
 ### Build from source
 
@@ -111,9 +108,6 @@ stops at the nested module boundary, name the other modules explicitly:
 go test ./... ./reqmd-code/... ./reqmd-import/...             # tests for all modules
 ```
 
-The graph export subcommand requires Cgo support; build with
-`go build -tags ladybug -o reqmd ./cmd/reqmd` to include it.
-
 ---
 
 ## Quick start
@@ -146,8 +140,8 @@ a clone, validate it and watch it live:
 
 ```sh
 reqmd check quickstart/02-trace-your-spec/   # 5 requirements, one trace warning
-reqmd serve quickstart/02-trace-your-spec/   # opens a live-reloading HTML preview
-reqmd serve quickstart/02-trace-your-spec/ --headless   # terminal-only
+reqmd serve quickstart/02-trace-your-spec/          # live-reloading HTML preview
+reqmd serve quickstart/02-trace-your-spec/ --open    # ...and open it in a browser
 ```
 
 New here? The [10-minute QUICKSTART.md](QUICKSTART.md) walks through a
@@ -575,29 +569,19 @@ in the card grid marked `· undeclared`.
 
 | Command | What it does |
 |---------|--------------|
-| `reqmd check <root>` | Validate all `.md` against their `schema.yaml` recursively |
-| `reqmd check <file> -s <schema>` | Validate a single file against an explicit schema |
-| `reqmd check --json <root>` | JSON validation report |
-| `reqmd check --strict <root>` | Exit 1 on any WARNING-level finding, not just errors. The CI gate: without it a half-linked or partially assembled tree exits 0. `--json` adds `"strict": true` to the summary. |
-| `reqmd check --watch <root>` | `-w`. Keep the tree resident and re-check on every save: an edit re-parses only the changed file, rebuilds the graph linearly from the resident per-file facts, then runs the **complete** check pass, so cross-document trace resolution is never weakened. `--debounce <dur>` (default 200 ms) sets the file-event window. `--json` emits one NDJSON event per cycle: `{"event":"...","changed":N,"reqs":N,"errors":N,"warnings":N,"exit_code":N,"duration_ms":N}`, where `event` is `initial` for the first cycle and `update` for every re-check. Ctrl-C to stop. |
-| `reqmd check --relaxed-versions <root>` | Demote outdated version-pin findings from ERROR to WARNING (predated stays ERROR) |
-| `reqmd check --results <path> <root>` | Load ephemeral verification results (CTRF `.ctrf.json` or manual-results dirs) and run outcome-gated checks (missing-verdict, failing-verdict). `--results` is repeatable; auto-detects CTRF vs manual by extension + shape. Verdicts roll up over downstream test cases. |
-| `reqmd check --ignore-unbound-results <root>` | Suppress `unbound-result` warnings for verification entries that declare `x-reqmd` but bind to nothing. |
-| `reqmd check --filter "<expr>" <root>` | Scope validation to requirements matching an [expr-lang](https://expr-lang.org) expression (e.g. `"Premium" in variant`). Coverage checking becomes filter-aware: filtered-out requirements cannot cause false coverage failures. `--json` adds a `"filter"` field to the summary. `--relaxed-filter` turns a reference to an attribute declared in no `schema.yaml` into a warning, and also allows attributes that are present on requirements but undeclared. |
-| `reqmd check --disjoint-check <attr> <root>` | Check that trace-linked requirements have overlapping values for the named array-typed attribute (e.g. `variant`). Zero intersection → ERROR; empty/absent = "applies to all" (exempt). Repeatable. Also settable via `x-reqmd.disjoint-check` in `schema.yaml`. |
-| `reqmd init <dir>` | Scaffold a new requirements directory with schema.yaml and example file. Presets: `generic` (default), `aspice`, `results` (manual verification results), or a custom preset directory path. Flags: `--preset`, `--id-prefix`, `--id`, `--title`, `--level`, `--force` |
-| `reqmd ls <root>` | Table of all content in document order with a leading `Type` column (`req` / `section`). Requirements show their attributes; sections show their heading text. `--filter "<expr>"` scopes to matching requirements and drops sections left empty (a prose-only leaf section survives); `--relaxed-filter` allows undeclared attributes. |
-| `reqmd ls --json <root>` | JSON list — every node in the `rows` array with a `type` discriminator. `--filter` supported. |
-| `reqmd stats <root>` | Attribute-value breakdown per document, plus requirement/item counts and a type breakdown. `--filter "<expr>"` scopes to matching requirements; `--relaxed-filter` allows undeclared attributes. |
-| `reqmd stats --json <root>` | JSON stats. `--filter` supported. |
-| `reqmd export csv <root> -o <dir>` | CSV export with Type, Body and Rationale columns, emitted in document order for requirements and items alike. `--results <path>` (repeatable) adds Verdict, Verdict Source and Verdict Cases columns. `--filter "<expr>"` exports only matching requirements; `--relaxed-filter` allows undeclared attributes. |
-| `reqmd export html <root> -o <dir>` | Standalone HTML: a **project home** (`index.html`) plus one page per document, from the same renderer `reqmd serve` uses. A document above 2,000 requirements is written as pages of 1,000 requirements (`-p2.html`, `-p3.html`, …, whole top-level subtrees so a section is never split); `--single-file` keeps the old one-page-per-document output for archival use, and a project home above 25,000 requirements shows a note instead of the embedded cross-document search index. Page file names stay `<directory>-requirements.html` unless two documents share a directory name, in which case the shortest unique run of parent segments disambiguates them. The **Document** view is server-rendered (compact app bar carrying the Document/Table/Trace/Coverage switcher, resizable sidebar outline with scroll-spy, one sticky search/filter toolbar, requirement cards with status/coverage/verdict chips and collapsible attribute/rationale/evidence/trace details) and stays readable without JavaScript. **Table** (sortable grid with column chooser and expandable rows), **Trace** (selected-requirement explorer plus a size-bounded matrix), and **Coverage** (actionable exception lists) render on demand from one shared view model, so no hidden analytical DOM is emitted. Coverage, verification (including `no verdict` in the denominator), and link health are derived from the same graph analysis `reqmd check` runs. The export embeds its CSS, client script, and favicon (a data URI) — no CDN, fully offline, except that a page containing a `mermaid` diagram loads a version-pinned Mermaid runtime so the diagram renders in the browser (the one documented network exception). Chrome: ⌘K command palette, keyboard shortcuts (`/`, `g d`/`g t`/`g r`/`g c`, `t`, `?`), and URL-synced state using repeated `f=attr:value` params (`?q=&f=&view=&req=`) so a filtered view is shareable. The first load shows only `status: approved` requirements unless the document opts out with `x-reqmd.ignore-status: true` (see [Attribute filtering](#9-attribute-filtering---filter)). `--results` renders verdict chips and evidence; `--filter` exports only matching requirements; `--relaxed-filter` allows undeclared attributes. |
-| `reqmd export json <root> -o <dir>` | Four flat NDJSON tables for reporting platforms (Databricks, Snowflake, BigQuery): `requirements.ndjson` (one row per requirement of the authored documents — sections and synthetic result/test-case nodes are not emitted; built-ins promoted to top-level keys, remaining attributes in an `attrs` envelope), `traces.ndjson` (one row per declared trace ref of the exported requirements, with `pin` and `resolved`), `results.ndjson` (one row per measure verdict; always written, empty without `--results`), and `findings.ndjson` (one row per check finding). A pure function of tree + results, so repeated exports are byte-identical. `--filter "<expr>"` narrows `requirements.ndjson` and `traces.ndjson` (`--relaxed-filter` allows undeclared attributes); refs still resolve against the full tree and findings are filter-aware; `--disjoint-check` findings land in `findings.ndjson`. |
-| `reqmd export graph <root> -o <dir>` | Exports trace graph to ladybugdb for Cypher querying (requires `-tags ladybug` build). `--results <path>` (repeatable) includes `RESULT:` nodes with `outcome` and `source` properties, enabling graph traversal from requirements through measures to verification results. |
-| `reqmd serve <root>` | Watch for changes and serve live-reloading HTML preview with SSE auto-reload (flags: `--addr`, `--headless`, `--no-open`, `--debounce`, `--results`). It runs on the same resident workspace as `check --watch`, so it reports schema validation errors as well as graph findings, re-checks incrementally, and renders a page only when it is requested. It always serves the whole tree; the viewer's toolbar and URL state do the filtering. A document above 2,000 requirements paginates at 1,000 requirements a page (`?page=N`); above 25,000 requirements in the project the home searches through `/api/search` instead of an embedded index. A document's Markdown is read and hash-checked on demand; if it no longer matches the graph (a re-check is in flight) the request waits up to 2 s for the next snapshot, retries once, and otherwise answers `503` with `Retry-After: 1` rather than show prose the graph does not describe. Rendered pages are cached in a 256 MB byte-bounded LRU. Because `serve` resolves its root to an absolute path, the pages it writes embed absolute document directories, so a shared page shows local paths. |
-| `reqmd baseline diff <tag1> <tag2>` | Compare requirements and submodule pins between two git tags (flags: `--json`, `--filter "<expr>"` to scope both snapshots, `--relaxed-filter` to allow undeclared attributes) |
-| `reqmd baseline diff --filter-a "<expr>" --filter-b "<expr>" [<ref>]` | Compare two filtered views of the same commit (default `HEAD`). Useful for "what does Premium add over Base" reports from a single commit. |
-| `reqmd repin <root> [-y/--yes] [--json] [--promote-unpinned]` | Propose or apply `~N` version-pin updates so trace refs match the upstream's current `version`. Dry-run by default; `--yes` applies. `--promote-unpinned` also pins refs that have no `~N` against a versioned upstream. Predated findings (pin > upstream) are surfaced but never auto-fixed. |
+| `reqmd check <root>` | Validate every `.md` against its `schema.yaml`, run the trace/coverage checks, and report. `--strict` fails on WARNINGs too; `--json`; `--ignore <code>` drops a finding code (repeatable). |
+| `reqmd watch <root>` | The same check, resident: re-parses only the changed file and re-runs the complete pass on every save. |
+| `reqmd ls` / `reqmd stats` | Table of all content / attribute-value breakdown per document. |
+| `reqmd init <dir>` | Scaffold a directory with `schema.yaml` and an example file (`--preset generic\|aspice\|results`, or a custom preset dir). |
+| `reqmd export csv\|html\|json <root> -o <dir>` | CSV files, standalone HTML, or four flat NDJSON tables. |
+| `reqmd serve <root>` | Live-reloading HTML preview over the resident tree (`--addr`, `--open`, `--debounce`, `--results`). |
+| `reqmd baseline diff <root> <refA> [<refB>]` | Semantic diff of the spec tree between two git refs. |
+| `reqmd repin <root> [-y]` | Propose or apply `~N` version-pin updates to the upstream's current version. |
+
+Every flag, every exit code, and every `schema.yaml` option: **[cheat sheet](https://reqmd.dev/cheat-sheet/)**.
+`--filter "<expr>"`, `--relaxed-filter`, and `--disjoint-check <attr>` are
+shared across all of the reporting commands and documented there; they are not
+repeated here.
 
 Aliases: `check` = `validate` or `v`; `ls` = `list` or `l`.
 
@@ -809,7 +793,7 @@ Findings:
 
 | Condition | Meaning | Level | Demote with |
 |-----------|---------|-------|-------------|
-| `pin < upstream.version` | Outdated — upstream bumped, downstream needs re-verify | **ERROR** | `--relaxed-versions` |
+| `pin < upstream.version` | Outdated — upstream bumped, downstream needs re-verify | **ERROR** | `--ignore version-pin` |
 | `pin > upstream.version` | Predated — downstream claims a non-existent version | **ERROR** | (never — data integrity) |
 | `pin == upstream.version` | Current | — | — |
 | No pin | No version check applies | — | — |
@@ -823,7 +807,7 @@ Bulk-fix all outdated pins in a tree with `reqmd repin <root> --yes`
 applying).
 
 > [!WARNING]
-> **A `predated` pin (pin ahead of the upstream `version`) is always an ERROR and `repin` never rewrites it** — it signals that the upstream needs attention, not the downstream. `--relaxed-versions` softens only `outdated`.
+> **A `predated` pin (pin ahead of the upstream `version`) is always an ERROR and `repin` never rewrites it** — it signals that the upstream needs attention, not the downstream. `--ignore version-pin` drops the finding entirely; `reqmd repin` is the fix for `outdated`.
 
 When multiple documents share the same ID prefix (e.g., two teams both use `STK-`), use a stable `document-id` to qualify references:
 
@@ -858,7 +842,7 @@ runs these checks:
 | **Ambiguous reference** | `ambiguous-ref` | ERROR | Unqualified trace reference matches IDs in multiple documents | **Yes** |
 | **Missing parent** | `missing-parent` | ERROR | The requirement's parent requirement from the heading hierarchy does not exist | **Yes** |
 | **Dangling upstream source** | `dangling-upstream` | WARNING | An `x-reqmd.upstream.sources` entry resolves to no discovered document (usually a typo; it silently changes boundary inference) | No |
-| **Version pin outdated** | `version-pin` | ERROR | `trace: [UP-001~2]` but `UP-001` is at `version: 3` — upstream bumped, downstream needs re-verify. Demote to WARNING with `--relaxed-versions` | **Yes** |
+| **Version pin outdated** | `version-pin` | ERROR | `trace: [UP-001~2]` but `UP-001` is at `version: 3` — upstream bumped, downstream needs re-verify. Drop it with `--ignore version-pin` | **Yes** |
 | **Version pin predated** | `version-pin` | ERROR | `trace: [UP-001~5]` but `UP-001` is at `version: 2` — downstream claims a version that doesn't exist | **Yes** |
 | **Disjoint attribute** | `disjoint-attribute` | ERROR | A `--disjoint-check <attr>` is active and a trace link's source and target have zero overlapping values for that attribute (empty/absent = "applies to all", exempt) | **Yes** |
 | **Missing verdict** | `missing-verdict` | WARNING | An approved verification measure (a requirement with a `verify` attribute) has no verification result tracing to it. Only fires when `--results` is supplied. | No |
@@ -1106,7 +1090,7 @@ binds the run to the spec. All fields are optional:
 A test with neither `id` nor `verifies` is uninstrumented and skipped
 silently, so suites can adopt reqmd incrementally. A test that declares
 `x-reqmd` but binds nothing (e.g. `case` only) yields an `unbound-result`
-WARNING (suppressible with `--ignore-unbound-results`).
+WARNING (silence it with `--ignore unbound-result`).
 
 CTRF `status` → reqmd `outcome`:
 
@@ -1193,8 +1177,8 @@ section of `check` output and in the JSON `results` array.
 
 The existing **version-pin** check also applies to result→measure and
 case→requirement traces: pin a result with `MEASURE-ID~3` against a measure
-now at `version: 4` and the `outdated` finding fires (demotable via
-`--relaxed-versions`). This is how stale-verdict is detected — no new check,
+now at `version: 4` and the `outdated` finding fires (drop it with
+`--ignore version-pin`). This is how stale-verdict is detected — no new check,
 just the existing one on a new edge type.
 
 ### History
@@ -1215,15 +1199,13 @@ All export formats support `--results`:
 | **CSV** | Three extra columns: `Verdict` (rolled-up pass/fail/skipped/inconclusive), `Verdict Source` (result file) and `Verdict Cases` (the case keys that contributed, `; `-joined) |
 | **HTML** | Color-coded verdict chips on measure cards — green (pass), red (fail), orange (inconclusive), gray (skipped), plus an explicit **no verdict** chip for eligible measures without a result. The rolled-up evidence list shows the contributing case, outcome, and source file. |
 | **JSON** | `results.ndjson` — one row per measure verdict (rolled-up outcome, contributing cases, source). Only with `--results`; otherwise the file is written empty. |
-| **Graph** | `RESULT:` pseudo-nodes with `outcome` and `source` properties, connected via `TracesTo` edges to their measures. Enables Cypher traversal from requirements through measures to verification results. |
 
 ```sh
 reqmd export csv requirements/ --results ci-out/ -o docs/
 reqmd export html requirements/ --results ci-out/ -o docs/
-reqmd export graph requirements/ --results ci-out/ -o graph/
 ```
 
-Without `--results`, all export formats are unchanged — no verdict columns, badges, or result nodes.
+Without `--results`, all export formats are unchanged — no verdict columns or badges.
 
 ### Scaffolding a results directory
 
@@ -1277,7 +1259,7 @@ reqmd check requirements/
 reqmd check --strict requirements/
 
 # Re-check on every save while editing (tree stays resident)
-reqmd check requirements/ --watch
+reqmd watch requirements/
 
 # List all requirements with all attributes
 reqmd ls requirements/
@@ -1308,8 +1290,8 @@ reqmd export csv requirements/ --results ci-out/ -o docs/
 reqmd init reviews/ --preset results --id-prefix VR
 
 # Live preview while editing
-reqmd serve requirements/          # browser auto-opens
-reqmd serve requirements/ --headless  # terminal-only
+reqmd serve requirements/          # http://localhost:8080
+reqmd serve requirements/ --open   # ...and open it in a browser
 reqmd serve requirements/ --results tests/  # with verdict badges
 ```
 
@@ -1317,7 +1299,7 @@ Wire `reqmd check --strict requirements/` into CI (GitHub Actions, GitLab CI, et
 to catch missing attributes, broken trace links, and incomplete coverage on
 every PR, and run it on the assembled root — a check on one document directory
 cannot resolve the trace chains that leave it. Use `--json` output for
-programmatic parsing, and `reqmd check requirements/ --watch` while editing.
+programmatic parsing, and `reqmd watch requirements/` while editing.
 
 ---
 
@@ -1381,12 +1363,13 @@ ReqMD dogfoods its own format. The `spec/` directory contains a complete
 All 297 hand-authored requirements validate cleanly (each document also
 carries its `## ` headings as section items). The tree also contains
 the generated `spec/03-software/imported/` proxy documents, which
-`reqmd-code` regenerates from the tool's own source — 1878 requirements across
-32 documents in total:
+`reqmd-code` regenerates from the tool's own source — on the order of 2,000
+requirements across ~35 documents in total (run `reqmd stats spec/` for the
+current totals):
 
 ```sh
 $ reqmd check spec/
-# ... 1878 total, 1878 valid, 0 invalid, 0 parse errors
+# ... every requirement valid, 0 parse errors
 
 $ reqmd serve spec/          # live-reloading HTML preview
 $ reqmd export html spec/ -o /tmp/out/

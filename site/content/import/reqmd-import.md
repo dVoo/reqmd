@@ -15,8 +15,8 @@ query, or a spreadsheet converter.
 go build -o reqmd-import ./reqmd-import/cmd/reqmd-import
 
 reqmd-import bundle.json -o spec/00-doors/          # render
+reqmd check spec/00-doors/                          # validate what was rendered
 reqmd-import bundle.json --validate-only            # report violations, write nothing
-reqmd-import bundle.json -o spec/00-doors/ --check  # render, then run `reqmd check` on the output
 reqmd-code ./src | reqmd-import - -o spec/03-software/imported
 ```
 

@@ -55,18 +55,15 @@ Open `html-out/index.html` in a browser for the project home, then any document 
 </div>
 </div>
 
-## Graph export (requires LadybugDB build)
+## NDJSON export (for warehouses)
 
 ```sh
-go build -tags ladybug -o reqmd ./cmd/reqmd
-reqmd export graph 02-trace-your-spec/ -o graph-out/
+reqmd export json 02-trace-your-spec/ -o json-out/
 ```
 
-Creates a LadybugDB graph database with one node per requirement and `TracesTo` edges for every trace link. Query with:
-
-```sh
-lbug graph-out/reqmd-graph.lbug
-```
+Four newline-delimited JSON tables — `requirements`, `traces`, `results`, and
+`findings` — that Databricks, Snowflake, BigQuery, or a plain `jq` pipe can read
+directly. Any graph query you wanted in Cypher is a `traces` join.
 
 ## Export with verification results
 
@@ -79,11 +76,11 @@ reqmd export html 02-trace-your-spec/ \
   -o html-out/
 ```
 
-HTML gets color-coded verdict badges on measure cards; CSV gets `Verdict`, `Verdict Source`, and `Verdict Cases` columns; Graph gets `RESULT:` nodes with `outcome` properties.
+HTML gets color-coded verdict badges on measure cards; CSV gets `Verdict`, `Verdict Source`, and `Verdict Cases` columns; JSON gets a populated `results.ndjson`.
 
 ## Where to look things up
 
-- Export flags and column/section details: [`reqmd export csv`](/cheat-sheet/#reqmd-export-csv--export-to-csv), [`reqmd export html`](/cheat-sheet/#reqmd-export-html--export-to-html), [`reqmd export graph`](/cheat-sheet/#reqmd-export-graph--export-to-ladybugdb-graph)
+- Export flags and column/section details: [`reqmd export csv`](/cheat-sheet/#reqmd-export-csv--export-to-csv), [`reqmd export html`](/cheat-sheet/#reqmd-export-html--export-to-html), [`reqmd export json`](/cheat-sheet/#reqmd-export-json--export-ndjson-tables-for-reporting-platforms)
 
 ## What's next
 

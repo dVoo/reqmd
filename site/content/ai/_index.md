@@ -34,7 +34,7 @@ The check is the contract. The agent doesn't read the spec to "understand" it â€
 
 - Writing a new requirement (edit, check, fix `id-prefix mismatch` + `missing upstream`).
 - Closing a trace gap (read `requires-trace-from`, write a downstream requirement, check again).
-- Bumping a spec version (read all `~N` pins against the upstream, run `reqmd repin` to fix the `outdated` findings, or use `--relaxed-versions` for the ones that don't matter).
+- Bumping a spec version (read all `~N` pins against the upstream, run `reqmd repin` to fix the `outdated` findings, or `check --ignore version-pin` for the ones that don't matter).
 - Adding a verification result (read CTRF JSON or a manual-results file, run `check --results`, fix any `failing-verdict` or `missing-verdict`).
 
 All four exit with one of three codes: `0` clean, `1` validation errors, `2` parse error. The agent branches on the code, reads the JSON, and knows what to do.
@@ -58,8 +58,7 @@ Every operation the agent needs maps to one CLI invocation. The full command sur
 | Validate a spec | `reqmd check spec/` | text + exit code 0/1/2 |
 | Get structured findings | `reqmd check --json spec/` | JSON |
 | Validate with V&V results | `reqmd check spec/ --results ci-out/` | text + exit code |
-| Validate single file | `reqmd check file.md -s schema.yaml` | text + exit code |
-| Demote version-pin errors | `reqmd check spec/ --relaxed-versions` | text + exit code |
+| Drop findings by check code | `reqmd check spec/ --ignore version-pin` | text + exit code |
 | List all requirements | `reqmd ls spec/` | table |
 | Same, structured | `reqmd ls --json spec/` | JSON |
 | Coverage stats | `reqmd stats spec/` | text |
@@ -74,9 +73,8 @@ Every operation the agent needs maps to one CLI invocation. The full command sur
 | Export to HTML | `reqmd export html spec/ -o docs/` | HTML files |
 | Export to CSV | `reqmd export csv spec/ -o csv/` | CSV files |
 | Export NDJSON tables | `reqmd export json spec/ -o json-out/` | 4 NDJSON files for a warehouse |
-| Export to graph DB | `reqmd export graph spec/ -o g.lbug` (needs `-tags ladybug`) | LadybugDB |
-| Compare two git tags | `reqmd baseline diff v1.0 v2.0` | text diff |
-| Same, structured | `reqmd baseline diff v1.0 v2.0 --json` | JSON |
+| Compare two git tags | `reqmd baseline diff . v1.0 v2.0` | text diff |
+| Same, structured | `reqmd baseline diff . v1.0 v2.0 --json` | JSON |
 
 That's the entire surface. No API key, no auth, no rate limit, no SDK to install. The agent reads `reqmd --help` once and has the full vocabulary. See the [cheat sheet](/cheat-sheet/) for example outputs of every command.
 
@@ -249,7 +247,7 @@ Built-in attributes (injected, never declared in `properties`): `trace`,
 If a requirement depends on a specific upstream version, pin the trace:
 `trace: [UP-001~3]`. When the upstream `version` is bumped, the
 `version-pin` check fires. Use `reqmd repin spec/ --yes` to bulk-update
-all outdated pins. Demote outdated pins with `--relaxed-versions`
+all outdated pins. Drop the finding entirely with `check --ignore version-pin`
 if the change is non-substantive.
 
 ## What NOT to do
@@ -345,7 +343,7 @@ Or, to just report which downstreams will need re-verification without
 fixing:
 
 ```sh
-reqmd check spec/ --relaxed-versions | grep "version-pin"
+reqmd check spec/ --ignore version-pin | grep "version-pin"
 ```
 
 ### 5. Verification roll-up

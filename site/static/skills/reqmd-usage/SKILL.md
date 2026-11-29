@@ -41,17 +41,16 @@ schemas, use the `reqmd-authoring` skill instead.
 |---|---|
 | Validate whole tree | `reqmd check <root>` |
 | Machine-readable findings | `reqmd check --json <root>` |
-| Validate one file | `reqmd check <file.md> -s <schema.yaml>` |
 | Check with V&V results | `reqmd check <root> --results <path> [--results <path>...]` |
-| Demote outdated pins | `reqmd check <root> --relaxed-versions` |
+| Drop version-pin findings | `reqmd check <root> --ignore version-pin` |
 | Scope to a subset | `reqmd check <root> --filter '<expr>'` |
 | Cross-configuration trace check | `reqmd check <root> --disjoint-check <attr>` |
 | List all content | `reqmd ls <root>` / `reqmd ls --json <root>` |
 | Attribute breakdown | `reqmd stats <root>` / `reqmd stats --json <root>` |
 | Dry-run pin updates | `reqmd repin <root>` |
 | Apply pin updates | `reqmd repin <root> --yes` |
-| Compare two baselines | `reqmd baseline diff <tag1> <tag2> [--json]` |
-| Live preview while editing | `reqmd serve <root>` (`--headless` for terminal only) |
+| Compare two baselines | `reqmd baseline diff <root> <refA> [<refB>] [--json]` |
+| Live preview while editing | `reqmd serve <root>` (`--open` to launch a browser) |
 | Export | `reqmd export csv\|html <root> -o <dir>` (`--results` for verdicts) |
 | Warehouse tables | `reqmd export json <root> -o <dir>` (`--results` for verdicts) |
 
@@ -136,7 +135,7 @@ against. When `UP-001` bumps to `version: 3`, the pin is stale.
 
 | Condition | Level | Action |
 |---|---|---|
-| `pin < upstream.version` (outdated) | ERROR | `reqmd repin <root> --yes`, or `--relaxed-versions` to demote to WARNING |
+| `pin < upstream.version` (outdated) | ERROR | `reqmd repin <root> --yes`, or `--ignore version-pin` to drop the finding |
 | `pin > upstream.version` (predated) | ERROR | Never auto-fixed — fix the pin or the version by hand |
 | No pin, or upstream `version` unset/`0` | — | No check |
 | Upstream `external: true` | — | Out of scope |
@@ -162,7 +161,7 @@ Repeatable; each path is auto-detected.
 
 ```sh
 reqmd check <root> --results ci-out/ctrf.json --results reviews/
-reqmd check <root> --results ci-out/ --ignore-unbound-results
+reqmd check <root> --results ci-out/ --ignore unbound-result
 ```
 
 | Finding | Level | Meaning |
@@ -234,10 +233,12 @@ reqmd check --json <root> --results ci-out/ | jq -r '.results[]? | "\(.id): \(.m
   `findings.ndjson` (one row per check finding). Output is a pure function of
   tree + results, so repeated exports are byte-identical; a dangling ref appears
   in `traces` with `resolved:false` and in `findings`.
-- `reqmd serve <root>` — watch + live-reload preview; `--headless` for a
-  terminal-only rebuild loop; `--filter` to preview one configuration.
-- `reqmd baseline diff <tag1> <tag2>` — semantic diff of requirements, schemas,
-  and submodule pins. It always exits 0; it is informational.
+- `reqmd serve <root>` — watch + live-reload preview; `--open` to launch a
+  browser. It always serves the whole tree: the viewer filters in the browser.
+- `reqmd watch <root>` — the same resident re-check loop with no HTTP server and
+  NDJSON output (`--json`).
+- `reqmd baseline diff <root> <refA> [<refB>]` — semantic diff of requirements,
+  schemas, and submodule pins. It always exits 0; it is informational.
 
 ## Suppression
 

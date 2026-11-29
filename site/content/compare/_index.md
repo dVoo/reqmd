@@ -146,7 +146,7 @@ Ordered by what you notice first.
 - **Not a process tool.** No workflow engine, named approvers, e-signatures, or per-object ACLs. The Git log is the audit trail; if you need signed records per requirement, that is what the suites are for.
 - **Not a UI editor.** The HTML export is a view, not an editor. Authoring happens in a text editor, review in a pull request, presentation in the hosted HTML.
 - **Not a separate coverage-matrix artifact.** Missing coverage is reported inline by `check` and summarized in the HTML export's coverage view, not emitted as a standalone matrix file.
-- **Not a requirements database.** The trace graph is built in memory on every check and thrown away. For a persistent graph you can query with Cypher, use `export graph` (LadybugDB).
+- **Not a requirements database.** The trace graph is built in memory on every check and thrown away. The graph is not stored: `reqmd export json` emits `traces.ndjson`, one row per trace link, for whatever warehouse or query tool you already run.
 
 ## See also
 

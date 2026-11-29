@@ -109,7 +109,7 @@ inherited from a section: repeat the attribute on each requirement.
 ```sh
 reqmd-import bundle.json --validate-only     # validate only
 reqmd-import bundle.json -o spec/00-doors/   # render
-reqmd-import bundle.json -o spec/00-doors/ --check   # render + reqmd check
+reqmd check spec/00-doors/                   # validate the rendered tree
 ```
 
 Re-running is a no-op when nothing changed; files without the

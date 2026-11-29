@@ -49,10 +49,13 @@ Both `.tmpl` files use Go `text/template` syntax with:
 
 | Variable | Source | Example |
 |----------|--------|---------|
-| `{{ .ID }}` | `--id` flag or dir basename | `my-safety` |
-| `{{ .Title }}` | `--title` flag or `<dir> Requirements` | `my-safety Requirements` |
-| `{{ .Level }}` | `--level` flag (default `requirements`) | `requirements` |
-| `{{ .IDPrefix }}` | `--id-prefix` flag | `SC` |
+| `{{ .ID }}` | the target directory's basename | `my-safety` |
+| `{{ .Title }}` | `<dir> Requirements` (`<dir> Verification Results` for the `results` preset) | `my-safety Requirements` |
+| `{{ .Level }}` | the preset's level: `requirements`, or `verify-results` for the `results` preset | `requirements` |
+| `{{ .IDPrefix }}` | `--id-prefix` flag (`VR` by default for the `results` preset) | `SC` |
+
+The preset owns the document identity — id, title and level — so `reqmd init`
+takes only `--preset`, `--id-prefix` and `--force`.
 
 ## Create your own preset
 

@@ -17,8 +17,8 @@ reqmd check spec/                          # validate everything under spec/
 reqmd check spec/ --json                   # JSON output for CI parsing
 reqmd check spec/ --results ci-out/        # load verification results
 reqmd check spec/ --results ci-out/ --results reviews/
-reqmd check file.md -s schema.yaml         # single-file mode
-reqmd check spec/ --relaxed-versions       # demote version-pin errors to warnings
+reqmd check spec/ --strict                 # exit 1 on any WARNING-level finding too
+reqmd check spec/ --ignore version-pin     # drop findings by check code (repeatable)
 reqmd check spec/ --filter '"Premium" in variant'   # only matching requirements
 reqmd check spec/ --disjoint-check variant # error on cross-configuration trace links
 ```
@@ -27,7 +27,7 @@ reqmd check spec/ --disjoint-check variant # error on cross-configuration trace 
 
 **Checks run:** schema validation, broken references, circular dependencies, missing coverage (`requires-trace-from`), version-pin staleness, missing verdict, failing verdict, disjoint attributes (`--disjoint-check`).
 
-**Verification results:** CTRF `extra.x-reqmd` supports `id` (bind directly to a measure), `case` (stable case identity), `verifies` (requirements a synthesized test case exercises) and `description` (case body). Verdicts roll up strictly over a measure's own results plus its approved downstream test cases (any `fail` → fail, else inconclusive → inconclusive, else skipped → skipped, else pass); deferred/rejected measures are skipped. Uninstrumented tests are skipped silently; a test that declares `x-reqmd` but binds nothing warns as `unbound-result` (suppress with `--ignore-unbound-results`). Result-attributed findings appear in the `Verification results` section / JSON `results` array.
+**Verification results:** CTRF `extra.x-reqmd` supports `id` (bind directly to a measure), `case` (stable case identity), `verifies` (requirements a synthesized test case exercises) and `description` (case body). Verdicts roll up strictly over a measure's own results plus its approved downstream test cases (any `fail` → fail, else inconclusive → inconclusive, else skipped → skipped, else pass); deferred/rejected measures are skipped. Uninstrumented tests are skipped silently; a test that declares `x-reqmd` but binds nothing warns as `unbound-result` (silence it with `--ignore unbound-result`). Result-attributed findings appear in the `Verification results` section / JSON `results` array.
 
 **Filters:** `--filter "<expr>"` scopes the check to requirements matching an expr-lang expression (see [Filter expressions](#filter-expressions)). Coverage is computed within the filtered subset, so a filtered-out requirement can neither require nor provide coverage. `--disjoint-check <attr>` verifies that every trace link has at least one overlapping value for the named array attribute (zero intersection → ERROR). With `--json`, the summary gains a `"filter"` field recording the active expression.
 
@@ -111,6 +111,25 @@ Summary: 5 total, 5 valid, 0 invalid, 0 parse errors, 1 warnings
 ```
 {{< /details >}}
 
+### `reqmd watch` — keep the tree resident and re-check on every save
+
+The interactive form of `check`: the process stays in the foreground until
+Ctrl-C, re-parses only the file that changed, and re-runs the **complete**
+check pass over the whole tree, so cross-document trace refs resolve exactly as
+in a cold run. It never exits non-zero — a watch session reports what is wrong
+and keeps watching. Its policy flags are exactly those of `reqmd check`.
+
+```sh
+reqmd watch spec/                        # watch, human-readable cycles
+reqmd watch spec/ --strict --ignore version-pin
+reqmd watch spec/ --json --debounce 500ms  # one NDJSON event per cycle
+```
+
+`--debounce <dur>` (default `200ms`) sets the file-event window; `--json`
+writes one NDJSON event per cycle. Everything else is a `check` policy flag:
+`--strict`, `--results`, `--filter`, `--relaxed-filter`, `--disjoint-check`,
+`--ignore`.
+
 ### `reqmd ls` — list all content
 
 Prints a table of every node in document order, with a leading `Type`
@@ -171,7 +190,6 @@ reqmd init my-project/                              # generic template (default)
 reqmd init my-project/ --preset aspice --id-prefix REQ  # ASPICE-oriented template with safety attributes
 reqmd init my-project/ --preset results --id-prefix VR  # manual verification results template
 reqmd init my-project/ --preset ./my-preset/        # custom preset directory
-reqmd init my-project/ --id-prefix REQ --title "My Requirements"
 reqmd init my-project/ --force                      # overwrite existing
 ```
 
@@ -222,9 +240,6 @@ The system shall provide a login mechanism.
 |------|-------------|
 | `--preset <name\|dir>` | Built-in preset name or path to a custom preset directory |
 | `--id-prefix <prefix>` | ID prefix for requirements (e.g. `SYS-`, `REQ-`) |
-| `--id <id>` | Schema `$id` (default: directory basename) |
-| `--title <title>` | Schema title (default: `<dir> Requirements`) |
-| `--level <level>` | `x-reqmd.level` value (default: `requirements`) |
 | `--force` | Overwrite existing files |
 
 ### `reqmd serve` — live-reloading HTML preview
@@ -234,8 +249,8 @@ Watches the spec tree and serves a live HTML preview via HTTP. Re-parses, re-che
 ```sh
 reqmd serve spec/                           # default: localhost:8080
 reqmd serve spec/ --addr :9090              # custom port
-reqmd serve spec/ --no-open                 # don't auto-open browser
-reqmd serve spec/ --headless                # terminal-only, no HTTP server
+reqmd serve spec/ --open                    # open the preview in a browser
+reqmd serve spec/ --debounce 500ms          # widen the file-event window
 reqmd serve spec/ --results tests/ --results reviews/
 ```
 
@@ -248,21 +263,20 @@ happens in the HTML itself, where the toolbar's attribute menus write
 reqmd serve spec/
   serving http://localhost:8080
   watching spec/ ...
-  initial build: 281 reqs, 22 docs
+  initial build: <N> reqs, <M> docs
   file changed: spec/02-system/features.md
-  rebuilt: 281 reqs (48ms)
+  rebuilt: <N> reqs (48ms)
   file changed: spec/02-system/schema.yaml
-  rebuilt: 281 reqs (52ms)
+  rebuilt: <N> reqs (52ms)
 ```
 {{< /details >}}
 
 | Flag | Description |
 |------|-------------|
 | `--addr <addr>` | HTTP server address (default: `localhost:8080`) |
-| `--results <path>` | Load verification results (repeatable). Also watched for changes. |
-| `--no-open` | Don't open a browser on start |
-| `--headless` | Terminal-only mode (no HTTP server) |
-| `--debounce <dur>` | Debounce window for file events (default: 500ms) |
+| `--open` | Open the preview URL in the default browser once the server is listening |
+| `--debounce <dur>` | Debounce window for file events (default: `200ms`) |
+| `--results <path>` | Load verification results and render verdict badges (repeatable). Also watched for changes. |
 
 ### `reqmd export csv` — export to CSV
 
@@ -286,8 +300,8 @@ Wrote csv-out/02-system-requirements.csv
 Wrote csv-out/03-software-requirements.csv
 Wrote csv-out/04-tests-requirements.csv
 
-22 CSV files, one per document (the bundled spec/ tree: 1337 requirements,
-including the generated code-proxy documents)
+One CSV file per document of the bundled spec/ tree, a few thousand
+requirements in all (including the generated code-proxy documents)
 ```
 
 Each CSV has columns: `Type, ID, Title, <schema attributes>, Body, Rationale`.
@@ -314,7 +328,7 @@ exporting spec/ → html-out/
   spec/03-software → html-out/software-requirements.html
   spec/04-tests   → html-out/tests-requirements.html
   ...
-  22 documents exported
+  <M> documents exported
   html-out/index.html
 ```
 
@@ -399,42 +413,19 @@ warehouse can count or filter it on its own terms.
 | `-o, --output <dir>` | Output directory (default: the exported tree root) |
 | `--results <path>` | Load verification results for `results.ndjson` (repeatable) |
 | `--filter <expr>` | Limit `requirements.ndjson` and `traces.ndjson` to matching requirements |
-| `--disjoint-check <attr>` | Also reported in `findings.ndjson` (repeatable) |
-
-### `reqmd export graph` — export to LadybugDB graph
-
-Creates a graph database with one node per requirement and `TracesTo` edges. Requires the `ladybug` build tag. With `--results`, also adds `RESULT:` nodes carrying `outcome`/`source` properties, so the graph can be traversed from a requirement to its verification results.
-
-```sh
-go build -tags ladybug -o reqmd ./cmd/reqmd
-reqmd export graph spec/ -o graph-out/
-reqmd export graph spec/ -o graph-out/ --results ci-out/   # include verdict nodes
-```
-
-{{< details summary="Example output" >}}
-```text
-exporting spec/ → graph-out/reqmd-graph.lbug
-  281 nodes, one TracesTo edge per trace link
-  done
-```
-
-Query with the `lbug` CLI: `lbug graph-out/reqmd-graph.lbug`
-{{< /details >}}
 
 ### `reqmd baseline diff` — compare two git tags
 
 Extracts the spec tree at each tag (no checkout), parses both, and produces a semantic diff.
 
 ```sh
-reqmd baseline diff v1.0 v2.0
-reqmd baseline diff v1.0 v2.0 --json
-reqmd baseline diff HEAD~10 HEAD
-reqmd baseline diff v1.0 v2.0 --filter '"Base" in variant'   # one configuration across two tags
-reqmd baseline diff --filter-a 'variant == nil or "Base" in variant' \
-                    --filter-b '"Premium" in variant' HEAD    # two views of one commit
+reqmd baseline diff . v1.0 v2.0
+reqmd baseline diff . v1.0 v2.0 --json
+reqmd baseline diff . HEAD~10 HEAD
+reqmd baseline diff . v1.0 v2.0 --filter '"Base" in variant'   # one configuration across two tags
 ```
 
-With `--filter`, both snapshots are scoped to matching requirements before diffing. With `--filter-a`/`--filter-b` (used together, mutually exclusive with `--filter`), a single snapshot at the given ref (default `HEAD`) is compared two ways — the "what does Premium add over Base" report from one commit. `--filter-a` and `--filter-b` are required together.
+The spec root is the first positional argument; `<refB>` defaults to `HEAD`. With `--filter`, both snapshots are scoped to matching requirements before diffing.
 
 Reports added, removed, and modified requirements (with attribute-level detail), schema changes, and submodule pin changes. A requirement that moved to a different section is reported as a `parent:` change. Unchanged requirements are not listed. The diff itself is informational — a big or empty diff never changes the exit code — but a missing git repo, an unreadable tag, a parse error, or an invalid filter exits non-zero.
 
@@ -473,8 +464,6 @@ indented attribute deltas (`key: old → new`, or `key: value (new)` /
 |------|-------------|
 | `--json` | Output the structured diff as JSON |
 | `--filter <expr>` | Scope both snapshots to matching requirements before diffing |
-| `--filter-a <expr>` | First view for a same-commit comparison (requires `--filter-b`) |
-| `--filter-b <expr>` | Second view for a same-commit comparison (requires `--filter-a`) |
 | `--relaxed-filter` | Downgrade an undeclared-attribute filter error to a warning |
 
 ### `reqmd repin` — update version pins
@@ -531,7 +520,7 @@ only writer of `.md` + `schema.yaml`.
 | Command | What it does | Key flags |
 |---------|-------------|-----------|
 | `reqmd-code <src>` | Emit an exchange bundle for source symbols | `-o`, `--lang`, `--id-prefix`, `--heuristic-traces`, `--link-tests` |
-| `reqmd-import <bundle>` | Render a bundle into reqmd documents | `-o`, `--check`, `--validate-only`, `--status-map` |
+| `reqmd-import <bundle>` | Render a bundle into reqmd documents | `-o`, `--validate-only`, `--status-map` |
 
 Link a test to the code it tests from the test's doc comment:
 
@@ -563,7 +552,7 @@ line: it becomes part of the target and is rejected.
 
 ## Filter expressions
 
-`--filter "<expr>"` is available on `check`, `ls`, `stats`, `export csv`, `export html`, `export json`, and `baseline diff`. The expression is evaluated against each requirement's attributes (plus the built-ins `id`, `title`, `status`, `disposition`, `trace`, `version`), and the command runs only on matching requirements. It's the generic primitive behind variant management — the same flag slices by variant, platform, region, priority, or any other attribute.
+`--filter "<expr>"` is available on `check`, `watch`, `ls`, `stats`, `export csv`, `export html`, `export json`, and `baseline diff`. The expression is evaluated against each requirement's attributes (plus the built-ins `id`, `title`, `status`, `disposition`, `trace`, `version`), and the command runs only on matching requirements. It's the generic primitive behind variant management — the same flag slices by variant, platform, region, priority, or any other attribute.
 
 | Expression | Matches |
 |---|---|
@@ -593,19 +582,19 @@ line: it becomes part of the target and is rejected.
 
 | Command | What it does | Key flags |
 |---------|-------------|-----------|
-| `check <dir>` | Validate + trace checks | `--json`, `--results`, `--relaxed-versions`, `--filter`, `--relaxed-filter`, `--disjoint-check`, `--ignore-unbound-results`, `-s` |
+| `check <dir>` | Validate + trace checks | `--json`, `--strict`, `--results`, `--filter`, `--relaxed-filter`, `--disjoint-check`, `--ignore` |
+| `watch <root>` | Resident re-check on every save | `--debounce`, `--json`, plus every `check` policy flag |
 | `ls <dir>` | List all requirements | `--json`, `--filter`, `--relaxed-filter` |
 | `stats <dir>` | Stats per document | `--json`, `--filter`, `--relaxed-filter` |
 | `init <dir>` | Scaffold a new project | `--preset`, `--id-prefix`, `--force` |
-| `serve <dir>` | Live HTML preview | `--addr`, `--results`, `--headless` |
+| `serve <dir>` | Live HTML preview | `--addr`, `--open`, `--debounce`, `--results` |
 | `export csv <dir>` | CSV export | `-o`, `--results`, `--filter`, `--relaxed-filter` |
 | `export html <dir>` | HTML export | `-o`, `--results`, `--filter`, `--relaxed-filter` |
-| `export json <dir>` | NDJSON tables for reporting platforms | `-o`, `--results`, `--filter`, `--relaxed-filter`, `--disjoint-check` |
-| `export graph <dir>` | Graph export (ladybug tag) | `-o`, `--results` |
-| `baseline diff <t1> <t2>` | Compare two git tags | `--json`, `--filter`, `--filter-a`, `--filter-b`, `--relaxed-filter` |
-| `repin <dir>` | Update version pins to upstream's current version | `--yes`, `--json`, `--promote-unpinned` |
+| `export json <dir>` | NDJSON tables for reporting platforms | `-o`, `--results`, `--filter`, `--relaxed-filter` |
+| `baseline diff <root> <refA> [<refB>]` | Compare two git refs | `--json`, `--filter`, `--relaxed-filter` |
+| `repin <root>` | Update version pins to upstream's current version | `--yes`, `--json`, `--promote-unpinned` |
 | `reqmd-code <src>` | Extract source symbols into an exchange bundle | `-o`, `--lang`, `--id-prefix`, `--heuristic-traces`, `--link-tests` |
-| `reqmd-import <bundle>` | Render an exchange bundle into reqmd documents | `-o`, `--check`, `--validate-only`, `--status-map` |
+| `reqmd-import <bundle>` | Render an exchange bundle into reqmd documents | `-o`, `--validate-only`, `--status-map` |
 
 ## The `schema.yaml` file
 
@@ -722,8 +711,8 @@ report nothing for that requirement. The complete list of codes:
 `requires-trace-from-coverage`, `missing-verdict`, `failing-verdict`,
 `disjoint-attribute`.
 
-`unbound-result` is not in that list — silence it with
-`--ignore-unbound-results` instead.
+`unbound-result` is not in that list — it is a result-loading warning, not a
+graph check, so silence it with `reqmd check --ignore unbound-result`.
 
 ### Content model — nothing is dropped
 

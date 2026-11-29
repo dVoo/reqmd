@@ -25,11 +25,11 @@ reqmd is a Go CLI for writing, validating, and exporting requirement specs in pl
 | Software | `spec/03-software/` | 35 | Component-level design |
 | Tests | `spec/04-tests/` | 21 | Test specifications (mandatory-disposition) |
 
-All 297 hand-authored requirements validate cleanly; with the generated `spec/03-software/imported/` proxies the tree holds 1,878:
+All 297 hand-authored requirements validate cleanly; with the generated `spec/03-software/imported/` proxies the tree holds a couple of thousand (run `reqmd stats spec/` for the current total):
 
 ```sh
 $ reqmd check spec/
-# ... 1878 total, 1878 valid, 0 invalid, 0 parse errors
+# ... every requirement valid, 0 parse errors
 
 $ reqmd serve spec/          # live-reloading HTML preview
 $ reqmd export html spec/ -o /tmp/out/
