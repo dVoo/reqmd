@@ -11,21 +11,27 @@ import (
 	"github.com/dVoo/reqmd/internal/model"
 )
 
-// analysisFor builds the presentation analysis from a document set.
-func analysisFor(t *testing.T, docs ...model.Document) *Analysis {
+// graphFor builds the requirement graph the views read their state from.
+func graphFor(t *testing.T, docs ...model.Document) graph.QueryGraph {
 	t.Helper()
 	g, err := graph.New(docs, nil)
 	if err != nil {
 		t.Fatalf("graph.New: %v", err)
 	}
-	return NewAnalysis(g, BuildTitleMap(docs))
+	return g
 }
 
-// exportPage renders one document and returns the HTML.
-func exportPage(t *testing.T, h *HTML, doc model.Document, props []string) string {
+// exportPage renders one document without a graph and returns the HTML.
+func exportPage(t *testing.T, doc model.Document, props []string) string {
+	t.Helper()
+	return exportPageGraph(t, nil, doc, props)
+}
+
+// exportPageGraph renders one document against a graph and returns the HTML.
+func exportPageGraph(t *testing.T, g graph.QueryGraph, doc model.Document, props []string) string {
 	t.Helper()
 	var buf strings.Builder
-	if err := h.Export(&buf, doc, props); err != nil {
+	if err := RenderDocPage(&buf, DocPageSpec{Graph: g, Doc: doc, Properties: props}); err != nil {
 		t.Fatalf("HTML export: %v", err)
 	}
 	return buf.String()
@@ -74,7 +80,7 @@ func basicDoc() model.Document {
 
 func TestHTMLExport(t *testing.T) {
 	doc := basicDoc()
-	out := exportPage(t, &HTML{}, doc, doc.Properties)
+	out := exportPage(t, doc, doc.Properties)
 
 	if !strings.Contains(out, "<!DOCTYPE html>") || !strings.Contains(out, `<html lang="en">`) {
 		t.Error("missing doctype or lang")
@@ -171,7 +177,7 @@ func TestHTMLExportSectionFolderWrapsChildren(t *testing.T) {
 			},
 		},
 	}
-	out := exportPage(t, &HTML{}, doc, nil)
+	out := exportPage(t, doc, nil)
 
 	summary := strings.Index(out, `<summary class="item__head">`)
 	child := strings.Index(out, `id="REQ-001"`)
@@ -202,7 +208,7 @@ func TestHTMLExportRequirementChildrenGrouped(t *testing.T) {
 			},
 		},
 	}
-	out := exportPage(t, &HTML{}, doc, nil)
+	out := exportPage(t, doc, nil)
 
 	parentClose := strings.Index(out, "</article>")
 	group := strings.Index(out, `<div class="req__children">`)
@@ -228,7 +234,7 @@ func TestHTMLExportRequirementChildrenGrouped(t *testing.T) {
 func TestHTMLExportHeaderEyebrow(t *testing.T) {
 	doc := basicDoc()
 	doc.XReqmd = &model.XReqmd{DocumentID: "doc", Level: "software"}
-	out := exportPage(t, &HTML{}, doc, doc.Properties)
+	out := exportPage(t, doc, doc.Properties)
 
 	want := `class="doc-head__eyebrow"><span>software</span><span aria-hidden="true">·</span><code>doc</code></p>`
 	if !strings.Contains(out, want) {
@@ -240,7 +246,7 @@ func TestHTMLExportHeaderEyebrow(t *testing.T) {
 // content is visible by default, and nothing loads from a CDN.
 func TestHTMLExportOfflineContent(t *testing.T) {
 	doc := basicDoc()
-	out := exportPage(t, &HTML{}, doc, doc.Properties)
+	out := exportPage(t, doc, doc.Properties)
 
 	if strings.Contains(out, "x-cloak") {
 		t.Error("primary content must not use x-cloak")
@@ -281,7 +287,7 @@ func TestHTMLExportHTMLEscaping(t *testing.T) {
 			},
 		},
 	}
-	out := exportPage(t, &HTML{}, doc, []string{"status"})
+	out := exportPage(t, doc, []string{"status"})
 
 	if strings.Contains(out, ">REQ-&<") || !strings.Contains(out, "REQ-&amp;") {
 		t.Error("requirement ID must be HTML-escaped")
@@ -314,7 +320,7 @@ func TestHTMLExportModelIsHTMLSafe(t *testing.T) {
 			Body: "Body.",
 		}},
 	}
-	out := exportPage(t, &HTML{}, doc, doc.Properties)
+	out := exportPage(t, doc, doc.Properties)
 	if strings.Contains(out, "</script><script>alert(1)</script>") {
 		t.Error("attribute value broke out of the model script element")
 	}
@@ -328,7 +334,7 @@ func TestHTMLExportModelIsHTMLSafe(t *testing.T) {
 func TestHTMLExportModelOmitsBodies(t *testing.T) {
 	doc := basicDoc()
 	doc.Nodes[0].Rationale = "A very distinctive rationale."
-	out := exportPage(t, &HTML{}, doc, doc.Properties)
+	out := exportPage(t, doc, doc.Properties)
 	m := pageModelOf(t, out)
 	data, _ := json.Marshal(m)
 	if strings.Contains(string(data), "The system shall do X.") {
@@ -346,7 +352,7 @@ func TestHTMLExportTraceAttributeNotInGrid(t *testing.T) {
 	doc := basicDoc()
 	doc.Nodes[0].Attrs[model.AttrTrace] = []any{"REQ-002"}
 	doc.Properties = append([]string{model.AttrTrace}, doc.Properties...)
-	out := exportPage(t, &HTML{}, doc, doc.Properties)
+	out := exportPage(t, doc, doc.Properties)
 	if strings.Contains(out, `data-attr="trace"`) {
 		t.Error("trace must not appear in the attribute grid")
 	}
@@ -381,7 +387,7 @@ func TestHTMLExportArrayPillsAndNestedObjects(t *testing.T) {
 			},
 		},
 	}
-	out := exportPage(t, &HTML{}, doc, doc.Properties)
+	out := exportPage(t, doc, doc.Properties)
 
 	for _, want := range []string{
 		`class="attr__pills"`, `class="attr__pill"`, "SYS2-BP2", "SWE1-BP2",
@@ -413,7 +419,7 @@ func TestHTMLExportItems(t *testing.T) {
 			{Kind: model.KindSection, Title: "Note", Level: 2, Body: "Some note."},
 		},
 	}
-	out := exportPage(t, &HTML{}, doc, []string{"status"})
+	out := exportPage(t, doc, []string{"status"})
 
 	if !strings.Contains(out, `<section class="item item--section" id="sec-section-one"`) {
 		t.Error("section with children missing")
@@ -459,7 +465,7 @@ func TestHTMLExport_UndeclaredAttributeRendered(t *testing.T) {
 			Body: "Uses undeclared attributes.",
 		}},
 	}
-	out := exportPage(t, &HTML{}, doc, doc.Properties)
+	out := exportPage(t, doc, doc.Properties)
 
 	if !strings.Contains(out, `<div class="attrs__row" data-attr="status">`) {
 		t.Error("declared attribute should render without the undeclared modifier")
@@ -508,10 +514,8 @@ func TestHTMLExportTraceLinkState(t *testing.T) {
 			Body: "down",
 		}},
 	}
-	an := analysisFor(t, up, down)
-	h := &HTML{}
-	h.SetAnalysis(an)
-	out := exportPage(t, h, down, down.Properties)
+	an := graphFor(t, up, down)
+	out := exportPageGraph(t, an, down, down.Properties)
 	m := pageModelOf(t, out)
 
 	var sw *pageNode
@@ -563,9 +567,7 @@ func TestHTMLExportDownstreamLinkDirection(t *testing.T) {
 			Body:  "down",
 		}},
 	}
-	h := &HTML{}
-	h.SetAnalysis(analysisFor(t, doc, child))
-	m := pageModelOf(t, exportPage(t, h, doc, nil))
+	m := pageModelOf(t, exportPageGraph(t, graphFor(t, doc, child), doc, nil))
 	var up *pageNode
 	for i := range m.Nodes {
 		if m.Nodes[i].ID == "UP-001" {
@@ -617,9 +619,7 @@ func TestHTMLExportCoverageStates(t *testing.T) {
 			{ID: "SW-DRAFT", Source: "/test/software/b.md", Attrs: map[string]any{"status": "draft", "trace": []any{"system/SYS-MISSING"}}},
 		},
 	}
-	h := &HTML{}
-	h.SetAnalysis(analysisFor(t, system, software))
-	out := exportPage(t, h, system, nil)
+	out := exportPageGraph(t, graphFor(t, system, software), system, nil)
 
 	if !strings.Contains(out, `id="SYS-COVERED" data-status="approved" data-coverage="covered"`) {
 		t.Error("approved downstream should cover SYS-COVERED")
@@ -648,9 +648,7 @@ func TestHTMLExportNoVerdictIsFirstClass(t *testing.T) {
 		Path:  "<verify-results>",
 		Nodes: []*model.Node{{ID: "RESULT:TST-PASS", Source: "ci/run.ctrf.json", Attrs: map[string]any{model.AttrResultOutcome: "pass", model.AttrTrace: []any{"TST-PASS"}}}},
 	}
-	h := &HTML{}
-	h.SetAnalysis(analysisFor(t, doc, results))
-	out := exportPage(t, h, doc, nil)
+	out := exportPageGraph(t, graphFor(t, doc, results), doc, nil)
 
 	if !strings.Contains(out, "chip--no-verdict") || !strings.Contains(out, "no verdict") {
 		t.Error("eligible measure without a result should show a no-verdict chip")
@@ -699,9 +697,7 @@ func TestHTMLExportEvidenceList(t *testing.T) {
 			{ID: "RESULT:REQ-001#BOOT-TIME", Source: "ci/run.ctrf.json", Attrs: map[string]any{model.AttrResultOutcome: "pass", model.AttrTrace: []any{"TC:BOOT-TIME"}}},
 		},
 	}
-	h := &HTML{}
-	h.SetAnalysis(analysisFor(t, doc, results))
-	out := exportPage(t, h, doc, nil)
+	out := exportPageGraph(t, graphFor(t, doc, results), doc, nil)
 
 	for _, want := range []string{"evidence", "Evidence (1)", "BOOT-TIME", "evidence__desc", "Measures boot time."} {
 		if !strings.Contains(out, want) {
@@ -732,9 +728,7 @@ func TestHTMLExportLargeDocumentBound(t *testing.T) {
 		Properties: []string{"status", "trace"},
 		Nodes:      nodes,
 	}
-	h := &HTML{}
-	h.SetAnalysis(analysisFor(t, doc))
-	out := exportPage(t, h, doc, doc.Properties)
+	out := exportPageGraph(t, graphFor(t, doc), doc, doc.Properties)
 
 	if len(out) > n*8000 {
 		t.Errorf("output = %d bytes for %d requirements; expected linear, bounded markup", len(out), n)
@@ -776,8 +770,7 @@ func TestProjectIndex(t *testing.T) {
 		},
 	}
 	docs := []model.Document{system, software}
-	an := analysisFor(t, docs...)
-	p := NewProjectIndex(docs, an, BuildTitleMap(docs), func(path string) string { return "page-" + strings.TrimPrefix(path, "/spec/") + ".html" })
+	p := NewProjectIndex(graphFor(t, docs...), docs, func(path string) string { return "page-" + strings.TrimPrefix(path, "/spec/") + ".html" }, RenderHooks{})
 
 	var buf strings.Builder
 	if err := p.Export(&buf); err != nil {
@@ -813,7 +806,7 @@ func TestHTMLExportMermaidDiagram(t *testing.T) {
 	doc.Nodes[0].Body = "```mermaid\ngraph TD\n  A --> B\n```\n\n" +
 		"```mermaid\ngraph LR\n  C --> D\n```\n"
 
-	out := exportPage(t, &HTML{}, doc, doc.Properties)
+	out := exportPage(t, doc, doc.Properties)
 	for _, want := range []string{
 		`<pre class="mermaid">`,
 		`<script src="` + mermaidCDN + `"></script>`,
@@ -840,7 +833,7 @@ func TestHTMLExportMermaidDiagram(t *testing.T) {
 		t.Errorf("diagram page still carries the upstream light-only %q", mermaidInitUpstream)
 	}
 
-	plain := exportPage(t, &HTML{}, basicDoc(), basicDoc().Properties)
+	plain := exportPage(t, basicDoc(), basicDoc().Properties)
 	if strings.Contains(plain, "cdn.jsdelivr.net") {
 		t.Error("page without a diagram must stay free of external scripts")
 	}
@@ -853,7 +846,7 @@ func TestHTMLExportAlert(t *testing.T) {
 	doc := basicDoc()
 	doc.Nodes[0].Body = "> [!WARNING]\n> Watch out.\n\n> [!TIP]\n> A tip.\n"
 
-	out := exportPage(t, &HTML{}, doc, doc.Properties)
+	out := exportPage(t, doc, doc.Properties)
 	for _, want := range []string{
 		`class="markdown-alert markdown-alert-warning"`,
 		`class="markdown-alert markdown-alert-tip"`,

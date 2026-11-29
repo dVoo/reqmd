@@ -204,6 +204,7 @@ func TestNewFromFacts_DuplicateIsDropped(t *testing.T) {
 		t.Errorf("%d duplicate-id findings, want 1", dupes)
 	}
 }
+
 // TestNewFromFacts_CoverageIsFilterScoped pins that the filter narrows the
 // per-requirement checks on a facts graph: MID-001 inherits the document's
 // requires-trace-from default and is only reported as uncovered while it is in

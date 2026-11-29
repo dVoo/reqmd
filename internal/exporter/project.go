@@ -13,6 +13,37 @@ import (
 	"github.com/dVoo/reqmd/internal/model"
 )
 
+// CoverageSummary counts the coverage states of the given requirements.
+type CoverageSummary struct {
+	Requirements int
+	Expected     int // requirements whose coverage is expected (not not-required)
+	Covered      int
+	Missing      int
+	Unresolved   int
+	NotRequired  int
+	Drafts       int
+}
+
+// VerdictSummary counts verification states over the eligible measures of the
+// given requirements. Unverified eligible measures are counted as NoVerdict,
+// so percentages always divide by the eligible total.
+type VerdictSummary struct {
+	Eligible     int
+	Pass         int
+	Fail         int
+	Skipped      int
+	Inconclusive int
+	NoVerdict    int
+}
+
+// LinkSummary counts trace link health across the given requirements.
+type LinkSummary struct {
+	Links      int
+	Unresolved int
+	Outdated   int
+	Predated   int
+}
+
 // ProjectDoc is one document row on the project home page.
 type ProjectDoc struct {
 	Path         string
@@ -30,41 +61,139 @@ type ProjectDoc struct {
 // ProjectIndex is the project-level home page: document discovery,
 // project-wide health, actionable queues, and cross-document search.
 type ProjectIndex struct {
-	analysis *Analysis
+	graph    graph.QueryGraph
 	titleMap map[string]string
 	docs     []ProjectDoc
 	hooks    RenderHooks
 }
 
-// NewProjectIndex builds the project home model. hrefFor maps a document
-// directory path to the exported page href.
-func NewProjectIndex(docs []model.Document, an *Analysis, titleMap map[string]string, hrefFor func(string) string) *ProjectIndex {
-	p := &ProjectIndex{analysis: an, titleMap: titleMap}
-	for _, doc := range docs {
-		ids := idsOf(doc)
+// NewProjectIndex builds the project home model from the graph's query surface.
+// docs is the caller's catalog, so a filtered export publishes only what it
+// exports; hrefFor maps a document directory path to the exported page href.
+// Every document is resolved to its graph index by path, never by position.
+func NewProjectIndex(g graph.QueryGraph, docs []model.Document, hrefFor func(string) string, hooks RenderHooks) *ProjectIndex {
+	p := &ProjectIndex{graph: g, hooks: hooks}
+	total := 0
+	idxs := make([]uint32, len(docs))
+	found := make([]bool, len(docs))
+	for i, doc := range docs {
+		idxs[i], found[i] = docIndexByPath(g, doc.Path)
+		if !found[i] {
+			continue
+		}
+		total += int(g.DocSummary(idxs[i]).Count)
+	}
+	// The requirement IDs and titles are only needed by the inline search
+	// payload, which the home page leaves out above the search threshold.
+	collect := !hooks.searchOmitted(total)
+	if collect {
+		p.titleMap = make(map[string]string, total)
+	}
+
+	for i, doc := range docs {
+		if !found[i] {
+			continue
+		}
+		summary := g.DocSummary(idxs[i])
+		if summary.Synthetic {
+			continue
+		}
 		row := ProjectDoc{
 			Path:         doc.Path,
 			Href:         hrefFor(doc.Path),
 			Title:        docTitle(doc),
-			Requirements: len(ids),
-			IDs:          ids,
+			Level:        summary.Level,
+			DocumentID:   summary.DocumentID,
+			Requirements: int(summary.Count),
 		}
 		if row.Title == "" {
-			row.Title = doc.Path
+			row.Title = row.Path
 		}
-		if doc.XReqmd != nil {
-			row.Level = doc.XReqmd.Level
-			row.DocumentID = doc.XReqmd.DocumentID
-		}
-		if an != nil {
-			row.Coverage = an.CoverageOf(ids)
-			row.Verdicts = an.VerdictsOf(ids)
-			row.Links = an.LinksOf(ids)
-		}
+		row.Coverage, row.Verdicts, row.Links = docTotals(g, idxs[i], collect, p.titleMap, &row.IDs)
 		p.docs = append(p.docs, row)
 	}
 	sort.SliceStable(p.docs, func(i, j int) bool { return p.docs[i].Path < p.docs[j].Path })
 	return p
+}
+
+// docIndexByPath resolves a document directory to its graph document index.
+func docIndexByPath(g graph.QueryGraph, dir string) (uint32, bool) {
+	if g == nil {
+		return 0, false
+	}
+	for i := 0; i < g.DocCount(); i++ {
+		if g.DocSummary(uint32(i)).Dir == dir {
+			return uint32(i), true
+		}
+	}
+	return 0, false
+}
+
+// docTotals aggregates one document's coverage, verification and link health
+// straight from the graph. collect adds every requirement ID to *ids (and its
+// title to titleMap), which only the below-threshold inline search payload
+// needs.
+func docTotals(g graph.QueryGraph, docIdx uint32, collect bool, titleMap map[string]string, ids *[]string) (CoverageSummary, VerdictSummary, LinkSummary) {
+	var cov CoverageSummary
+	var ver VerdictSummary
+	var links LinkSummary
+	start, count := g.DocNodeRange(docIdx)
+	for s := start; s < start+count; s++ {
+		facts, ok := factsAt(g, s, nil, false)
+		if !ok {
+			continue
+		}
+		cov.Requirements++
+		cov.Drafts += facts.Cov.Drafts
+		switch facts.Cov.State.String() {
+		case graph.CoverageCovered:
+			cov.Covered++
+			cov.Expected++
+		case graph.CoverageMissing:
+			cov.Missing++
+			cov.Expected++
+		case graph.CoverageUnresolved:
+			cov.Unresolved++
+			cov.Expected++
+		default:
+			cov.NotRequired++
+		}
+		if facts.Ver.Eligible {
+			ver.Eligible++
+			switch facts.Ver.Outcome {
+			case "pass":
+				ver.Pass++
+			case "fail":
+				ver.Fail++
+			case "skipped":
+				ver.Skipped++
+			case "inconclusive":
+				ver.Inconclusive++
+			default:
+				ver.NoVerdict++
+			}
+		}
+		for _, l := range facts.Up {
+			links.Links++
+			if !l.Resolved {
+				links.Unresolved++
+			}
+			switch l.Direction {
+			case graph.DirOutdated:
+				links.Outdated++
+			case graph.DirPredated:
+				links.Predated++
+			}
+		}
+		if collect {
+			id := g.IDString(s)
+			*ids = append(*ids, id)
+			if title := g.Title(s); title != "" {
+				titleMap[id] = title
+			}
+		}
+	}
+	return cov, ver, links
 }
 
 // Export writes the project home page.
@@ -235,39 +364,86 @@ type queueItem struct {
 	Note  string
 }
 
-// queue builds one queue across every document, capped to keep the page
-// bounded. The full count is returned so the section can say what was cut.
-func (p *ProjectIndex) queue(spec queueSpec) (items []queueItem, total int) {
-	const cap = 50
+// queueItemCap is the number of rows one project-home queue shows.
+const queueItemCap = 50
+
+// renderQueues writes the actionable exception lists. It scans every
+// requirement of every catalogued document once, in catalog order, and caps
+// each queue so the page stays bounded; the full count is kept so the section
+// can say what was cut.
+//
+// shortcut: the scan also walks each node's trace links, which is the
+// whole-subtree cost the home page pays. Cache the queue items per snapshot if
+// "/" becomes hot on a 1M tree.
+func (p *ProjectIndex) renderQueues(b *bufio.Writer) {
+	g := p.graph
+	items := make([][]queueItem, len(projectQueueSpecs))
+	totals := make([]int, len(projectQueueSpecs))
 	for _, doc := range p.docs {
-		for _, id := range doc.IDs {
-			// Be explicit: a missing analysis entry must not be treated as a
-			// zero NodeState, which some matchers would accept.
-			st, known := p.analysis.Nodes[id]
-			if !known {
-				continue
-			}
-			note, ok := spec.match(st)
+		docIdx, ok := docIndexByPath(g, doc.Path)
+		if !ok {
+			continue
+		}
+		start, count := g.DocNodeRange(docIdx)
+		for s := start; s < start+count; s++ {
+			facts, ok := factsAt(g, s, nil, false)
 			if !ok {
 				continue
 			}
-			total++
-			if len(items) >= cap {
-				continue
+			id := g.IDString(s)
+			for i, spec := range projectQueueSpecs {
+				note, matched := spec.match(facts)
+				if !matched {
+					continue
+				}
+				totals[i]++
+				if len(items[i]) >= queueItemCap {
+					continue
+				}
+				items[i] = append(items[i], queueItem{
+					Href:  p.queueHref(doc, id, spec.query),
+					ID:    id,
+					Title: g.Title(s),
+					Note:  note,
+				})
 			}
-			href := doc.Href + "#" + id
-			if spec.query != "" {
-				href = doc.Href + "?" + spec.query + "#" + id
-			}
-			items = append(items, queueItem{
-				Href:  href,
-				ID:    id,
-				Title: p.titleMap[id],
-				Note:  note,
-			})
 		}
 	}
-	return items, total
+
+	_, _ = b.WriteString("<section aria-label=\"Actionable findings\">\n")
+	_, _ = b.WriteString("<h2>Needs attention</h2>\n")
+	_, _ = b.WriteString(`<div class="queues">` + "\n")
+	for i, spec := range projectQueueSpecs {
+		if totals[i] == 0 {
+			continue
+		}
+		_, _ = fmt.Fprintf(b, `<div class="queue"><h3 class="queue__title">%s <span class="queue__count">%d</span></h3><p class="queue__body">%s</p>`+"\n",
+			html.EscapeString(spec.title), totals[i], html.EscapeString(spec.body))
+		_, _ = b.WriteString("<ul class=\"queue__list\">\n")
+		for _, it := range items[i] {
+			_, _ = fmt.Fprintf(b, `<li><a href="%s"><code>%s</code> <span class="queue__req-title">%s</span></a><span class="queue__note">%s</span></li>`+"\n",
+				html.EscapeString(it.Href), html.EscapeString(it.ID), html.EscapeString(it.Title), html.EscapeString(it.Note))
+		}
+		_, _ = b.WriteString("</ul>\n")
+		if totals[i] > len(items[i]) {
+			_, _ = fmt.Fprintf(b, `<p class="queue__more">Showing the first %d of %d.</p>`+"\n", len(items[i]), totals[i])
+		}
+		_, _ = b.WriteString("</div>\n")
+	}
+	_, _ = b.WriteString("</div>\n</section>\n")
+}
+
+// queueHref is the deep link one queue item points at: the hook's URL when the
+// caller can address pages (serve), else the document's own page carrying the
+// queue's view state (export).
+func (p *ProjectIndex) queueHref(doc ProjectDoc, id, query string) string {
+	if p.hooks.QueueHref != nil {
+		return p.hooks.QueueHref(doc.Path, id, query)
+	}
+	if query != "" {
+		return doc.Href + "?" + query + "#" + id
+	}
+	return doc.Href + "#" + id
 }
 
 // filepathBase returns the last path element, tolerating URL separators.
@@ -278,23 +454,12 @@ func filepathBase(p string) string {
 	return p
 }
 
-// renderQueues writes the actionable exception lists.
-func (p *ProjectIndex) renderQueues(b *bufio.Writer) {
-	_, _ = b.WriteString("<section aria-label=\"Actionable findings\">\n")
-	_, _ = b.WriteString("<h2>Needs attention</h2>\n")
-	_, _ = b.WriteString(`<div class="queues">` + "\n")
-	for _, spec := range projectQueueSpecs {
-		p.renderQueue(b, spec)
-	}
-	_, _ = b.WriteString("</div>\n</section>\n")
-}
-
 // queueSpec is one actionable queue: a title, an explanation, and the matcher
 // that decides which requirement states belong to it.
 type queueSpec struct {
 	title string
 	body  string
-	match func(st NodeState) (note string, ok bool)
+	match func(facts nodeFacts) (note string, ok bool)
 	// query is the URL state appended to each item link so the destination
 	// page opens with the same exception context the queue was built from.
 	query string
@@ -336,47 +501,48 @@ var projectQueueSpecs = []queueSpec{
 
 // missingCoverageNote matches requirements whose coverage expectation is not
 // met by an approved downstream requirement.
-func missingCoverageNote(st NodeState) (string, bool) {
-	if st.Coverage != graph.CoverageMissing {
+func missingCoverageNote(facts nodeFacts) (string, bool) {
+	if facts.Cov.State.String() != graph.CoverageMissing {
 		return "", false
 	}
-	note := strings.Join(st.Misses, ", ")
-	if len(st.Unknown) > 0 {
-		note = strings.Join(append(st.Misses, st.Unknown...), ", ")
+	misses, unknown := missFroms(facts.Cov)
+	if len(unknown) > 0 {
+		return strings.Join(append(misses, unknown...), ", "), true
 	}
-	return note, true
+	return strings.Join(misses, ", "), true
 }
 
 // unresolvedCoverageNote matches requirements expecting coverage from an
 // unknown document-id or level.
-func unresolvedCoverageNote(st NodeState) (string, bool) {
-	if st.Coverage != graph.CoverageUnresolved {
+func unresolvedCoverageNote(facts nodeFacts) (string, bool) {
+	if facts.Cov.State.String() != graph.CoverageUnresolved {
 		return "", false
 	}
-	return strings.Join(st.Unknown, ", "), true
+	_, unknown := missFroms(facts.Cov)
+	return strings.Join(unknown, ", "), true
 }
 
 // missingVerdictNote matches eligible measures with no result.
-func missingVerdictNote(st NodeState) (string, bool) {
-	if !st.VerdictEligible || st.Verdict != "" {
+func missingVerdictNote(facts nodeFacts) (string, bool) {
+	if !facts.Ver.Eligible || facts.Ver.Outcome != "" {
 		return "", false
 	}
 	return "no verdict", true
 }
 
 // failingVerdictNote matches measures whose rolled-up verdict is fail.
-func failingVerdictNote(st NodeState) (string, bool) {
-	if st.Verdict != "fail" {
+func failingVerdictNote(facts nodeFacts) (string, bool) {
+	if facts.Ver.Outcome != "fail" {
 		return "", false
 	}
-	return st.VerdictSource, true
+	return facts.Ver.Source, true
 }
 
 // brokenTraceNote matches requirements with unresolved, outdated, or predated
 // outbound trace links.
-func brokenTraceNote(st NodeState) (string, bool) {
+func brokenTraceNote(facts nodeFacts) (string, bool) {
 	var notes []string
-	for _, l := range st.Up {
+	for _, l := range facts.Up {
 		switch {
 		case !l.Resolved:
 			notes = append(notes, "unresolved: "+l.Ref)
@@ -387,30 +553,6 @@ func brokenTraceNote(st NodeState) (string, bool) {
 		}
 	}
 	return strings.Join(notes, "; "), len(notes) > 0
-}
-
-// renderQueue writes one queue section, capped so the page stays bounded.
-func (p *ProjectIndex) renderQueue(b *bufio.Writer, spec queueSpec) {
-	items, total := p.queue(spec)
-	if total == 0 {
-		return
-	}
-	_, _ = fmt.Fprintf(b, `<div class="queue"><h3 class="queue__title">%s <span class="queue__count">%d</span></h3><p class="queue__body">%s</p>`+"\n",
-		html.EscapeString(spec.title), total, html.EscapeString(spec.body))
-	if len(items) == 0 {
-		_, _ = b.WriteString("</div>\n")
-		return
-	}
-	_, _ = b.WriteString("<ul class=\"queue__list\">\n")
-	for _, it := range items {
-		_, _ = fmt.Fprintf(b, `<li><a href="%s"><code>%s</code> <span class="queue__req-title">%s</span></a><span class="queue__note">%s</span></li>`+"\n",
-			html.EscapeString(it.Href), html.EscapeString(it.ID), html.EscapeString(it.Title), html.EscapeString(it.Note))
-	}
-	_, _ = b.WriteString("</ul>\n")
-	if total > len(items) {
-		_, _ = fmt.Fprintf(b, `<p class="queue__more">Showing the first %d of %d.</p>`+"\n", len(items), total)
-	}
-	_, _ = b.WriteString("</div>\n")
 }
 
 // renderCatalog writes the document catalog table.

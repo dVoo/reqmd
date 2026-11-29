@@ -330,10 +330,9 @@ func TestBuildPageModelResolveLink(t *testing.T) {
 }
 
 func TestDocTitleFallsBackToPathInExport(t *testing.T) {
-	var h HTML
 	var buf strings.Builder
 	doc := model.Document{Path: "/no/title", Nodes: []*model.Node{{ID: "R-1"}}}
-	if err := h.Export(&buf, doc, nil); err != nil {
+	if err := RenderDocPage(&buf, DocPageSpec{Doc: doc}); err != nil {
 		t.Fatalf("export: %v", err)
 	}
 	if !strings.Contains(buf.String(), "<title>/no/title</title>") {

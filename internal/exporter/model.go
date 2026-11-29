@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/dVoo/reqmd/internal/graph"
 	"github.com/dVoo/reqmd/internal/model"
 )
 
@@ -12,9 +13,11 @@ import (
 // all requirements, used to populate the search toolbar filter menus.
 type filterSet map[string][]string
 
-// pageLink is one trace link in the client model. Href is resolved for the
-// page that embeds the model; Unresolved links carry the authored Ref only.
-type pageLink struct {
+// traceLink is one trace link as the views present it: the graph's authored
+// ref and pin health, the target's title, and its cross-document href. Href is
+// empty for a same-page target, which the client and the card address by
+// fragment; an unresolved link carries the authored Ref only.
+type traceLink struct {
 	ID        string `json:"id,omitempty"`
 	Ref       string `json:"ref"`
 	Title     string `json:"title,omitempty"`
@@ -24,6 +27,18 @@ type pageLink struct {
 	Version   int    `json:"version,omitempty"`
 	Pinned    bool   `json:"pinned,omitempty"`
 	Resolved  bool   `json:"resolved"`
+}
+
+// href is the href the link renders with: the cross-document target, or the
+// same-page fragment when the target sits on this page.
+func (l traceLink) href() string {
+	if l.Href != "" {
+		return l.Href
+	}
+	if l.ID == "" {
+		return ""
+	}
+	return "#" + l.ID
 }
 
 // pageNode is one content node in the shared view model. Body and rationale
@@ -38,8 +53,8 @@ type pageNode struct {
 	Verdict  string         `json:"verdict,omitempty"`
 	Eligible bool           `json:"eligible,omitempty"`
 	Drafts   int            `json:"drafts,omitempty"`
-	Up       []pageLink     `json:"up,omitempty"`
-	Down     []pageLink     `json:"down,omitempty"`
+	Up       []traceLink    `json:"up,omitempty"`
+	Down     []traceLink    `json:"down,omitempty"`
 }
 
 // pageDocMeta carries the document facts the client toolbar and views show.
@@ -133,17 +148,17 @@ func buildRenderData(doc model.Document) *renderData {
 	return rd
 }
 
-// buildPageModel turns the document tree and graph analysis into the shared
-// view model. resolveLink maps a requirement ID to a cross-document href; a
-// nil resolver yields same-page fragments. propOrder is the schema property
-// order used to order the table's attribute columns.
-func buildPageModel(doc model.Document, rd *renderData, an *Analysis, resolveLink func(string) string, propOrder []string) pageModel {
-	p := pageMeta(doc, rd, an, propOrder)
+// buildPageModel turns the document tree and the graph's query surface into the
+// shared view model. resolveLink maps a requirement ID to a cross-document
+// href; a nil resolver yields same-page fragments. propOrder is the schema
+// property order used to order the table's attribute columns.
+func buildPageModel(doc model.Document, rd *renderData, g graph.QueryGraph, resolveLink func(string) string, propOrder []string) pageModel {
+	p := pageMeta(doc, rd, g, propOrder)
 	href := modelHref(resolveLink)
 	var walk func(nodes []*model.Node)
 	walk = func(nodes []*model.Node) {
 		for _, n := range nodes {
-			p.Nodes = append(p.Nodes, pageNodeFor(n, rd.Anchors[n], an, href))
+			p.Nodes = append(p.Nodes, pageNodeFor(n, rd.Anchors[n], g, href))
 			walk(n.Children)
 		}
 	}
@@ -183,7 +198,7 @@ func sectionSlug(title string) string {
 }
 
 // pageMeta fills the document-level model fields.
-func pageMeta(doc model.Document, rd *renderData, an *Analysis, propOrder []string) pageModel {
+func pageMeta(doc model.Document, rd *renderData, g graph.QueryGraph, propOrder []string) pageModel {
 	p := pageModel{
 		Doc: pageDocMeta{
 			Title: docTitle(doc),
@@ -191,7 +206,7 @@ func pageMeta(doc model.Document, rd *renderData, an *Analysis, propOrder []stri
 		},
 		Filters:       rd.Filters,
 		StatusEnabled: doc.XReqmd == nil || !doc.XReqmd.IgnoreStatus,
-		HasResults:    an != nil && an.HasResults,
+		HasResults:    g != nil && g.HasResults(),
 		TableCols:     attributeColumns(doc, propOrder),
 		Nodes:         make([]pageNode, 0, len(rd.Nodes)),
 	}
@@ -218,7 +233,7 @@ func modelHref(resolveLink func(string) string) func(string) string {
 
 // pageNodeFor converts one content node, attaching graph-derived state for
 // requirement nodes.
-func pageNodeFor(n *model.Node, anchor string, an *Analysis, href func(string) string) pageNode {
+func pageNodeFor(n *model.Node, anchor string, g graph.QueryGraph, href func(string) string) pageNode {
 	pn := pageNode{ID: anchor, Title: n.Title}
 	if n.Kind != model.KindRequirement {
 		pn.Type = n.Kind.String()
@@ -226,17 +241,20 @@ func pageNodeFor(n *model.Node, anchor string, an *Analysis, href func(string) s
 	}
 	pn.ID = n.ID
 	pn.Attrs = attrsForModel(n.Attrs)
-	if an == nil {
+	idx, ok := lookupNode(g, n.ID)
+	if !ok {
 		return pn
 	}
-	if st, ok := an.Nodes[n.ID]; ok {
-		pn.Coverage = st.Coverage
-		pn.Verdict = st.Verdict
-		pn.Eligible = st.VerdictEligible
-		pn.Drafts = st.Drafts
-		pn.Up = pageLinks(st.Up, href)
-		pn.Down = pageLinks(st.Down, href)
+	facts, ok := factsAt(g, idx, href, true)
+	if !ok {
+		return pn
 	}
+	pn.Coverage = facts.Cov.State.String()
+	pn.Verdict = facts.Ver.Outcome
+	pn.Eligible = facts.Ver.Eligible
+	pn.Drafts = facts.Cov.Drafts
+	pn.Up = facts.Up
+	pn.Down = facts.Down
 	return pn
 }
 
@@ -292,35 +310,130 @@ func attrsForModel(attrs map[string]any) map[string]any {
 	return out
 }
 
-// pageLinks converts analysis links for JSON. Same-page links resolve to
-// "#id", which needs no href in the model; links to another document keep
-// their page-relative target so the client can navigate to them.
-func pageLinks(links []LinkState, href func(string) string) []pageLink {
-	if len(links) == 0 {
-		return nil
+// nodeFacts is what one requirement reads from the graph for its card and its
+// model row: the coverage conclusion, the verification roll-up, and the trace
+// links. It is a read of the query surface, not a cached analysis.
+type nodeFacts struct {
+	Cov  graph.CoverageDetail
+	Ver  graph.VerificationDetail
+	Up   []traceLink
+	Down []traceLink
+}
+
+// factsAt reads one requirement's facts from the graph. withDown adds the
+// reverse links, which only the document views render.
+func factsAt(g graph.QueryGraph, idx uint32, href func(string) string, withDown bool) (nodeFacts, bool) {
+	if g == nil || g.Synthetic(idx) {
+		return nodeFacts{}, false
 	}
-	out := make([]pageLink, len(links))
-	for i, l := range links {
-		target := ""
-		if href != nil {
-			target = href(l.ID)
+	facts := nodeFacts{
+		Cov: g.CoverageDetail(idx),
+		Ver: g.VerificationDetail(idx),
+		Up:  upstreamLinks(g, idx, href),
+	}
+	if withDown {
+		facts.Down = downLinks(g, idx, href)
+	}
+	return facts, true
+}
+
+// lookupNode resolves a requirement ID to its graph node, reporting false when
+// there is no graph or the ID is unknown.
+func lookupNode(g graph.QueryGraph, id string) (uint32, bool) {
+	if g == nil {
+		return 0, false
+	}
+	return g.LookupID(id)
+}
+
+// upstreamLinks reads a requirement's declared trace refs as the views present them:
+// a link to an authored requirement keeps its target's title and href, an
+// unresolved one stays visible as a broken ref, and a link that points at
+// evidence (a synthetic node) is dropped. The slice is always non-nil.
+func upstreamLinks(g graph.QueryGraph, idx uint32, href func(string) string) []traceLink {
+	links := g.TraceLinks(idx)
+	out := make([]traceLink, 0, len(links))
+	for _, link := range links {
+		l := traceLink{
+			Ref:       link.Ref,
+			Direction: link.Direction,
+			Pin:       link.Pin,
+			Version:   link.Version,
+			Pinned:    link.Pinned,
+			Resolved:  link.Resolved,
 		}
-		if strings.HasPrefix(target, "#") {
-			target = ""
+		if link.Resolved {
+			target, ok := g.LookupID(link.ID)
+			if !ok || g.Synthetic(target) {
+				continue
+			}
+			l.ID = link.ID
+			l.Title = g.Title(target)
+			l.Href = pageHref(href, link.ID)
 		}
-		out[i] = pageLink{
-			ID:        l.ID,
-			Ref:       l.Ref,
-			Title:     l.Title,
-			Href:      target,
-			Direction: l.Direction,
-			Pin:       l.Pin,
-			Version:   l.Version,
-			Pinned:    l.Pinned,
-			Resolved:  l.Resolved,
-		}
+		out = append(out, l)
 	}
 	return out
+}
+
+// downLinks mirrors every inbound trace link into its target's downstream list,
+// keeping the authored pin and its health, sorted by source ID so the output is
+// deterministic.
+func downLinks(g graph.QueryGraph, idx uint32, href func(string) string) []traceLink {
+	inbound := g.Inbound(idx)
+	if len(inbound) == 0 {
+		return nil
+	}
+	id := g.IDString(idx)
+	var down []traceLink
+	for _, in := range inbound {
+		if g.Synthetic(in.Node) {
+			continue
+		}
+		for _, link := range g.TraceLinks(in.Node) {
+			if !link.Resolved || link.ID != id {
+				continue
+			}
+			down = append(down, traceLink{
+				ID:        in.ID,
+				Ref:       link.Ref,
+				Title:     g.Title(in.Node),
+				Href:      pageHref(href, in.ID),
+				Direction: link.Direction,
+				Pin:       link.Pin,
+				Version:   link.Version,
+				Pinned:    link.Pinned,
+				Resolved:  true,
+			})
+		}
+	}
+	sort.SliceStable(down, func(i, j int) bool { return down[i].ID < down[j].ID })
+	return down
+}
+
+// pageHref resolves a target's cross-document href for the model. A same-page
+// fragment needs no href: the client and the card fall back to it.
+func pageHref(href func(string) string, id string) string {
+	if href == nil {
+		return ""
+	}
+	if target := href(id); !strings.HasPrefix(target, "#") {
+		return target
+	}
+	return ""
+}
+
+// missFroms splits the unmet expectations behind a missing or unresolved
+// conclusion into the known sources and the unknown ones.
+func missFroms(cov graph.CoverageDetail) (misses, unknown []string) {
+	for _, miss := range cov.Misses {
+		if miss.Kind == graph.CoverageMissUnknown {
+			unknown = append(unknown, miss.From)
+		} else {
+			misses = append(misses, miss.From)
+		}
+	}
+	return misses, unknown
 }
 
 // sortedKeys returns the keys of a string-keyed map in sorted order.

@@ -6,17 +6,11 @@ import "github.com/dVoo/reqmd/internal/graph"
 // exporter's render type, carrying the outcome, representative source file,
 // the contributing case keys (for CSV), and the evidence items (for HTML).
 func VerdictInfoFromGraph(nv graph.NodeVerdict) VerdictInfo {
-	vi := VerdictInfo{Outcome: nv.Outcome, Source: nv.Source}
+	vi := VerdictInfo{Outcome: nv.Outcome, Source: nv.Source, Evidence: nv.Evidence}
 	for _, it := range nv.Evidence {
 		if it.Case != "" {
 			vi.Cases = append(vi.Cases, it.Case)
 		}
-		vi.Evidence = append(vi.Evidence, EvidenceItem{
-			Case:        it.Case,
-			Outcome:     it.Outcome,
-			File:        it.File,
-			Description: it.Description,
-		})
 	}
 	return vi
 }

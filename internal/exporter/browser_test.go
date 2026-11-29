@@ -10,13 +10,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dVoo/reqmd/internal/graph"
 	"github.com/dVoo/reqmd/internal/model"
 )
 
-// browserFixture builds a document whose analysis exercises every state:
+// browserFixture builds a document whose requirements exercise every state:
 // covered, missing coverage, a failing verdict, and a draft requirement that
 // the default status filter hides.
-func browserFixture(t *testing.T) (model.Document, *Analysis) {
+func browserFixture(t *testing.T) (model.Document, graph.QueryGraph) {
 	t.Helper()
 	system := model.Document{
 		Path:       "/test/system",
@@ -55,21 +56,19 @@ func browserFixture(t *testing.T) (model.Document, *Analysis) {
 		},
 	}
 	docs := []model.Document{system, software, results, remote}
-	return system, analysisFor(t, docs...)
+	return system, graphFor(t, docs...)
 }
 
 // exportBrowserFixture writes the fixture page and returns its path.
 func exportBrowserFixture(t *testing.T) string {
 	t.Helper()
-	doc, analysis := browserFixture(t)
-	h := &HTML{}
-	h.SetAnalysis(analysis)
+	doc, g := browserFixture(t)
 	path := filepath.Join(t.TempDir(), "system-requirements.html")
 	f, err := os.Create(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.Export(f, doc, doc.Properties); err != nil {
+	if err := RenderDocPage(f, DocPageSpec{Graph: g, Doc: doc, Properties: doc.Properties}); err != nil {
 		t.Fatalf("export: %v", err)
 	}
 	if err := f.Close(); err != nil {
@@ -487,14 +486,12 @@ func exportNestedFilterFixture(t *testing.T) string {
 			}},
 		},
 	}
-	h := &HTML{}
-	h.SetAnalysis(analysisFor(t, doc))
 	path := filepath.Join(t.TempDir(), "tree-requirements.html")
 	f, err := os.Create(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.Export(f, doc, doc.Properties); err != nil {
+	if err := RenderDocPage(f, DocPageSpec{Graph: graphFor(t, doc), Doc: doc, Properties: doc.Properties}); err != nil {
 		t.Fatalf("export: %v", err)
 	}
 	if err := f.Close(); err != nil {
@@ -609,15 +606,12 @@ func TestHTMLExportBrowserMatrixBound(t *testing.T) {
 		XReqmd: &model.XReqmd{DocumentID: "down", Level: "software"},
 		Nodes:  downReqs,
 	}
-	analysis := analysisFor(t, up, down)
-	h := &HTML{}
-	h.SetAnalysis(analysis)
 	pagePath := filepath.Join(t.TempDir(), "down-requirements.html")
 	f, err := os.Create(pagePath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.Export(f, down, down.Properties); err != nil {
+	if err := RenderDocPage(f, DocPageSpec{Graph: graphFor(t, up, down), Doc: down, Properties: down.Properties}); err != nil {
 		t.Fatalf("export: %v", err)
 	}
 	if err := f.Close(); err != nil {

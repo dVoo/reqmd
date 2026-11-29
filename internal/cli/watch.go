@@ -1,12 +1,10 @@
 package cli
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
 	"time"
 
 	"github.com/dVoo/reqmd/internal/filter"
@@ -85,7 +83,7 @@ NDJSON event is written per cycle (initial, then one per change batch).`,
 // It never returns a failure exit code: a watch session reports what is wrong
 // and keeps watching, because the developer is about to fix it.
 func runWatch(root string, opts checkOptions, debounce time.Duration, out io.Writer) error {
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, cancel := signalContext()
 	defer cancel()
 
 	ws, res, err := workspace.Open(workspace.Options{

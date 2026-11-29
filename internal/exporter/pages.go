@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"html"
 	"io"
-	"sort"
 
 	"github.com/dVoo/reqmd/internal/graph"
 	"github.com/dVoo/reqmd/internal/model"
@@ -62,10 +61,6 @@ type RenderHooks struct {
 	// tree walk; `export html` packs subtrees so a section is never split.
 	PageByRank bool
 
-	// Graph, when set, makes the project home derive its queues from the graph's
-	// query surface instead of a whole-tree Analysis (serve).
-	Graph graph.QueryGraph
-
 	// QueueHref, when set, is the deep link a project-home queue item points at
 	// (serve adds the page and keeps the queue's URL state).
 	QueueHref func(docPath, reqID, query string) string
@@ -113,7 +108,7 @@ func (h RenderHooks) SearchOmitted(total int) bool { return h.searchOmitted(tota
 // DocPageSpec is everything one document page render needs. Page is 1-based;
 // a document below the pagination threshold renders as exactly one page.
 type DocPageSpec struct {
-	Analysis    *Analysis
+	Graph       graph.QueryGraph
 	Doc         model.Document
 	DocIdx      uint32
 	Properties  []string
@@ -281,7 +276,7 @@ func RenderDocPage(w io.Writer, spec DocPageSpec) error {
 	}
 
 	rd := buildRenderData(view)
-	pageData := buildPageModel(view, rd, spec.Analysis, spec.ResolveLink, spec.Properties)
+	pageData := buildPageModel(view, rd, spec.Graph, spec.ResolveLink, spec.Properties)
 
 	b := bufio.NewWriterSize(w, pageBufferSize)
 
@@ -299,7 +294,7 @@ func RenderDocPage(w io.Writer, spec DocPageSpec) error {
 	}
 	renderToolbar(b, view, rd)
 	_, _ = b.WriteString("<main class=\"views\" id=\"main\">\n")
-	renderDocumentView(b, view, rd, spec.Properties, spec.Analysis, spec.ResolveLink, spec.Chain)
+	renderDocumentView(b, view, rd, spec.Properties, spec.Graph, spec.ResolveLink, spec.Chain)
 	// Analytical views are empty shells filled on demand by the client.
 	_, _ = b.WriteString(`<section class="view" data-view-panel="table" hidden></section>` + "\n")
 	_, _ = b.WriteString(`<section class="view" data-view-panel="trace" hidden></section>` + "\n")
@@ -404,11 +399,7 @@ func RenderIndex(w io.Writer, p *ProjectIndex) error {
 	p.renderSearch(b, inlineSearch)
 	p.renderTiles(b)
 	p.renderCatalog(b)
-	if p.hooks.Graph != nil {
-		p.renderGraphQueues(b)
-	} else {
-		p.renderQueues(b)
-	}
+	p.renderQueues(b)
 
 	_, _ = b.WriteString("</main>\n</div>\n")
 	if inlineSearch {
@@ -432,312 +423,3 @@ const searchPlaceholder = "Cross-document search is not embedded in this export 
 
 // SetHooks configures pagination and endpoint behavior on the project home.
 func (p *ProjectIndex) SetHooks(h RenderHooks) { p.hooks = h }
-
-// DocAnalysis builds the presentation state of one document's requirements from
-// the graph, so one page renders without materializing a whole-tree Analysis.
-// The result equals the matching slice of NewAnalysis: the graph's dense arrays
-// answer coverage and verification, and the CSR adjacency answers both the
-// authored links and their reverse.
-func DocAnalysis(g graph.QueryGraph, docIdx uint32) *Analysis {
-	start, count := g.DocNodeRange(docIdx)
-	a := &Analysis{Nodes: make(map[string]NodeState, count), HasResults: g.HasResults()}
-	for s := start; s < start+count; s++ {
-		if g.Synthetic(s) {
-			continue
-		}
-		a.Nodes[g.IDString(s)] = graphNodeState(g, s, true)
-	}
-	return a
-}
-
-// graphNodeState is one requirement's presentation state, the graph-side twin
-// of analysis.go's nodeState. withDown adds the reverse links (below the heading
-// edge) the document views render; the project home does not read them, so its
-// scan skips that work.
-func graphNodeState(g graph.QueryGraph, idx uint32, withDown bool) NodeState {
-	cov := g.CoverageDetail(idx)
-	ver := g.VerificationDetail(idx)
-	st := NodeState{
-		Coverage:        cov.State.String(),
-		Drafts:          cov.Drafts,
-		Verdict:         ver.Outcome,
-		VerdictEligible: ver.Eligible,
-		VerdictSource:   ver.Source,
-		Evidence:        evidenceItems(ver.Evidence),
-	}
-	for _, miss := range cov.Misses {
-		if miss.Kind == graph.CoverageMissUnknown {
-			st.Unknown = append(st.Unknown, miss.From)
-		} else {
-			st.Misses = append(st.Misses, miss.From)
-		}
-	}
-	id := g.IDString(idx)
-	links := g.TraceLinks(idx)
-	// upLinks in analysis.go always yields a slice, even empty, and the view
-	// model distinguishes only by content: keep the same shape.
-	st.Up = make([]LinkState, 0, len(links))
-	for _, link := range links {
-		state := LinkState{
-			ID:        link.ID,
-			Ref:       link.Ref,
-			Direction: link.Direction,
-			Pin:       link.Pin,
-			Version:   link.Version,
-			Pinned:    link.Pinned,
-			Resolved:  link.Resolved,
-		}
-		if link.Resolved {
-			target, ok := g.LookupID(link.ID)
-			if !ok || g.Synthetic(target) {
-				continue
-			}
-			state.Title = g.Title(target)
-		}
-		st.Up = append(st.Up, state)
-	}
-	if withDown {
-		st.Down = graphDownLinks(g, idx, id)
-	}
-	return st
-}
-
-// graphDownLinks mirrors every inbound link into its target's Down list, the
-// way analysis.go's mirrorDownstream does, sorted by source ID.
-func graphDownLinks(g graph.QueryGraph, idx uint32, id string) []LinkState {
-	inbound := g.Inbound(idx)
-	if len(inbound) == 0 {
-		return nil
-	}
-	var down []LinkState
-	for _, in := range inbound {
-		if g.Synthetic(in.Node) {
-			continue
-		}
-		for _, link := range g.TraceLinks(in.Node) {
-			if !link.Resolved || link.ID != id {
-				continue
-			}
-			down = append(down, LinkState{
-				ID:        in.ID,
-				Ref:       link.Ref,
-				Title:     g.Title(in.Node),
-				Direction: link.Direction,
-				Pin:       link.Pin,
-				Version:   link.Version,
-				Pinned:    link.Pinned,
-				Resolved:  true,
-			})
-		}
-	}
-	sort.SliceStable(down, func(i, j int) bool { return down[i].ID < down[j].ID })
-	return down
-}
-
-// NewGraphProjectIndex builds the project home from the graph's query surface,
-// so `serve` renders "/" without parsing a single body. docs supplies the
-// document metadata the body-less workspace still holds (path, title, schema,
-// x-reqmd); hrefFor maps a document directory to its page-1 URL.
-func NewGraphProjectIndex(g graph.QueryGraph, docs []model.Document, hrefFor func(string) string, hooks RenderHooks) *ProjectIndex {
-	p := &ProjectIndex{hooks: hooks}
-	paginated := hooks.paginate(graphRequirementCount(g, docs))
-	if !paginated {
-		// Below the threshold the home page still embeds the search payload, so
-		// every ID and title is published.
-		p.titleMap = make(map[string]string, g.NodeCount32())
-	}
-
-	type row struct {
-		doc ProjectDoc
-		idx uint32
-	}
-	rows := make([]row, 0, len(docs))
-	for docIdx := range docs {
-		doc := docs[docIdx]
-		summary := g.DocSummary(uint32(docIdx))
-		if summary.Synthetic {
-			continue
-		}
-		r := ProjectDoc{
-			Path:         doc.Path,
-			Href:         hrefFor(doc.Path),
-			Title:        docTitle(doc),
-			Requirements: int(summary.Count),
-		}
-		if r.Title == "" {
-			r.Title = r.Path
-		}
-		if doc.XReqmd != nil {
-			r.Level = doc.XReqmd.Level
-			r.DocumentID = doc.XReqmd.DocumentID
-		}
-		r.Coverage, r.Verdicts, r.Links = graphDocSummaries(g, uint32(docIdx), !paginated, p.titleMap, &r.IDs)
-		rows = append(rows, row{doc: r, idx: uint32(docIdx)})
-	}
-	sort.SliceStable(rows, func(i, j int) bool { return rows[i].doc.Path < rows[j].doc.Path })
-
-	p.docs = make([]ProjectDoc, len(rows))
-	for i := range rows {
-		p.docs[i] = rows[i].doc
-	}
-	return p
-}
-
-// graphRequirementCount is the authored requirement total the pagination
-// threshold compares against.
-func graphRequirementCount(g graph.QueryGraph, docs []model.Document) int {
-	total := 0
-	for docIdx := range docs {
-		summary := g.DocSummary(uint32(docIdx))
-		if !summary.Synthetic {
-			total += int(summary.Count)
-		}
-	}
-	return total
-}
-
-// graphDocSummaries aggregates one document's coverage, verification and link
-// health straight from the graph. collectIDs adds every requirement ID to *ids
-// (and its title to titleMap), which only the below-threshold inline search
-// payload needs.
-func graphDocSummaries(g graph.QueryGraph, docIdx uint32, collectIDs bool, titleMap map[string]string, ids *[]string) (CoverageSummary, VerdictSummary, LinkSummary) {
-	var cov CoverageSummary
-	var ver VerdictSummary
-	var links LinkSummary
-	start, count := g.DocNodeRange(docIdx)
-	for s := start; s < start+count; s++ {
-		if g.Synthetic(s) {
-			continue
-		}
-		st := graphNodeState(g, s, false)
-		cov.Requirements++
-		cov.Drafts += st.Drafts
-		switch st.Coverage {
-		case graph.CoverageCovered:
-			cov.Covered++
-			cov.Expected++
-		case graph.CoverageMissing:
-			cov.Missing++
-			cov.Expected++
-		case graph.CoverageUnresolved:
-			cov.Unresolved++
-			cov.Expected++
-		default:
-			cov.NotRequired++
-		}
-		if st.VerdictEligible {
-			ver.Eligible++
-			switch st.Verdict {
-			case "pass":
-				ver.Pass++
-			case "fail":
-				ver.Fail++
-			case "skipped":
-				ver.Skipped++
-			case "inconclusive":
-				ver.Inconclusive++
-			default:
-				ver.NoVerdict++
-			}
-		}
-		for _, l := range st.Up {
-			links.Links++
-			if !l.Resolved {
-				links.Unresolved++
-			}
-			switch l.Direction {
-			case graph.DirOutdated:
-				links.Outdated++
-			case graph.DirPredated:
-				links.Predated++
-			}
-		}
-		if collectIDs {
-			id := g.IDString(s)
-			*ids = append(*ids, id)
-			if title := g.Title(s); title != "" {
-				titleMap[id] = title
-			}
-		}
-	}
-	return cov, ver, links
-}
-
-// renderGraphQueues writes the project-home queues from the graph. It scans
-// every requirement once, keeping the same section order, cap and note wording
-// project.go's renderQueues uses, so a served home equals the exported one below
-// the pagination threshold.
-//
-// shortcut: the scan also walks each node's trace links, which is the whole-
-// subtree cost the home page pays. Cache the queue items per snapshot if "/"
-// becomes hot on a 1M tree.
-func (p *ProjectIndex) renderGraphQueues(b *bufio.Writer) {
-	g := p.hooks.Graph
-	items := make([][]queueItem, len(projectQueueSpecs))
-	totals := make([]int, len(projectQueueSpecs))
-	for _, doc := range p.docs {
-		docIdx, ok := p.docIndex(g, doc.Path)
-		if !ok {
-			continue
-		}
-		start, count := g.DocNodeRange(docIdx)
-		for s := start; s < start+count; s++ {
-			if g.Synthetic(s) {
-				continue
-			}
-			st := graphNodeState(g, s, false)
-			for i, spec := range projectQueueSpecs {
-				note, matched := spec.match(st)
-				if !matched {
-					continue
-				}
-				totals[i]++
-				if len(items[i]) >= queueItemCap {
-					continue
-				}
-				id := g.IDString(s)
-				items[i] = append(items[i], queueItem{
-					Href:  p.hooks.QueueHref(doc.Path, id, spec.query),
-					ID:    id,
-					Title: g.Title(s),
-					Note:  note,
-				})
-			}
-		}
-	}
-
-	_, _ = b.WriteString("<section aria-label=\"Actionable findings\">\n")
-	_, _ = b.WriteString("<h2>Needs attention</h2>\n")
-	_, _ = b.WriteString(`<div class="queues">` + "\n")
-	for i, spec := range projectQueueSpecs {
-		if totals[i] == 0 {
-			continue
-		}
-		_, _ = fmt.Fprintf(b, `<div class="queue"><h3 class="queue__title">%s <span class="queue__count">%d</span></h3><p class="queue__body">%s</p>`+"\n",
-			html.EscapeString(spec.title), totals[i], html.EscapeString(spec.body))
-		_, _ = b.WriteString("<ul class=\"queue__list\">\n")
-		for _, it := range items[i] {
-			_, _ = fmt.Fprintf(b, `<li><a href="%s"><code>%s</code> <span class="queue__req-title">%s</span></a><span class="queue__note">%s</span></li>`+"\n",
-				html.EscapeString(it.Href), html.EscapeString(it.ID), html.EscapeString(it.Title), html.EscapeString(it.Note))
-		}
-		_, _ = b.WriteString("</ul>\n")
-		if totals[i] > len(items[i]) {
-			_, _ = fmt.Fprintf(b, `<p class="queue__more">Showing the first %d of %d.</p>`+"\n", len(items[i]), totals[i])
-		}
-		_, _ = b.WriteString("</div>\n")
-	}
-	_, _ = b.WriteString("</div>\n</section>\n")
-}
-
-// queueItemCap is the number of rows one project-home queue shows.
-const queueItemCap = 50
-
-// docIndex resolves a document directory to its graph document index.
-func (p *ProjectIndex) docIndex(g graph.QueryGraph, dir string) (uint32, bool) {
-	for i := 0; i < g.DocCount(); i++ {
-		if g.DocSummary(uint32(i)).Dir == dir {
-			return uint32(i), true
-		}
-	}
-	return 0, false
-}

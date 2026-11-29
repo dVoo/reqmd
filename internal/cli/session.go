@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/dVoo/reqmd/internal/exporter"
@@ -90,6 +92,12 @@ func watchChanges(ctx context.Context, opts workspace.WatchOptions, apply func(w
 // logStamp writes one timestamped progress line to stderr.
 func logStamp(format string, args ...any) {
 	fmt.Fprintf(os.Stderr, "[%s] %s\n", time.Now().Format("15:04:05"), fmt.Sprintf(format, args...))
+}
+
+// signalContext returns a context cancelled on Ctrl-C or a termination request,
+// so a resident command stops on `kill` as well as on ^C.
+func signalContext() (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 }
 
 // formatMS renders a duration as whole milliseconds.

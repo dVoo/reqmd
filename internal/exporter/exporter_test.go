@@ -166,10 +166,9 @@ func TestHTMLExportDocChain(t *testing.T) {
 		},
 	}
 
-	var h HTML
-	h.SetDocChainGraph(graph)
+	var h DocPageSpec = DocPageSpec{Doc: doc, Properties: propOrder, Chain: graph}
 	var buf strings.Builder
-	err := h.Export(&buf, doc, propOrder)
+	err := RenderDocPage(&buf, h)
 	if err != nil {
 		t.Fatalf("HTML export failed: %v", err)
 	}
@@ -269,10 +268,8 @@ func TestHTMLExportDocChainExternal(t *testing.T) {
 		Current: ChainCard{Title: "Test Doc", DirName: "test", IsCurrent: true},
 	}
 
-	var h HTML
-	h.SetDocChainGraph(graph)
 	var buf strings.Builder
-	if err := h.Export(&buf, doc, propOrder); err != nil {
+	if err := RenderDocPage(&buf, DocPageSpec{Doc: doc, Properties: propOrder, Chain: graph}); err != nil {
 		t.Fatalf("HTML export failed: %v", err)
 	}
 
@@ -332,10 +329,9 @@ func TestHTMLExportDocChainDeep(t *testing.T) {
 		Downstream: downstream,
 	}
 
-	var h HTML
-	h.SetDocChainGraph(graph)
+	var h DocPageSpec = DocPageSpec{Doc: doc, Properties: propOrder, Chain: graph}
 	var buf strings.Builder
-	if err := h.Export(&buf, doc, propOrder); err != nil {
+	if err := RenderDocPage(&buf, h); err != nil {
 		t.Fatalf("HTML export failed: %v", err)
 	}
 	output := buf.String()
@@ -382,10 +378,9 @@ func TestHTMLExportDocChainCrowded(t *testing.T) {
 		Current:  ChainCard{Title: "Test Doc", DirName: "test", IsCurrent: true},
 	}
 
-	var h HTML
-	h.SetDocChainGraph(graph)
+	var h DocPageSpec = DocPageSpec{Doc: doc, Properties: propOrder, Chain: graph}
 	var buf strings.Builder
-	if err := h.Export(&buf, doc, propOrder); err != nil {
+	if err := RenderDocPage(&buf, h); err != nil {
 		t.Fatalf("HTML export failed: %v", err)
 	}
 	output := buf.String()
@@ -412,9 +407,8 @@ func TestHTMLExportNoDocLinks(t *testing.T) {
 		},
 	}
 
-	var h HTML
 	var buf strings.Builder
-	err := h.Export(&buf, doc, propOrder)
+	err := RenderDocPage(&buf, DocPageSpec{Doc: doc, Properties: propOrder})
 	if err != nil {
 		t.Fatalf("HTML export failed: %v", err)
 	}

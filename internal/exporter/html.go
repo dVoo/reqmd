@@ -8,10 +8,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
-	"io"
 	"io/fs"
 	"strings"
 
+	"github.com/dVoo/reqmd/internal/graph"
 	"github.com/dVoo/reqmd/internal/model"
 
 	alert "github.com/yuin/goldmark-alert"
@@ -43,15 +43,6 @@ func mustReadStatic(name string) string {
 	return "\n" + string(b)
 }
 
-// EvidenceItem is one verification result contributing to a measure's
-// rolled-up evidence set, ready for rendering in exports.
-type EvidenceItem struct {
-	Case        string
-	Outcome     string
-	File        string
-	Description string
-}
-
 // VerdictInfo carries the rolled-up verification verdict for a single
 // measure: the outcome, a representative source file, the case keys that
 // contributed (for CSV), and the full evidence list (for HTML).
@@ -59,33 +50,7 @@ type VerdictInfo struct {
 	Outcome  string // pass | fail | skipped | inconclusive
 	Source   string // CTRF file path or manual-results markdown path
 	Cases    []string
-	Evidence []EvidenceItem
-}
-
-// HTML exports requirements as standalone HTML: a server-rendered Document
-// view plus on-demand analytical views driven by one shared view model.
-type HTML struct {
-	analysis      *Analysis
-	resolveLink   func(string) string
-	docChainGraph DocChainGraph
-	boundary      model.DocBoundary
-	hooks         RenderHooks
-}
-
-// SetHooks configures the shared renderer (pagination, page URLs, live reload).
-func (h *HTML) SetHooks(hk RenderHooks) { h.hooks = hk }
-
-// SetAnalysis supplies the graph-derived coverage, verification, and link
-// state every view renders. A nil analysis renders requirements without
-// semantic status (still valid output, just less information).
-func (h *HTML) SetAnalysis(a *Analysis) {
-	h.analysis = a
-}
-
-// SetResolveLink supplies the cross-document href resolver. A nil resolver
-// produces same-page fragments.
-func (h *HTML) SetResolveLink(fn func(string) string) {
-	h.resolveLink = fn
+	Evidence []graph.EvidenceItem
 }
 
 // schemaTitle safely extracts the title field from a document's parsed
@@ -205,45 +170,8 @@ func nodesHaveDiagram(nodes []*model.Node) bool {
 	return false
 }
 
-// SetDocChainGraph configures the tiered document graph used by the
-// document-chain navigation. Pass a zero-value graph to disable the chain.
-func (h *HTML) SetDocChainGraph(graph DocChainGraph) {
-	h.docChainGraph = graph
-}
-
-// SetBoundary configures the document-level boundary flags (root/leaf
-// position in the V-model chain) used by the header badges.
-func (h *HTML) SetBoundary(b model.DocBoundary) {
-	h.boundary = b
-}
-
 // pageBufferSize is the buffered-writer size for one exported page.
 const pageBufferSize = 32 * 1024
-
-// Export writes requirements as a standalone HTML page. The Document view is
-// server-rendered and fully visible without JavaScript; Table, Trace, and
-// Coverage render on demand from the embedded view model. It is a thin wrapper
-// over RenderDocPage, the single document renderer.
-func (h *HTML) Export(w io.Writer, doc model.Document, propOrder []string) error {
-	return h.ExportPage(w, doc, propOrder, "", 1)
-}
-
-// ExportPage writes page `page` (1-based) of a document under the configured
-// hooks. Page 1 of a document below the pagination threshold is the whole
-// document.
-func (h *HTML) ExportPage(w io.Writer, doc model.Document, propOrder []string, slug string, page int) error {
-	return RenderDocPage(w, DocPageSpec{
-		Analysis:    h.analysis,
-		Doc:         doc,
-		Properties:  propOrder,
-		Boundary:    h.boundary,
-		Chain:       h.docChainGraph,
-		ResolveLink: h.resolveLink,
-		Slug:        slug,
-		Page:        page,
-		Hooks:       h.hooks,
-	})
-}
 
 // renderModelJSON writes the shared view model the client renders from.
 func renderModelJSON(b *bufio.Writer, m pageModel) {

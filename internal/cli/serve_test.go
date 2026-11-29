@@ -385,7 +385,6 @@ func TestServePageMatchesExport(t *testing.T) {
 	if err != nil {
 		t.Fatalf("graph.New: %v", err)
 	}
-	analysis := exporter.NewAnalysis(g, exporter.BuildTitleMap(docs))
 	rctx, err := exporter.NewRenderContext(docs, root)
 	if err != nil {
 		t.Fatalf("NewRenderContext: %v", err)
@@ -405,23 +404,27 @@ func TestServePageMatchesExport(t *testing.T) {
 
 	for _, doc := range docs {
 		var want bytes.Buffer
-		exp := &exporter.HTML{}
-		exp.SetAnalysis(analysis)
-		exp.SetHooks(hooks)
-		exp.SetBoundary(boundaries[doc.Path])
 		chain := rctx.BuildChainGraph(doc)
 		exporter.BasenameChainGraph(&chain)
-		exp.SetDocChainGraph(chain)
 		current := names[doc.Path]
-		exp.SetResolveLink(func(reqID string) string {
-			target, ok := pageOf[reqID]
-			if !ok || target == current {
-				return "#" + reqID
-			}
-			return target + "#" + reqID
-		})
-		if err := exp.ExportPage(&want, doc, doc.Properties, exporter.DocSlug(current), 1); err != nil {
-			t.Fatalf("ExportPage %s: %v", doc.Path, err)
+		if err := exporter.RenderDocPage(&want, exporter.DocPageSpec{
+			Graph:      g,
+			Doc:        doc,
+			Properties: doc.Properties,
+			Boundary:   boundaries[doc.Path],
+			Chain:      chain,
+			ResolveLink: func(reqID string) string {
+				target, ok := pageOf[reqID]
+				if !ok || target == current {
+					return "#" + reqID
+				}
+				return target + "#" + reqID
+			},
+			Slug:  exporter.DocSlug(current),
+			Page:  1,
+			Hooks: hooks,
+		}); err != nil {
+			t.Fatalf("RenderDocPage %s: %v", doc.Path, err)
 		}
 		rec := serveGet(t, srv, "/"+current)
 		if rec.Code != http.StatusOK {
@@ -434,10 +437,9 @@ func TestServePageMatchesExport(t *testing.T) {
 
 	// The project home too.
 	var want bytes.Buffer
-	project := exporter.NewProjectIndex(docs, analysis, exporter.BuildTitleMap(docs), func(docPath string) string {
+	project := exporter.NewProjectIndex(g, docs, func(docPath string) string {
 		return names[docPath]
-	})
-	project.SetHooks(hooks)
+	}, hooks)
 	if err := project.Export(&want); err != nil {
 		t.Fatalf("project export: %v", err)
 	}
@@ -448,8 +450,8 @@ func TestServePageMatchesExport(t *testing.T) {
 }
 
 // TestServeSnapshotHoldsNoWholeTreeModel keeps the M3 decoupling honest: the
-// snapshot carries the graph and metadata only, never a per-requirement
-// analysis, title map or link map.
+// snapshot carries the graph and metadata only, never per-requirement state,
+// a title map or a link map.
 func TestServeSnapshotHoldsNoWholeTreeModel(t *testing.T) {
 	root := writeCoverageSpec(t)
 	srv, _, err := newServeData(root, nil)

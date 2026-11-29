@@ -7,20 +7,6 @@ import (
 	"github.com/dVoo/reqmd/internal/model"
 )
 
-// BuildTitleMap builds a reqID → title map across all documents, for use as
-// trace-link labels. Requirements with an empty title are omitted.
-func BuildTitleMap(docs []model.Document) map[string]string {
-	titleMap := make(map[string]string)
-	for _, d := range docs {
-		for _, req := range d.Requirements() {
-			if req.Title != "" {
-				titleMap[req.ID] = req.Title
-			}
-		}
-	}
-	return titleMap
-}
-
 // RenderContext holds precomputed document chain and link resolution data
 // for cross-document HTML traceability. It is shared by the export and serve commands.
 type RenderContext struct {
@@ -80,7 +66,7 @@ func NewRenderContext(docs []model.Document, root string) (*RenderContext, error
 			continue
 		}
 		for _, src := range info.doc.XReqmd.Upstream.Sources {
-			target := filepath.Clean(filepath.Join(abs, src))
+			target := model.ResolveUpstreamSource(abs, src)
 			if _, ok := rctx.absMap[target]; !ok {
 				continue
 			}
@@ -173,7 +159,7 @@ func (r *RenderContext) BuildChainGraph(doc model.Document) DocChainGraph {
 				continue
 			}
 			for _, src := range info.doc.XReqmd.Upstream.Sources {
-				resolved := filepath.Clean(filepath.Join(abs, src))
+				resolved := model.ResolveUpstreamSource(abs, src)
 				if visited[resolved] {
 					continue
 				}

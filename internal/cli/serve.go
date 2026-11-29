@@ -250,7 +250,6 @@ func (s *serveData) buildSnapshot() (*serveSnapshot, error) {
 	if snap.hooks.SearchOmitted(snap.reqs) {
 		snap.hooks.SearchEndpoint = "/api/search"
 	}
-	snap.hooks.Graph = g
 	snap.hooks.QueueHref = s.queueHref(snap)
 	return snap, nil
 }
@@ -523,7 +522,7 @@ func (s *serveData) renderDoc(snap *serveSnapshot, docIdx uint32, page int) ([]b
 
 	var buf bytes.Buffer
 	err := exporter.RenderDocPage(&buf, exporter.DocPageSpec{
-		Analysis:    exporter.DocAnalysis(snap.graph, docIdx),
+		Graph:       snap.graph,
 		Doc:         doc,
 		DocIdx:      docIdx,
 		Properties:  doc.Properties,
@@ -542,7 +541,7 @@ func (s *serveData) renderDoc(snap *serveSnapshot, docIdx uint32, page int) ([]b
 
 // renderIndex renders the project home from the graph.
 func (s *serveData) renderIndex(snap *serveSnapshot) ([]byte, error) {
-	project := exporter.NewGraphProjectIndex(snap.graph, snap.docs, func(docPath string) string {
+	project := exporter.NewProjectIndex(snap.graph, snap.docs, func(docPath string) string {
 		return snap.outPaths[docPath]
 	}, snap.hooks)
 	var buf bytes.Buffer

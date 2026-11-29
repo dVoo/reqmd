@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/dVoo/reqmd/internal/exporter"
+	"github.com/dVoo/reqmd/internal/graph"
 	"github.com/dVoo/reqmd/internal/model"
 	"github.com/dVoo/reqmd/internal/parser"
 	"github.com/dVoo/reqmd/internal/spec"
@@ -48,7 +49,6 @@ func runExportHTML(root string, res *spec.Result, outputDir string) error {
 	// Fill the graph's dense query state once, serially, before the page
 	// workers start: every later query is then a read.
 	res.Graph.Prewarm()
-	analysis := exporter.NewAnalysis(res.Graph, exporter.BuildTitleMap(res.Docs))
 	rctx, err := exporter.NewRenderContext(res.Docs, root)
 	if err != nil {
 		return fmt.Errorf("building render context: %w", err)
@@ -60,10 +60,10 @@ func runExportHTML(root string, res *spec.Result, outputDir string) error {
 	}
 
 	out := newHTMLOutput(root, res.Docs, res.ExportDocs, outputDir)
-	if err := out.writeDocumentPages(analysis, rctx); err != nil {
+	if err := out.writeDocumentPages(res.Graph, rctx); err != nil {
 		return err
 	}
-	return out.writeProjectIndex(analysis)
+	return out.writeProjectIndex(res.Graph)
 }
 
 // htmlOutput resolves output paths once for a document set and writes the
@@ -151,23 +151,18 @@ func (o *htmlOutput) resolveFor(current string) func(string) string {
 // writeDocumentPages renders every exported document page, one worker per CPU
 // when there is more than one document. All of the expensive work (render data,
 // page model, body Markdown, the embedded view model JSON) is per document,
-// while the analysis, render context, boundaries and output maps are read-only
-// after construction, so they are shared. Each worker keeps its own
-// exporter.HTML, which carries the per-page state (boundary, document chain,
-// link resolver).
-func (o *htmlOutput) writeDocumentPages(analysis *exporter.Analysis, rctx *exporter.RenderContext) error {
+// while the graph, render context, boundaries and output maps are read-only
+// after construction, so they are shared.
+func (o *htmlOutput) writeDocumentPages(g graph.QueryGraph, rctx *exporter.RenderContext) error {
 	boundaries := model.ComputeDocBoundaries(o.docs)
 	n := len(o.exportDocs)
 	paths := make([][]string, n)
 	errs := make([]error, n)
 
 	render := func(from, step int) {
-		var exp exporter.HTML
-		exp.SetAnalysis(analysis)
-		exp.SetHooks(o.hooks)
 		for i := from; i < n; i += step {
 			doc := o.exportDocs[i]
-			paths[i], errs[i] = o.writeDocumentPage(&exp, doc, boundaries[doc.Path], rctx)
+			paths[i], errs[i] = o.writeDocumentPage(g, doc, boundaries[doc.Path], rctx)
 		}
 	}
 
@@ -211,25 +206,32 @@ func (o *htmlOutput) writeDocumentPages(analysis *exporter.Analysis, rctx *expor
 // boundary badge, document chain, and per-page trace link resolver. It returns
 // the output paths in page order so the caller can report them in document
 // order.
-func (o *htmlOutput) writeDocumentPage(exp *exporter.HTML, doc model.Document, boundary model.DocBoundary, rctx *exporter.RenderContext) ([]string, error) {
+func (o *htmlOutput) writeDocumentPage(g graph.QueryGraph, doc model.Document, boundary model.DocBoundary, rctx *exporter.RenderContext) ([]string, error) {
 	page1 := o.outPathFor(doc.Path)
 	slug := exporter.DocSlug(page1)
 	pages := exporter.DocPageCount(doc, o.hooks)
 	outPaths := make([]string, pages)
 
-	exp.SetBoundary(boundary)
 	chain := rctx.BuildChainGraph(doc)
 	exporter.ResolveChainOutputs(&chain, func(dirName string) string {
 		return o.outPathByDir[dirName]
 	})
 	exporter.RelativizeChainGraph(&chain, filepath.Dir(page1))
-	exp.SetDocChainGraph(chain)
 
 	for p := 1; p <= pages; p++ {
 		outPath := pagePath(page1, p)
-		exp.SetResolveLink(o.resolveFor(outPath))
 		err := writeHTMLFile(outPath, func(w io.Writer) error {
-			return exp.ExportPage(w, doc, doc.Properties, slug, p)
+			return exporter.RenderDocPage(w, exporter.DocPageSpec{
+				Graph:       g,
+				Doc:         doc,
+				Properties:  doc.Properties,
+				Boundary:    boundary,
+				Chain:       chain,
+				ResolveLink: o.resolveFor(outPath),
+				Slug:        slug,
+				Page:        p,
+				Hooks:       o.hooks,
+			})
 		})
 		if err != nil {
 			return outPaths[:p-1], err
@@ -240,7 +242,7 @@ func (o *htmlOutput) writeDocumentPage(exp *exporter.HTML, doc model.Document, b
 }
 
 // writeProjectIndex writes the project home page.
-func (o *htmlOutput) writeProjectIndex(analysis *exporter.Analysis) error {
+func (o *htmlOutput) writeProjectIndex(g graph.QueryGraph) error {
 	indexPath := filepath.Join(o.root, "index.html")
 	if o.outputDir != "" {
 		indexPath = filepath.Join(o.outputDir, "index.html")
@@ -252,8 +254,7 @@ func (o *htmlOutput) writeProjectIndex(analysis *exporter.Analysis) error {
 		}
 		return filepath.ToSlash(rel)
 	}
-	project := exporter.NewProjectIndex(o.exportDocs, analysis, exporter.BuildTitleMap(o.docs), hrefFor)
-	project.SetHooks(o.hooks)
+	project := exporter.NewProjectIndex(g, o.exportDocs, hrefFor, o.hooks)
 	if err := writeHTMLFile(indexPath, project.Export); err != nil {
 		return err
 	}

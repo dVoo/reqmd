@@ -466,7 +466,7 @@ func TestJSONExportResults(t *testing.T) {
 	}
 	j := &JSON{}
 	j.SetVerdicts(map[string]VerdictInfo{
-		"UP-001": {Outcome: "pass", Source: "reviews/vr.md", Evidence: []EvidenceItem{
+		"UP-001": {Outcome: "pass", Source: "reviews/vr.md", Evidence: []graph.EvidenceItem{
 			{Case: "TC-1", Outcome: "pass", File: "reviews/vr.md", Description: "Review minutes"},
 		}},
 	})

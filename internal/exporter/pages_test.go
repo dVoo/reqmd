@@ -2,7 +2,6 @@ package exporter
 
 import (
 	"fmt"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -91,26 +90,13 @@ func TestOutputPaths(t *testing.T) {
 }
 
 // TestRenderDocPageSinglePage pins that below the threshold the shared renderer
-// emits exactly the page HTML.Export emits, with no pagination markup.
+// emits one page with no pagination markup.
 func TestRenderDocPageSinglePage(t *testing.T) {
 	doc := basicDoc()
-	an := analysisFor(t, doc)
 
-	var want strings.Builder
-	if err := (&HTML{}).Export(&want, doc, doc.Properties); err != nil {
-		t.Fatalf("HTML.Export: %v", err)
-	}
-	var got strings.Builder
-	if err := RenderDocPage(&got, DocPageSpec{Analysis: an, Doc: doc, Properties: doc.Properties}); err != nil {
-		t.Fatalf("RenderDocPage: %v", err)
-	}
-	// HTML.Export carries no analysis; compare against an explicitly nil one.
 	var plain strings.Builder
 	if err := RenderDocPage(&plain, DocPageSpec{Doc: doc, Properties: doc.Properties}); err != nil {
 		t.Fatalf("RenderDocPage: %v", err)
-	}
-	if plain.String() != want.String() {
-		t.Error("RenderDocPage differs from HTML.Export below the pagination threshold")
 	}
 	if strings.Contains(plain.String(), `class="pager"`) {
 		t.Error("a single-page document must not carry pagination navigation")
@@ -138,7 +124,7 @@ func TestRenderDocPagePaginates(t *testing.T) {
 	}
 
 	var buf strings.Builder
-	if err := RenderDocPage(&buf, DocPageSpec{Analysis: analysisFor(t, doc), Doc: doc, Properties: doc.Properties, Slug: "paged", Page: 2, Hooks: hooks}); err != nil {
+	if err := RenderDocPage(&buf, DocPageSpec{Graph: graphFor(t, doc), Doc: doc, Properties: doc.Properties, Slug: "paged", Page: 2, Hooks: hooks}); err != nil {
 		t.Fatalf("RenderDocPage: %v", err)
 	}
 	out := buf.String()
@@ -166,12 +152,10 @@ func TestRenderDocPagePaginates(t *testing.T) {
 // payload is omitted and a note or a search endpoint takes its place.
 func TestRenderIndexSearchPayload(t *testing.T) {
 	small := pagedDoc(2, 5)
-	an := analysisFor(t, small)
 	href := func(string) string { return "page.html" }
 
 	build := func(docs []model.Document, hooks RenderHooks) string {
-		p := NewProjectIndex(docs, an, BuildTitleMap(docs), href)
-		p.SetHooks(hooks)
+		p := NewProjectIndex(graphFor(t, docs...), docs, href, hooks)
 		var buf strings.Builder
 		if err := RenderIndex(&buf, p); err != nil {
 			t.Fatalf("RenderIndex: %v", err)
@@ -184,7 +168,7 @@ func TestRenderIndexSearchPayload(t *testing.T) {
 		t.Error("below the threshold the search index must stay embedded")
 	}
 	var want strings.Builder
-	p := NewProjectIndex([]model.Document{small}, an, BuildTitleMap([]model.Document{small}), href)
+	p := NewProjectIndex(graphFor(t, small), []model.Document{small}, href, RenderHooks{})
 	if err := p.Export(&want); err != nil {
 		t.Fatalf("ProjectIndex.Export: %v", err)
 	}
@@ -254,7 +238,7 @@ func TestRenderDocPageRankPagination(t *testing.T) {
 	render := func(page int) string {
 		var buf strings.Builder
 		err := RenderDocPage(&buf, DocPageSpec{
-			Analysis: analysisFor(t, doc), Doc: doc, Properties: doc.Properties,
+			Graph: graphFor(t, doc), Doc: doc, Properties: doc.Properties,
 			Slug: "paged", Page: page, Hooks: hooks,
 		})
 		if err != nil {
@@ -300,54 +284,5 @@ func TestPageOf(t *testing.T) {
 	// Below the threshold everything is page 1.
 	if got := PageOf(g, idx, pagerHooks(1000, 10)); got != 1 {
 		t.Errorf("PageOf below the threshold = %d, want 1", got)
-	}
-}
-
-// TestDocAnalysisMatchesWholeTreeAnalysis pins that a page's graph-derived
-// analysis equals the matching slice of the whole-tree one, upstream links and
-// titles included.
-func TestDocAnalysisMatchesWholeTreeAnalysis(t *testing.T) {
-	sys := model.Document{
-		Path:       "/spec/sys",
-		Schema:     schemaWithTitle("System"),
-		Properties: []string{"status"},
-		Nodes: []*model.Node{
-			{Kind: model.KindRequirement, ID: "SYS-1", Title: "Platform", Attrs: map[string]any{"status": "approved"}},
-			{Kind: model.KindRequirement, ID: "SYS-2", Title: "Secondary", Attrs: map[string]any{"status": "approved"}},
-		},
-	}
-	sw := model.Document{
-		Path:       "/spec/sw",
-		Schema:     schemaWithTitle("Software"),
-		Properties: []string{"status"},
-		Nodes: []*model.Node{
-			{Kind: model.KindRequirement, ID: "SW-1", Title: "Client", Attrs: map[string]any{"status": "approved", "trace": []any{"SYS-1", "SYS-2"}}},
-			{Kind: model.KindRequirement, ID: "SW-2", Title: "Broken", Attrs: map[string]any{"status": "approved", "trace": []any{"NOPE-1"}}},
-		},
-	}
-	docs := []model.Document{sys, sw}
-	g, err := graph.New(docs, nil)
-	if err != nil {
-		t.Fatalf("graph.New: %v", err)
-	}
-	full := NewAnalysis(g, BuildTitleMap(docs))
-
-	// The sys document must see both inbound links, titles and pin state.
-	scoped := DocAnalysis(g, 0)
-	if len(scoped.Nodes) != 2 {
-		t.Fatalf("scoped nodes = %d, want the document's 2 requirements", len(scoped.Nodes))
-	}
-	for id, want := range scoped.Nodes {
-		if got := full.Nodes[id]; !reflect.DeepEqual(got, want) {
-			t.Errorf("%s: scoped state = %+v, want %+v", id, want, got)
-		}
-	}
-
-	// The tracing document keeps its resolved and unresolved links.
-	swScoped := DocAnalysis(g, 1)
-	for id, want := range swScoped.Nodes {
-		if got := full.Nodes[id]; !reflect.DeepEqual(got, want) {
-			t.Errorf("%s: scoped state = %+v, want %+v", id, want, got)
-		}
 	}
 }

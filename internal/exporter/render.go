@@ -255,20 +255,6 @@ func itemHeadingTag(level int, isChild bool) string {
 	return "h" + strconv.Itoa(min(max(level, floor), maxHeadingLevel))
 }
 
-// linkHref resolves a requirement ID to an href for this page: the
-// cross-document resolver when available, else a same-page fragment.
-func linkHref(resolveLink func(string) string, id string) string {
-	if resolveLink != nil {
-		if h := resolveLink(id); h != "" {
-			return h
-		}
-	}
-	if id == "" {
-		return ""
-	}
-	return "#" + id
-}
-
 // renderDocHead writes the <!DOCTYPE> + <html> + <head> block. The
 // stylesheet and client script are inlined: there is no runtime CDN request,
 // so an exported page is fully offline. The theme is applied by a small head
@@ -547,7 +533,7 @@ func renderToolbar(b *bufio.Writer, doc model.Document, rd *renderData) {
 // requirement, containers as collapsible sections, and info items as plain
 // blocks. Contents are visible by default (no x-cloak), so the reading view
 // survives a JavaScript failure or an offline file:// open.
-func renderDocumentView(b *bufio.Writer, doc model.Document, rd *renderData, propOrder []string, an *Analysis, resolveLink func(string) string, chain DocChainGraph) {
+func renderDocumentView(b *bufio.Writer, doc model.Document, rd *renderData, propOrder []string, g graph.QueryGraph, resolveLink func(string) string, chain DocChainGraph) {
 	_, _ = b.WriteString("<section class=\"view view--document\" data-view-panel=\"document\">\n")
 	_, _ = b.WriteString("<div class=\"doc\">\n")
 	renderDocChain(b, chain)
@@ -560,7 +546,7 @@ func renderDocumentView(b *bufio.Writer, doc model.Document, rd *renderData, pro
 			anchor := rd.Anchors[n]
 			switch n.Kind {
 			case model.KindRequirement:
-				renderCard(b, n, propOrder, an, resolveLink, depth > 0)
+				renderCard(b, n, propOrder, g, resolveLink, depth > 0)
 				if len(n.Children) > 0 {
 					// A requirement's children (methods, sub-requirements, and the
 					// doc sections extracted from its comment) sit in one rail so
@@ -632,17 +618,17 @@ func sectionIsFolder(node *model.Node) bool {
 // renderCard writes one requirement card. Semantic state is carried on data
 // attributes (used by CSS and the client) plus at most a few state chips, so
 // the reading view stays quiet.
-func renderCard(b *bufio.Writer, req *model.Node, propOrder []string, an *Analysis, resolveLink func(string) string, isChild bool) {
+func renderCard(b *bufio.Writer, req *model.Node, propOrder []string, g graph.QueryGraph, resolveLink func(string) string, isChild bool) {
 	escID := html.EscapeString(req.ID)
 	var renderedBody string
 	if req.Body != "" {
 		renderedBody = renderMarkdown(req.Body)
 	}
 
-	var st NodeState
+	var facts nodeFacts
 	hasState := false
-	if an != nil {
-		st, hasState = an.Nodes[req.ID]
+	if idx, ok := lookupNode(g, req.ID); ok {
+		facts, hasState = factsAt(g, idx, modelHref(resolveLink), true)
 	}
 
 	class := "req"
@@ -652,31 +638,31 @@ func renderCard(b *bufio.Writer, req *model.Node, propOrder []string, an *Analys
 	_, _ = fmt.Fprintf(b, "<article class=\"%s\" id=\"%s\" data-id=\"%s\" data-status=\"%s\"",
 		class, escID, escID, html.EscapeString(effectiveStatus(req)))
 	if hasState {
-		if st.Coverage != "" {
-			_, _ = fmt.Fprintf(b, " data-coverage=\"%s\"", html.EscapeString(st.Coverage))
+		if cov := facts.Cov.State.String(); cov != "" {
+			_, _ = fmt.Fprintf(b, " data-coverage=\"%s\"", html.EscapeString(cov))
 		}
-		if st.Verdict != "" {
-			_, _ = fmt.Fprintf(b, " data-verdict=\"%s\"", html.EscapeString(st.Verdict))
+		if verdict := facts.Ver.Outcome; verdict != "" {
+			_, _ = fmt.Fprintf(b, " data-verdict=\"%s\"", html.EscapeString(verdict))
 		}
 	}
 	_, _ = b.WriteString(">\n")
 
 	renderCardHeader(b, req, isChild)
-	renderCardFlags(b, req, st, hasState, an != nil && an.HasResults)
+	renderCardFlags(b, req, facts, hasState, g != nil && g.HasResults())
 
 	if req.Body != "" {
 		_, _ = fmt.Fprintf(b, "<div class=\"req__body prose\">\n%s\n</div>\n", renderedBody)
 	}
 
 	rows := attrRows(req, propOrder)
-	hasTraces := len(st.Up)+len(st.Down) > 0
-	if len(rows) > 0 || req.Rationale != "" || len(st.Evidence) > 0 || hasTraces {
+	hasTraces := len(facts.Up)+len(facts.Down) > 0
+	if len(rows) > 0 || req.Rationale != "" || len(facts.Ver.Evidence) > 0 || hasTraces {
 		_, _ = fmt.Fprintf(b, "<details class=\"req__detail\"><summary class=\"req__detail-toggle\">Details%s</summary>\n<div class=\"req__detail-body\">\n",
-			detailMeta(len(rows), hasTraces, len(st.Evidence)))
+			detailMeta(len(rows), hasTraces, len(facts.Ver.Evidence)))
 		renderAttrGrid(b, rows)
 		renderRationale(b, req)
-		renderEvidenceList(b, st)
-		renderTraceLinks(b, st, resolveLink)
+		renderEvidenceList(b, facts.Ver.Evidence)
+		renderTraceLinks(b, facts.Up, facts.Down)
 		_, _ = b.WriteString("</div>\n</details>\n")
 	}
 
@@ -727,16 +713,16 @@ func renderCardHeader(b *bufio.Writer, req *model.Node, isChild bool) {
 // renderCardFlags writes the state chips. Only exceptional or decision-
 // relevant states are shown: draft/custom status, coverage problems, and any
 // verdict. A covered requirement with an approved status adds no chrome.
-func renderCardFlags(b *bufio.Writer, req *model.Node, st NodeState, hasState, hasResults bool) {
+func renderCardFlags(b *bufio.Writer, req *model.Node, facts nodeFacts, hasState, hasResults bool) {
 	var chips []string
 	if chip := statusChip(req); chip != "" {
 		chips = append(chips, chip)
 	}
 	if hasState {
-		if chip := coverageChip(st); chip != "" {
+		if chip := coverageChip(facts.Cov); chip != "" {
 			chips = append(chips, chip)
 		}
-		if chip := verdictChip(st, hasResults); chip != "" {
+		if chip := verdictChip(facts.Ver, hasResults); chip != "" {
 			chips = append(chips, chip)
 		}
 	}
@@ -761,26 +747,27 @@ func statusChip(req *model.Node) string {
 
 // coverageChip renders coverage problems only (missing or unresolved); a
 // covered or not-required requirement adds no chrome.
-func coverageChip(st NodeState) string {
-	switch st.Coverage {
+func coverageChip(cov graph.CoverageDetail) string {
+	misses, unknown := missFroms(cov)
+	switch cov.State.String() {
 	case graph.CoverageMissing:
 		label := "missing coverage"
-		if len(st.Misses) > 0 {
-			label += " from " + strings.Join(st.Misses, ", ")
+		if len(misses) > 0 {
+			label += " from " + strings.Join(misses, ", ")
 		}
-		if len(st.Unknown) > 0 {
-			label += " (unknown source: " + strings.Join(st.Unknown, ", ") + ")"
+		if len(unknown) > 0 {
+			label += " (unknown source: " + strings.Join(unknown, ", ") + ")"
 		}
-		if st.Drafts > 0 {
-			label += fmt.Sprintf(" (%d draft downstreams ignored)", st.Drafts)
+		if cov.Drafts > 0 {
+			label += fmt.Sprintf(" (%d draft downstreams ignored)", cov.Drafts)
 		}
 		return fmt.Sprintf(`<span class="chip chip--coverage chip--coverage-missing">%s</span>`, html.EscapeString(label))
 	case graph.CoverageUnresolved:
-		if len(st.Unknown) == 0 {
+		if len(unknown) == 0 {
 			return ""
 		}
 		return fmt.Sprintf(`<span class="chip chip--coverage chip--coverage-unresolved">unknown coverage source: %s</span>`,
-			html.EscapeString(strings.Join(st.Unknown, ", ")))
+			html.EscapeString(strings.Join(unknown, ", ")))
 	default:
 		return ""
 	}
@@ -788,19 +775,19 @@ func coverageChip(st NodeState) string {
 
 // verdictChip renders the rolled-up verdict, or an explicit no-verdict chip
 // for an eligible measure when results were loaded.
-func verdictChip(st NodeState, hasResults bool) string {
-	if st.Verdict == "" {
-		if hasResults && st.VerdictEligible {
+func verdictChip(ver graph.VerificationDetail, hasResults bool) string {
+	if ver.Outcome == "" {
+		if hasResults && ver.Eligible {
 			return `<span class="chip chip--no-verdict">no verdict</span>`
 		}
 		return ""
 	}
-	title := "verified: " + st.Verdict
-	if st.VerdictSource != "" {
-		title += " — " + st.VerdictSource
+	title := "verified: " + ver.Outcome
+	if ver.Source != "" {
+		title += " — " + ver.Source
 	}
 	return fmt.Sprintf(`<span class="chip chip--%s" title="%s">%s</span>`,
-		html.EscapeString(st.Verdict), html.EscapeString(title), html.EscapeString(st.Verdict))
+		html.EscapeString(ver.Outcome), html.EscapeString(title), html.EscapeString(ver.Outcome))
 }
 
 // attrRow is one rendered attribute cell in a requirement card.
@@ -867,12 +854,12 @@ func renderRationale(b *bufio.Writer, req *model.Node) {
 }
 
 // renderEvidenceList writes the rolled-up verification evidence.
-func renderEvidenceList(b *bufio.Writer, st NodeState) {
-	if len(st.Evidence) == 0 {
+func renderEvidenceList(b *bufio.Writer, evidence []graph.EvidenceItem) {
+	if len(evidence) == 0 {
 		return
 	}
-	_, _ = fmt.Fprintf(b, "<details class=\"evidence\"><summary class=\"evidence__toggle\">Evidence (%d)</summary>\n", len(st.Evidence))
-	for _, it := range st.Evidence {
+	_, _ = fmt.Fprintf(b, "<details class=\"evidence\"><summary class=\"evidence__toggle\">Evidence (%d)</summary>\n", len(evidence))
+	for _, it := range evidence {
 		_, _ = b.WriteString("<div class=\"evidence__item\">\n")
 		if it.Outcome != "" {
 			_, _ = fmt.Fprintf(b, "<span class=\"chip chip--%s\">%s</span>\n", html.EscapeString(it.Outcome), html.EscapeString(it.Outcome))
@@ -893,36 +880,36 @@ func renderEvidenceList(b *bufio.Writer, st NodeState) {
 
 // renderTraceLinks writes the upstream/downstream trace columns with the
 // authored reference, title, pin, and resolution state.
-func renderTraceLinks(b *bufio.Writer, st NodeState, resolveLink func(string) string) {
-	if len(st.Up) == 0 && len(st.Down) == 0 {
+func renderTraceLinks(b *bufio.Writer, up, down []traceLink) {
+	if len(up) == 0 && len(down) == 0 {
 		return
 	}
 	_, _ = b.WriteString("<div class=\"traces\">\n")
-	renderTraceColumn(b, "Traces to", st.Up, resolveLink)
-	renderTraceColumn(b, "Traced from", st.Down, resolveLink)
+	renderTraceColumn(b, "Traces to", up)
+	renderTraceColumn(b, "Traced from", down)
 	_, _ = b.WriteString("</div>\n")
 }
 
 // renderTraceColumn writes one direction column.
-func renderTraceColumn(b *bufio.Writer, header string, links []LinkState, resolveLink func(string) string) {
+func renderTraceColumn(b *bufio.Writer, header string, links []traceLink) {
 	if len(links) == 0 {
 		return
 	}
 	_, _ = fmt.Fprintf(b, "<div class=\"traces__col\"><div class=\"traces__head\">%s (%d)</div>\n", header, len(links))
 	for _, link := range links {
-		renderTraceLink(b, link, resolveLink)
+		renderTraceLink(b, link)
 	}
 	_, _ = b.WriteString("</div>\n")
 }
 
 // renderTraceLink writes one link with its pin/version state.
-func renderTraceLink(b *bufio.Writer, link LinkState, resolveLink func(string) string) {
+func renderTraceLink(b *bufio.Writer, link traceLink) {
 	if !link.Resolved {
 		_, _ = fmt.Fprintf(b, "<span class=\"link link--broken\" title=\"unresolved reference\"><code>%s</code><span class=\"link__title\">unresolved</span></span>\n",
 			html.EscapeString(link.Ref))
 		return
 	}
-	href := html.EscapeString(linkHref(resolveLink, link.ID))
+	href := html.EscapeString(link.href())
 	_, _ = fmt.Fprintf(b, "<a class=\"link\" href=\"%s\"><code>%s</code>", href, html.EscapeString(link.ID))
 	if link.Title != "" {
 		_, _ = fmt.Fprintf(b, "<span class=\"link__title\">%s</span>", html.EscapeString(link.Title))

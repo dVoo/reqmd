@@ -210,3 +210,27 @@ func TestResolveAndRelativizeChainOutputs(t *testing.T) {
 		t.Errorf("relative downstream Path = %q, want flat sibling name", got)
 	}
 }
+
+// TestBuildChainGraphAbsoluteSource pins that an absolute upstream source names
+// the document directory directly: the chain then agrees with the boundary view
+// (model.ComputeDocBoundaries) instead of nesting the path under the declaring
+// document.
+func TestBuildChainGraphAbsoluteSource(t *testing.T) {
+	root := "/docs/root"
+	docs := []model.Document{
+		makeDoc(root, "Root", nil),
+		makeDoc("/docs/leaf", "Leaf", makeXReqmd([]string{root})),
+	}
+	rctx, err := NewRenderContext(docs, "/docs")
+	if err != nil {
+		t.Fatalf("NewRenderContext: %v", err)
+	}
+	leaf := docs[1]
+	g := rctx.BuildChainGraph(leaf)
+	if len(g.Upstream) != 1 || len(g.Upstream[0].Cards) != 1 || g.Upstream[0].Cards[0].DirName != "root" {
+		t.Fatalf("upstream = %+v, want the root document", g.Upstream)
+	}
+	if b := model.ComputeDocBoundaries(docs)[root]; !b.IsRoot || b.IsLeaf {
+		t.Errorf("boundary = %+v, want root and not leaf", b)
+	}
+}
