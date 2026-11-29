@@ -3,9 +3,9 @@
 # `requires-trace-from` are injected automatically. See README for the full
 # list of built-in attributes and x-reqmd fields.
 x-reqmd:
-  level: "{{ .Level }}"              # Top-level requirement level
+  level: {{ q .Level }}              # Top-level requirement level
 {{- if .IDPrefix }}
-  id-prefix: {{ .IDPrefix }}         # Prefix prepended to all requirement IDs
+  id-prefix: {{ q .IDPrefix }}         # Prefix prepended to all requirement IDs
 {{- end }}
   mandatory-disposition: true        # ASPICE requires disposition on every requirement
   # Optional x-reqmd fields (uncomment as needed):
@@ -19,8 +19,8 @@ x-reqmd:
   # external: true                    # Mark this document as external (provides coverage, not validated)
   # url: https://example.com/spec     # Link to authoritative source
 $schema: "https://json-schema.org/draft/2020-12/schema"
-$id: "{{ .ID }}"
-title: "{{ .Title }}"
+$id: {{ q .ID }}
+title: {{ q .Title }}
 type: object
 required:
   - asil

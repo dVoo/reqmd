@@ -7,15 +7,13 @@ and is not part of the persistent spec tree.
 The built-in `status` and `trace` attributes are injected automatically; `x-reqmd.outcome`, `x-reqmd.verifier`, `x-reqmd.evidence`,
 and `x-reqmd.verified-at` are tool-owned attributes declared in the schema.
 
-## {{ .IDPrefix }}-001: Example Review Result
+## {{ id .IDPrefix 1 }}: Example Review Result
 ```reqmd
 status: approved
 x-reqmd.outcome: pass
 x-reqmd.verifier: "A. Reviewer"
 x-reqmd.evidence: minutes/example-review.md
 x-reqmd.verified-at: "2026-07-21"
-trace:
-  - TEST-001
 ```
 The review confirmed the requirement is satisfied.
 

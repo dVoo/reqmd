@@ -6,14 +6,14 @@
 x-reqmd:
   level: verify-results             # Fixed: marks this as a results document
 {{- if .IDPrefix }}
-  id-prefix: {{ .IDPrefix }}         # Prefix prepended to all result IDs
+  id-prefix: {{ q .IDPrefix }}         # Prefix prepended to all result IDs
 {{- end }}
   # Optional x-reqmd fields (uncomment as needed):
   # document-id: my-results           # Stable identifier for this results document
   # url: https://example.com/results  # Link to authoritative source
 $schema: "https://json-schema.org/draft/2020-12/schema"
-$id: "{{ .ID }}"
-title: "{{ .Title }}"
+$id: {{ q .ID }}
+title: {{ q .Title }}
 type: object
 required:
   - x-reqmd.outcome

@@ -1,13 +1,17 @@
 package cli
 
 import (
+	"bytes"
 	_ "embed"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"text/template"
 
+	"github.com/dVoo/reqmd/internal/model"
+	"github.com/dVoo/reqmd/internal/parser"
 	"github.com/spf13/cobra"
 )
 
@@ -70,38 +74,27 @@ Custom presets:
 	return cmd
 }
 
-func runInit(cfg initConfig) error {
-	// Resolve preset: named built-in or custom directory path.
-	var schemaTmpl, exampleTmpl string
-	var exampleName string
+// initPreset is a resolved preset: its template sources, the example's
+// output filename, and whether each source is template text or verbatim.
+type initPreset struct {
+	schema      string
+	example     string
+	exampleName string
+	schemaTmpl  bool
+	exampleTmpl bool
+}
 
-	if isDirPath(cfg.Preset) {
-		// Custom preset: load templates from a directory.
-		customDir, err := filepath.Abs(cfg.Preset)
-		if err != nil {
-			return fmt.Errorf("resolving preset path: %w", err)
-		}
-		schemaTmpl, exampleTmpl, exampleName, err = loadCustomPreset(customDir)
-		if err != nil {
-			return err
-		}
-	} else {
-		switch cfg.Preset {
-		case "generic":
-			schemaTmpl = genericSchemaTmpl
-			exampleTmpl = genericExampleTmpl
-			exampleName = "requirements.md"
-		case "aspice":
-			schemaTmpl = aspiceSchemaTmpl
-			exampleTmpl = aspiceExampleTmpl
-			exampleName = "requirements.md"
-		case "results":
-			schemaTmpl = resultsSchemaTmpl
-			exampleTmpl = resultsExampleTmpl
-			exampleName = "results.md"
-		default:
-			return fmt.Errorf("unknown preset %q; valid presets: generic, aspice, results, or a directory path", cfg.Preset)
-		}
+func runInit(cfg initConfig) error {
+	preset, err := resolveInitPreset(cfg.Preset)
+	if err != nil {
+		return err
+	}
+
+	// The prefix becomes part of every ID and heading, so values that cannot
+	// survive that (whitespace breaks the heading, ": " splits the ID) are
+	// rejected here rather than written into a tree that fails its own check.
+	if cfg.IDPrefix != "" && strings.ContainsAny(cfg.IDPrefix, " \t\r\n:") {
+		return fmt.Errorf("invalid --id-prefix %q: must not contain whitespace or ':'", cfg.IDPrefix)
 	}
 
 	// The messages spell the target once, cleaned: `reqmd init my-project/`
@@ -115,7 +108,7 @@ func runInit(cfg initConfig) error {
 
 	// Check for existing files
 	schemaPath := filepath.Join(cfg.Dir, "schema.yaml")
-	examplePath := filepath.Join(cfg.Dir, exampleName)
+	examplePath := filepath.Join(cfg.Dir, preset.exampleName)
 
 	if !cfg.Force {
 		for _, p := range []string{schemaPath, examplePath} {
@@ -128,13 +121,23 @@ func runInit(cfg initConfig) error {
 	// Fill template data. The preset owns the schema identity: the id is the
 	// directory basename, the level is the preset's, and the title is
 	// "<dir> Requirements" ("<dir> Verification Results" for the results
-	// preset).
+	// preset). Each built-in preset also has a default prefix matching the
+	// example's IDs, so `--id-prefix` overrides a scaffold that already passes
+	// its own prefix check.
 	dirName := filepath.Base(cfg.Dir)
-	id := dirName
 	idPrefix := cfg.IDPrefix
 	level := "requirements"
 	title := dirName + " Requirements"
-	if cfg.Preset == "results" {
+	switch cfg.Preset {
+	case "generic":
+		if idPrefix == "" {
+			idPrefix = "REQ"
+		}
+	case "aspice":
+		if idPrefix == "" {
+			idPrefix = "SAFE"
+		}
+	case "results":
 		if idPrefix == "" {
 			idPrefix = "VR"
 		}
@@ -147,19 +150,31 @@ func runInit(cfg initConfig) error {
 		Level    string
 		IDPrefix string
 	}{
-		ID:       id,
+		ID:       dirName,
 		Title:    title,
 		Level:    level,
 		IDPrefix: idPrefix,
 	}
 
-	// Write schema.yaml
-	if err := writeTemplate(schemaPath, "schema", schemaTmpl, data); err != nil {
+	// Render both files before writing either: a template failure must not leave
+	// a schema.yaml behind, and the rendered example is parsed before anything
+	// lands in the target.
+	schemaOut, err := render("schema", preset.schema, data, preset.schemaTmpl)
+	if err != nil {
 		return fmt.Errorf("writing schema: %w", err)
 	}
+	exampleOut, err := render("example", preset.example, data, preset.exampleTmpl)
+	if err != nil {
+		return fmt.Errorf("writing example: %w", err)
+	}
+	if err := validateScaffold(preset.exampleName, cfg.Dir, schemaOut, exampleOut); err != nil {
+		return err
+	}
 
-	// Write example .md
-	if err := writeTemplate(examplePath, "example", exampleTmpl, data); err != nil {
+	if err := os.WriteFile(schemaPath, schemaOut, 0o644); err != nil {
+		return fmt.Errorf("writing schema: %w", err)
+	}
+	if err := os.WriteFile(examplePath, exampleOut, 0o644); err != nil {
 		return fmt.Errorf("writing example: %w", err)
 	}
 
@@ -168,6 +183,46 @@ func runInit(cfg initConfig) error {
 	fmt.Fprintf(os.Stderr, "  %s\n", examplePath)
 	fmt.Fprintf(os.Stderr, "Run: reqmd check %s/\n", displayDir)
 	return nil
+}
+
+// resolveInitPreset maps a preset name to its templates. Built-in names win
+// over same-named directories in the working directory, because the flag's
+// default value names a built-in.
+func resolveInitPreset(name string) (initPreset, error) {
+	switch name {
+	case "generic":
+		return initPreset{schema: genericSchemaTmpl, example: genericExampleTmpl, exampleName: "requirements.md", schemaTmpl: true, exampleTmpl: true}, nil
+	case "aspice":
+		return initPreset{schema: aspiceSchemaTmpl, example: aspiceExampleTmpl, exampleName: "requirements.md", schemaTmpl: true, exampleTmpl: true}, nil
+	case "results":
+		return initPreset{schema: resultsSchemaTmpl, example: resultsExampleTmpl, exampleName: "results.md", schemaTmpl: true, exampleTmpl: true}, nil
+	}
+	if !isDirPath(name) {
+		return initPreset{}, fmt.Errorf("unknown preset %q; valid presets: generic, aspice, results, or a directory path", name)
+	}
+	dir, err := filepath.Abs(name)
+	if err != nil {
+		return initPreset{}, fmt.Errorf("resolving preset path: %w", err)
+	}
+	return loadCustomPreset(dir)
+}
+
+// countRequirements counts the requirement nodes in a parsed tree.
+func countRequirements(docs []model.Document) int {
+	n := 0
+	var walk func(nodes []*model.Node)
+	walk = func(nodes []*model.Node) {
+		for _, node := range nodes {
+			if node.Kind == model.KindRequirement {
+				n++
+			}
+			walk(node.Children)
+		}
+	}
+	for _, doc := range docs {
+		walk(doc.Nodes)
+	}
+	return n
 }
 
 // isDirPath reports whether the preset string looks like a filesystem path
@@ -183,76 +238,127 @@ func isDirPath(preset string) bool {
 	return false
 }
 
-// loadCustomPreset reads schema and example templates from a directory.
-// It looks for files in this order of preference:
-//   - schema.yaml.tmpl + example.md.tmpl  (Go template files)
-//   - schema.yaml       + example.md      (plain files, used verbatim)
+// loadCustomPreset reads a schema and an example from a directory. Only the
+// *.tmpl variants are Go templates; plain schema.yaml and *.md files are used
+// verbatim, so a preset may contain arbitrary prose without template syntax.
 //
-// The example filename (without .tmpl) is used as the output filename.
-// If multiple .md files exist, the first one found is used as the example.
-func loadCustomPreset(dir string) (string, string, string, error) {
-	// Try .tmpl variants first
-	schemaPath := filepath.Join(dir, "schema.yaml.tmpl")
-	exampleTmplPath := filepath.Join(dir, "example.md.tmpl")
-	exampleName := "requirements.md"
-
-	schemaBytes, err := os.ReadFile(schemaPath)
-	if err != nil {
-		// Fall back to plain schema.yaml
-		schemaPath = filepath.Join(dir, "schema.yaml")
-		schemaBytes, err = os.ReadFile(schemaPath)
-		if err != nil {
-			return "", "", "", fmt.Errorf("custom preset: no schema.yaml.tmpl or schema.yaml in %s", dir)
-		}
-	}
-
-	exampleBytes, err := os.ReadFile(exampleTmplPath)
-	if err != nil {
-		// Fall back: find the first .md file in the directory
-		entries, err2 := os.ReadDir(dir)
-		if err2 != nil {
-			return "", "", "", fmt.Errorf("reading custom preset dir: %w", err2)
-		}
-		found := false
-		for _, e := range entries {
-			if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") {
-				continue
-			}
-			exampleTmplPath = filepath.Join(dir, e.Name())
-			exampleName = e.Name()
-			exampleBytes, err = os.ReadFile(exampleTmplPath)
-			if err != nil {
-				return "", "", "", fmt.Errorf("reading example file %s: %w", exampleTmplPath, err)
-			}
-			found = true
-			break
-		}
-		if !found {
-			return "", "", "", fmt.Errorf("custom preset: no example.md.tmpl or .md file in %s", dir)
-		}
+// The example is chosen by preference (see exampleRank): example.md, then the
+// file named after the preset, then any other .md, with README.md last — a
+// README in a shared preset directory is not the requirements document.
+func loadCustomPreset(dir string) (initPreset, error) {
+	var p initPreset
+	if b, err := os.ReadFile(filepath.Join(dir, "schema.yaml.tmpl")); err == nil {
+		p.schema, p.schemaTmpl = string(b), true
+	} else if b, err := os.ReadFile(filepath.Join(dir, "schema.yaml")); err == nil {
+		p.schema = string(b)
 	} else {
-		exampleName = "requirements.md"
+		return initPreset{}, fmt.Errorf("custom preset: no schema.yaml.tmpl or schema.yaml in %s", dir)
 	}
 
-	return string(schemaBytes), string(exampleBytes), exampleName, nil
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return initPreset{}, fmt.Errorf("reading custom preset dir: %w", err)
+	}
+	// Entries are sorted, so equal ranks keep the first name; a .tmpl variant
+	// wins its rank because it is the more specific source.
+	chosen, best := "", 4
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || (!strings.HasSuffix(name, ".md") && !strings.HasSuffix(name, ".md.tmpl")) {
+			continue
+		}
+		rank := exampleRank(dir, name)
+		if rank < best || (rank == best && strings.HasSuffix(name, ".tmpl") && !strings.HasSuffix(chosen, ".tmpl")) {
+			chosen, best = name, rank
+		}
+	}
+	if chosen == "" {
+		return initPreset{}, fmt.Errorf("custom preset: no example.md.tmpl or .md file in %s", dir)
+	}
+
+	b, err := os.ReadFile(filepath.Join(dir, chosen))
+	if err != nil {
+		return initPreset{}, fmt.Errorf("reading example file %s: %w", filepath.Join(dir, chosen), err)
+	}
+	p.example = string(b)
+	p.exampleTmpl = strings.HasSuffix(chosen, ".tmpl")
+	p.exampleName = strings.TrimSuffix(chosen, ".tmpl")
+	// The documented output of the template variant is requirements.md.
+	if p.exampleTmpl && p.exampleName == "example.md" {
+		p.exampleName = "requirements.md"
+	}
+	return p, nil
 }
 
-func writeTemplate(path, name, tmplStr string, data any) error {
-	tmpl, err := template.New(name).Parse(tmplStr)
+// exampleRank orders a preset directory's Markdown files; lower is preferred.
+func exampleRank(dir, name string) int {
+	stem := strings.TrimSuffix(name, ".tmpl")
+	switch {
+	case stem == "example.md":
+		return 0
+	case stem == filepath.Base(filepath.Clean(dir))+".md":
+		return 1
+	case !strings.EqualFold(stem, "README.md"):
+		return 2
+	default:
+		return 3
+	}
+}
+
+var initTemplateFuncs = template.FuncMap{"q": strconv.Quote, "id": prefixID}
+
+// prefixID joins an id-prefix and a number, adding the separator hyphen only
+// when the prefix does not already end with one: REQ -> REQ-001, REQ- -> REQ-001.
+// The number is zero-padded to three digits, matching the scaffolded examples.
+func prefixID(prefix string, n int) string {
+	sep := "-"
+	if strings.HasSuffix(prefix, "-") {
+		sep = ""
+	}
+	return fmt.Sprintf("%s%s%03d", prefix, sep, n)
+}
+
+// render returns the bytes of a preset source, treating it as a Go template
+// only when the source came from a .tmpl file. Template values are user data,
+// so the built-in templates quote them with `q`; a raw value breaks the YAML
+// around it.
+func render(name, src string, data any, isTemplate bool) ([]byte, error) {
+	if !isTemplate {
+		return []byte(src), nil
+	}
+	tmpl, err := template.New(name).Funcs(initTemplateFuncs).Parse(src)
 	if err != nil {
-		return fmt.Errorf("parsing template %s: %w", name, err)
+		return nil, fmt.Errorf("parsing template %s: %w", name, err)
 	}
-	f, err := os.Create(path)
+	var buf bytes.Buffer
+	if err := tmpl.Execute(&buf, data); err != nil {
+		return nil, fmt.Errorf("rendering template %s: %w", name, err)
+	}
+	return buf.Bytes(), nil
+}
+
+// validateScaffold parses the rendered pair in a throwaway directory, so a
+// preset whose example yields no requirement fails loudly instead of silently
+// scaffolding an empty document. Error paths name the target, not the copy.
+func validateScaffold(exampleName, target string, schema, example []byte) error {
+	dir, err := os.MkdirTemp("", "reqmd-init-")
 	if err != nil {
-		return fmt.Errorf("creating %s: %w", path, err)
+		return fmt.Errorf("validating scaffold: %w", err)
 	}
-	renderErr := tmpl.Execute(f, data)
-	closeErr := f.Close()
-	if renderErr != nil {
-		return fmt.Errorf("rendering template to %s: %w", path, renderErr)
+	defer os.RemoveAll(dir)
+
+	if err := os.WriteFile(filepath.Join(dir, "schema.yaml"), schema, 0o600); err != nil {
+		return fmt.Errorf("validating scaffold: %w", err)
 	}
-	if closeErr != nil {
-		return fmt.Errorf("closing %s: %w", path, closeErr)
+	if err := os.WriteFile(filepath.Join(dir, exampleName), example, 0o600); err != nil {
+		return fmt.Errorf("validating scaffold: %w", err)
+	}
+	docs, err := parser.Discover(dir, parser.ParseOptions{})
+	if err != nil {
+		return fmt.Errorf("validating scaffold: %s", strings.ReplaceAll(err.Error(), dir, target))
+	}
+	if countRequirements(docs) == 0 {
+		return fmt.Errorf("example %s contains no requirements", exampleName)
 	}
 	return nil
 }
