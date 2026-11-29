@@ -34,12 +34,12 @@ import (
 // check even when no schema in the tree declares them; at evaluation time
 // a requirement lacking the attribute sees nil (see AllowUndefinedVariables).
 var builtInVars = map[string]struct{}{
-	"id":          {},
-	"title":       {},
-	"status":      {},
-	"disposition": {},
-	"trace":       {},
-	"version":     {},
+	model.AttrID:          {},
+	model.AttrTitle:       {},
+	model.AttrStatus:      {},
+	model.AttrDisposition: {},
+	model.AttrTrace:       {},
+	model.AttrVersion:     {},
 }
 
 // Filter is a compiled attribute filter expression. It is safe for
@@ -290,8 +290,8 @@ func (f *Filter) pruneNodes(nodes []*model.Node, ids map[string]struct{}) ([]*mo
 func buildEnv(node *model.Node) map[string]any {
 	env := make(map[string]any, len(node.Attrs)+2)
 	maps.Copy(env, node.Attrs)
-	env["id"] = node.ID
-	env["title"] = node.Title
+	env[model.AttrID] = node.ID
+	env[model.AttrTitle] = node.Title
 	return env
 }
 

@@ -199,7 +199,10 @@ func Discover(root string, opts ParseOptions) ([]model.Document, error) {
 			return nil, fmt.Errorf("loading %s: parse errors: %v", dir, errs)
 		}
 
-		xReqmd := schema.ExtractXReqmd(schemas[i])
+		xReqmd, _, err := schema.ParseXReqmd(schemas[i], dir)
+		if err != nil {
+			return nil, err
+		}
 
 		docs[i] = model.Document{
 			Path:       dir,

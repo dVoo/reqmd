@@ -415,22 +415,22 @@ func TestCompile_RequiresTraceFromDefaultRejected(t *testing.T) {
 	}
 }
 
-func TestExtractXReqmd_RequiresTraceFromScalarNormalized(t *testing.T) {
+func TestParseXReqmd_RequiresTraceFromScalarNormalized(t *testing.T) {
 	raw := map[string]any{"x-reqmd": map[string]any{"requires-trace-from": "system"}}
-	xr := ExtractXReqmd(raw)
-	if xr == nil {
-		t.Fatal("ExtractXReqmd returned nil")
+	xr, _, err := ParseXReqmd(raw, "test")
+	if err != nil {
+		t.Fatalf("ParseXReqmd: %v", err)
 	}
 	if len(xr.RequiresTraceFrom) != 1 || xr.RequiresTraceFrom[0] != "system" {
 		t.Errorf("scalar default should be normalized to [system], got %v", xr.RequiresTraceFrom)
 	}
 }
 
-func TestExtractXReqmd_RequiresTraceFromEmptyStaysDistinct(t *testing.T) {
+func TestParseXReqmd_RequiresTraceFromEmptyStaysDistinct(t *testing.T) {
 	raw := map[string]any{"x-reqmd": map[string]any{"requires-trace-from": []any{}}}
-	xr := ExtractXReqmd(raw)
-	if xr == nil {
-		t.Fatal("ExtractXReqmd returned nil")
+	xr, _, err := ParseXReqmd(raw, "test")
+	if err != nil {
+		t.Fatalf("ParseXReqmd: %v", err)
 	}
 	if xr.RequiresTraceFrom == nil {
 		t.Error("explicit empty default must round-trip as a non-nil empty slice (opt-out), got nil")
@@ -440,21 +440,21 @@ func TestExtractXReqmd_RequiresTraceFromEmptyStaysDistinct(t *testing.T) {
 	}
 }
 
-func TestExtractXReqmd_RequiresTraceFromAbsentIsNil(t *testing.T) {
+func TestParseXReqmd_RequiresTraceFromAbsentIsNil(t *testing.T) {
 	raw := map[string]any{"x-reqmd": map[string]any{"level": "system-requirements"}}
-	xr := ExtractXReqmd(raw)
-	if xr == nil {
-		t.Fatal("ExtractXReqmd returned nil")
+	xr, _, err := ParseXReqmd(raw, "test")
+	if err != nil {
+		t.Fatalf("ParseXReqmd: %v", err)
 	}
 	if xr.RequiresTraceFrom != nil {
 		t.Errorf("absent default must stay nil, got %v", xr.RequiresTraceFrom)
 	}
 }
 
-func TestExtractXReqmd_MalformedDefaultDoesNotDropBlock(t *testing.T) {
-	// A malformed default value must not silently invalidate the whole
-	// x-reqmd block (Compile reports the error in `check`; other commands
-	// ignore the bad field and keep the rest of the metadata).
+func TestParseXReqmd_MalformedBlockIsAnError(t *testing.T) {
+	// A malformed x-reqmd block must be reported, never silently dropped: a
+	// dropped block loses document-id, level, id-prefix and every other
+	// declaration with it.
 	raw := map[string]any{
 		"x-reqmd": map[string]any{
 			"requires-trace-from": 42,
@@ -462,14 +462,17 @@ func TestExtractXReqmd_MalformedDefaultDoesNotDropBlock(t *testing.T) {
 			"document-id":         "system",
 		},
 	}
-	xr := ExtractXReqmd(raw)
-	if xr == nil {
-		t.Fatal("ExtractXReqmd must not drop the whole x-reqmd block on a malformed requires-trace-from")
+	if _, _, err := ParseXReqmd(raw, "test"); err == nil {
+		t.Fatal("ParseXReqmd must reject a malformed x-reqmd block")
 	}
-	if xr.Level != "system-requirements" || xr.DocumentID != "system" {
-		t.Errorf("other x-reqmd fields should survive, got %+v", xr)
+}
+
+func TestParseXReqmd_AbsentBlockIsNil(t *testing.T) {
+	xr, additions, err := ParseXReqmd(map[string]any{"$id": "x"}, "test")
+	if err != nil {
+		t.Fatalf("ParseXReqmd: %v", err)
 	}
-	if xr.RequiresTraceFrom != nil {
-		t.Errorf("malformed default should be ignored, got %v", xr.RequiresTraceFrom)
+	if xr != nil || additions != nil {
+		t.Errorf("absent block should decode to nil, got %+v %v", xr, additions)
 	}
 }

@@ -285,7 +285,6 @@ func planDocs(docDirs []string) ([]docPlan, error) {
 		}
 		plans[i] = docPlan{
 			dir:   dir,
-			xr:    schema.ExtractXReqmd(schemaData),
 			title: schema.Title(schemaData),
 			props: schema.ExtractProperties(schemaData),
 			files: files,
@@ -306,7 +305,7 @@ func planDocs(docDirs []string) ([]docPlan, error) {
 				plans[i].schemaErr = err.Error()
 				return
 			}
-			plans[i].compiled = compiled
+			plans[i].compiled, plans[i].xr = compiled, compiled.XReqmd
 		})
 	}
 	wg.Wait()

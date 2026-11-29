@@ -62,7 +62,7 @@ var builtinDefs = []BuiltinAttr{
 			"type": "array",
 			"items": map[string]any{
 				"type":    "string",
-				"pattern": "^[a-z0-9_-]+$",
+				"pattern": TokenPattern,
 			},
 			"description": "Coverage expectations — which downstream document levels or document-ids are expected to trace to this requirement",
 		},
@@ -78,7 +78,7 @@ var builtinDefs = []BuiltinAttr{
 		Name: model.AttrStatus,
 		Definition: map[string]any{
 			"type":        "string",
-			"enum":        []any{"draft", "approved"},
+			"enum":        []any{model.StatusDraft, model.StatusApproved},
 			"description": "Approval lifecycle. Default: approved. Only 'approved' satisfies traceability coverage.",
 		},
 	},

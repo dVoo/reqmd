@@ -47,6 +47,8 @@ type Compiled struct {
 	resolved *jsonschema.Resolved
 	// fast is the accept-only fast path, nil when the schema is not eligible.
 	fast *fastValidator
+	// XReqmd is the decoded x-reqmd block, nil when the schema declares none.
+	XReqmd *model.XReqmd
 }
 
 // Compile validates the schema, injects built-in attrs, and compiles it
@@ -64,33 +66,19 @@ func Compile(schemaRaw any, schemaPath string) (*Compiled, error) {
 		return nil, fmt.Errorf("schema must be a map")
 	}
 
-	// Validate the x-reqmd extension block strictly before anything reads it:
-	// a malformed field (wrong type, unknown key) would otherwise be dropped
-	// silently by ExtractXReqmd, taking document-id, level, id-prefix and the
-	// other declarations down with it.
-	if err := validateXReqmd(normMap, schemaPath); err != nil {
-		return nil, err
-	}
-
-	// Validate and harvest x-reqmd.additional-status-values (extensions to
-	// the built-in status enum). Must run BEFORE InjectBuiltins so a
-	// user-defined `properties.status` is still rejected by Normalize
-	// (built-in redefinition), but the additions themselves are
-	// appended to the built-in's enum AFTER injection.
-	additions, err := collectStatusAdditions(normMap, schemaPath)
+	// Validate the x-reqmd extension block strictly before anything reads it,
+	// and harvest x-reqmd.additional-status-values (extensions to the built-in
+	// status enum). Must run BEFORE InjectBuiltins so a user-defined
+	// `properties.status` is still rejected by Normalize (built-in
+	// redefinition), but the additions themselves are appended to the built-in's
+	// enum AFTER injection.
+	xr, additions, err := ParseXReqmd(normMap, schemaPath)
 	if err != nil {
 		return nil, err
 	}
 
-	// Validate x-reqmd.requires-trace-from (the document-wide default
-	// coverage expectation) so a malformed default fails fast instead of
-	// being silently ignored by graph coverage checks.
-	if _, checkErr := collectRequiresTraceFromDefault(normMap, schemaPath); checkErr != nil {
-		return nil, checkErr
-	}
-
-	// Inject into a copy: the caller's map is also read by ExtractProperties,
-	// ExtractXReqmd and Title, which must not see the injected built-ins.
+	// Inject into a copy: the caller's map is also read by ExtractProperties
+	// and Title, which must not see the injected built-ins.
 	injected := copyForInjection(normMap)
 	InjectBuiltins(injected)
 	applyStatusAdditions(injected, additions)
@@ -130,7 +118,7 @@ func Compile(schemaRaw any, schemaPath string) (*Compiled, error) {
 		return nil, fmt.Errorf("resolving schema: %w", err)
 	}
 
-	c := &Compiled{resolved: resolved, fast: buildFastValidator(resolved.Schema())}
+	c := &Compiled{resolved: resolved, fast: buildFastValidator(resolved.Schema()), XReqmd: xr}
 	if shared {
 		storeCompiled(key, c)
 	}
@@ -184,15 +172,20 @@ func copyForInjection(normMap map[string]any) map[string]any {
 	return out
 }
 
-// statusAdditionPattern matches the lowercase-only requirement for
-// x-reqmd.additional-status-values entries: starts with a lowercase letter,
-// then lowercase letters, digits, hyphen, or underscore.
-var statusAdditionPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
+// TokenPattern is the lowercase token shape shared by document-id values,
+// requires-trace-from coverage tokens (and its built-in item pattern) and
+// document defaults, which name document-ids or levels.
+const TokenPattern = `^[a-z0-9_-]+$`
 
-// requiresTraceFromTokenPattern mirrors the built-in requires-trace-from
-// item pattern: lowercase letters, digits, hyphen, or underscore. Document
-// defaults name document-ids or levels, which follow the same shape.
-var requiresTraceFromTokenPattern = regexp.MustCompile(`^[a-z0-9_-]+$`)
+// StatusAdditionPattern matches x-reqmd.additional-status-values entries:
+// starts with a lowercase letter, then lowercase letters, digits, hyphen, or
+// underscore.
+const StatusAdditionPattern = `^[a-z][a-z0-9_-]*$`
+
+var (
+	tokenPattern          = regexp.MustCompile(TokenPattern)
+	statusAdditionPattern = regexp.MustCompile(StatusAdditionPattern)
+)
 
 // xReqmdKeys is the complete set of keys accepted inside x-reqmd. Anything
 // else is a typo (`document_id`, `id_prefix`) or a field reqmd does not
@@ -279,8 +272,8 @@ func requireToken(val any) error {
 		return err
 	}
 	s := val.(string)
-	if !requiresTraceFromTokenPattern.MatchString(s) {
-		return fmt.Errorf("invalid value %q: must be lowercase alphanumeric+hyphen+underscore, matching ^[a-z0-9_-]+$", s)
+	if !tokenPattern.MatchString(s) {
+		return fmt.Errorf("invalid value %q: must be lowercase alphanumeric+hyphen+underscore, matching %s", s, TokenPattern)
 	}
 	return nil
 }
@@ -380,8 +373,8 @@ func collectRequiresTraceFromDefault(normMap map[string]any, schemaPath string) 
 		if s == "" {
 			return nil, fmt.Errorf("%s/schema.yaml: x-reqmd.requires-trace-from: empty/whitespace-only token rejected", schemaPath)
 		}
-		if !requiresTraceFromTokenPattern.MatchString(s) {
-			return nil, fmt.Errorf("%s/schema.yaml: x-reqmd.requires-trace-from: invalid token %q: must be lowercase alphanumeric+hyphen+underscore, matching ^[a-z0-9_-]+$", schemaPath, s)
+		if !tokenPattern.MatchString(s) {
+			return nil, fmt.Errorf("%s/schema.yaml: x-reqmd.requires-trace-from: invalid token %q: must be lowercase alphanumeric+hyphen+underscore, matching %s", schemaPath, s, TokenPattern)
 		}
 		if seen[s] {
 			return nil, fmt.Errorf("%s/schema.yaml: x-reqmd.requires-trace-from: duplicate token %q", schemaPath, s)
@@ -429,7 +422,7 @@ func collectStatusAdditions(normMap map[string]any, schemaPath string) ([]string
 			return nil, fmt.Errorf("%s/schema.yaml: x-reqmd.additional-status-values: invalid value %q: reserved (use the built-in 'status' enum)", schemaPath, s)
 		}
 		if !statusAdditionPattern.MatchString(s) {
-			return nil, fmt.Errorf("%s/schema.yaml: x-reqmd.additional-status-values: invalid value %q: must be lowercase alphanumeric+hyphen+underscore, matching ^[a-z][a-z0-9_-]*$", schemaPath, s)
+			return nil, fmt.Errorf("%s/schema.yaml: x-reqmd.additional-status-values: invalid value %q: must be lowercase alphanumeric+hyphen+underscore, matching %s", schemaPath, s, StatusAdditionPattern)
 		}
 		key := strings.ToLower(s)
 		if seen[key] {
@@ -603,88 +596,87 @@ func Title(schema any) string {
 	return ""
 }
 
-// ExtractXReqmd reads the x-reqmd extension block from a parsed schema.
-// Returns nil if the key is absent. All fields are optional.
-func ExtractXReqmd(schema any) *model.XReqmd {
-	m, ok := schema.(map[string]any)
-	if !ok {
-		return nil
+// ParseXReqmd is the single reader of a schema's x-reqmd extension block: it
+// validates the block strictly and decodes it. The block itself is optional
+// (nil, no error when absent); a malformed one is an error, never a silently
+// dropped block. The second return value is the validated
+// x-reqmd.additional-status-values additions.
+func ParseXReqmd(m map[string]any, schemaPath string) (*model.XReqmd, []string, error) {
+	if err := validateXReqmd(m, schemaPath); err != nil {
+		return nil, nil, err
 	}
+	additions, err := collectStatusAdditions(m, schemaPath)
+	if err != nil {
+		return nil, nil, err
+	}
+	xr, err := decodeXReqmd(m)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s/schema.yaml: x-reqmd: %w", schemaPath, err)
+	}
+	return xr, additions, nil
+}
 
+// decodeXReqmd converts the already-validated x-reqmd map into model.XReqmd.
+// Normalization happens on a shallow copy so the caller's schema map stays
+// pristine.
+func decodeXReqmd(m map[string]any) (*model.XReqmd, error) {
 	raw, ok := m["x-reqmd"]
 	if !ok {
-		return nil
+		return nil, nil
 	}
+	// validateXReqmd has already rejected a non-map block.
+	xrSrc := raw.(map[string]any)
+	xrMap := make(map[string]any, len(xrSrc))
+	maps.Copy(xrMap, xrSrc)
 
-	// Normalize disjoint-check: accept both string and array forms.
-	// A bare string is converted to a single-element array so the
-	// yaml.Unmarshal into []string succeeds. Normalization happens on a
-	// shallow copy so the caller's schema map (used later for Compile
-	// validation) is left pristine.
-	if xrSrc, ok := raw.(map[string]any); ok {
-		xrMap := make(map[string]any, len(xrSrc))
-		maps.Copy(xrMap, xrSrc)
-		if dc, ok := xrMap["disjoint-check"]; ok {
-			switch v := dc.(type) {
-			case string:
-				if v != "" {
-					xrMap["disjoint-check"] = []string{v}
-				} else {
-					delete(xrMap, "disjoint-check")
-				}
-			case []any:
-				// Already array form — keep as-is.
+	// Normalize disjoint-check: a bare string becomes a one-element array so
+	// the yaml.Unmarshal into []string succeeds.
+	if dc, ok := xrMap["disjoint-check"]; ok {
+		if v, isString := dc.(string); isString {
+			if v != "" {
+				xrMap["disjoint-check"] = []string{v}
+			} else {
+				delete(xrMap, "disjoint-check")
 			}
 		}
+	}
 
-		// Normalize requires-trace-from the same way: accept a bare
-		// string (wrapped into a one-element array), an array of
-		// strings, or an empty array (document-wide opt-out, kept
-		// distinct from an absent key). Malformed values are dropped
-		// from the parsed metadata only; the original value stays in the
-		// caller's schema so Compile validation can report it.
-		if rtf, ok := xrMap["requires-trace-from"]; ok {
-			switch v := rtf.(type) {
-			case string:
-				if v != "" {
-					xrMap["requires-trace-from"] = []string{v}
-				} else {
-					delete(xrMap, "requires-trace-from")
-				}
-			case []any:
-				strs := make([]string, 0, len(v))
-				for _, item := range v {
-					if s, ok := item.(string); ok {
-						strs = append(strs, s)
-					}
-				}
-				xrMap["requires-trace-from"] = strs
-			default:
+	// Normalize requires-trace-from the same way: a bare string becomes a
+	// one-element array, and an empty array stays distinct from an absent key.
+	if rtf, ok := xrMap["requires-trace-from"]; ok {
+		switch v := rtf.(type) {
+		case string:
+			if v != "" {
+				xrMap["requires-trace-from"] = []string{v}
+			} else {
 				delete(xrMap, "requires-trace-from")
 			}
+		case []any:
+			strs := make([]string, 0, len(v))
+			for _, item := range v {
+				if s, ok := item.(string); ok {
+					strs = append(strs, s)
+				}
+			}
+			xrMap["requires-trace-from"] = strs
 		}
-
-		// Re-marshal the nested map to YAML bytes, then unmarshal into
-		// model.XReqmd. This approach handles all field types cleanly
-		// via yaml struct tags.
-		b, err := yaml.Marshal(xrMap)
-		if err != nil {
-			return nil
-		}
-
-		var xr model.XReqmd
-		if err := yaml.Unmarshal(b, &xr); err != nil {
-			return nil
-		}
-
-		// An explicitly-empty document default must survive the
-		// round-trip as a non-nil empty slice (opt-out), never as nil.
-		if _, present := xrMap["requires-trace-from"]; present && xr.RequiresTraceFrom == nil {
-			xr.RequiresTraceFrom = []string{}
-		}
-
-		return &xr
 	}
 
-	return nil
+	// Re-marshal to YAML bytes, then unmarshal into model.XReqmd: this
+	// handles all field types via the yaml struct tags.
+	b, err := yaml.Marshal(xrMap)
+	if err != nil {
+		return nil, err
+	}
+	var xr model.XReqmd
+	if err := yaml.Unmarshal(b, &xr); err != nil {
+		return nil, err
+	}
+
+	// An explicitly-empty document default must survive the round-trip as a
+	// non-nil empty slice (opt-out), never as nil.
+	if _, present := xrMap["requires-trace-from"]; present && xr.RequiresTraceFrom == nil {
+		xr.RequiresTraceFrom = []string{}
+	}
+	return &xr, nil
 }

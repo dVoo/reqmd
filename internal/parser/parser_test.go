@@ -1028,6 +1028,30 @@ func TestDiscover_FrontmatterFirstFileWins(t *testing.T) {
 	}
 }
 
+// TestDiscover_MalformedXReqmdIsAnError pins the user-visible half of the
+// single x-reqmd reader: a malformed block used to be dropped silently, so
+// export/ls/stats exported the tree without the block's metadata. Discovery
+// must fail instead, naming the schema file and the offending field.
+func TestDiscover_MalformedXReqmdIsAnError(t *testing.T) {
+	dir := t.TempDir()
+	schema := "\"$schema\": \"https://json-schema.org/draft/2020-12/schema\"\ntype: object\n" +
+		"x-reqmd:\n  requires-trace-from: 42\n"
+	if err := os.WriteFile(filepath.Join(dir, "schema.yaml"), []byte(schema), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "a.md"), []byte("# A\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := Discover(dir, ParseOptions{})
+	if err == nil {
+		t.Fatal("Discover must reject a malformed x-reqmd block")
+	}
+	if !strings.Contains(err.Error(), "schema.yaml: x-reqmd.requires-trace-from") {
+		t.Errorf("error should name the schema file and field, got: %v", err)
+	}
+}
+
 // TestParseMD_ChunkedFrontmatter covers the same rule on the parallel path:
 // chunk 0 carries the file preamble, so it is the chunk that yields the
 // metadata, and the block must not reach any node's body.

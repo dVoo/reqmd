@@ -337,9 +337,12 @@ func (w *Workspace) loadSchema(entry *DocEntry) error {
 	if err != nil {
 		return fmt.Errorf("loading %s: %w", entry.Dir, err)
 	}
-	entry.XReqmd = schema.ExtractXReqmd(entry.Schema)
 	entry.Properties = schema.ExtractProperties(entry.Schema)
 	entry.Compiled, entry.CompileErr = schema.Compile(entry.Schema, entry.Dir)
+	if entry.CompileErr != nil {
+		return nil // the schema error already covers a malformed x-reqmd block
+	}
+	entry.XReqmd = entry.Compiled.XReqmd
 	return nil
 }
 

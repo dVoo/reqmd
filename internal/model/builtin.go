@@ -23,6 +23,13 @@ const (
 // moves it into Node.Suppressions so schema validation never sees it.
 const AttrSuppress = "reqmd-suppress"
 
+// AttrID and AttrTitle are the filter-visible variables that live on the node
+// itself rather than in its reqmd attribute block.
+const (
+	AttrID    = "id"
+	AttrTitle = "title"
+)
+
 // Tool-owned attribute keys used on synthesized verification-result
 // pseudo-requirements (internal/verify). They are namespaced under
 // x-reqmd.* — the same convention as reqmd-code's provenance attributes —
