@@ -2224,3 +2224,139 @@ func TestStatus_FullPipelineAgainstMigratedSpec(t *testing.T) {
 
 // Helpers
 // ---------------------------------------------------------------------------
+
+// TestNew_HeadingParentEdgeIsNotATraceRef pins CS-16 (L3-03): a heading parent
+// edge is structure, not a reference. Walking it as one produced a circular
+// ERROR for a tree whose exported trace graph is acyclic, reported
+// disjoint-attribute ERRORs between a parent and its child, and let mere
+// nesting satisfy a requires-trace-from expectation.
+func TestNew_HeadingParentEdgeIsNotATraceRef(t *testing.T) {
+	t.Run("circular", func(t *testing.T) {
+		// SW-001 traces its own child SW-002; SW-002 traces downstream. The
+		// only closed loop is SW-002 --parent--> SW-001 --trace--> SW-002.
+		docs := []model.Document{
+			{
+				Path:   "/spec/software",
+				Schema: map[string]any{"$id": "/spec/software/schema.yaml", "title": "Software"},
+				Nodes: []*model.Node{
+					req("SW-001", "/spec/software/sw.md", map[string]any{
+						"trace": []any{"SW-002"},
+					}),
+					{Kind: model.KindRequirement, ID: "SW-002", ParentID: "SW-001",
+						Source: "/spec/software/sw.md", Attrs: map[string]any{
+							"trace": []any{"SYS-002"},
+						}},
+				},
+				XReqmd: &model.XReqmd{Level: "software"},
+			},
+			doc("/spec/system",
+				req("SYS-002", "/spec/system/system.md", map[string]any{"trace": []any{}}),
+			),
+		}
+		g, err := graph.New(docs, nil)
+		if err != nil {
+			t.Fatalf("New: %v", err)
+		}
+		if got := filterByMessage(g.CheckResults(), "circular dependency"); len(got) != 0 {
+			t.Errorf("circular findings = %+v, want none: the trace graph is acyclic", got)
+		}
+	})
+
+	t.Run("disjoint-attribute", func(t *testing.T) {
+		docs := []model.Document{
+			{
+				Path:   "/spec/sys",
+				Schema: map[string]any{"$id": "/spec/sys/schema.yaml", "title": "System"},
+				Nodes: []*model.Node{
+					req("SYS-001", "/spec/sys/sys.md", map[string]any{
+						"variant": []any{"Base"},
+					}),
+					{Kind: model.KindRequirement, ID: "SYS-001-001", ParentID: "SYS-001",
+						Source: "/spec/sys/sys.md", Attrs: map[string]any{
+							"variant": []any{"Sport"},
+						}},
+				},
+				XReqmd: &model.XReqmd{Level: "sys"},
+			},
+		}
+		g, err := graph.New(docs, nil)
+		if err != nil {
+			t.Fatalf("New: %v", err)
+		}
+		g.SetDisjointAttrs([]string{"variant"})
+		if got := filterByCode(g.CheckResults()); len(got) != 0 {
+			t.Errorf("disjoint-attribute findings = %+v, want none: a parent edge is not a trace link", got)
+		}
+	})
+
+	t.Run("coverage", func(t *testing.T) {
+		// SYS-001 expects to be traced from its own document; only its heading
+		// child is there, which is nesting, not a trace.
+		docs := []model.Document{
+			{
+				Path:   "/spec/sys",
+				Schema: map[string]any{"$id": "/spec/sys/schema.yaml", "title": "System"},
+				Nodes: []*model.Node{
+					req("SYS-001", "/spec/sys/sys.md", map[string]any{
+						"requires-trace-from": []any{"sys"},
+					}),
+					{Kind: model.KindRequirement, ID: "SYS-001-001", ParentID: "SYS-001",
+						Source: "/spec/sys/sys.md", Attrs: map[string]any{}},
+				},
+				XReqmd: &model.XReqmd{Level: "sys", DocumentID: "sys"},
+			},
+		}
+		g, err := graph.New(docs, nil)
+		if err != nil {
+			t.Fatalf("New: %v", err)
+		}
+		got := filterByMessage(g.CheckResults(), `no upstream trace: no approved requirement from "sys"`)
+		if len(got) != 1 || got[0].ReqID != "SYS-001" {
+			t.Errorf("missing-coverage findings = %+v, want one for SYS-001", got)
+		}
+	})
+}
+
+// TestNew_CoverageTokensDedupedAndDraftsScoped pins CS-16 (L3-06, L4-S3): a
+// requires-trace-from token spelled twice is one expectation, and the draft
+// shortfall counts each draft downstream once, only from the documents the
+// token names. Before, the tokens produced byte-identical findings and the
+// draft count was a per-node running total across every token.
+func TestNew_CoverageTokensDedupedAndDraftsScoped(t *testing.T) {
+	top := docWithXReqmd("/spec/top", &model.XReqmd{Level: "top", DocumentID: "top"},
+		req("TOP-001", "/spec/top/t.md", map[string]any{
+			"requires-trace-from": []any{"mid", "other", "mid"},
+		}),
+	)
+	// One draft downstream, naming TOP-001 twice.
+	mid := docWithXReqmd("/spec/mid", &model.XReqmd{Level: "mid", DocumentID: "mid"},
+		req("MID-001", "/spec/mid/m.md", map[string]any{
+			"status": "draft",
+			"trace":  []any{"top/TOP-001", "top/TOP-001"},
+		}),
+	)
+	other := docWithXReqmd("/spec/other", &model.XReqmd{Level: "other", DocumentID: "other"})
+	g, err := graph.New([]model.Document{top, mid, other}, nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	misses := filterByMessage(g.CheckResults(), "no upstream trace")
+	if len(misses) != 2 {
+		t.Fatalf("missing-coverage findings = %d (%+v), want 2: one per distinct token", len(misses), misses)
+	}
+	fromMid := filterByMessage(misses, `from "mid"`)
+	if len(fromMid) != 1 {
+		t.Fatalf(`findings naming "mid" = %d, want 1`, len(fromMid))
+	}
+	if got := filterByMessage(fromMid, "(1 draft downstreams ignored)"); len(got) != 1 {
+		t.Errorf(`"mid" message = %q, want it to count exactly 1 draft downstream`, fromMid[0].Message)
+	}
+	fromOther := filterByMessage(misses, `from "other"`)
+	if len(fromOther) != 1 {
+		t.Fatalf(`findings naming "other" = %d, want 1`, len(fromOther))
+	}
+	if got := filterByMessage(fromOther, "draft"); len(got) != 0 {
+		t.Errorf(`"other" message = %q, want no draft count: no requirement traces from it`, fromOther[0].Message)
+	}
+}

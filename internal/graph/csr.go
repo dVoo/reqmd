@@ -2,9 +2,10 @@ package graph
 
 // Per-edge flags. An outbound edge either comes from a `trace` reference or
 // from the heading hierarchy (ParentID, appended after the trace refs). The
-// adjacency does not distinguish them — circular, coverage and disjoint checks
-// walk both — but the pin checks and repin must skip parent edges, which carry
-// no version pin.
+// adjacency keeps both, because the export shows the heading nesting, but every
+// check that reasons about references — circular, coverage, disjoint-attribute
+// and version-pin — must walk trace edges only: a parent edge is not a
+// reference to anything.
 const (
 	edgePinned uint8 = 1 << iota
 	edgeParent
@@ -12,7 +13,9 @@ const (
 
 // outEdgeMeta is one outbound edge's state, aligned with edgeCSR.outTargets.
 type outEdgeMeta struct {
-	pin   int32 // authored ~N pin; meaningful only when edgePinned is set
+	// pin is the authored ~N pin; meaningful only when edgePinned is set. It is
+	// 64-bit for the same reason CachedNode.version is.
+	pin   int64
 	flags uint8
 }
 
@@ -103,6 +106,19 @@ func (c *edgeCSR) build(staged []stagedEdge, nodes int, withRefs bool) {
 func (c *edgeCSR) outs(slot uint32) ([]uint32, []outEdgeMeta) {
 	lo, hi := c.outOffsets[slot], c.outOffsets[slot+1]
 	return c.outTargets[lo:hi], c.outMeta[lo:hi]
+}
+
+// tracesTo reports whether src has a declared trace edge to dst, as opposed to
+// only the heading-hierarchy parent edge. The reverse adjacency carries no edge
+// state, so an inbound-walking check asks the source's own outbound edges.
+func (g *Graph) tracesTo(src, dst uint32) bool {
+	targets, meta := g.edges.outs(src)
+	for i := range targets {
+		if targets[i] == dst && meta[i].isTrace() {
+			return true
+		}
+	}
+	return false
 }
 
 // ins returns the slots that trace to slot, in document order.

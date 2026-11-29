@@ -36,10 +36,9 @@ import (
 // check path streams facts instead (NewFromFacts).
 //
 // Trace reference resolution:
-//   - "doc-id/ID" — prefix is resolved as a document-id first, falling back
-//     to a directory path if no matching document-id is found.
-//   - "ID" — resolved against the global ID map; emits an ERROR ambiguity
-//     warning if the ID exists in multiple documents.
+//   - "doc-id/ID" — the prefix is a document-id; nothing else qualifies a ref.
+//   - "ID" — resolved against the global ID map, which holds the surviving
+//     declaration of a duplicated ID.
 func New(docs []model.Document, disjointAttrs []string) (*Graph, error) {
 	// Size every dense array up front. Duplicate IDs are dropped, so the final
 	// length never exceeds this capacity and a slot stays stable for the
@@ -248,7 +247,7 @@ func (b *buildState) add(f *model.ReqFact) bool {
 		dispID:      g.strs.intern(f.Disposition),
 		verifyID:    g.strs.intern(f.Verify),
 		outcomeID:   g.strs.intern(f.Outcome),
-		version:     int32(f.Version),
+		version:     int64(f.Version),
 	}
 	if !g.hasModel() {
 		// A facts build has no model to read a title from, so it stores its
@@ -362,26 +361,20 @@ func (g *Graph) lookup(reqID string) (uint32, bool) {
 	return g.ids.lookup(reqID)
 }
 
-// lookupDir resolves a requirement ID that must live in the given directory. A
-// path-qualified trace ref names a directory, and the directory comes from the
-// requirement's own source file.
-func (g *Graph) lookupDir(reqID, dir string) (uint32, bool) {
+// lookupPrefix resolves the `<prefix>/<ID>` form of a trace ref. The prefix is a
+// document-id and nothing else: a directory path would resolve against paths
+// that carry the root argument, so the same tree would reach different verdicts
+// depending on how that argument was spelled.
+func (g *Graph) lookupPrefix(prefix, reqID string) (uint32, bool) {
+	doc, ok := g.docByID[prefix]
+	if !ok {
+		return 0, false
+	}
 	slot, ok := g.lookup(reqID)
-	if !ok || g.dirOf(slot) != dir {
+	if !ok || g.nodes[slot].docIdx != doc {
 		return 0, false
 	}
 	return slot, true
-}
-
-// lookupPrefix resolves the `<prefix>/<ID>` form of a trace ref: the prefix is
-// resolved as a document-id first, falling back to a directory path.
-func (g *Graph) lookupPrefix(prefix, reqID string) (uint32, bool) {
-	if dir, ok := g.docByID[prefix]; ok {
-		if slot, ok := g.lookupDir(reqID, g.docMeta[dir].dir); ok {
-			return slot, true
-		}
-	}
-	return g.lookupDir(reqID, prefix)
 }
 
 // wire resolves the trace refs and parent edges of every requirement slot in
@@ -423,8 +416,7 @@ func (b *buildState) wire() {
 // requirement's.
 //
 // Trace reference resolution:
-//   - "doc-id/ID" — the prefix is resolved as a document-id first, falling back
-//     to a directory path if no matching document-id is found.
+//   - "doc-id/ID" — the prefix is a document-id; nothing else qualifies a ref.
 //   - "ID" — resolved against the global ID index. Duplicate IDs are dropped at
 //     build (first definition wins), so a bare ID resolves to one requirement.
 func (b *buildState) wireSlot(slot uint32, id string, file uint32, refs []model.TraceRefFact, parent string) ([]stagedEdge, []CheckResult) {
@@ -471,7 +463,7 @@ func (b *buildState) wireSlot(slot uint32, id string, file uint32, refs []model.
 			}
 		}
 		ref.Target = g.ids.str(dst)
-		edge := stagedEdge{src: slot, dst: dst, meta: outEdgeMeta{pin: int32(ref.Pin)}}
+		edge := stagedEdge{src: slot, dst: dst, meta: outEdgeMeta{pin: int64(ref.Pin)}}
 		if ref.Pinned {
 			edge.meta.flags |= edgePinned
 		}

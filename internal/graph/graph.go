@@ -110,7 +110,7 @@ const (
 
 // CachedNode is the graph's per-requirement record. Every field is a small
 // integer index or an interned value id — no string, slice, map or pointer — so
-// the record allocates nothing and stays 40 bytes at 1M requirements. Strings
+// the record allocates nothing and stays 48 bytes at 1M requirements. Strings
 // live in the graph's arena and tables (ids, files, strs, titles), the
 // collections in graph-level tables, and the adjacency in edgeCSR.
 //
@@ -127,12 +127,17 @@ type CachedNode struct {
 	rtfIdx      uint32
 	supIdx      uint32
 	disjointIdx uint32
-	statusID    uint16
-	dispID      uint16
-	verifyID    uint16
-	outcomeID   uint16
-	version     int32
-	flags       uint32
+	// version is the authored upstream version; it is 64-bit because the
+	// public pin API is `int` and an authored `version: 3000000000` must not
+	// truncate (it would invert the pin direction).
+	version int64
+	// The interned values sit after version so the record pads to 48 bytes
+	// instead of 56: 24 (indices) + 8 (version) + 8 (values) + 4 (flags).
+	statusID  uint16
+	dispID    uint16
+	verifyID  uint16
+	outcomeID uint16
+	flags     uint32
 }
 
 // Graph wraps a dense node slice with the indexes the Pass 2 checks need. It

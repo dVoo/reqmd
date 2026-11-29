@@ -129,8 +129,14 @@ func (g *Graph) checkCircular() []CheckResult {
 			return
 		}
 		onStack[slot] = true
-		targets, _ := g.edges.outs(slot)
-		for _, target := range targets {
+		targets, meta := g.edges.outs(slot)
+		for i, target := range targets {
+			// A cycle follows declared trace references only. A heading parent
+			// edge is structure, not a reference, so nesting plus one trace does
+			// not make a cycle.
+			if !meta[i].isTrace() {
+				continue
+			}
 			if !visited[target] {
 				dfs(target)
 			} else if onStack[target] && g.inFilter(g.ids.str(slot)) {
@@ -188,15 +194,26 @@ func (g *Graph) explicitCoverage(slot uint32) NodeCoverage {
 		return NodeCoverage{State: CoverageNotRequired}
 	}
 	cov := NodeCoverage{State: CoverageCovered}
+	var drafts []uint32 // distinct draft inbounds, from any named document
+	seen := make(map[string]struct{}, len(rtf))
 	for _, from := range rtf {
+		// A token spelled twice is one expectation, not two identical misses.
+		if _, dup := seen[from]; dup {
+			continue
+		}
+		seen[from] = struct{}{}
 		dirs := g.resolveCoverageSource(from)
 		if len(dirs) == 0 {
 			cov.State = CoverageUnresolved
 			cov.Misses = append(cov.Misses, CoverageMiss{From: from, Kind: CoverageMissUnknown})
 			continue
 		}
-		covered, drafts := g.inboundFrom(slot, dirs)
-		cov.Drafts += drafts
+		covered, tokenDrafts := g.inboundFrom(slot, dirs)
+		for _, src := range tokenDrafts {
+			if !slices.Contains(drafts, src) {
+				drafts = append(drafts, src)
+			}
+		}
 		if covered {
 			continue
 		}
@@ -205,10 +222,16 @@ func (g *Graph) explicitCoverage(slot uint32) NodeCoverage {
 		}
 		cov.Misses = append(cov.Misses, CoverageMiss{From: from, Kind: CoverageMissMissing})
 	}
+	// A draft downstream is counted once, however many expectations name its
+	// document.
+	cov.Drafts = len(drafts)
 	return cov
 }
 
-func (g *Graph) inboundFrom(slot uint32, docs []uint32) (covered bool, drafts int) {
+// inboundFrom reports whether an approved, in-filter inbound trace from one of
+// docs covers slot, and returns the distinct draft inbounds that name those same
+// documents: a draft does not satisfy coverage, it only explains the shortfall.
+func (g *Graph) inboundFrom(slot uint32, docs []uint32) (covered bool, drafts []uint32) {
 	for _, src := range g.edges.ins(slot) {
 		inboundID := g.ids.str(src)
 		// A filtered-out inbound cannot satisfy coverage for a filtered-in
@@ -216,15 +239,22 @@ func (g *Graph) inboundFrom(slot uint32, docs []uint32) (covered bool, drafts in
 		if !g.inFilter(inboundID) {
 			continue
 		}
-		// A draft inbound does not satisfy coverage; it is counted so the
-		// finding can explain the shortfall.
-		if !g.isCoverageProvider(src) {
-			drafts++
+		// Only a trace edge is an inbound reference; the heading parent edge
+		// means the two are nested, not traced. And a draft downstream is only
+		// this expectation's shortfall if it lives in one of its documents.
+		if !g.tracesTo(src, slot) || !slices.Contains(docs, g.nodes[src].docIdx) {
 			continue
 		}
-		if slices.Contains(docs, g.nodes[src].docIdx) {
-			return true, drafts
+		// A draft inbound does not satisfy coverage; it is counted so the
+		// finding can explain the shortfall. A ref repeated in one trace list
+		// is one downstream.
+		if !g.isCoverageProvider(src) {
+			if !slices.Contains(drafts, src) {
+				drafts = append(drafts, src)
+			}
+			continue
 		}
+		return true, drafts
 	}
 	return false, drafts
 }
@@ -287,8 +317,10 @@ func (g *Graph) checkRequiresTraceFromCoverage() []CheckResult {
 			default:
 				res.Code = CodeMissingCoverage
 				res.Message = fmt.Sprintf("no upstream trace: no approved requirement from %q traces to this item", miss.From)
-				if cov.Drafts > 0 {
-					res.Message += fmt.Sprintf(" (%d draft downstreams ignored)", cov.Drafts)
+				// Count only the drafts the named source owns, so a second
+				// expectation cannot inflate this one's shortfall.
+				if _, drafts := g.inboundFrom(s, g.resolveCoverageSource(miss.From)); len(drafts) > 0 {
+					res.Message += fmt.Sprintf(" (%d draft downstreams ignored)", len(drafts))
 				}
 			}
 			// The finding's own code is its suppression name, so one gate
@@ -303,19 +335,25 @@ func (g *Graph) checkRequiresTraceFromCoverage() []CheckResult {
 }
 
 func (g *Graph) hasFilteredInbound(slot uint32) bool {
-	sources := g.edges.ins(slot)
-	if g.filter == nil {
-		return len(sources) > 0
+	for _, src := range g.edges.ins(slot) {
+		// Only a trace edge counts: a heading parent edge means the two are
+		// nested, so nesting a requirement under another would otherwise
+		// satisfy its coverage expectation.
+		if g.inFilter(g.ids.str(src)) && g.tracesTo(src, slot) {
+			return true
+		}
 	}
-	return slices.ContainsFunc(sources, func(src uint32) bool { return g.inFilter(g.ids.str(src)) })
+	return false
 }
 
 func (g *Graph) hasFilteredOutbound(slot uint32) bool {
-	targets, _ := g.edges.outs(slot)
-	if g.filter == nil {
-		return len(targets) > 0
+	targets, meta := g.edges.outs(slot)
+	for i := range meta {
+		if meta[i].isTrace() && g.inFilter(g.ids.str(targets[i])) {
+			return true
+		}
 	}
-	return slices.ContainsFunc(targets, func(dst uint32) bool { return g.inFilter(g.ids.str(dst)) })
+	return false
 }
 
 func (g *Graph) checkDispositionReason() []CheckResult {
@@ -631,8 +669,13 @@ func (g *Graph) checkDisjointAttribute() []CheckResult {
 			return
 		}
 		srcVals := g.disjoints[g.nodes[s].disjointIdx]
-		targets, _ := g.edges.outs(s)
-		for _, dst := range targets {
+		targets, meta := g.edges.outs(s)
+		for i, dst := range targets {
+			// A heading parent edge is not a declared reference, so the two
+			// requirements are not in a trace relationship to check.
+			if !meta[i].isTrace() {
+				continue
+			}
 			if g.hasFlag(dst, flagIsResult) {
 				continue
 			}

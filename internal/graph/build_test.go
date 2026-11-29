@@ -313,8 +313,9 @@ func TestLeanBuild_NoPerNodeMaps(t *testing.T) {
 	for i := range typ.NumField() {
 		f := typ.Field(i)
 		switch f.Type.Kind() {
-		case reflect.Uint16, reflect.Uint32, reflect.Int32:
-			// An index or an interned value id, which is what a record may hold.
+		case reflect.Uint16, reflect.Uint32, reflect.Int32, reflect.Int64:
+			// An index, an interned value id or the 64-bit authored version,
+			// which is what a record may hold.
 		default:
 			t.Errorf("CachedNode.%s is a %s; the record must hold only integer indices", f.Name, f.Type.Kind())
 		}
@@ -364,5 +365,119 @@ func BenchmarkBuildScan(b *testing.B) {
 		if nodeCount(g) != nodes {
 			b.Fatalf("node count = %d, want %d", nodeCount(g), nodes)
 		}
+	}
+}
+
+// TestNew_QualifiedRefResolvesByDocumentIDOnly pins CS-03 (L3-01, L10-04): a
+// `<prefix>/<ID>` ref names a document-id and nothing else. The dropped
+// directory fallback compared the prefix to the declaring file's directory, so
+// one tree reached opposite verdicts depending on how the root argument was
+// spelled — with root "." the directory was the bare "sys" and the ref
+// resolved, with an absolute root it was "/spec/sys" and the ref broke.
+func TestNew_QualifiedRefResolvesByDocumentIDOnly(t *testing.T) {
+	// "sys" is the document-id of dir-a and, in the same tree, the name of a
+	// directory holding SYS-200, whose document-id is "other".
+	for _, root := range []string{".", "/spec"} {
+		t.Run(root, func(t *testing.T) {
+			docs := []model.Document{
+				docWithXReqmd(root+"/dir-a", &model.XReqmd{Level: "sys", DocumentID: "sys"},
+					req("SYS-100", root+"/dir-a/a.md", map[string]any{}),
+				),
+				docWithXReqmd(root+"/sys", &model.XReqmd{Level: "other", DocumentID: "other"},
+					req("SYS-200", root+"/sys/s.md", map[string]any{}),
+				),
+				docWithXReqmd(root+"/tests", &model.XReqmd{Level: "tests"},
+					req("TST-001", root+"/tests/t.md", map[string]any{
+						"trace": []any{"sys/SYS-200"},
+					}),
+				),
+			}
+			g, err := graph.New(docs, nil)
+			if err != nil {
+				t.Fatalf("New: %v", err)
+			}
+
+			broken := filterByMessage(g.CheckResults(), `target "SYS-200" not found in "sys"`)
+			if len(broken) != 1 || broken[0].ReqID != "TST-001" {
+				t.Fatalf("broken-ref findings = %+v, want exactly one for TST-001", broken)
+			}
+			// The export path resolves refs through the same lookup.
+			if id, ok := g.ResolveTraceRef("sys/SYS-200"); ok {
+				t.Errorf("ResolveTraceRef(sys/SYS-200) = %q, resolved; the prefix names dir-a", id)
+			}
+		})
+	}
+}
+
+// TestNew_LargeVersionAndPinAreNotTruncated pins CS-05 (L4-02, L4-03, L10-08):
+// the authored version and pin are 64-bit. Truncated to int32, an authored
+// `~3000000000` was reported as -1294967296 (and repin then lowered a predated
+// pin), while `version: 4294967297` compared equal to pin ~1 and disabled the
+// check.
+func TestNew_LargeVersionAndPinAreNotTruncated(t *testing.T) {
+	docs := []model.Document{
+		docWithXReqmd("/spec/up", &model.XReqmd{Level: "up", DocumentID: "up"},
+			req("UP-BIG", "/spec/up/big.md", map[string]any{"version": 3000000000}),
+			req("UP-WRAP", "/spec/up/wrap.md", map[string]any{"version": 4294967297}),
+			req("UP-SMALL", "/spec/up/small.md", map[string]any{"version": 5}),
+		),
+		docWithXReqmd("/spec/dn", &model.XReqmd{Level: "dn", DocumentID: "dn"},
+			req("DN-BIG", "/spec/dn/dn.md", map[string]any{
+				"trace": []any{"up/UP-BIG~3"},
+			}),
+			req("DN-WRAP", "/spec/dn/dn.md", map[string]any{
+				"trace": []any{"up/UP-WRAP~1"},
+			}),
+			req("DN-PREDATED", "/spec/dn/dn.md", map[string]any{
+				"trace": []any{"up/UP-SMALL~3000000000"},
+			}),
+		),
+	}
+	g, err := graph.New(docs, nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	want := map[string]struct{ direction, contains string }{
+		"DN-BIG":      {graph.DirOutdated, "at v3000000000"},
+		"DN-WRAP":     {graph.DirOutdated, "at v4294967297"},
+		"DN-PREDATED": {graph.DirPredated, "pins ~3000000000"},
+	}
+	got := 0
+	for _, r := range g.CheckResults() {
+		if r.Code != graph.CodeVersionPin {
+			continue
+		}
+		w, ok := want[r.ReqID]
+		if !ok {
+			t.Errorf("unexpected version-pin finding: %+v", r)
+			continue
+		}
+		got++
+		if r.Direction != w.direction {
+			t.Errorf("%s direction = %q, want %q", r.ReqID, r.Direction, w.direction)
+		}
+		if len(filterByMessage([]graph.CheckResult{r}, w.contains)) == 0 {
+			t.Errorf("%s message = %q, want it to contain %q", r.ReqID, r.Message, w.contains)
+		}
+	}
+	if got != len(want) {
+		t.Fatalf("version-pin findings = %d, want %d", got, len(want))
+	}
+
+	// repin must see the authored pin, not a truncated one: a predated delta
+	// carries the value the source actually spells.
+	var predated *graph.RepinDelta
+	deltas := g.RepinDeltas(false)
+	for i := range deltas {
+		if deltas[i].ReqID == "DN-PREDATED" {
+			predated = &deltas[i]
+		}
+	}
+	if predated == nil {
+		t.Fatal("no repin delta for DN-PREDATED")
+	}
+	if predated.Kind != graph.DirPredated || predated.OldPin != 3000000000 || predated.NewPin != 5 {
+		t.Errorf("DN-PREDATED delta = %+v, want predated old_pin 3000000000 new_pin 5", *predated)
 	}
 }
