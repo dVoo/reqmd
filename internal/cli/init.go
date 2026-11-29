@@ -32,9 +32,6 @@ var resultsExampleTmpl string
 type initConfig struct {
 	Dir      string
 	Preset   string
-	ID       string
-	Title    string
-	Level    string
 	IDPrefix string
 	Force    bool
 }
@@ -68,9 +65,6 @@ Custom presets:
 		},
 	}
 	cmd.Flags().StringVar(&cfg.Preset, "preset", "generic", "Template preset (generic, aspice, results) or path to a custom preset directory")
-	cmd.Flags().StringVar(&cfg.ID, "id", "", "Schema $id (default: directory basename)")
-	cmd.Flags().StringVar(&cfg.Title, "title", "", "Schema title (default: '<dir> Requirements')")
-	cmd.Flags().StringVar(&cfg.Level, "level", "requirements", "x-reqmd level")
 	cmd.Flags().StringVar(&cfg.IDPrefix, "id-prefix", "", "x-reqmd id-prefix")
 	cmd.Flags().BoolVar(&cfg.Force, "force", false, "Overwrite existing files")
 	return cmd
@@ -127,26 +121,21 @@ func runInit(cfg initConfig) error {
 		}
 	}
 
-	// Fill template data
+	// Fill template data. The preset owns the schema identity: the id is the
+	// directory basename, the level is the preset's, and the title is
+	// "<dir> Requirements" ("<dir> Verification Results" for the results
+	// preset).
 	dirName := filepath.Base(cfg.Dir)
-	id := cfg.ID
-	if id == "" {
-		id = dirName
-	}
-	// Results preset defaults: VR prefix, verify-results level, different title.
+	id := dirName
 	idPrefix := cfg.IDPrefix
-	level := cfg.Level
-	title := cfg.Title
+	level := "requirements"
+	title := dirName + " Requirements"
 	if cfg.Preset == "results" {
 		if idPrefix == "" {
 			idPrefix = "VR"
 		}
 		level = "verify-results"
-		if title == "" {
-			title = dirName + " Verification Results"
-		}
-	} else if title == "" {
-		title = dirName + " Requirements"
+		title = dirName + " Verification Results"
 	}
 	data := struct {
 		ID       string

@@ -3,7 +3,6 @@ module github.com/dVoo/reqmd
 go 1.27
 
 require (
-	github.com/LadybugDB/go-ladybug v0.17.0
 	github.com/dVoo/reqmd/reqmd-import v0.0.0
 	github.com/expr-lang/expr v1.17.8
 	github.com/fsnotify/fsnotify v1.10.1

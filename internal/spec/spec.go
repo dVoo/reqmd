@@ -24,8 +24,6 @@ type Options struct {
 	RelaxedFilter bool
 	// ResultsPaths are --results inputs, loaded and synthesized into the graph.
 	ResultsPaths []string
-	// DisjointAttrs are --disjoint-check attributes checked by the graph.
-	DisjointAttrs []string
 }
 
 // Result is the loaded tree plus everything derived from it.
@@ -79,7 +77,9 @@ func Load(root string, opts Options) (*Result, error) {
 		res.HasResults = true
 	}
 
-	g, err := graph.New(graphDocs, model.CollectDisjointAttrs(docs, opts.DisjointAttrs))
+	// Disjoint attributes come from the schemas (x-reqmd.disjoint-check) alone:
+	// the commands that load a tree expose no attribute list of their own.
+	g, err := graph.New(graphDocs, model.CollectDisjointAttrs(docs, nil))
 	if err != nil {
 		return nil, fmt.Errorf("building trace graph: %w", err)
 	}

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"time"
 
 	"github.com/dVoo/reqmd/internal/filter"
 	"github.com/dVoo/reqmd/internal/graph"
@@ -20,15 +19,12 @@ import (
 
 func newCheckCmd() *cobra.Command {
 	var jsonOutput bool
-	var relaxedVersions bool
 	var resultsPaths []string
 	var filterExpr string
 	var relaxedFilter bool
 	var disjointChecks []string
-	var ignoreUnboundResults bool
+	var ignoreCodes []string
 	var strict bool
-	var watch bool
-	var debounce time.Duration
 
 	cmd := &cobra.Command{
 		Use:     "check <dir>",
@@ -46,69 +42,57 @@ outcome-gated checks (missing-verdict, failing-verdict) in addition to
 the standard trace checks. Results are not persisted; they live for the
 duration of this run.
 
-With --watch, the whole tree stays resident in memory and is re-checked
-incrementally: an edit re-parses only the file that changed, but every
-check still runs against the complete tree, so trace references across
-documents resolve exactly as in a cold run. The process stays in the
-foreground until Ctrl-C.`,
+With --ignore, findings carrying that machine-readable check code (e.g.
+version-pin, unbound-result) are dropped before the report and the exit
+code are computed. Repeatable.
+
+For a resident session that re-checks on every save, see "reqmd watch".`,
 		Example: `  reqmd check spec/
   reqmd check spec/ --results ./ci-out/ --results ./reviews/
-  reqmd check spec/ --watch --strict`,
+  reqmd check spec/ --strict --ignore version-pin`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			path := args[0]
-			opts := checkOptions{
-				jsonOutput:           jsonOutput,
-				relaxedVersions:      relaxedVersions,
-				resultsPaths:         resultsPaths,
-				filterExpr:           filterExpr,
-				relaxedFilter:        relaxedFilter,
-				disjointChecks:       disjointChecks,
-				ignoreUnboundResults: ignoreUnboundResults,
-				strict:               strict,
-			}
-
-			if watch {
-				return runWatch(path, opts, debounce, cmd.OutOrStdout())
-			}
-			return validateDir(path, opts, cmd.OutOrStdout())
+			return validateDir(args[0], checkOptions{
+				jsonOutput:     jsonOutput,
+				resultsPaths:   resultsPaths,
+				filterExpr:     filterExpr,
+				relaxedFilter:  relaxedFilter,
+				disjointChecks: disjointChecks,
+				ignoreCodes:    ignoreCodes,
+				strict:         strict,
+			}, cmd.OutOrStdout())
 		},
 	}
 
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
-	cmd.Flags().BoolVar(&relaxedVersions, "relaxed-versions", false, "Demote outdated version-pin findings from ERROR to WARNING. Predated (pin ahead of upstream) stays ERROR.")
 	cmd.Flags().StringArrayVar(&resultsPaths, "results", nil, "Load ephemeral verification results (CTRF .ctrf.json or manual-results dirs with schema.yaml) and run outcome-gated checks. Repeatable. May be a dir (walked, auto-detected) or a single CTRF file.")
 	cmd.Flags().StringVar(&filterExpr, "filter", "", "Filter requirements using an expr-lang expression (e.g. '\"Premium\" in variant'). Only matching requirements are checked and reported.")
 	addRelaxedFilterFlag(cmd, &relaxedFilter)
 	cmd.Flags().StringArrayVar(&disjointChecks, "disjoint-check", nil, "Check that trace-linked requirements have overlapping values for the named array-typed attribute (e.g. variant). Repeatable. Also settable via x-reqmd.disjoint-check in schema.yaml.")
-	cmd.Flags().BoolVar(&ignoreUnboundResults, "ignore-unbound-results", false, "Suppress unbound-result warnings for verification entries that declare x-reqmd but bind to nothing.")
+	cmd.Flags().StringArrayVar(&ignoreCodes, "ignore", nil, "Drop findings with this graph check code (e.g. version-pin, unbound-result) before the report and the exit code. Repeatable.")
 	cmd.Flags().BoolVar(&strict, "strict", false, "Exit 1 on any WARNING-level finding (broken references, missing coverage, dangling upstream sources, ...). Use this as the CI gate.")
-	cmd.Flags().BoolVarP(&watch, "watch", "w", false, "Stay resident and re-check incrementally on every file change (Ctrl-C to stop).")
-	cmd.Flags().DurationVar(&debounce, "debounce", 200*time.Millisecond, "Debounce window for file events in --watch mode.")
 	return cmd
 }
 
 // checkOptions carries every knob of the validation pipeline. Grouped so the
 // pipeline signature stays readable as flags are added.
 type checkOptions struct {
-	root                 string
-	resultsPaths         []string
-	filterExpr           string
-	disjointChecks       []string
-	jsonOutput           bool
-	relaxedVersions      bool
-	relaxedFilter        bool
-	ignoreUnboundResults bool
-	strict               bool
+	root           string
+	resultsPaths   []string
+	filterExpr     string
+	disjointChecks []string
+	ignoreCodes    []string
+	jsonOutput     bool
+	relaxedFilter  bool
+	strict         bool
 }
 
 // runFactsPipeline turns streamed Pass-1 facts into the validation report: the
 // document headers and per-requirement validation findings come from the facts,
 // and the trace checks run on a graph built from them.
 //
-// opts.relaxedVersions, when true, demotes "outdated" version-pin findings from
-// ERROR to WARNING. Predated findings (pin ahead of upstream) stay ERROR
-// because they are a data integrity issue, not a process issue.
+// opts.ignoreCodes drops findings by their graph check code before the report
+// and the exit code are computed.
 //
 // opts.strict, when true, makes any WARNING-level finding fail the run.
 //
@@ -167,19 +151,10 @@ func runFactsPipeline(facts *parser.Facts, opts checkOptions, w io.Writer) error
 		if filterSet != nil {
 			g.SetFilter(filterSet)
 		}
-		checks = g.CheckResults()
-		if opts.relaxedVersions {
-			graph.DemoteOutdatedVersionPins(checks)
-		}
 		// Surface result-loader findings as WARNING graph checks so they
-		// appear in both text and JSON output. Unbound-result findings are
-		// suppressed when --ignore-unbound-results is set.
-		for _, finding := range resultWarnings {
-			if opts.ignoreUnboundResults && finding.Code == graph.CodeUnboundResult {
-				continue
-			}
-			checks = append(checks, finding)
-		}
+		// appear in both text and JSON output. --ignore drops findings of any
+		// code, result-loader ones included, before the report counts them.
+		checks = graph.FilterCodes(append(g.CheckResults(), resultWarnings...), opts.ignoreCodes)
 	}
 
 	report := reporter.Build(facts.Docs, parseErrors, opts.filterExpr, filterSet, checks, opts.strict)

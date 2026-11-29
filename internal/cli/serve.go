@@ -40,8 +40,7 @@ func newServeCmd() *cobra.Command {
 	var (
 		addr         string
 		debounce     time.Duration
-		headless     bool
-		noOpen       bool
+		open         bool
 		resultsPaths []string
 	)
 
@@ -76,26 +75,25 @@ With --results, verification results (CTRF or manual) are loaded and
 rendered as verdict badges on measure cards. Result file changes also
 trigger a re-check.
 
-Use --headless for terminal-only re-check output without the HTTP server.`,
+With --open, the preview URL is opened in the default browser once the
+server is listening.`,
 		Example: `  reqmd serve spec/
-  reqmd serve spec/ --addr :9090
-  reqmd serve spec/ --headless
+  reqmd serve spec/ --addr :9090 --open
   reqmd serve spec/ --results tests/ --results ci/ctrf.json`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runServe(args[0], addr, debounce, headless, noOpen, resultsPaths)
+			return runServe(args[0], addr, debounce, open, resultsPaths)
 		},
 	}
 
 	cmd.Flags().StringVar(&addr, "addr", "localhost:8080", "HTTP server address")
-	cmd.Flags().DurationVar(&debounce, "debounce", 500*time.Millisecond, "Debounce window for file events")
-	cmd.Flags().BoolVar(&headless, "headless", false, "Terminal-only mode (no HTTP server)")
+	cmd.Flags().DurationVar(&debounce, "debounce", defaultDebounce, "Debounce window for file events")
 	cmd.Flags().StringArrayVar(&resultsPaths, "results", nil, "Load ephemeral verification results (CTRF .ctrf.json or manual-results dirs) and render verdict badges. Repeatable. Results paths are also watched for changes.")
-	cmd.Flags().BoolVar(&noOpen, "no-open", false, "Do not open a browser on start")
+	cmd.Flags().BoolVar(&open, "open", false, "Open the preview URL in the default browser on start")
 	return cmd
 }
 
-func runServe(root string, addr string, debounce time.Duration, headless bool, noOpen bool, resultsPaths []string) error {
+func runServe(root string, addr string, debounce time.Duration, open bool, resultsPaths []string) error {
 	root, err := filepath.Abs(root)
 	if err != nil {
 		return fmt.Errorf("resolving root: %w", err)
@@ -120,26 +118,21 @@ func runServe(root string, addr string, debounce time.Duration, headless bool, n
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
 
-	srv, res, err := newServeData(root, absResults, headless)
+	srv, res, err := newServeData(root, absResults)
 	if err != nil {
 		return fmt.Errorf("initial build: %w", err)
 	}
 	srv.addr = addr
 	srv.logStatus("initial check", res)
 
-	if !headless {
-		if err := srv.startHTTP(ctx); err != nil {
-			return err
+	if err := srv.startHTTP(ctx); err != nil {
+		return err
+	}
+	if open {
+		url := "http://" + addr
+		if err := openBrowser(url); err != nil {
+			fmt.Fprintf(os.Stderr, "Open browser at %s\n", url)
 		}
-		if !noOpen {
-			url := "http://" + addr
-			if err := openBrowser(url); err != nil {
-				fmt.Fprintf(os.Stderr, "Open browser at %s\n", url)
-			}
-		}
-	} else {
-		fmt.Fprintf(os.Stderr, "Watching %s... (headless mode)\n", root)
-		fmt.Fprintf(os.Stderr, "Press Ctrl+C to stop\n")
 	}
 
 	return srv.watch(ctx, debounce)
@@ -179,14 +172,12 @@ type serveData struct {
 	snap         *serveSnapshot
 	mu           sync.RWMutex
 	sseMu        sync.Mutex
-	headless     bool
-	liveReload   bool
 	staleWait    time.Duration
 	hooks        exporter.RenderHooks
 }
 
 // newServeData opens the resident workspace and builds the render snapshot.
-func newServeData(root string, resultsPaths []string, headless bool) (*serveData, workspace.Result, error) {
+func newServeData(root string, resultsPaths []string) (*serveData, workspace.Result, error) {
 	// Bodies stay on disk: a page loads its own document's Markdown on demand.
 	// Titles and source refs stay resident because search, trace-link labels and
 	// queue notes read them from the graph.
@@ -204,15 +195,13 @@ func newServeData(root string, resultsPaths []string, headless bool) (*serveData
 		root:         root,
 		resultsPaths: resultsPaths,
 		cache:        newPageCache(defaultPageCacheBytes),
-		headless:     headless,
-		liveReload:   !headless,
 		staleWait:    staleBodyWait,
 		hooks: exporter.RenderHooks{
 			// A serve page addresses its siblings by query only, keeping the base
 			// URL of the page the reader is already on.
 			PageURL:          func(_ string, page int) string { return fmt.Sprintf("?page=%d", page) },
 			PageByRank:       true,
-			LiveReloadScript: !headless,
+			LiveReloadScript: true,
 		},
 	}
 	snap, err := s.buildSnapshot()
@@ -328,32 +317,11 @@ func (s *serveData) startHTTP(ctx context.Context) error {
 // watch applies change batches until Ctrl-C, notifying the browser after every
 // successful re-check.
 func (s *serveData) watch(ctx context.Context, debounce time.Duration) error {
-	changes, err := workspace.Watch(ctx, workspace.WatchOptions{
+	return watchChanges(ctx, workspace.WatchOptions{
 		Root:         s.root,
 		ResultsPaths: s.resultsPaths,
 		Debounce:     debounce,
-		Logf: func(format string, args ...any) {
-			fmt.Fprintf(os.Stderr, "[%s] %s\n", time.Now().Format("15:04:05"), fmt.Sprintf(format, args...))
-		},
-	})
-	if err != nil {
-		return fmt.Errorf("watching %s: %w", s.root, err)
-	}
-
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case cs, ok := <-changes:
-			if !ok {
-				return nil
-			}
-			if err := s.apply(cs); err != nil {
-				fmt.Fprintf(os.Stderr, "[%s] re-check error: %v\n", time.Now().Format("15:04:05"), err)
-				continue
-			}
-		}
-	}
+	}, s.apply)
 }
 
 // apply folds a change set into the workspace, publishes the snapshot behind it
@@ -380,9 +348,6 @@ func (s *serveData) apply(cs workspace.ChangeSet) error {
 
 // notifyClients signals every connected browser to reload.
 func (s *serveData) notifyClients() {
-	if s.headless {
-		return
-	}
 	s.sseMu.Lock()
 	defer s.sseMu.Unlock()
 	for client := range s.sseClients {

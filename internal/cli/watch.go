@@ -13,11 +13,13 @@ import (
 	"github.com/dVoo/reqmd/internal/graph"
 	"github.com/dVoo/reqmd/internal/reporter"
 	"github.com/dVoo/reqmd/internal/workspace"
+
+	"github.com/spf13/cobra"
 )
 
-// watchEvent is one NDJSON line of `check --watch --json`: one line per check
-// cycle, so an editor or IDE can drive a status bar without parsing the full
-// report. The findings themselves are one `check --json` away.
+// watchEvent is one NDJSON line of `watch --json`: one line per check cycle, so
+// an editor or IDE can drive a status bar without parsing the full report. The
+// findings themselves are one `check --json` away.
 type watchEvent struct {
 	Event      string `json:"event"` // "initial" | "update"
 	Changed    int    `json:"changed"`
@@ -28,6 +30,57 @@ type watchEvent struct {
 	DurationMS int64  `json:"duration_ms"`
 }
 
+func newWatchCmd() *cobra.Command {
+	var (
+		flags          specFlags
+		disjointChecks []string
+		ignoreCodes    []string
+		jsonOutput     bool
+		strict         bool
+		debounce       time.Duration
+	)
+
+	cmd := &cobra.Command{
+		Use:   "watch <root>",
+		Short: "Re-check the tree incrementally on every file change",
+		Long: `Keep the whole tree resident and re-check it on every file change.
+
+An edit re-parses only the file that changed, but every check still runs
+against the complete tree, so trace references across documents resolve
+exactly as in a cold check. The process stays in the foreground until Ctrl-C
+and never exits non-zero: a watch session reports what is wrong and keeps
+watching, because the developer is about to fix it.
+
+The policy flags are exactly those of ` + "`reqmd check`" + `. With --json, one
+NDJSON event is written per cycle (initial, then one per change batch).`,
+		Example: `  reqmd watch spec/
+  reqmd watch spec/ --strict --ignore version-pin
+  reqmd watch spec/ --json --debounce 500ms`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runWatch(args[0], checkOptions{
+				resultsPaths:   flags.resultsPaths,
+				filterExpr:     flags.filterExpr,
+				relaxedFilter:  flags.relaxedFilter,
+				disjointChecks: disjointChecks,
+				ignoreCodes:    ignoreCodes,
+				jsonOutput:     jsonOutput,
+				strict:         strict,
+			}, debounce, cmd.OutOrStdout())
+		},
+	}
+
+	flags.register(cmd,
+		"Filter requirements using an expr-lang expression. Only matching requirements are checked and reported.",
+		"Load ephemeral verification results (CTRF .ctrf.json or manual-results dirs with schema.yaml) and run outcome-gated checks. Repeatable.")
+	cmd.Flags().StringArrayVar(&disjointChecks, "disjoint-check", nil, "Check that trace-linked requirements have overlapping values for the named array-typed attribute. Repeatable. Also settable via x-reqmd.disjoint-check in schema.yaml.")
+	cmd.Flags().StringArrayVar(&ignoreCodes, "ignore", nil, "Drop findings with this graph check code (e.g. version-pin, unbound-result) before the report and the exit code. Repeatable.")
+	cmd.Flags().BoolVar(&strict, "strict", false, "Mark warnings as failures in the --json exit_code.")
+	cmd.Flags().DurationVar(&debounce, "debounce", defaultDebounce, "Debounce window for file events.")
+	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Emit one NDJSON event per check cycle")
+	return cmd
+}
+
 // runWatch keeps the tree resident and re-checks incrementally until Ctrl-C.
 // It never returns a failure exit code: a watch session reports what is wrong
 // and keeps watching, because the developer is about to fix it.
@@ -36,14 +89,13 @@ func runWatch(root string, opts checkOptions, debounce time.Duration, out io.Wri
 	defer cancel()
 
 	ws, res, err := workspace.Open(workspace.Options{
-		Root:                 root,
-		ResultsPaths:         opts.resultsPaths,
-		FilterExpr:           opts.filterExpr,
-		DisjointChecks:       opts.disjointChecks,
-		RelaxedFilter:        opts.relaxedFilter,
-		RelaxedVersions:      opts.relaxedVersions,
-		Strict:               opts.strict,
-		IgnoreUnboundResults: opts.ignoreUnboundResults,
+		Root:           root,
+		ResultsPaths:   opts.resultsPaths,
+		FilterExpr:     opts.filterExpr,
+		DisjointChecks: opts.disjointChecks,
+		RelaxedFilter:  opts.relaxedFilter,
+		Strict:         opts.strict,
+		IgnoreCodes:    opts.ignoreCodes,
 	})
 	if err != nil {
 		return err
@@ -62,40 +114,21 @@ func runWatch(root string, opts checkOptions, debounce time.Duration, out io.Wri
 			time.Now().Format("15:04:05"), res.Reqs, res.Errors, res.Warnings, formatMS(res.Duration))
 	}
 
-	changes, err := workspace.Watch(ctx, workspace.WatchOptions{
+	return watchChanges(ctx, workspace.WatchOptions{
 		Root:         root,
 		ResultsPaths: opts.resultsPaths,
 		Debounce:     debounce,
-		Logf: func(format string, args ...any) {
-			fmt.Fprintf(os.Stderr, "[%s] %s\n", time.Now().Format("15:04:05"), fmt.Sprintf(format, args...))
-		},
-	})
-	if err != nil {
-		return fmt.Errorf("watching %s: %w", root, err)
-	}
-
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case cs, ok := <-changes:
-			if !ok {
-				return nil
-			}
-			res, applyErr := ws.Apply(cs)
-			if applyErr != nil {
-				fmt.Fprintf(os.Stderr, "[%s] %v\n", time.Now().Format("15:04:05"), applyErr)
-				continue
-			}
-			if opts.jsonOutput {
-				if werr := writeWatchEvent(out, "update", res, ws.Report()); werr != nil {
-					return werr
-				}
-				continue
-			}
-			printWatchUpdate(out, res, ws.Report())
+	}, func(cs workspace.ChangeSet) error {
+		res, err := ws.Apply(cs)
+		if err != nil {
+			return err
 		}
-	}
+		if opts.jsonOutput {
+			return writeWatchEvent(out, "update", res, ws.Report())
+		}
+		printWatchUpdate(out, res, ws.Report())
+		return nil
+	})
 }
 
 // printWatchUpdate prints one incremental cycle: a one-line summary followed by
@@ -156,9 +189,4 @@ func writeWatchEvent(out io.Writer, event string, res workspace.Result, report *
 		return fmt.Errorf("writing watch event: %w", err)
 	}
 	return nil
-}
-
-// formatMS renders a duration as whole milliseconds.
-func formatMS(d time.Duration) string {
-	return fmt.Sprintf("%dms", d.Milliseconds())
 }

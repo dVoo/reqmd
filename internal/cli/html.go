@@ -18,9 +18,8 @@ import (
 
 func newHTMLCmd() *cobra.Command {
 	var (
-		outputDir  string
-		flags      specFlags
-		singleFile bool
+		outputDir string
+		flags     specFlags
 	)
 
 	cmd := &cobra.Command{
@@ -29,11 +28,11 @@ func newHTMLCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			s := newSession(cmd, false)
-			res, err := s.load(args[0], flags, parser.ParseOptions{}, nil)
+			res, err := s.load(args[0], flags, parser.ParseOptions{})
 			if err != nil {
 				return err
 			}
-			return runExportHTML(args[0], res, outputDir, singleFile)
+			return runExportHTML(args[0], res, outputDir)
 		},
 	}
 
@@ -41,12 +40,11 @@ func newHTMLCmd() *cobra.Command {
 	flags.register(cmd,
 		"Filter requirements using an expr-lang expression. Only matching requirements are exported.",
 		"Load ephemeral verification results (CTRF .ctrf.json or manual-results dirs) to render verdict badges on measure cards. Repeatable.")
-	cmd.Flags().BoolVar(&singleFile, "single-file", false, "Always write one page per document, even above the pagination threshold (archival output).")
 	return cmd
 }
 
 // runExportHTML writes one page per document plus the project home.
-func runExportHTML(root string, res *spec.Result, outputDir string, singleFile bool) error {
+func runExportHTML(root string, res *spec.Result, outputDir string) error {
 	// Fill the graph's dense query state once, serially, before the page
 	// workers start: every later query is then a read.
 	res.Graph.Prewarm()
@@ -61,7 +59,7 @@ func runExportHTML(root string, res *spec.Result, outputDir string, singleFile b
 		}
 	}
 
-	out := newHTMLOutput(root, res.Docs, res.ExportDocs, outputDir, singleFile)
+	out := newHTMLOutput(root, res.Docs, res.ExportDocs, outputDir)
 	if err := out.writeDocumentPages(analysis, rctx); err != nil {
 		return err
 	}
@@ -86,16 +84,9 @@ type htmlOutput struct {
 // exporter.OutputPaths, which keeps the plain leaf-based name unless leaf names
 // collide, and from exporter.DocumentPages, which maps each requirement to the
 // page file that holds it.
-func newHTMLOutput(root string, docs, exportDocs []model.Document, outputDir string, singleFile bool) *htmlOutput {
+func newHTMLOutput(root string, docs, exportDocs []model.Document, outputDir string) *htmlOutput {
 	hooks := exporter.RenderHooks{
-		PageURL:      exporter.PageOutputPath,
-		NoPagination: singleFile,
-	}
-	if singleFile {
-		// Archival output is one self-contained file tree with no live
-		// endpoint, so it must embed the search payload whatever the project
-		// size: a single file whose search box is a note is not archival.
-		hooks.SearchThreshold = int(^uint(0) >> 1)
+		PageURL: exporter.PageOutputPath,
 	}
 	names := exporter.OutputPaths(docs)
 	outPathFor := func(docPath string) string {

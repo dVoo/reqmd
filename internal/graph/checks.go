@@ -422,18 +422,21 @@ func (g *Graph) checkIDPrefixes() []CheckResult {
 	return results
 }
 
-// DemoteOutdatedVersionPins turns "outdated" version-pin findings into
-// WARNINGs, leaving "predated" findings at ERROR: a predated pin claims a
-// version the upstream does not have, which is a data-integrity error rather
-// than a re-verification reminder. Shared by the check command and the
-// resident workspace so `--relaxed-versions` means one thing.
-func DemoteOutdatedVersionPins(checks []CheckResult) {
-	for i := range checks {
-		c := &checks[i]
-		if c.Code == CodeVersionPin && c.Direction == DirOutdated && c.Level == LevelError {
-			c.Level = LevelWarning
+// FilterCodes drops every finding whose code is in ignore, so `--ignore <code>`
+// scopes the report and the exit code together. It accepts every Code* value.
+// Shared by the check command and the resident workspace so the flag means one
+// thing in both paths.
+func FilterCodes(checks []CheckResult, ignore []string) []CheckResult {
+	if len(ignore) == 0 {
+		return checks
+	}
+	kept := checks[:0]
+	for _, c := range checks {
+		if !slices.Contains(ignore, c.Code) {
+			kept = append(kept, c)
 		}
 	}
+	return kept
 }
 
 func (g *Graph) pinStatus(slot uint32, targetID string, pin int, pinned bool) (direction string, ok bool) {

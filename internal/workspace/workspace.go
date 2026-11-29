@@ -1,6 +1,6 @@
 // Package workspace keeps a spec tree resident in memory and re-checks it
 // incrementally, so editing one file costs one file's parse and validation
-// instead of a full tree walk. It backs both `reqmd check --watch` and
+// instead of a full tree walk. It backs both `reqmd watch` and
 // `reqmd serve`.
 //
 // The resident model is per file, never per requirement, and it is the fact
@@ -38,14 +38,15 @@ import (
 // Options configures a workspace. Every field mirrors a `reqmd check` flag, so
 // the resident session behaves exactly like a cold run with the same flags.
 type Options struct {
-	Root                 string
-	ResultsPaths         []string
-	FilterExpr           string
-	DisjointChecks       []string
-	RelaxedFilter        bool
-	RelaxedVersions      bool
-	Strict               bool
-	IgnoreUnboundResults bool
+	Root           string
+	ResultsPaths   []string
+	FilterExpr     string
+	DisjointChecks []string
+	RelaxedFilter  bool
+	Strict         bool
+	// IgnoreCodes drops findings of these graph check codes before the report
+	// and the cycle's error counts, exactly as `check --ignore` does.
+	IgnoreCodes []string
 	// KeepTitles retains each requirement's heading title in the graph's title
 	// table. Only `serve` reads a title (search, trace-link labels, queues).
 	KeepTitles bool
@@ -682,7 +683,7 @@ func (w *Workspace) isResultPath(path string) bool {
 }
 
 // refresh rebuilds the filter set, the graph and the report. It is the only
-// place that knows the order of the passes, so `check --watch` and `serve` can
+// place that knows the order of the passes, so `reqmd watch` and `serve` can
 // never drift from a cold `check` run.
 func (w *Workspace) refresh(start time.Time, cold bool) (Result, error) {
 	// --filter scoping: the expression already ran per requirement while its
@@ -716,15 +717,10 @@ func (w *Workspace) refresh(start time.Time, cold bool) (Result, error) {
 		g.SetFilter(filterSet)
 	}
 	checks := g.CheckResults()
-	if w.opts.RelaxedVersions {
-		graph.DemoteOutdatedVersionPins(checks)
-	}
 	for _, finding := range w.resultWarnings {
-		if w.opts.IgnoreUnboundResults && finding.Code == graph.CodeUnboundResult {
-			continue
-		}
 		checks = append(checks, finding)
 	}
+	checks = graph.FilterCodes(checks, w.opts.IgnoreCodes)
 	w.graph = g
 	w.checks = checks
 	w.report = reporter.Build(w.docFacts(), w.parseErrorList(), w.opts.FilterExpr, w.filterSet, checks, w.opts.Strict)

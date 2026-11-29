@@ -56,10 +56,6 @@ type RenderHooks struct {
 	// the project home embeds its search payload.
 	SearchThreshold int
 
-	// NoPagination forces one page per document regardless of size, which is
-	// what `export html --single-file` keeps for archival output.
-	NoPagination bool
-
 	// PageByRank slices a paginated document into fixed requirement-count pages
 	// by document rank instead of packing whole top-level subtrees. `serve` uses
 	// it because a requirement's page must be one graph read (PageOf), never a
@@ -103,7 +99,7 @@ func (h RenderHooks) searchOmitted(total int) bool {
 
 // paginate is the page count above the threshold, independent of their size.
 func (h RenderHooks) paginate(reqCount int) bool {
-	return !h.NoPagination && reqCount > h.threshold()
+	return reqCount > h.threshold()
 }
 
 // Paginates reports whether a tree with reqCount requirements renders as multiple

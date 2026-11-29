@@ -12,11 +12,10 @@ const outputDirPerm = 0o750
 func newExportCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "export",
-		Short: "Export requirements to CSV, HTML, JSON, or graph",
+		Short: "Export requirements to CSV, HTML, or JSON",
 	}
 	cmd.AddCommand(newCsvCmd())
 	cmd.AddCommand(newHTMLCmd())
 	cmd.AddCommand(newJSONCmd())
-	cmd.AddCommand(newGraphCmd())
 	return cmd
 }

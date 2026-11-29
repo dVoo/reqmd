@@ -4,7 +4,6 @@ package cli
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"strings"
 
 	"github.com/dVoo/reqmd/reqmd-import/exchange"
@@ -17,7 +16,6 @@ import (
 // bundle is the tool's only job, so it is the root command itself.
 func NewRootCmd(version string) *cobra.Command {
 	var outDir string
-	var check bool
 	var validateOnly bool
 	var statusMapFlags []string
 
@@ -35,7 +33,6 @@ scripts only emit the exchange format, they never write markdown or YAML.
 Examples:
   reqmd-code ./internal | reqmd-import - -o spec/03-software/imported
   reqmd-import doors-foo.json -o spec/00-doors
-  reqmd-import bundle.json -o spec/00-door --check
   reqmd-import bundle.json --validate-only
   reqmd-import bundle.json -o spec/00-door --status-map "In Review=review"`,
 		Args: cobra.ExactArgs(1),
@@ -43,7 +40,6 @@ Examples:
 			return run(cmd, runOptions{
 				src:          args[0],
 				outDir:       outDir,
-				check:        check,
 				validateOnly: validateOnly,
 				statusMap:    statusMapFlags,
 			})
@@ -51,7 +47,6 @@ Examples:
 	}
 
 	cmd.Flags().StringVarP(&outDir, "output", "o", ".", "directory to write the generated reqmd documents into")
-	cmd.Flags().BoolVar(&check, "check", false, "run 'reqmd check' on the output directory after writing")
 	cmd.Flags().BoolVar(&validateOnly, "validate-only", false, "validate the bundle and report every violation without writing files")
 	cmd.Flags().StringArrayVar(&statusMapFlags, "status-map", nil, `map a source status onto a reqmd status ("In Review=review", repeatable)`)
 
@@ -63,7 +58,6 @@ type runOptions struct {
 	src          string
 	outDir       string
 	statusMap    []string
-	check        bool
 	validateOnly bool
 }
 
@@ -87,7 +81,7 @@ func parseStatusMap(pairs []string) (map[string]string, error) {
 }
 
 func run(cmd *cobra.Command, opts runOptions) error {
-	src, outDir, check := opts.src, opts.outDir, opts.check
+	src, outDir := opts.src, opts.outDir
 	statusMap, err := parseStatusMap(opts.statusMap)
 	if err != nil {
 		return err
@@ -124,14 +118,5 @@ func run(cmd *cobra.Command, opts runOptions) error {
 		return err
 	}
 	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "reqmd-import: wrote %d file(s) to %s\n", len(files), outDir)
-
-	if !check {
-		return nil
-	}
-	c := exec.Command("reqmd", "check", outDir)
-	c.Stdin, c.Stdout, c.Stderr = cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr()
-	if err := c.Run(); err != nil {
-		return fmt.Errorf("reqmd check %s: %w", outDir, err)
-	}
 	return nil
 }

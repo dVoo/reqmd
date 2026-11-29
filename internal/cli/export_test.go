@@ -168,30 +168,6 @@ func TestExportHTML_PaginatesAboveThreshold(t *testing.T) {
 	t.Logf("index.html %d bytes, doc page %d bytes", len(index), len(page2))
 }
 
-// TestExportHTML_SingleFileOptOut covers the archival opt-out: --single-file
-// keeps one page per document and the inline search payload.
-func TestExportHTML_SingleFileOptOut(t *testing.T) {
-	root := writeBigSpec(t, 25_001)
-	outDir := t.TempDir()
-
-	if _, err := runCmd(t, NewRootCmd(""), "export", "html", root, "-o", outDir, "--single-file"); err != nil {
-		t.Fatalf("export html --single-file failed: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(outDir, "big-requirements.html")); err != nil {
-		t.Fatalf("single page: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(outDir, "big-requirements-p2.html")); err == nil {
-		t.Error("--single-file must not paginate")
-	}
-	index, err := os.ReadFile(filepath.Join(outDir, "index.html"))
-	if err != nil {
-		t.Fatalf("reading index: %v", err)
-	}
-	if !strings.Contains(string(index), `id="project-reqs"`) {
-		t.Error("--single-file keeps the inline search payload")
-	}
-}
-
 // TestExportHTML_CollidingLeafNames covers collision-triggered output paths:
 // documents sharing a leaf directory name disambiguate with parent segments,
 // while unique leaf names keep the plain name.

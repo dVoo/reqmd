@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dVoo/reqmd/internal/filter"
+	"github.com/dVoo/reqmd/internal/graph"
 	"github.com/dVoo/reqmd/internal/model"
 	"github.com/dVoo/reqmd/internal/parser"
 	"github.com/dVoo/reqmd/internal/reporter"
@@ -389,9 +390,42 @@ func TestResult_CountsPass1AndParseErrors(t *testing.T) {
 	}
 }
 
+// TestOpen_IgnoreCodesDropsFindings pins `watch --ignore`: a finding whose code
+// is ignored is gone from the report and the cycle counts, so strict no longer
+// fails on it — exactly what `check --ignore` does.
+func TestOpen_IgnoreCodesDropsFindings(t *testing.T) {
+	root := writeSpec(t)
+	// SWX-001 does not carry the document's declared SW- prefix: an ERROR.
+	write(t, root, "sw/sw.md", "# Software\n\n## SWX-001: Client\n```reqmd\npriority: Low\ntrace: [sys/SYS-001]\n```\nProse.\n")
+
+	ws, res, err := Open(Options{Root: root, Strict: true})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if res.Errors == 0 || ws.Report().ExitCode() == 0 {
+		t.Fatalf("fixture should report a failing ERROR (errors=%d)", res.Errors)
+	}
+
+	ws, res, err = Open(Options{Root: root, Strict: true, IgnoreCodes: []string{graph.CodeIDPrefix}})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if res.Errors != 0 || res.Warnings != 0 {
+		t.Errorf("ignored finding still counted: errors=%d warnings=%d", res.Errors, res.Warnings)
+	}
+	if code := ws.Report().ExitCode(); code != 0 {
+		t.Errorf("exit code = %d after ignoring the only finding, want 0", code)
+	}
+	for _, c := range ws.Report().GraphChecks {
+		if c.Code == graph.CodeIDPrefix {
+			t.Errorf("ignored finding still in the report: %+v", c)
+		}
+	}
+}
+
 // TestApply_ParseErrorKeepsSessionAlive checks that a broken file does not stop
 // the session: the file's requirements disappear, the problem becomes a parse
-// error in the report, and the next cycle still runs (so `--watch --json` emits
+// error in the report, and the next cycle still runs (so `reqmd watch --json` emits
 // an event for the cycle instead of dying).
 func TestApply_ParseErrorKeepsSessionAlive(t *testing.T) {
 	root := writeSpec(t)
@@ -814,7 +848,7 @@ func mutateTree(rnd *rand.Rand, docs []*fuzzDoc, nextID *int) {
 // TestApply_FuzzMatchesColdCheck is the soundness gate for the resident
 // workspace: after every random edit the rebuilt findings must be exactly what a
 // cold check of the same tree produces — same codes, messages, order and
-// counts. A single mismatch means `check --watch` can report a different truth
+// counts. A single mismatch means `reqmd watch` can report a different truth
 // than `reqmd check`.
 func TestApply_FuzzMatchesColdCheck(t *testing.T) {
 	const steps = 200

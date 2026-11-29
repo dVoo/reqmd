@@ -347,7 +347,7 @@ type ParseOptions struct {
 	AllowChunking bool
 	// DropBodies releases every node's prose body and rationale once the
 	// headings, reqmd blocks and suppression comments have been read. Callers
-	// that only validate (a resident `check --watch`) never render prose, so
+	// that only validate (a resident `reqmd watch`) never render prose, so
 	// keeping it would roughly double resident memory on a large tree.
 	DropBodies bool
 	// EmitHeadinglessRoot keeps the level-0 section node holding the prose that

@@ -23,7 +23,6 @@ const (
 func newJSONCmd() *cobra.Command {
 	var outputDir string
 	var flags specFlags
-	var disjointChecks []string
 
 	cmd := &cobra.Command{
 		Use:   "json <dir>",
@@ -52,7 +51,7 @@ HTML exports).`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root := args[0]
 			s := newSession(cmd, false)
-			res, err := s.load(root, flags, parser.ParseOptions{DropBodies: true}, disjointChecks)
+			res, err := s.load(root, flags, parser.ParseOptions{DropBodies: true})
 			if err != nil {
 				return err
 			}
@@ -128,6 +127,5 @@ HTML exports).`,
 	flags.register(cmd,
 		"Filter requirements using an expr-lang expression. Only matching requirements are written to requirements.ndjson.",
 		"Load ephemeral verification results (CTRF or manual) to emit results.ndjson. Repeatable.")
-	cmd.Flags().StringArrayVar(&disjointChecks, "disjoint-check", nil, "Check that trace-linked requirements have overlapping values for the named array-typed attribute. Repeatable. Also settable via x-reqmd.disjoint-check in schema.yaml.")
 	return cmd
 }

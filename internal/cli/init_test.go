@@ -49,20 +49,21 @@ func TestInit_ResultsPreset(t *testing.T) {
 }
 
 // TestInit_CustomPresetDir checks a preset directory renders both templates
-// with the schema variables.
+// with the schema variables. The preset owns the level, so a custom preset
+// renders the default level rather than one supplied on the command line.
 func TestInit_CustomPresetDir(t *testing.T) {
 	preset := t.TempDir()
 	writeFile(t, preset, "schema.yaml.tmpl", "x-reqmd:\n  level: \"{{ .Level }}\"\n  id-prefix: {{ .IDPrefix }}\n")
 	writeFile(t, preset, "example.md.tmpl", "# {{ .Title }}\n\n## {{ .IDPrefix }}001\n")
 
 	target := filepath.Join(t.TempDir(), "custom")
-	_, err := runCmd(t, newInitCmd(), target, "--preset", preset, "--id-prefix", "SC-", "--level", "safety")
+	_, err := runCmd(t, newInitCmd(), target, "--preset", preset, "--id-prefix", "SC-")
 	if err != nil {
 		t.Fatalf("init: %v", err)
 	}
 
 	schema := readFileString(t, filepath.Join(target, "schema.yaml"))
-	if !strings.Contains(schema, "id-prefix: SC-") || !strings.Contains(schema, `level: "safety"`) {
+	if !strings.Contains(schema, "id-prefix: SC-") || !strings.Contains(schema, `level: "requirements"`) {
 		t.Errorf("custom schema not rendered with variables:\n%s", schema)
 	}
 	example := readFileString(t, filepath.Join(target, "requirements.md"))

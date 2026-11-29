@@ -13,11 +13,8 @@ import (
 )
 
 // DiscoverAtTag extracts the repository at the given git tag and returns the
-// parsed documents plus the raw schema map per document path. An empty subdir
-// extracts the whole repository; a subdir narrows both the archive and the
-// discovery to that path, which is how a repository that also holds tutorial or
-// fixture schema trees is diffed safely.
-func DiscoverAtTag(root, tag, subdir string) ([]model.Document, map[string]map[string]any, error) {
+// parsed documents plus the raw schema map per document path.
+func DiscoverAtTag(root, tag string) ([]model.Document, map[string]map[string]any, error) {
 	if err := requireTag(root, tag); err != nil {
 		return nil, nil, err
 	}
@@ -29,13 +26,8 @@ func DiscoverAtTag(root, tag, subdir string) ([]model.Document, map[string]map[s
 	}
 	defer func() { _ = os.RemoveAll(tmpDir) }()
 
-	// Extract the repo (or one subtree of it) at the tag:
-	// git archive tag [-- subdir] | tar -xf - -C tmpDir.
-	archiveArgs := []string{"-C", root, "archive", tag}
-	if subdir != "" {
-		archiveArgs = append(archiveArgs, "--", subdir)
-	}
-	archive := exec.CommandContext(context.Background(), "git", archiveArgs...)
+	// Extract the repo at the tag: git archive tag | tar -xf - -C tmpDir.
+	archive := exec.CommandContext(context.Background(), "git", "-C", root, "archive", tag)
 	tar := exec.CommandContext(context.Background(), "tar", "-xf", "-", "-C", tmpDir)
 
 	tar.Stdin, err = archive.StdoutPipe()
@@ -62,12 +54,8 @@ func DiscoverAtTag(root, tag, subdir string) ([]model.Document, map[string]map[s
 		return nil, nil, fmt.Errorf("tar extraction failed: %w", err)
 	}
 
-	// Discover docs in the extracted tree (or in the extracted subtree).
-	discoverRoot := tmpDir
-	if subdir != "" {
-		discoverRoot = filepath.Join(tmpDir, subdir)
-	}
-	docs, err := Discover(discoverRoot, ParseOptions{})
+	// Discover docs in the extracted tree.
+	docs, err := Discover(tmpDir, ParseOptions{})
 	if err != nil {
 		return nil, nil, fmt.Errorf("discovering docs at tag %q: %w", tag, err)
 	}

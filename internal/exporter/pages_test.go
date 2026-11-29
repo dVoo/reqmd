@@ -159,12 +159,6 @@ func TestRenderDocPagePaginates(t *testing.T) {
 	if strings.Contains(out, `id="REQ-0-0"`) || strings.Contains(out, `id="REQ-4-0"`) {
 		t.Error("page 2 leaked requirements from another page")
 	}
-
-	// --single-file keeps one page per document.
-	one := RenderHooks{NoPagination: true}
-	if got := DocPageCount(doc, one); got != 1 {
-		t.Errorf("NoPagination pages = %d, want 1", got)
-	}
 }
 
 // TestRenderIndexSearchPayload covers the search-index carve-out: below the

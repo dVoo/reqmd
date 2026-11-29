@@ -18,7 +18,7 @@ func newStatsCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			s := newSession(cmd, jsonOutput)
-			res, err := s.load(args[0], flags, listingParseOptions(flags.filterExpr), nil)
+			res, err := s.load(args[0], flags, listingParseOptions(flags.filterExpr))
 			if err != nil {
 				return err
 			}

@@ -478,14 +478,16 @@ func TestE2E_ExportJSONResults(t *testing.T) {
 	}
 }
 
-// TestE2E_ExportJSONDisjointFinding covers --disjoint-check: a trace pair with
-// no overlapping attribute value surfaces as an ERROR in findings.ndjson.
+// TestE2E_ExportJSONDisjointFinding covers x-reqmd.disjoint-check: a trace pair
+// with no overlapping attribute value surfaces as an ERROR in findings.ndjson.
 func TestE2E_ExportJSONDisjointFinding(t *testing.T) {
 	root := writeDisjointSpec(t)
+	// export json takes no --disjoint-check flag, so the schema declares it.
+	writeFile(t, root, "sw/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sw\n  disjoint-check: variant\n")
 
 	outDir := filepath.Join(t.TempDir(), "ndjson")
-	if _, err := runCmd(t, NewRootCmd(""), "export", "json", root, "-o", outDir, "--disjoint-check", "variant"); err != nil {
-		t.Fatalf("export json --disjoint-check: %v", err)
+	if _, err := runCmd(t, NewRootCmd(""), "export", "json", root, "-o", outDir); err != nil {
+		t.Fatalf("export json: %v", err)
 	}
 
 	var found bool

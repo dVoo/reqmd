@@ -233,9 +233,9 @@ func writeUnboundResultsDir(t *testing.T) string {
 	return dir
 }
 
-// TestCheckCmd_IgnoreUnboundResults verifies unbound-result warnings surface
-// by default and are suppressed by --ignore-unbound-results.
-func TestCheckCmd_IgnoreUnboundResults(t *testing.T) {
+// TestCheckCmd_IgnoreCode verifies unbound-result warnings surface by default
+// and are dropped by --ignore unbound-result.
+func TestCheckCmd_IgnoreCode(t *testing.T) {
 	root := writeMeasureSpec(t)
 	results := writeUnboundResultsDir(t)
 
@@ -255,8 +255,17 @@ func TestCheckCmd_IgnoreUnboundResults(t *testing.T) {
 	if w := countWarnings("--results", results); w != 1 {
 		t.Errorf("warnings without flag = %d, want 1 (unbound-result)", w)
 	}
-	if w := countWarnings("--results", results, "--ignore-unbound-results"); w != 0 {
-		t.Errorf("warnings with --ignore-unbound-results = %d, want 0", w)
+	if w := countWarnings("--results", results, "--ignore", "unbound-result"); w != 0 {
+		t.Errorf("warnings with --ignore unbound-result = %d, want 0", w)
+	}
+
+	// --ignore drops the finding before the exit code is computed, so --strict
+	// stops failing on it.
+	if out, err := runCmd(t, newCheckCmd(), "--results", results, "--strict", root); err == nil {
+		t.Fatalf("--strict should fail on the unbound-result warning, got exit nil\n%s", out)
+	}
+	if out, err := runCmd(t, newCheckCmd(), "--results", results, "--strict", "--ignore", "unbound-result", root); err != nil {
+		t.Fatalf("--ignore must drop the finding before the exit code: %v\n%s", err, out)
 	}
 }
 

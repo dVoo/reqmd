@@ -5,15 +5,9 @@
 #   - windows/amd64
 #   - darwin/arm64    (macOS Apple Silicon)
 #
-# reqmd is built as a pure-Go binary (CGO_ENABLED=0) WITHOUT the `ladybug`
-# build tag. This keeps the release binaries self-contained: no native
-# liblbug shared library to ship, no OpenSSL runtime dep, no rpath fixups.
-# The cost is that `reqmd export graph` is a stub in release builds — it
-# prints an error pointing users to rebuild from source with
-# `-tags ladybug` (which requires liblbug; see go-ladybug's docs). The
-# ladybug-enabled code path (internal/exporter/graph.go) is still compiled
-# and tested via `go vet -tags ladybug`/source builds; it is just not
-# included in the pre-built release artifacts.
+# reqmd is built as a pure-Go binary (CGO_ENABLED=0). That keeps the
+# release binaries self-contained: no native shared libraries to ship and
+# no rpath fixups.
 #
 # reqmd-code uses cgo (github.com/smacker/go-tree-sitter) and therefore
 # builds natively on each runner with the host C toolchain. No native
@@ -93,9 +87,8 @@ jobs:
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
-          # Pure Go: no cgo, no ladybug tag. The resulting binary has no
-          # native runtime dependencies (no liblbug, no libssl). The
-          # `export graph` subcommand is a stub in this build.
+          # Pure Go: no cgo. The resulting binary has no native runtime
+          # dependencies.
           CGO_ENABLED: '0'
         run: |
           set -euo pipefail

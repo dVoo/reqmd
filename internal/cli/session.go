@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"github.com/dVoo/reqmd/internal/exporter"
 	"github.com/dVoo/reqmd/internal/filter"
@@ -11,9 +13,13 @@ import (
 	"github.com/dVoo/reqmd/internal/parser"
 	"github.com/dVoo/reqmd/internal/reporter"
 	"github.com/dVoo/reqmd/internal/spec"
+	"github.com/dVoo/reqmd/internal/workspace"
 
 	"github.com/spf13/cobra"
 )
+
+// defaultDebounce is the file-event debounce both resident commands use.
+const defaultDebounce = 200 * time.Millisecond
 
 // session is the load-then-run step every tree-reading command shares. It owns
 // the output stream the command writes to, so report formatting and its error
@@ -29,13 +35,12 @@ func newSession(cmd *cobra.Command, jsonOutput bool) session {
 }
 
 // load runs spec.Load with the flags the user set and reports filter warnings.
-func (s session) load(root string, flags specFlags, parse parser.ParseOptions, disjointAttrs []string) (*spec.Result, error) {
+func (s session) load(root string, flags specFlags, parse parser.ParseOptions) (*spec.Result, error) {
 	res, err := spec.Load(root, spec.Options{
 		Parse:         parse,
 		Filter:        flags.filterExpr,
 		RelaxedFilter: flags.relaxedFilter,
 		ResultsPaths:  flags.resultsPaths,
-		DisjointAttrs: disjointAttrs,
 	})
 	if err != nil {
 		return nil, err
@@ -55,6 +60,41 @@ func (s session) writeOutput(writeJSON, writeText func(io.Writer) error) error {
 		return fmt.Errorf("writing output: %w", err)
 	}
 	return nil
+}
+
+// watchChanges runs the resident loop every watch-mode command shares: it opens
+// the file watch and hands each change batch to apply until ctx is canceled. A
+// failed apply is reported and the loop keeps watching, because the developer is
+// about to fix it.
+func watchChanges(ctx context.Context, opts workspace.WatchOptions, apply func(workspace.ChangeSet) error) error {
+	opts.Logf = logStamp
+	changes, err := workspace.Watch(ctx, opts)
+	if err != nil {
+		return fmt.Errorf("watching %s: %w", opts.Root, err)
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case cs, ok := <-changes:
+			if !ok {
+				return nil
+			}
+			if err := apply(cs); err != nil {
+				logStamp("%v", err)
+			}
+		}
+	}
+}
+
+// logStamp writes one timestamped progress line to stderr.
+func logStamp(format string, args ...any) {
+	fmt.Fprintf(os.Stderr, "[%s] %s\n", time.Now().Format("15:04:05"), fmt.Sprintf(format, args...))
+}
+
+// formatMS renders a duration as whole milliseconds.
+func formatMS(d time.Duration) string {
+	return fmt.Sprintf("%dms", d.Milliseconds())
 }
 
 // exitOnFindings maps a report exit code to the process status: a clean run is

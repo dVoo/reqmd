@@ -23,7 +23,7 @@ func newCsvCmd() *cobra.Command {
 			s := newSession(cmd, false)
 			// Only matching requirements are exported; the graph the verdicts
 			// come from is built over the full tree, so trace links resolve.
-			res, err := s.load(args[0], flags, parser.ParseOptions{}, nil)
+			res, err := s.load(args[0], flags, parser.ParseOptions{})
 			if err != nil {
 				return err
 			}
