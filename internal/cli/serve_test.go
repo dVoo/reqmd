@@ -308,8 +308,11 @@ func TestServePagination(t *testing.T) {
 	if !snap.hooks.Paginates(snap.reqs) {
 		t.Fatalf("reqs = %d, want above the pagination threshold", snap.reqs)
 	}
-	if snap.hooks.SearchEndpoint != "/api/search" {
-		t.Errorf("SearchEndpoint = %q, want /api/search above the threshold", snap.hooks.SearchEndpoint)
+	// Pagination and the search payload have separate thresholds: 2,001
+	// requirements paginate, but the project is far below the 25,000 search
+	// threshold, so it keeps its embedded index and wires no endpoint.
+	if snap.hooks.SearchEndpoint != "" {
+		t.Errorf("SearchEndpoint = %q, want none below the search threshold", snap.hooks.SearchEndpoint)
 	}
 
 	// Page 2 holds requirement ranks 1000..1999, i.e. BIG-01001..BIG-02000.
@@ -353,11 +356,14 @@ func TestServePagination(t *testing.T) {
 	if !strings.Contains(homeBody, "big-requirements.html?view=coverage&amp;page=2#BIG-01500") {
 		t.Error("project-home queue link does not point at the requirement's page")
 	}
-	if !strings.Contains(homeBody, `data-search-endpoint="/api/search"`) {
-		t.Error("project home does not wire its search box to /api/search")
+	// Pagination and the search payload have separate thresholds: this project
+	// is above the pagination one (2,001 requirements) but far below the search
+	// one (25,000), so it keeps the offline search index and wires no endpoint.
+	if strings.Contains(homeBody, `data-search-endpoint="/api/search"`) {
+		t.Error("project home below the search threshold must keep the embedded index")
 	}
-	if strings.Contains(homeBody, `id="project-reqs"`) {
-		t.Error("project home above the threshold must not embed the search payload")
+	if !strings.Contains(homeBody, `id="project-reqs"`) {
+		t.Error("project home below the search threshold must embed the search payload")
 	}
 }
 

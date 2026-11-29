@@ -64,7 +64,7 @@ Nobody keeps a whole-tree title map or per-requirement link map around: trace
 labels and deep links are graph lookups, and a document's Markdown is read (and
 hash-checked against the snapshot) only when one of its pages is requested.
 
-On a tree above 25,000 requirements documents paginate at 1,000 requirements a
+On a document above 2,000 requirements documents paginate at 1,000 requirements a
 page (?page=N), and the project home searches through /api/search instead of
 embedding the requirement index.
 
@@ -252,15 +252,14 @@ func (s *serveData) buildSnapshot() (*serveSnapshot, error) {
 	}
 	for i, doc := range docs {
 		snap.byOutPath[outPaths[doc.Path]] = uint32(i)
-		snap.reqs += len(doc.Requirements())
 	}
 	// A body-less document reports no requirements, so the count comes from the
-	// graph; that is also the number the pagination threshold compares against.
-	snap.reqs = 0
+	// graph; that is also the number the pagination and search thresholds
+	// compare against.
 	for i := range docs {
 		snap.reqs += int(g.DocSummary(uint32(i)).Count)
 	}
-	if snap.hooks.Paginates(snap.reqs) {
+	if snap.hooks.SearchOmitted(snap.reqs) {
 		snap.hooks.SearchEndpoint = "/api/search"
 	}
 	snap.hooks.Graph = g

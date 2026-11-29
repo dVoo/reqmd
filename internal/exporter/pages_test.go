@@ -198,7 +198,12 @@ func TestRenderIndexSearchPayload(t *testing.T) {
 		t.Error("RenderIndex differs from ProjectIndex.Export below the threshold")
 	}
 
-	above := build([]model.Document{small}, pagerHooks(5, 5))
+	// Pagination and the search payload have separate thresholds.
+	pagerOnly := build([]model.Document{small}, RenderHooks{PaginationThreshold: 5, PageSize: 5})
+	if !strings.Contains(pagerOnly, `id="project-reqs"`) {
+		t.Error("pagination alone must not drop the embedded search payload")
+	}
+	above := build([]model.Document{small}, RenderHooks{PaginationThreshold: 5, PageSize: 5, SearchThreshold: 5})
 	if strings.Contains(above, `id="project-reqs"`) {
 		t.Error("above the threshold the inline search payload must be omitted")
 	}
@@ -206,7 +211,7 @@ func TestRenderIndexSearchPayload(t *testing.T) {
 		t.Error("an archival export above the threshold must explain the missing search")
 	}
 
-	served := build([]model.Document{small}, RenderHooks{PaginationThreshold: 5, SearchEndpoint: "/api/search"})
+	served := build([]model.Document{small}, RenderHooks{PaginationThreshold: 5, PageSize: 5, SearchThreshold: 5, SearchEndpoint: "/api/search"})
 	if strings.Contains(served, `id="project-reqs"`) {
 		t.Error("a served index above the threshold must not embed the payload")
 	}

@@ -15,8 +15,17 @@ import (
 // pages of PageSize requirements, each page holding whole top-level subtrees so
 // a section is never split across two pages.
 const (
-	DefaultPaginationThreshold = 25_000
+	// DefaultPaginationThreshold is where a document starts paginating. At
+	// roughly 2 KB per requirement a 2,000-requirement document stays under
+	// 5 MB per page; the previous 25,000 threshold rendered a 62 MB page for a
+	// document that sat just under it.
+	DefaultPaginationThreshold = 2_000
 	DefaultPageSize            = 1_000
+	// DefaultSearchThreshold is where the project home stops embedding the
+	// inline cross-document search payload. It is deliberately separate from
+	// pagination: a 10k-requirement project keeps its offline search while its
+	// documents paginate.
+	DefaultSearchThreshold = 25_000
 )
 
 // RenderHooks parameterizes the shared page renderer so `export html` and
@@ -43,6 +52,9 @@ type RenderHooks struct {
 	// DefaultPaginationThreshold and DefaultPageSize when not positive.
 	PaginationThreshold int
 	PageSize            int
+	// SearchThreshold defaults to DefaultSearchThreshold and decides whether
+	// the project home embeds its search payload.
+	SearchThreshold int
 
 	// NoPagination forces one page per document regardless of size, which is
 	// what `export html --single-file` keeps for archival output.
@@ -79,6 +91,16 @@ func (h RenderHooks) pageSize() int {
 	return DefaultPageSize
 }
 
+// searchOmitted reports whether the project home must leave the inline search
+// payload out and rely on the live endpoint instead.
+func (h RenderHooks) searchOmitted(total int) bool {
+	limit := h.SearchThreshold
+	if limit <= 0 {
+		limit = DefaultSearchThreshold
+	}
+	return total > limit
+}
+
 // paginate is the page count above the threshold, independent of their size.
 func (h RenderHooks) paginate(reqCount int) bool {
 	return !h.NoPagination && reqCount > h.threshold()
@@ -87,6 +109,10 @@ func (h RenderHooks) paginate(reqCount int) bool {
 // Paginates reports whether a tree with reqCount requirements renders as multiple
 // pages under these hooks.
 func (h RenderHooks) Paginates(reqCount int) bool { return h.paginate(reqCount) }
+
+// SearchOmitted reports whether the project home must leave the inline search
+// payload out. Callers that wire an endpoint ask this, not Paginates.
+func (h RenderHooks) SearchOmitted(total int) bool { return h.searchOmitted(total) }
 
 // DocPageSpec is everything one document page render needs. Page is 1-based;
 // a document below the pagination threshold renders as exactly one page.
@@ -378,7 +404,7 @@ func RenderIndex(w io.Writer, p *ProjectIndex) error {
 
 	// Discovery first: the catalog is how a reader gets into a document, so it
 	// sits above the (potentially long) exception queues.
-	inlineSearch := !p.hooks.paginate(total)
+	inlineSearch := !p.hooks.searchOmitted(total)
 	p.renderSearch(b, inlineSearch)
 	p.renderTiles(b)
 	p.renderCatalog(b)
@@ -406,7 +432,7 @@ func RenderIndex(w io.Writer, p *ProjectIndex) error {
 
 // searchPlaceholder is the note a project home shows when the requirement tree
 // is too large to embed its search index and no search endpoint is available.
-const searchPlaceholder = "Cross-document search is not embedded in this export (more than 25,000 requirements). Use the live preview (reqmd serve) to search the whole tree."
+const searchPlaceholder = "Cross-document search is not embedded in this export (the project has more requirements than the search threshold). Use the live preview (reqmd serve) to search the whole tree."
 
 // SetHooks configures pagination and endpoint behavior on the project home.
 func (p *ProjectIndex) SetHooks(h RenderHooks) { p.hooks = h }

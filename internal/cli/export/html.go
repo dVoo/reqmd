@@ -44,7 +44,7 @@ func newHTMLCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&resultsPaths, "results", nil, "Load ephemeral verification results (CTRF .ctrf.json or manual-results dirs) to render verdict badges on measure cards. Repeatable.")
 	cmd.Flags().StringVar(&filterExpr, "filter", "", "Filter requirements using an expr-lang expression. Only matching requirements are exported.")
 	cmd.Flags().BoolVar(&relaxedFilter, "relaxed-filter", false, "Allow the filter to reference attributes not declared in any schema.yaml (warn instead of error).")
-	cmd.Flags().BoolVar(&singleFile, "single-file", false, "Always write one page per document, even above 25,000 requirements (archival output).")
+	cmd.Flags().BoolVar(&singleFile, "single-file", false, "Always write one page per document, even above the pagination threshold (archival output).")
 	return cmd
 }
 
@@ -147,6 +147,12 @@ func newHTMLOutput(root string, docs, exportDocs []model.Document, outputDir str
 	hooks := exporter.RenderHooks{
 		PageURL:      exporter.PageOutputPath,
 		NoPagination: singleFile,
+	}
+	if singleFile {
+		// Archival output is one self-contained file tree with no live
+		// endpoint, so it must embed the search payload whatever the project
+		// size: a single file whose search box is a note is not archival.
+		hooks.SearchThreshold = int(^uint(0) >> 1)
 	}
 	names := exporter.OutputPaths(docs)
 	outPathFor := func(docPath string) string {
