@@ -43,7 +43,6 @@ const (
 	CodeFailingVerdict        = "failing-verdict"
 	CodeVerdict               = "verdict"
 	CodeBrokenRef             = "broken-ref"
-	CodeAmbiguousRef          = "ambiguous-ref"
 	CodeMissingParent         = "missing-parent"
 	CodeDuplicateID           = "duplicate-id"
 	CodeDuplicateDocumentID   = "duplicate-document-id"
@@ -198,22 +197,18 @@ type Graph struct {
 	docByID          map[string]uint32   // document-id → docMeta index
 	docByLevel       map[string][]uint32 // level → docMeta indices
 	ids              idIndex             // requirement ID arena + slot index
-	// ambiguousIDs lists the documents claiming each requirement ID. It stays
-	// nil: a second claim on an ID is a duplicate-id error and its node is
-	// dropped, so an ID always belongs to exactly one document.
-	ambiguousIDs   map[string][]uint32
-	sevCache       map[string]severity
-	evidenceCache  map[string]evidenceResult
-	cachedLeafDirs map[string]bool
-	cachedRootDirs map[string]bool
-	query          *queryState      // dense per-node query state, filled on first query
-	aliases        []dupAlias       // duplicate declarations; nil in a clean tree
-	docs           []model.Document // nil unless BuildOptions.KeepModel
-	reqsFlat       []*model.Node    // slot-aligned with nodes; nil unless KeepModel
-	nodes          []CachedNode
-	edges          edgeCSR // outbound and inbound adjacency
-	docMeta        []docMeta
-	disjointAttrs  []string
+	sevCache         map[string]severity
+	evidenceCache    map[string]evidenceResult
+	cachedLeafDirs   map[string]bool
+	cachedRootDirs   map[string]bool
+	query            *queryState      // dense per-node query state, filled on first query
+	aliases          []dupAlias       // duplicate declarations; nil in a clean tree
+	docs             []model.Document // nil unless BuildOptions.KeepModel
+	reqsFlat         []*model.Node    // slot-aligned with nodes; nil unless KeepModel
+	nodes            []CachedNode
+	edges            edgeCSR // outbound and inbound adjacency
+	docMeta          []docMeta
+	disjointAttrs    []string
 	// Interned strings and per-node collections. Each table is slot- or
 	// id-indexed and owned by the graph, so the node record stays pointer-free.
 	strs           u16Interner           // status, disposition, verify, outcome
@@ -690,15 +685,15 @@ func (b *buildState) wire() {
 }
 
 // wireSlot resolves one requirement's trace refs and parent reference into
-// staged outbound edges, returning the findings the wiring produced (broken or
-// ambiguous references, a missing parent). id, file and refs are the declaring
+// staged outbound edges, returning the findings the wiring produced (broken
+// references, a missing parent). id, file and refs are the declaring
 // requirement's — the duplicate's, for an alias replay.
 //
 // Trace reference resolution:
 //   - "doc-id/ID" — the prefix is resolved as a document-id first, falling back
 //     to a directory path if no matching document-id is found.
-//   - "ID" — resolved against the global ID index; emits an ERROR ambiguity
-//     warning if the ID exists in multiple documents.
+//   - "ID" — resolved against the global ID index. Duplicate IDs are dropped at
+//     build (first definition wins), so a bare ID resolves to one requirement.
 func (b *buildState) wireSlot(slot uint32, id string, file uint32, refs []model.TraceRefFact, parent string) ([]stagedEdge, []CheckResult) {
 	g := b.g
 	path := g.files[file]
@@ -741,19 +736,6 @@ func (b *buildState) wireSlot(slot uint32, id string, file uint32, refs []model.
 				})
 				continue
 			}
-			// Ambiguous references cannot arise while duplicate IDs are dropped
-			// at build (first definition wins); the branch keeps the message
-			// alive should that policy change.
-			if dirs := g.ambiguousIDs[ref.Ref]; len(dirs) > 1 {
-				findings = append(findings, CheckResult{
-					Level:   LevelError,
-					Code:    CodeAmbiguousRef,
-					ReqID:   id,
-					File:    path,
-					Message: fmt.Sprintf("ambiguous reference: %q exists in %d documents; use the qualified form %q/%s", ref.Ref, len(dirs), g.firstDocID(dirs), ref.Ref),
-				})
-				continue
-			}
 		}
 		ref.Target = g.ids.str(dst)
 		edge := stagedEdge{src: slot, dst: dst, meta: outEdgeMeta{pin: int32(ref.Pin)}}
@@ -782,26 +764,6 @@ func (b *buildState) wireSlot(slot uint32, id string, file uint32, refs []model.
 		}
 	}
 	return edges, findings
-}
-
-// dropInbound removes one slot's reverse adjacency, keeping the offsets a valid
-// prefix sum. The CSR is immutable in production; this is the test seam the
-// evidence-roll-up memoization test uses to prove a cached answer survives an
-// edge change.
-func (g *Graph) dropInbound(reqID string) {
-	slot, ok := g.lookup(reqID)
-	if !ok {
-		return
-	}
-	lo, hi := g.edges.inOffsets[slot], g.edges.inOffsets[slot+1]
-	if lo == hi {
-		return
-	}
-	g.resetQuery()
-	g.edges.inSources = slices.Delete(slices.Clone(g.edges.inSources), int(lo), int(hi))
-	for i := slot + 1; i < uint32(len(g.edges.inOffsets)); i++ {
-		g.edges.inOffsets[i] -= hi - lo
-	}
 }
 
 // indexDocuments (re)builds every document-level index and the document-level
@@ -863,20 +825,6 @@ func (g *Graph) indexDocuments() {
 			})
 		}
 	}
-}
-
-// firstDocID returns the declared document-id of the first of the given
-// documents, or that document's directory path when it declares none.
-func (g *Graph) firstDocID(docs []uint32) string {
-	for _, idx := range docs {
-		if id := g.docMeta[idx].documentID; id != "" {
-			return id
-		}
-	}
-	if len(docs) == 0 {
-		return ""
-	}
-	return g.docMeta[docs[0]].dir
 }
 
 // inferBoundaries returns two maps describing the V-model topology:
@@ -944,7 +892,7 @@ func (g *Graph) resolveCoverageSource(from string) []uint32 {
 // CheckResults runs all Pass 2 validation checks and returns the combined results.
 // Checks performed:
 //   - Broken reference (WARNING): trace target not found; also includes
-//     duplicate ID and ambiguous reference errors collected during edge creation.
+//     duplicate ID errors collected during edge creation.
 //   - Circular dependency (ERROR): cycles detected via DFS.
 //   - Requires-trace-from coverage (WARNING): for each requirement that
 //     declares `requires-trace-from`, verifies that at least one requirement
@@ -1847,19 +1795,6 @@ func (g *Graph) measureSeverity(reqID string) severity {
 	return g.severityOf(reqID, make(map[string]bool))
 }
 
-func (g *Graph) latestOutcomeFor(measureID string) (string, string, bool) {
-	slot, ok := g.lookup(measureID)
-	if !ok {
-		return "", "", false
-	}
-	for _, src := range g.edges.ins(slot) {
-		if g.hasFlag(src, flagIsResult) {
-			return g.outcome(src), g.fileOf(src), true
-		}
-	}
-	return "", "", false
-}
-
 func (g *Graph) checkVerdicts() []CheckResult {
 	if !g.hasResultNodes() {
 		return nil
@@ -1888,13 +1823,6 @@ func (g *Graph) checkVerdicts() []CheckResult {
 		})
 	}
 	return results
-}
-
-// MeasureOutcome returns the latest verification outcome for a measure
-// (pass, fail, skipped, inconclusive) and whether a result exists. Returns
-// ("", false) if the measure has no result or is not a measure.
-func (g *Graph) MeasureOutcome(measureID string) (string, string, bool) {
-	return g.latestOutcomeFor(measureID)
 }
 
 // NodeVerdict is the rolled-up verdict and a representative result source
@@ -1960,58 +1888,9 @@ func (g *Graph) HasResults() bool {
 	return g.hasResultNodes()
 }
 
-// RootDirs returns the document directory paths at the top of the V-model
-// (no upstream sources declared, or external), sorted. Uses the cached
-// boundaries from CheckResults; returns empty if CheckResults has not been
-// called.
-func (g *Graph) RootDirs() []string {
-	return sortedKeys(g.cachedRootDirs)
-}
-
-// LeafDirs returns a sorted slice of document directory paths that are at
-// the bottom of the V-model (not referenced as upstream sources by any
-// other document).
-// Uses the cached boundaries from CheckResults; returns empty if CheckResults
-// has not been called.
-func (g *Graph) LeafDirs() []string {
-	return sortedKeys(g.cachedLeafDirs)
-}
-
-// sortedKeys returns the keys of a string-keyed map in sorted order.
-// Map iteration order is randomized in Go, so any code path that turns a
-// map into an ordered result (findings, listings) must sort to stay
-// deterministic.
-func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
-
 // ---------------------------------------------------------------------------
 // Query / inspection methods on *Graph
 // ---------------------------------------------------------------------------
-
-// NodeCount returns the number of requirement nodes in the graph.
-func (g *Graph) NodeCount() int {
-	return len(g.nodes)
-}
-
-func (g *Graph) UpstreamNeighbors(id string) []string {
-	if slot, ok := g.lookup(id); ok {
-		return g.outIDs(slot)
-	}
-	return nil
-}
-
-func (g *Graph) DownstreamNeighbors(id string) []string {
-	if slot, ok := g.lookup(id); ok {
-		return g.inIDs(slot)
-	}
-	return nil
-}
 
 func (g *Graph) ResolveTraceRef(ref string) (id string, ok bool) {
 	bare, _, _ := model.StripPin(ref)

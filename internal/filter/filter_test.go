@@ -258,11 +258,17 @@ func TestCompile_EmptyExpression(t *testing.T) {
 
 func TestCompile_AllowsExprBuiltins(t *testing.T) {
 	docs := testDocs()
-	// len is an expr builtin, not an attribute — should not trigger
-	// the unknown-attribute check.
-	_, err := Compile(`len(variant) > 0`, validAttrsFor(docs))
-	if err != nil {
-		t.Fatalf("len builtin should not be treated as unknown attribute: %v", err)
+	// expr renders a built-in call as a BuiltinNode, never as an identifier, so
+	// the strict typo check never sees the function name.
+	for _, src := range []string{`len(variant) > 0`, `id startsWith "SW-"`, `count(trace) > 0`} {
+		if _, err := Compile(src, validAttrsFor(docs)); err != nil {
+			t.Errorf("Compile(%q) = %v, want the builtin to be accepted in strict mode", src, err)
+		}
+	}
+	// An unknown bare identifier is still rejected: the builtin name is not an
+	// allowlist entry that lets arbitrary names through.
+	if _, err := Compile(`stringz(variant) == ""`, validAttrsFor(docs)); err == nil {
+		t.Error("Compile with an unknown function name should fail the typo check")
 	}
 }
 
@@ -478,10 +484,10 @@ func TestFilterDocs_ReattachesChildrenOfPrunedReq(t *testing.T) {
 	}
 }
 
-// FilterDocsAndIDs must return exactly what FilterDocs and MatchingIDs return
-// separately: the same pruned tree (nested sections, a container that only
-// partly matches, a pruned requirement whose child survives) and the same ID
-// set, from a single evaluation pass.
+// FilterDocsAndIDs must return exactly what FilterDocs returns: the same
+// pruned tree (nested sections, a container that only partly matches, a pruned
+// requirement whose child survives) and the matching-ID set, from a single
+// evaluation pass.
 func TestFilterDocsAndIDs_MatchesSeparateCalls(t *testing.T) {
 	docs := testDocs()
 	child := testReq("SW-CHILD", "Child", map[string]any{"status": "approved"})
@@ -507,11 +513,6 @@ func TestFilterDocsAndIDs_MatchesSeparateCalls(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FilterDocs: %v", err)
 	}
-	wantIDs, err := f.MatchingIDs(docs)
-	if err != nil {
-		t.Fatalf("MatchingIDs: %v", err)
-	}
-
 	gotDocs, gotIDs, err := f.FilterDocsAndIDs(docs)
 	if err != nil {
 		t.Fatalf("FilterDocsAndIDs: %v", err)
@@ -520,10 +521,6 @@ func TestFilterDocsAndIDs_MatchesSeparateCalls(t *testing.T) {
 	if !reflect.DeepEqual(gotDocs, wantDocs) {
 		t.Fatalf("docs differ from FilterDocs:\n got %v\nwant %v", titles(gotDocs[0].Nodes), titles(wantDocs[0].Nodes))
 	}
-	if !maps.Equal(gotIDs, wantIDs) {
-		t.Fatalf("ID set = %v, want %v", gotIDs, wantIDs)
-	}
-
 	// Pin the expectation so the comparison cannot pass with both sides wrong:
 	// the partly matching chapter survives with its approved content, the
 	// draft-only folder is dropped, and the pruned parent's child is re-attached.
@@ -542,36 +539,9 @@ func TestFilterDocsAndIDs_MatchesSeparateCalls(t *testing.T) {
 	if got := titles(gotDocs[0].Nodes[0].Children); !reflect.DeepEqual(got, wantChapter) {
 		t.Fatalf("chapter children = %v, want %v", got, wantChapter)
 	}
-	wantIDs = map[string]struct{}{"SW-001": {}, "SW-003": {}, "SW-CHILD": {}, "STK-001": {}}
+	wantIDs := map[string]struct{}{"SW-001": {}, "SW-003": {}, "SW-CHILD": {}, "STK-001": {}}
 	if !maps.Equal(gotIDs, wantIDs) {
 		t.Fatalf("ID set = %v, want %v", gotIDs, wantIDs)
-	}
-}
-
-func TestMatchingIDs(t *testing.T) {
-	docs := testDocs()
-	f, err := Compile(`status == "approved"`, validAttrsFor(docs))
-	if err != nil {
-		t.Fatalf("Compile: %v", err)
-	}
-
-	ids, err := f.MatchingIDs(docs)
-	if err != nil {
-		t.Fatalf("MatchingIDs: %v", err)
-	}
-
-	expected := map[string]struct{}{
-		"SW-001":  {},
-		"SW-003":  {},
-		"STK-001": {},
-	}
-	if len(ids) != len(expected) {
-		t.Fatalf("expected %d IDs, got %d", len(expected), len(ids))
-	}
-	for id := range expected {
-		if _, ok := ids[id]; !ok {
-			t.Fatalf("expected ID %s in matching set", id)
-		}
 	}
 }
 

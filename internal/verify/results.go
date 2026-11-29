@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dVoo/reqmd/internal/graph"
 	"github.com/dVoo/reqmd/internal/model"
 	"github.com/dVoo/reqmd/internal/parser"
 )
@@ -29,15 +30,6 @@ const (
 	OutcomeSkipped      Outcome = "skipped"
 	OutcomeInconclusive Outcome = "inconclusive"
 )
-
-// Verdict is the outcome + source for a single measure, ready for
-// consumption by exporters and reporters. It's the transport type
-// between verify (which loads results) and exporter (which renders
-// them), avoiding a direct dependency from exporter on verify.
-type Verdict struct {
-	Outcome string
-	Source  string
-}
 
 // Result is one verification result, already mapped to a measure ID (and,
 // for case-keyed runs, to a test-case identity). Multiple results for the
@@ -117,68 +109,34 @@ func MergeLatest(results []Result) map[ResultKey]Result {
 	return byKey
 }
 
-// LoadMerged is a convenience wrapper that loads results from the
-// given paths and merges them by (target, case) key (latest verdict wins).
-// Returns the merged map, any warnings, and an error. When paths
-// is empty/nil, returns (nil, nil, nil) — callers should check for
-// nil before calling Synthesize.
-func LoadMerged(paths []string) (map[ResultKey]Result, []string, error) {
+// LoadMerged loads results from the given paths and merges them by
+// (target, case) key (latest verdict wins). Returns the merged map, any
+// warnings as graph findings, and an error. When paths is empty/nil, returns
+// (nil, nil, nil) — callers should check for nil before calling Synthesize.
+func LoadMerged(paths []string) (map[ResultKey]Result, []graph.CheckResult, error) {
 	if len(paths) == 0 {
 		return nil, nil, nil
 	}
-	results, warnings, err := LoadResults(paths)
+	results, warnings, err := loadResults(paths)
 	if err != nil {
 		return nil, nil, err
 	}
 	return MergeLatest(results), warnings, nil
 }
 
-// LoadVerdicts loads results, merges by (target, case) key, and converts
-// to a per-target Verdict map for exporters that render per-measure badges
-// before roll-up semantics land. For targets with several cases the verdict
-// is the latest result across those cases (by VerifiedAt); rolled-up verdict
-// computation is a graph concern in the evidence-set phase. This is the
-// shared results-loading path for check, serve, and export csv/html/graph.
-// Returns all nil when paths is empty.
-func LoadVerdicts(paths []string) (merged map[ResultKey]Result, verdicts map[string]Verdict, warnings []string, err error) {
-	merged, warnings, err = LoadMerged(paths)
-	if err != nil || merged == nil {
-		return nil, nil, nil, err
-	}
-	verdicts = make(map[string]Verdict, len(merged))
-	type latestVerdict struct {
-		at      time.Time
-		verdict Verdict
-	}
-	latest := make(map[string]latestVerdict, len(merged))
-	for key, r := range merged {
-		cur, ok := latest[key.Target]
-		if !ok || r.VerifiedAt.After(cur.at) || (r.VerifiedAt.Equal(cur.at) && r.Source < cur.verdict.Source) {
-			latest[key.Target] = latestVerdict{
-				at:      r.VerifiedAt,
-				verdict: Verdict{Outcome: string(r.Outcome), Source: r.Source},
-			}
-		}
-	}
-	for target, lv := range latest {
-		verdicts[target] = lv.verdict
-	}
-	return merged, verdicts, warnings, nil
-}
-
-// LoadResults walks the given paths and loads verification results from
+// loadResults walks the given paths and loads verification results from
 // each. A path may be:
 //   - a directory: walked; `.ctrf.json` and CTRF-shaped `.json` files are
 //     parsed as CTRF, directories containing `schema.yaml` are loaded as
 //     manual results via parser.Discover, other files are skipped.
 //   - a file: parsed as CTRF if `.ctrf.json` or CTRF-shaped `.json`.
 //
-// Returns the merged set of results and any warnings (e.g. unmapped CTRF
-// tests). Warnings are returned as CheckResult-shaped messages via the
-// returned warning slice; errors abort loading.
-func LoadResults(paths []string) ([]Result, []string, error) {
+// Returns the loaded results and any warnings as graph findings (one
+// CodeUnboundResult per CTRF test that declares x-reqmd but binds nothing);
+// errors abort loading.
+func loadResults(paths []string) ([]Result, []graph.CheckResult, error) {
 	var results []Result
-	var warnings []string
+	var warnings []graph.CheckResult
 
 	for _, p := range paths {
 		info, err := os.Stat(p)
@@ -232,13 +190,11 @@ func readInRoot(root *os.Root, dir, path string) ([]byte, error) {
 // parser.Discover. Non-CTRF files (coverage.json, junit.xml, etc.) are
 // skipped silently.
 //
-// Each `.json` file is read once: the bytes are used for the CTRF
-// shape check and, if it passes, for the full parse. This avoids
-// the double-read that occurred when isCTRFFile and loadCTRFFile
-// each opened the file independently.
-func loadDir(dir string) ([]Result, []string, error) {
+// Each `.json` file is read once: the bytes are used for the CTRF shape check
+// and, if it passes, for the full parse.
+func loadDir(dir string) ([]Result, []graph.CheckResult, error) {
 	var results []Result
-	var warnings []string
+	var warnings []graph.CheckResult
 
 	// CTRF files pending load: (path, data) pairs. The data is
 	// already read during the walk for the shape check, so we pass
@@ -285,7 +241,7 @@ func loadDir(dir string) ([]Result, []string, error) {
 			if err != nil {
 				return fmt.Errorf("reading %s: %w", path, err)
 			}
-			if isCTRFFileData(data) {
+			if looksLikeCTRF(data) {
 				ctrfFiles = append(ctrfFiles, ctrfPending{path, data})
 			}
 			// Non-CTRF .json (coverage.json, etc.) → skip silently.

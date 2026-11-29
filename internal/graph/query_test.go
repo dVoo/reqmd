@@ -9,7 +9,6 @@ import (
 
 	"github.com/dVoo/reqmd/internal/graph"
 	"github.com/dVoo/reqmd/internal/model"
-	"github.com/dVoo/reqmd/internal/parser"
 )
 
 // queryFixture is the graph every query invariant runs against: a V-model chain
@@ -87,47 +86,9 @@ func buildFixture(t *testing.T, docs []model.Document) *graph.Graph {
 	return g
 }
 
-// TestQueryGraph_MatchesLongFormAPI pins the contract of the dense query
-// surface: every QueryGraph answer is 1:1 with the API it replaces
-// (CoverageStates, VerificationStates, TraceRefs, ComputeDocBoundaries,
-// UpstreamNeighbors, DownstreamNeighbors), so the HTML export can switch over
-// without a behavioural change.
-func TestQueryGraph_MatchesLongFormAPI(t *testing.T) {
-	for name, docs := range map[string][]model.Document{
-		"fixture": queryFixture(),
-		"results": resultDocs(),
-		"3-layer": threeLayerChain([]string{"../up"}),
-	} {
-		t.Run(name, func(t *testing.T) {
-			g := buildFixture(t, docs)
-			g.CheckResults()
-			assertQueryParity(t, g, docs)
-		})
-	}
-}
-
-// TestQueryGraph_RealTrees runs the same parity assertion on the two real trees
-// in the repo, where every construct (results, pins, drafts, external docs)
-// coexists.
-func TestQueryGraph_RealTrees(t *testing.T) {
-	for _, root := range []string{"../../spec", "../../quickstart"} {
-		t.Run(root, func(t *testing.T) {
-			docs, err := parser.Discover(root)
-			if err != nil {
-				t.Fatalf("parser.Discover: %v", err)
-			}
-			if len(docs) == 0 {
-				t.Fatal("no documents discovered")
-			}
-			g := buildFixture(t, docs)
-			g.CheckResults()
-			assertQueryParity(t, g, docs)
-		})
-	}
-}
-
-// TestQueryGraph_StatesAreSpecific locks the fixture's semantics, so a broken
-// fill cannot pass by agreeing with a broken CoverageStates.
+// TestQueryGraph_StatesAreSpecific locks the fixture's semantics: every dense
+// state array is checked against values derived by hand from the fixture, so a
+// broken fill cannot pass.
 func TestQueryGraph_StatesAreSpecific(t *testing.T) {
 	g := buildFixture(t, resultDocs())
 
@@ -283,108 +244,6 @@ func TestQueryGraph_FilterInvalidatesDenseState(t *testing.T) {
 	if mid, _ := g.LookupID("MID-001"); g.InFilter(mid) {
 		t.Error("MID-001 is outside the filter set")
 	}
-	assertQueryParity(t, g, queryFixture())
-}
-
-// assertQueryParity compares every query answer with the long-form API on the
-// same graph.
-func assertQueryParity(t *testing.T, g *graph.Graph, docs []model.Document) {
-	t.Helper()
-	coverage := g.CoverageStates()
-	verification := g.VerificationStates()
-	boundaries := model.ComputeDocBoundaries(docs)
-
-	if got, want := g.NodeCount32(), uint32(len(coverage)); got != want {
-		t.Fatalf("NodeCount32 = %d, want %d", got, want)
-	}
-
-	for idx := range g.NodeCount32() {
-		id := g.IDString(idx)
-		if id == "" {
-			t.Fatalf("node %d has no ID", idx)
-		}
-		if got, ok := g.LookupID(id); !ok || got != idx {
-			t.Fatalf("LookupID(%s) = %d/%v, want %d", id, got, ok, idx)
-		}
-
-		cov, ok := coverage[id]
-		if !ok {
-			t.Fatalf("%s missing from CoverageStates", id)
-		}
-		if got := g.CoverageState(idx); got.String() != cov.State {
-			t.Errorf("%s CoverageState = %v, want %s", id, got, cov.State)
-		}
-		if got := g.CoverageDetail(idx); got.State.String() != cov.State || got.Drafts != cov.Drafts {
-			t.Errorf("%s CoverageDetail = %+v, want %s/%d", id, got, cov.State, cov.Drafts)
-		}
-
-		ver, ok := verification[id]
-		if !ok {
-			continue // result and synthetic nodes have no presentation state
-		}
-		if got := g.VerificationState(idx); got.String() != ver.Outcome {
-			t.Errorf("%s VerificationState = %q, want %q", id, got.String(), ver.Outcome)
-		}
-		detail := g.VerificationDetail(idx)
-		if detail.Outcome != ver.Outcome || detail.Source != ver.Source ||
-			detail.Eligible != ver.Eligible || len(detail.Evidence) != len(ver.Evidence) {
-			t.Errorf("%s VerificationDetail = %+v, want %+v", id, detail, ver)
-		}
-	}
-
-	for _, doc := range docs {
-		for _, r := range doc.Requirements() {
-			idx, ok := g.LookupID(r.ID)
-			if !ok {
-				continue // the duplicate that lost
-			}
-			if got, want := g.TraceLinks(idx), g.TraceRefs(r.ID); !reflect.DeepEqual(got, want) {
-				t.Errorf("%s TraceLinks = %+v, want %+v", r.ID, got, want)
-			}
-			if got, want := edgeIDs(g.Outbound(idx)), g.UpstreamNeighbors(r.ID); !reflect.DeepEqual(got, want) {
-				t.Errorf("%s Outbound = %v, want UpstreamNeighbors %v", r.ID, got, want)
-			}
-			if got, want := edgeIDs(g.Inbound(idx)), g.DownstreamNeighbors(r.ID); !reflect.DeepEqual(got, want) {
-				t.Errorf("%s Inbound = %v, want DownstreamNeighbors %v", r.ID, got, want)
-			}
-
-			docIdx := g.DocIndex(idx)
-			start, count := g.DocNodeRange(docIdx)
-			if idx < start || idx >= start+count {
-				t.Errorf("%s slot %d outside its document range [%d,%d)", r.ID, idx, start, start+count)
-			}
-		}
-	}
-
-	byDir := make(map[string]uint32, len(docs))
-	for i, doc := range docs {
-		byDir[doc.Path] = uint32(i)
-	}
-	if got, want := g.DocCount(), len(docs); got != want {
-		t.Fatalf("DocCount = %d, want %d", got, want)
-	}
-	for i, doc := range docs {
-		s := g.DocSummary(uint32(i))
-		if s.Dir == "" {
-			t.Fatalf("doc %d (%s) has an empty summary: %+v", i, doc.Path, s)
-		}
-		b := boundaries[doc.Path]
-		if s.IsRoot != b.IsRoot || s.IsLeaf != b.IsLeaf {
-			t.Errorf("%s summary boundaries = root %v/leaf %v, want root %v/leaf %v",
-				doc.Path, s.IsRoot, s.IsLeaf, b.IsRoot, b.IsLeaf)
-		}
-		var want []uint32
-		if doc.XReqmd != nil && doc.XReqmd.Upstream != nil {
-			for _, src := range doc.XReqmd.Upstream.Sources {
-				if idx, ok := byDir[model.ResolveUpstreamSource(doc.Path, src)]; ok {
-					want = append(want, idx)
-				}
-			}
-		}
-		if got := g.DocUpstream(uint32(i)); !reflect.DeepEqual(got, want) {
-			t.Errorf("%s DocUpstream = %v, want %v", doc.Path, got, want)
-		}
-	}
 }
 
 func edgeIDs(views []graph.EdgeView) []string {
@@ -411,7 +270,7 @@ func docIndex(t *testing.T, g *graph.Graph, dir string) uint32 {
 
 // TestQueryGraph_CoverageDetailMisses locks the unmet-expectation detail the
 // HTML coverage chip renders: the missing source names, which of them are
-// unknown, and the draft count, all 1:1 with the long-form coverage view.
+// unknown, and the draft count.
 func TestQueryGraph_CoverageDetailMisses(t *testing.T) {
 	docs := []model.Document{
 		docWithXReqmd("/docs/a", &model.XReqmd{DocumentID: "a", Level: "a"},
@@ -426,40 +285,39 @@ func TestQueryGraph_CoverageDetailMisses(t *testing.T) {
 		),
 	}
 	g := buildFixture(t, docs)
-	want := g.CoverageStates()
 
-	for _, id := range []string{"A-1", "A-2", "A-3"} {
+	lookup := func(id string) uint32 {
+		t.Helper()
 		idx, ok := g.LookupID(id)
 		if !ok {
 			t.Fatalf("%s missing", id)
 		}
-		got := g.CoverageDetail(idx)
-		ref := want[id]
-		if got.State.String() != ref.State {
-			t.Errorf("%s State = %q, want %q", id, got.State.String(), ref.State)
-		}
-		if got.Drafts != ref.Drafts {
-			t.Errorf("%s Drafts = %d, want %d", id, got.Drafts, ref.Drafts)
-		}
-		if !reflect.DeepEqual(got.Misses, ref.Misses) {
-			t.Errorf("%s Misses = %+v, want %+v", id, got.Misses, ref.Misses)
-		}
+		return idx
 	}
 
 	// A-1 is covered only by a draft, so its miss names the source and the
-	// draft is counted; A-2 names an unknown source.
-	a1, _ := g.LookupID("A-1")
-	if d := g.CoverageDetail(a1); len(d.Misses) != 1 || d.Misses[0].Unknown || d.Drafts != 1 {
-		t.Errorf("A-1 = %+v, want one known miss and one draft", d)
+	// draft is counted.
+	a1 := g.CoverageDetail(lookup("A-1"))
+	if a1.State != graph.CovMissing || a1.Drafts != 1 {
+		t.Errorf("A-1 = %+v, want missing coverage with one draft", a1)
 	}
-	a2, _ := g.LookupID("A-2")
-	if d := g.CoverageDetail(a2); len(d.Misses) != 1 || !d.Misses[0].Unknown {
-		t.Errorf("A-2 = %+v, want one unknown miss", d)
+	if want := []graph.CoverageMiss{{From: "b"}}; !reflect.DeepEqual(a1.Misses, want) {
+		t.Errorf("A-1 misses = %+v, want %+v", a1.Misses, want)
 	}
-	// A covered requirement carries no explanation.
-	a3, _ := g.LookupID("A-3")
-	if d := g.CoverageDetail(a3); d.Misses != nil {
-		t.Errorf("A-3 = %+v, want no misses", d)
+
+	// A-2 names a source that resolves to no document-id or level.
+	a2 := g.CoverageDetail(lookup("A-2"))
+	if a2.State != graph.CovUnresolved {
+		t.Errorf("A-2 state = %v, want unresolved", a2.State)
+	}
+	if want := []graph.CoverageMiss{{From: "ghost", Unknown: true}}; !reflect.DeepEqual(a2.Misses, want) {
+		t.Errorf("A-2 misses = %+v, want %+v", a2.Misses, want)
+	}
+
+	// A-3 is covered by B-2 and carries no explanation.
+	a3 := g.CoverageDetail(lookup("A-3"))
+	if a3.State != graph.CovCovered || a3.Misses != nil || a3.Drafts != 0 {
+		t.Errorf("A-3 = %+v, want covered with no misses", a3)
 	}
 }
 

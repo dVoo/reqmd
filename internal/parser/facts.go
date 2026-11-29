@@ -410,7 +410,6 @@ func fileFacts(path string, parseOpts ParseOptions, compiled *schema.Compiled, x
 	reqs := model.CollectRequirements(nodes)
 
 	file := model.FileFacts{
-		Kind: model.FileKindReq,
 		Meta: model.DocFileMeta{Title: title},
 		Reqs: make([]model.ReqFact, 0, len(reqs)),
 	}

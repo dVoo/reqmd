@@ -48,14 +48,14 @@ func TestExitCode_Strict(t *testing.T) {
 	}
 }
 
-// TestFormatJSON_StrictFlag checks the machine-readable summary advertises the
+// TestFormatJSONTo_StrictFlag checks the machine-readable summary advertises the
 // active gate, so an IDE or CI script can tell why exit_code is 1.
-func TestFormatJSON_StrictFlag(t *testing.T) {
+func TestFormatJSONTo_StrictFlag(t *testing.T) {
 	r := &Report{Strict: true, GraphChecks: []graph.CheckResult{
 		{Level: graph.LevelWarning, Code: graph.CodeUntraced, ReqID: "R1", Message: "untraced"},
 	}}
 	r.NewIndex()
-	m := mustUnmarshal(t, r.FormatJSON())
+	m := mustUnmarshal(t, jsonReport(t, r))
 	summary := m["summary"].(map[string]any)
 	if strict, _ := summary["strict"].(bool); !strict {
 		t.Error(`summary.strict = false, want true`)
@@ -65,10 +65,10 @@ func TestFormatJSON_StrictFlag(t *testing.T) {
 	}
 }
 
-// TestFormat_DocumentFindings checks document-scoped findings (a duplicate
+// TestFormatTo_DocumentFindings checks document-scoped findings (a duplicate
 // document-id or a dangling upstream source has no owning requirement) are
 // rendered instead of being silently dropped.
-func TestFormat_DocumentFindings(t *testing.T) {
+func TestFormatTo_DocumentFindings(t *testing.T) {
 	r := &Report{}
 	r.GraphChecks = []graph.CheckResult{
 		{
@@ -86,17 +86,17 @@ func TestFormat_DocumentFindings(t *testing.T) {
 	}
 	r.NewIndex()
 
-	text := r.Format()
+	text := textReport(t, r)
 	for _, want := range []string{"Documents", "duplicate document-id", "does not resolve", "spec/b/schema.yaml"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("text report missing %q:\n%s", want, text)
 		}
 	}
 
-	m := mustUnmarshal(t, r.FormatJSON())
+	m := mustUnmarshal(t, jsonReport(t, r))
 	findings, _ := m["document_findings"].([]any)
 	if len(findings) != 2 {
-		t.Fatalf("document_findings = %d, want 2\n%s", len(findings), r.FormatJSON())
+		t.Fatalf("document_findings = %d, want 2\n%s", len(findings), jsonReport(t, r))
 	}
 	first := findings[0].(map[string]any)
 	if first["code"] != graph.CodeDuplicateDocumentID {

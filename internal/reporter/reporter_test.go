@@ -19,6 +19,62 @@ func mustUnmarshal(t *testing.T, raw string) map[string]any {
 	return m
 }
 
+// The command paths stream into cmd.OutOrStdout(); the tests below render the
+// same output through those streaming writers.
+func textReport(t *testing.T, r *Report) string {
+	t.Helper()
+	var b strings.Builder
+	if err := r.FormatTo(&b); err != nil {
+		t.Fatalf("FormatTo: %v", err)
+	}
+	return b.String()
+}
+
+func jsonReport(t *testing.T, r *Report) string {
+	t.Helper()
+	var b strings.Builder
+	if err := r.FormatJSONTo(&b); err != nil {
+		t.Fatalf("FormatJSONTo: %v", err)
+	}
+	return b.String()
+}
+
+func listText(t *testing.T, docs []DocumentSummary) string {
+	t.Helper()
+	var b strings.Builder
+	if err := FormatListTo(&b, docs); err != nil {
+		t.Fatalf("FormatListTo: %v", err)
+	}
+	return b.String()
+}
+
+func listJSON(t *testing.T, docs []DocumentSummary) string {
+	t.Helper()
+	var b strings.Builder
+	if err := FormatListJSONTo(&b, docs); err != nil {
+		t.Fatalf("FormatListJSONTo: %v", err)
+	}
+	return b.String()
+}
+
+func statsText(t *testing.T, docs []DocumentSummary, totalReqs int) string {
+	t.Helper()
+	var b strings.Builder
+	if err := FormatStatsTo(&b, docs, totalReqs); err != nil {
+		t.Fatalf("FormatStatsTo: %v", err)
+	}
+	return b.String()
+}
+
+func statsJSON(t *testing.T, docs []DocumentSummary, totalReqs int) string {
+	t.Helper()
+	var b strings.Builder
+	if err := FormatStatsJSONTo(&b, docs, totalReqs); err != nil {
+		t.Fatalf("FormatStatsJSONTo: %v", err)
+	}
+	return b.String()
+}
+
 // --- ExitCode ---
 
 func TestExitCode(t *testing.T) {
@@ -85,7 +141,7 @@ func TestExitCode(t *testing.T) {
 
 func TestFormat_Empty(t *testing.T) {
 	r := Report{}
-	got := r.Format()
+	got := textReport(t, &r)
 	if !strings.Contains(got, "Summary: 0 total, 0 valid, 0 invalid, 0 parse errors") {
 		t.Errorf("empty report format should contain summary line\ngot:\n%s", got)
 	}
@@ -106,7 +162,7 @@ func TestFormat_WithValidationErrors(t *testing.T) {
 		},
 	}
 	r.NewIndex()
-	got := r.Format()
+	got := textReport(t, &r)
 
 	// Should show the doc header
 	if !strings.Contains(got, "Schema : test") {
@@ -147,7 +203,7 @@ func TestFormat_WithNewFormat(t *testing.T) {
 		},
 	}
 	r.NewIndex()
-	got := r.Format()
+	got := textReport(t, &r)
 
 	// Should contain doc header fields
 	if !strings.Contains(got, "Schema : ivi-srs-001") {
@@ -199,7 +255,7 @@ func TestFormat_DuplicateReqIDPrintsFindingsOnce(t *testing.T) {
 		},
 	}
 	r.NewIndex()
-	got := r.Format()
+	got := textReport(t, &r)
 
 	for _, msg := range []string{"duplicate requirement ID", "reference SYS-001 not found"} {
 		if n := strings.Count(got, msg); n != 1 {
@@ -222,7 +278,7 @@ func TestFormatJSON_DuplicateReqIDRendersOnce(t *testing.T) {
 		},
 	}
 	r.NewIndex()
-	m := mustUnmarshal(t, r.FormatJSON())
+	m := mustUnmarshal(t, jsonReport(t, &r))
 
 	reqs := m["documents"].([]any)[0].(map[string]any)["requirements"].([]any)
 	if len(reqs) != 1 {
@@ -242,7 +298,7 @@ func TestFormat_EmptyWithDocHeaders(t *testing.T) {
 		},
 	}
 	r.NewIndex()
-	got := r.Format()
+	got := textReport(t, &r)
 
 	// Should still show the doc header
 	if !strings.Contains(got, "Schema : ivi-srs-001") {
@@ -283,7 +339,7 @@ func TestFormat_WithParseErrors(t *testing.T) {
 			{File: "docs/broken.md", Message: "yaml: line 3: unmarshal errors"},
 		},
 	}
-	got := r.Format()
+	got := textReport(t, &r)
 
 	if !strings.Contains(got, "PARSE ERROR") {
 		t.Errorf("format should contain PARSE ERROR heading\ngot:\n%s", got)
@@ -301,7 +357,7 @@ func TestFormat_WithParseErrors(t *testing.T) {
 
 // --- FormatList ---
 
-func TestFormatList(t *testing.T) {
+func TestFormatListTo(t *testing.T) {
 	docs := []DocumentSummary{
 		{
 			Path:       "spec/example",
@@ -312,41 +368,41 @@ func TestFormatList(t *testing.T) {
 			},
 		},
 	}
-	got := FormatList(docs)
+	got := listText(t, docs)
 
 	// Should contain document heading
 	if !strings.Contains(got, "=== spec/example ===") {
-		t.Errorf("FormatList should include document path heading\ngot:\n%s", got)
+		t.Errorf("list table should include document path heading\ngot:\n%s", got)
 	}
 	// Should contain header columns
 	if !strings.Contains(got, "ID") {
-		t.Errorf("FormatList should have ID header\ngot:\n%s", got)
+		t.Errorf("list table should have ID header\ngot:\n%s", got)
 	}
 	if !strings.Contains(got, "status") {
-		t.Errorf("FormatList should have status header\ngot:\n%s", got)
+		t.Errorf("list table should have status header\ngot:\n%s", got)
 	}
 	if !strings.Contains(got, "asil") {
-		t.Errorf("FormatList should have asil header\ngot:\n%s", got)
+		t.Errorf("list table should have asil header\ngot:\n%s", got)
 	}
 	// Should contain requirement IDs
 	if !strings.Contains(got, "IVI-FUN-001") {
-		t.Errorf("FormatList should contain IVI-FUN-001\ngot:\n%s", got)
+		t.Errorf("list table should contain IVI-FUN-001\ngot:\n%s", got)
 	}
 	if !strings.Contains(got, "IVI-FUN-002") {
-		t.Errorf("FormatList should contain IVI-FUN-002\ngot:\n%s", got)
+		t.Errorf("list table should contain IVI-FUN-002\ngot:\n%s", got)
 	}
 	// Should contain attribute values
 	if !strings.Contains(got, "approved") {
-		t.Errorf("FormatList should contain 'approved'\ngot:\n%s", got)
+		t.Errorf("list table should contain 'approved'\ngot:\n%s", got)
 	}
 	if !strings.Contains(got, "draft") {
-		t.Errorf("FormatList should contain 'draft'\ngot:\n%s", got)
+		t.Errorf("list table should contain 'draft'\ngot:\n%s", got)
 	}
 	if !strings.Contains(got, "B") {
-		t.Errorf("FormatList should contain asil value B\ngot:\n%s", got)
+		t.Errorf("list table should contain asil value B\ngot:\n%s", got)
 	}
 	if !strings.Contains(got, "A") {
-		t.Errorf("FormatList should contain asil value A\ngot:\n%s", got)
+		t.Errorf("list table should contain asil value A\ngot:\n%s", got)
 	}
 }
 
@@ -361,15 +417,15 @@ func TestFormatList_WithTitle(t *testing.T) {
 			},
 		},
 	}
-	got := FormatList(docs)
+	got := listText(t, docs)
 
 	// Row with title should show "ID: Title" format
 	if !strings.Contains(got, "IVI-FUN-001: Login req") {
-		t.Errorf("FormatList should show ID: Title when Title is present\ngot:\n%s", got)
+		t.Errorf("list table should show ID: Title when Title is present\ngot:\n%s", got)
 	}
 	// Row without title should show just ID
 	if !strings.Contains(got, "IVI-FUN-002") {
-		t.Errorf("FormatList should contain IVI-FUN-002\ngot:\n%s", got)
+		t.Errorf("list table should contain IVI-FUN-002\ngot:\n%s", got)
 	}
 }
 
@@ -384,7 +440,7 @@ func TestFormatListJSON_WithTitle(t *testing.T) {
 			},
 		},
 	}
-	got := FormatListJSON(docs)
+	got := listJSON(t, docs)
 	m := mustUnmarshal(t, got)
 
 	docsArr := m["documents"].([]any)
@@ -411,7 +467,7 @@ func TestFormatListJSON_WithTitle(t *testing.T) {
 
 // --- FormatStats ---
 
-func TestFormatStats(t *testing.T) {
+func TestFormatStatsTo(t *testing.T) {
 	docs := []DocumentSummary{
 		{
 			Path:       "spec/example",
@@ -424,30 +480,30 @@ func TestFormatStats(t *testing.T) {
 			},
 		},
 	}
-	got := FormatStats(docs, 3)
+	got := statsText(t, docs, 3)
 
 	// Should contain total requirements line
 	if !strings.Contains(got, "Requirements: 3") {
-		t.Errorf("FormatStats should show Requirements: 3\ngot:\n%s", got)
+		t.Errorf("stats table should show Requirements: 3\ngot:\n%s", got)
 	}
 	// Should contain document count
 	if !strings.Contains(got, "Documents:    1") {
-		t.Errorf("FormatStats should show Documents: 1\ngot:\n%s", got)
+		t.Errorf("stats table should show Documents: 1\ngot:\n%s", got)
 	}
 	// Should contain document heading with req count
 	if !strings.Contains(got, "=== spec/example (3 reqs) ===") {
-		t.Errorf("FormatStats should include doc heading\ngot:\n%s", got)
+		t.Errorf("stats table should include doc heading\ngot:\n%s", got)
 	}
 	// Should contain property name
 	if !strings.Contains(got, "status:") {
-		t.Errorf("FormatStats should include property name 'status'\ngot:\n%s", got)
+		t.Errorf("stats table should include property name 'status'\ngot:\n%s", got)
 	}
 	// Should contain grouped counts (approved: 2, draft: 1)
 	if !strings.Contains(got, "approved") || !strings.Contains(got, "2") {
-		t.Errorf("FormatStats should show approved count of 2\ngot:\n%s", got)
+		t.Errorf("stats table should show approved count of 2\ngot:\n%s", got)
 	}
 	if !strings.Contains(got, "draft") || !strings.Contains(got, "1") {
-		t.Errorf("FormatStats should show draft count of 1\ngot:\n%s", got)
+		t.Errorf("stats table should show draft count of 1\ngot:\n%s", got)
 	}
 }
 
@@ -469,7 +525,7 @@ func TestFormatJSON_Simple(t *testing.T) {
 		},
 	}
 	r.NewIndex()
-	got := r.FormatJSON()
+	got := jsonReport(t, &r)
 	m := mustUnmarshal(t, got)
 
 	// Version
@@ -541,7 +597,7 @@ func TestFormatJSON_Simple(t *testing.T) {
 func TestFormatJSON_Empty(t *testing.T) {
 	r := Report{}
 	r.NewIndex()
-	got := r.FormatJSON()
+	got := jsonReport(t, &r)
 	m := mustUnmarshal(t, got)
 
 	if v := m["version"].(float64); v != 1 {
@@ -562,7 +618,7 @@ func TestFormatJSON_ParseErrors(t *testing.T) {
 			{File: "broken.md", Message: "yaml: line 3: unmarshal errors"},
 		},
 	}
-	got := r.FormatJSON()
+	got := jsonReport(t, &r)
 	m := mustUnmarshal(t, got)
 
 	if ec := m["exit_code"].(float64); ec != 2 {
@@ -590,7 +646,7 @@ func TestFormatJSON_GraphErrors(t *testing.T) {
 		},
 	}
 	r.NewIndex()
-	got := r.FormatJSON()
+	got := jsonReport(t, &r)
 	m := mustUnmarshal(t, got)
 
 	if ec := m["exit_code"].(float64); ec != 1 {
@@ -602,7 +658,7 @@ func TestFormatJSON_GraphErrors(t *testing.T) {
 	}
 }
 
-func TestFormatListJSON(t *testing.T) {
+func TestFormatListJSONTo(t *testing.T) {
 	docs := []DocumentSummary{
 		{
 			Path:       "spec/example",
@@ -613,7 +669,7 @@ func TestFormatListJSON(t *testing.T) {
 			},
 		},
 	}
-	got := FormatListJSON(docs)
+	got := listJSON(t, docs)
 	m := mustUnmarshal(t, got)
 
 	docsArr := m["documents"].([]any)
@@ -634,7 +690,7 @@ func TestFormatListJSON(t *testing.T) {
 	}
 }
 
-func TestFormatStatsJSON(t *testing.T) {
+func TestFormatStatsJSONTo(t *testing.T) {
 	docs := []DocumentSummary{
 		{
 			Path:       "spec/example",
@@ -647,7 +703,7 @@ func TestFormatStatsJSON(t *testing.T) {
 			},
 		},
 	}
-	got := FormatStatsJSON(docs, 3)
+	got := statsJSON(t, docs, 3)
 	m := mustUnmarshal(t, got)
 
 	if m["total_requirements"].(float64) != 3 {
@@ -668,14 +724,14 @@ func TestFormatStatsJSON(t *testing.T) {
 	}
 }
 
-func TestFormat_ResultsSection(t *testing.T) {
+func TestFormatTo_ResultsSection(t *testing.T) {
 	r := &Report{}
 	r.GraphChecks = []graph.CheckResult{
 		{Level: graph.LevelWarning, Code: graph.CodeUnboundResult, Message: "unbound-result: CTRF test Boot declares x-reqmd but binds nothing"},
 		{Level: graph.LevelError, Code: graph.CodeVersionPin, ReqID: "RESULT:TEST-001", Message: "outdated version pin: upstream TEST-001 is at v4, this requirement still pins ~3"},
 	}
 
-	text := r.Format()
+	text := textReport(t, r)
 	if !strings.Contains(text, "Verification results") {
 		t.Error("text report should include a Verification results section")
 	}
@@ -690,7 +746,7 @@ func TestFormat_ResultsSection(t *testing.T) {
 			Message string `json:"message"`
 		} `json:"results"`
 	}
-	raw := r.FormatJSON()
+	raw := jsonReport(t, r)
 	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
 		t.Fatalf("unmarshal: %v\n%s", err, raw)
 	}
@@ -746,7 +802,7 @@ func TestFormatListTo_Golden(t *testing.T) {
 			if got := buf.String(); got != tc.want {
 				t.Errorf("FormatListTo bytes differ\n--- got ---\n%q\n--- want ---\n%q", got, tc.want)
 			}
-			if got := FormatList(tc.docs); got != tc.want {
+			if got := listText(t, tc.docs); got != tc.want {
 				t.Errorf("FormatList bytes differ from the pinned table\n--- got ---\n%q", got)
 			}
 		})

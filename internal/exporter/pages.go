@@ -121,7 +121,7 @@ type DocPageSpec struct {
 	Doc         model.Document
 	DocIdx      uint32
 	Properties  []string
-	Boundary    DocBoundary
+	Boundary    model.DocBoundary
 	Chain       DocChainGraph
 	ResolveLink func(string) string
 	Slug        string

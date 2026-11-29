@@ -109,7 +109,11 @@ func orderFilterValues(attr string, set map[string]struct{}, doc model.Document)
 		vals = append(vals, v)
 	}
 	if attr == model.AttrStatus {
-		return orderStatusFilterValues(vals, doc)
+		var additions []string
+		if doc.XReqmd != nil {
+			additions = doc.XReqmd.AdditionalStatusValues
+		}
+		return sortedStatusValues(vals, additions)
 	}
 	sort.Strings(vals)
 	return vals
@@ -146,16 +150,6 @@ func sortedStatusValues(values []string, additions []string) []string {
 	}
 	sort.Strings(rest)
 	return append(out, rest...)
-}
-
-// orderStatusFilterValues pulls the declared additions from doc.XReqmd
-// (nil-safe) and returns the values in canonical order.
-func orderStatusFilterValues(vals []string, doc model.Document) []string {
-	var additions []string
-	if doc.XReqmd != nil {
-		additions = doc.XReqmd.AdditionalStatusValues
-	}
-	return sortedStatusValues(vals, additions)
 }
 
 // statusBreakdownItem describes one status value and its count.

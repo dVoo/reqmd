@@ -2,9 +2,9 @@ package graph_test
 
 import (
 	"path/filepath"
+	"sort"
 	"testing"
 
-	"github.com/dVoo/reqmd/internal/exporter"
 	"github.com/dVoo/reqmd/internal/graph"
 	"github.com/dVoo/reqmd/internal/model"
 )
@@ -47,8 +47,8 @@ func TestBoundaries_RelativeSourceSpellings(t *testing.T) {
 			}
 			g.CheckResults() // populates the boundary caches
 
-			assertDirs(t, "root", g.RootDirs(), []string{"/docs/up"})
-			assertDirs(t, "leaf", g.LeafDirs(), []string{"/docs/leaf"})
+			assertDirs(t, "root", rootDirs(g), []string{"/docs/up"})
+			assertDirs(t, "leaf", leafDirs(g), []string{"/docs/leaf"})
 
 			// /docs/mid is neither root nor leaf: its requirements must be
 			// checked for both edges.
@@ -78,7 +78,7 @@ func TestBoundaries_PathSpellingIndependence(t *testing.T) {
 				t.Fatalf("New: %v", err)
 			}
 			g.CheckResults()
-			assertDirs(t, "root", g.RootDirs(), []string{want})
+			assertDirs(t, "root", rootDirs(g), []string{want})
 		})
 	}
 }
@@ -107,15 +107,15 @@ func TestBoundaries_ParityWithExporter(t *testing.T) {
 	g.CheckResults()
 
 	roots := make(map[string]bool)
-	for _, d := range g.RootDirs() {
+	for _, d := range rootDirs(g) {
 		roots[d] = true
 	}
 	leaves := make(map[string]bool)
-	for _, d := range g.LeafDirs() {
+	for _, d := range leafDirs(g) {
 		leaves[d] = true
 	}
 
-	for dir, b := range exporter.ComputeDocBoundaries(docs) {
+	for dir, b := range model.ComputeDocBoundaries(docs) {
 		if b.IsRoot != roots[dir] {
 			t.Errorf("%s: exporter IsRoot=%v, graph root=%v", dir, b.IsRoot, roots[dir])
 		}
@@ -258,6 +258,28 @@ func TestIDPrefixes_SameDocumentSharedPrefix(t *testing.T) {
 			}
 		}
 	}
+}
+
+// rootDirs and leafDirs read the graph's boundary inference through the
+// per-document summary the exporter and serve use.
+func rootDirs(g *graph.Graph) []string { return boundaryDirs(g, true) }
+func leafDirs(g *graph.Graph) []string { return boundaryDirs(g, false) }
+
+func boundaryDirs(g *graph.Graph, wantRoot bool) []string {
+	var dirs []string
+	for i := range g.DocCount() {
+		s := g.DocSummary(uint32(i))
+		if inSet := s.IsRoot; wantRoot {
+			if !inSet {
+				continue
+			}
+		} else if !s.IsLeaf {
+			continue
+		}
+		dirs = append(dirs, s.Dir)
+	}
+	sort.Strings(dirs)
+	return dirs
 }
 
 // assertDirs compares a sorted path slice against the expectation.

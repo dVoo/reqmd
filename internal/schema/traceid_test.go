@@ -3,6 +3,7 @@ package schema
 import (
 	"testing"
 
+	"github.com/dVoo/reqmd/internal/model"
 	"github.com/dVoo/reqmd/reqmd-import/exchange"
 )
 
@@ -12,8 +13,13 @@ import (
 // a separate module and must not link reqmd core). Nothing but this test binds
 // the two, so a change on either side fails here instead of in a user's tree.
 func TestTraceRefPatternMatchesRenderer(t *testing.T) {
-	trace, ok := BuiltinPropertyDefs()["trace"].(map[string]any)
-	if !ok {
+	var trace map[string]any
+	for _, a := range builtinDefs {
+		if a.Name == model.AttrTrace {
+			trace = a.Definition
+		}
+	}
+	if trace == nil {
 		t.Fatal("trace is not a built-in attribute")
 	}
 	items, ok := trace["items"].(map[string]any)

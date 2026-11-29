@@ -156,27 +156,3 @@ func toAny(vals []string) []any {
 	}
 	return out
 }
-
-// IsResultNode reports whether a requirement ID belongs to a synthesized
-// verification-result pseudo-requirement (i.e. produced by Synthesize).
-// Used by graph checks to distinguish result nodes from authored ones.
-func IsResultNode(reqID string) bool {
-	return strings.HasPrefix(reqID, "RESULT:")
-}
-
-// IsTestCaseNode reports whether a requirement ID belongs to a synthesized
-// test case ("TC:..."). Used to recognize case nodes independently of the
-// RESULT prefix.
-func IsTestCaseNode(reqID string) bool {
-	return strings.HasPrefix(reqID, testCasePrefix)
-}
-
-// ResultOutcome extracts the outcome attribute from a synthesized result
-// node's requirement attrs. Returns "" if not present.
-func ResultOutcome(attrs map[string]any) Outcome {
-	v, ok := attrs[model.AttrResultOutcome].(string)
-	if !ok {
-		return ""
-	}
-	return Outcome(v)
-}

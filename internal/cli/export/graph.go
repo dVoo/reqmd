@@ -46,7 +46,7 @@ The resulting database can be browsed or queried with the LadybugDB CLI:
 			// slice so ExportGraph creates nodes and TracesTo edges for them.
 			graphDocs := docs
 			if len(resultsPaths) > 0 {
-				merged, _, _, err := verify.LoadVerdicts(resultsPaths)
+				merged, _, err := verify.LoadMerged(resultsPaths)
 				if err != nil {
 					return fmt.Errorf("loading results: %w", err)
 				}

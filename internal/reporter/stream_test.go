@@ -115,16 +115,10 @@ func TestFormatTo_MatchesFormat(t *testing.T) {
 	if err := r.FormatTo(&text); err != nil {
 		t.Fatalf("FormatTo: %v", err)
 	}
-	if got, want := text.String(), r.Format(); got != want {
-		t.Errorf("FormatTo != Format\ngot:\n%s\nwant:\n%s", got, want)
-	}
 
 	var js bytes.Buffer
 	if err := r.FormatJSONTo(&js); err != nil {
 		t.Fatalf("FormatJSONTo: %v", err)
-	}
-	if got, want := js.String(), r.FormatJSON(); got != want {
-		t.Errorf("FormatJSONTo != FormatJSON\ngot:\n%s\nwant:\n%s", got, want)
 	}
 
 	// Byte-identity with the single-marshal algorithm the streamer replaces.
@@ -224,65 +218,23 @@ func bigReport(docs, n int) *Report {
 	return r
 }
 
-// TestFormatJSONTo_Allocations pins the streaming win. The non-streaming path
-// retains a jsonReport for the whole tree, marshals it into a []byte and copies
-// that into a string; the streamer holds one document's sections at a time.
-// encoding/json itself expands every block it writes (~3x its bytes), so the
-// streamed floor is ~1/3 of the whole-tree figure at any document count — hence
-// the 1/3 threshold, measured at ~0.28 for 40 documents below. What drops
-// without a floor is retained memory: the whole-tree jsonReport value, its
-// []byte and its string copy no longer coexist.
-func TestFormatJSONTo_Allocations(t *testing.T) {
-	if testing.Short() {
-		t.Skip("allocation benchmark takes a second in -short mode")
-	}
-	if raceEnabled {
-		t.Skip("allocation counts are inflated by the race detector")
-	}
-	r := bigReport(40, 20000)
-
-	streamed := testing.Benchmark(func(b *testing.B) {
-		for b.Loop() {
-			if err := r.FormatJSONTo(io.Discard); err != nil {
-				b.Fatal(err)
-			}
-		}
-	})
-	buffered := testing.Benchmark(func(b *testing.B) {
-		for b.Loop() {
-			if s := r.FormatJSON(); s == "" {
-				b.Fatal("empty report")
-			}
-		}
-	})
-
-	sb, nb := streamed.AllocedBytesPerOp(), buffered.AllocedBytesPerOp()
-	t.Logf("FormatJSONTo: %d B/op, %d allocs/op; FormatJSON: %d B/op, %d allocs/op",
-		sb, streamed.AllocsPerOp(), nb, buffered.AllocsPerOp())
-	if sb*3 >= nb {
-		t.Errorf("streaming allocated %d B/op, expected under a third of %d B/op", sb, nb)
-	}
-}
-
-// BenchmarkFormatJSON_Streaming is the reporting microbenchmark for
-// FormatJSON vs FormatJSONTo(io.Discard) on a 10k-requirement report.
-func BenchmarkFormatJSON_Streaming(b *testing.B) {
+// BenchmarkFormatJSONTo is the reporting microbenchmark for the streaming
+// JSON writer on a 10k-requirement report.
+func BenchmarkFormatJSONTo(b *testing.B) {
 	r := bigReport(20, 10000)
-	if !strings.Contains(r.FormatJSON(), `"SW-19-00499"`) {
+	var probe strings.Builder
+	if err := r.FormatJSONTo(&probe); err != nil {
+		b.Fatal(err)
+	}
+	if !strings.Contains(probe.String(), `"SW-19-00499"`) {
 		b.Fatal("fixture did not render the last requirement")
 	}
-	b.Run("FormatJSON", func(b *testing.B) {
-		for b.Loop() {
-			_ = r.FormatJSON()
+	b.ResetTimer()
+	for b.Loop() {
+		if err := r.FormatJSONTo(io.Discard); err != nil {
+			b.Fatal(err)
 		}
-	})
-	b.Run("FormatJSONTo", func(b *testing.B) {
-		for b.Loop() {
-			if err := r.FormatJSONTo(io.Discard); err != nil {
-				b.Fatal(err)
-			}
-		}
-	})
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -361,9 +313,6 @@ func TestFormatListJSONTo_MatchesMarshalIndent(t *testing.T) {
 		if want := referenceListJSON(t, docs); got.String() != want {
 			t.Errorf("streamed list JSON differs from json.MarshalIndent\ngot:\n%s\nwant:\n%s", got.String(), want)
 		}
-		if wrapper := FormatListJSON(docs); wrapper != got.String() {
-			t.Errorf("FormatListJSON != FormatListJSONTo\ngot:\n%s\nwant:\n%s", wrapper, got.String())
-		}
 	}
 }
 
@@ -407,9 +356,6 @@ func TestFormatStatsJSONTo_MatchesMarshalIndent(t *testing.T) {
 		}
 		if want := referenceStatsJSON(t, tc.docs, tc.total); got.String() != want {
 			t.Errorf("streamed stats JSON differs from json.MarshalIndent\ngot:\n%s\nwant:\n%s", got.String(), want)
-		}
-		if wrapper := FormatStatsJSON(tc.docs, tc.total); wrapper != got.String() {
-			t.Errorf("FormatStatsJSON != FormatStatsJSONTo\ngot:\n%s\nwant:\n%s", wrapper, got.String())
 		}
 	}
 }

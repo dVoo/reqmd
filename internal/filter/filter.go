@@ -42,25 +42,6 @@ var builtInVars = map[string]struct{}{
 	"version":     {},
 }
 
-// exprBuiltins is the set of expr built-in function names that are NOT
-// variable references. We exclude them from attribute validation so that
-// `id startsWith "SYS-"` or `len(variant) > 0` don't trip the typo check.
-var exprBuiltins = map[string]struct{}{
-	"len":        {},
-	"all":        {},
-	"any":        {},
-	"none":       {},
-	"one":        {},
-	"filter":     {},
-	"map":        {},
-	"count":      {},
-	"find":       {},
-	"contains":   {},
-	"startsWith": {},
-	"endsWith":   {},
-	"strings":    {},
-}
-
 // Filter is a compiled attribute filter expression. It is safe for
 // concurrent use after construction — the underlying vm.Program is
 // read-only.
@@ -119,14 +100,13 @@ func compile(exprStr string, validAttrs, declaredAttrs map[string]struct{}, stri
 	ast.Walk(&tree.Node, v)
 
 	// Phase 2: validate that every referenced name is either a known
-	// attribute, a built-in variable, or an expr built-in function. In
-	// strict mode an unknown name is an error; in relaxed mode it is a
-	// warning (and undeclared-but-allowed names warn too).
+	// attribute or a built-in variable. expr built-in functions never reach
+	// the collector — it walks IdentifierNode values, and a call's callee is a
+	// BuiltinNode/CallNode — so `len(trace) > 0` needs no allowlist entry. In
+	// strict mode an unknown name is an error; in relaxed mode it is a warning
+	// (and undeclared-but-allowed names warn too).
 	var warnings []string
 	for _, name := range v.refs {
-		if _, isBuiltin := exprBuiltins[name]; isBuiltin {
-			continue
-		}
 		if _, isVar := builtInVars[name]; isVar {
 			continue
 		}
@@ -205,10 +185,9 @@ func (f *Filter) FilterDocs(docs []model.Document) ([]model.Document, error) {
 	return out, err
 }
 
-// FilterDocsAndIDs is the single-pass form of FilterDocs + MatchingIDs: the
-// same pruned documents and the same matching-ID set from one evaluation per
-// requirement. Used by the exports and serve, which need both views of the
-// same filtered tree.
+// FilterDocsAndIDs returns the pruned documents plus the set of matching
+// requirement IDs from one evaluation per requirement. Used by the exports and
+// serve, which need both views of the same filtered tree.
 func (f *Filter) FilterDocsAndIDs(docs []model.Document) ([]model.Document, map[string]struct{}, error) {
 	out := make([]model.Document, len(docs))
 	ids := make(map[string]struct{})
@@ -224,25 +203,6 @@ func (f *Filter) FilterDocsAndIDs(docs []model.Document) ([]model.Document, map[
 	return out, ids, nil
 }
 
-// MatchingIDs returns a set of requirement IDs that match the filter.
-// Used by check for filter-aware graph checks — the graph is
-// built from the full tree, but only matching reqs are checked/reported.
-func (f *Filter) MatchingIDs(docs []model.Document) (map[string]struct{}, error) {
-	ids := make(map[string]struct{})
-	for _, doc := range docs {
-		for _, req := range doc.Requirements() {
-			match, err := f.Match(req)
-			if err != nil {
-				return nil, err
-			}
-			if match {
-				ids[req.ID] = struct{}{}
-			}
-		}
-	}
-	return ids, nil
-}
-
 // pruneNodes returns the subset of a node list to keep: requirements are kept
 // only when they match the filter; children of a pruned requirement are
 // re-attached to the pruned node's position so no matching requirement is lost.
@@ -253,14 +213,14 @@ func (f *Filter) MatchingIDs(docs []model.Document) (map[string]struct{}, error)
 // filter removed — and a bare heading with no prose at all is dropped. A
 // section that never had children and carries prose (a leaf information item,
 // or the headingless document preamble) is content and is kept regardless of
-// the filter. This rule is presentational: it never affects MatchingIDs, so
-// `check` stays requirement-scoped.
+// the filter. This rule is presentational: it never affects which requirements
+// match, so `check` stays requirement-scoped.
 //
 // Kept nodes are shallow copies — the input tree is never mutated, so multiple
 // filtered views of the same documents stay independent.
 //
 // Every matching requirement's ID is added to ids, so one walk yields both the
-// pruned tree and the MatchingIDs set.
+// pruned tree and the matching-ID set.
 func (f *Filter) pruneNodes(nodes []*model.Node, ids map[string]struct{}) ([]*model.Node, error) {
 	var out []*model.Node
 	for _, n := range nodes {

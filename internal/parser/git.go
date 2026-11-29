@@ -2,7 +2,6 @@ package parser
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -13,25 +12,14 @@ import (
 	"github.com/dVoo/reqmd/internal/model"
 )
 
-// DiscoverAtTagWithSchemas extracts the repo at the given git tag into a temp
-// directory, runs the standard Discover pipeline, and returns the parsed
-// documents plus the raw schema.yaml content for each document directory.
-// DiscoverAtTagWithSchemas extracts the repository at the given git tag and
-// returns the parsed documents plus the raw schema map per document path.
-// An empty subdir extracts the whole repository; a subdir narrows both the
-// archive and the discovery to that path, which is how a repository that also
-// holds tutorial or fixture schema trees is diffed safely.
-func DiscoverAtTagWithSchemas(root, tag, subdir string) ([]model.Document, map[string]map[string]any, error) {
-	return discoverAtTag(root, tag, subdir)
-}
-
-// discoverAtTag extracts the repo at the given git tag and returns both the
-// parsed documents and the raw schema maps per document path.
-func discoverAtTag(root, tag, subdir string) ([]model.Document, map[string]map[string]any, error) {
-	// Validate tag exists.
-	verifyCmd := exec.CommandContext(context.Background(), "git", "-C", root, "rev-parse", "--verify", tag)
-	if out, err := verifyCmd.CombinedOutput(); err != nil {
-		return nil, nil, fmt.Errorf("tag %q not found: %w: %s", tag, err, strings.TrimSpace(string(out)))
+// DiscoverAtTag extracts the repository at the given git tag and returns the
+// parsed documents plus the raw schema map per document path. An empty subdir
+// extracts the whole repository; a subdir narrows both the archive and the
+// discovery to that path, which is how a repository that also holds tutorial or
+// fixture schema trees is diffed safely.
+func DiscoverAtTag(root, tag, subdir string) ([]model.Document, map[string]map[string]any, error) {
+	if err := requireTag(root, tag); err != nil {
+		return nil, nil, err
 	}
 
 	// Create temp dir.
@@ -128,19 +116,26 @@ func relToTmpDir(tmpDir, path string) string {
 	return rel
 }
 
+// requireTag validates that tag names a commit in the repository at root.
+func requireTag(root, tag string) error {
+	out, err := exec.CommandContext(context.Background(), "git", "-C", root, "rev-parse", "--verify", tag+"^{commit}").CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("tag %q not found: %w: %s", tag, err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
 // ListSubmodulesAtTag returns a map of submodule path → pinned commit SHA
 // at the given git tag. Uses `git ls-tree -t <tag>` and filters for
 // submodule entries (mode 160000, type commit). Returns an empty map
 // if the tag has no submodules. Returns an error if the tag is invalid
 // or the git command fails.
 func ListSubmodulesAtTag(root, tag string) (map[string]string, error) {
-	// 1. Validate tag exists
-	//    git -C root rev-parse --verify <tag>^{commit}
-	if err := exec.CommandContext(context.Background(), "git", "-C", root, "rev-parse", "--verify", tag+"^{commit}").Run(); err != nil {
-		return nil, fmt.Errorf("tag %q not found", tag)
+	if err := requireTag(root, tag); err != nil {
+		return nil, err
 	}
 
-	// 2. Run git ls-tree -t <tag>
+	// Run git ls-tree -t <tag>
 	//    Output format per line (space-separated, 4 fields):
 	//      <mode> <type> <sha>\t<path>
 	//    For submodules: mode=160000, type=commit
@@ -171,33 +166,19 @@ func parseLsTreeOutput(output string) map[string]string {
 	}
 
 	scanner := bufio.NewScanner(strings.NewReader(output))
-	// Increase buffer size for very long paths (default 64KB may not be enough)
-	const (
-		scannerInitialBuf = 64 * 1024
-		scannerMaxBuf     = 1024 * 1024
-	)
-	buf := make([]byte, 0, scannerInitialBuf)
-	scanner.Buffer(buf, scannerMaxBuf)
-
 	for scanner.Scan() {
-		line := scanner.Bytes()
-		// Find tab separator between metadata and path
-		metaBytes, pathBytes, found := bytes.Cut(line, []byte{'\t'})
+		// <mode> <type> <sha>\t<path>
+		meta, path, found := strings.Cut(scanner.Text(), "\t")
 		if !found {
 			continue
 		}
-		meta := string(metaBytes)
-		path := string(pathBytes)
-
-		// Parse mode type sha
-		var mode, typeStr, sha string
-		if _, err := fmt.Sscanf(meta, "%s %s %s", &mode, &typeStr, &sha); err != nil {
+		fields := strings.Fields(meta)
+		if len(fields) != 3 {
 			continue
 		}
-
-		// Filter: only submodules (mode 160000, type commit)
-		if mode == "160000" && typeStr == "commit" {
-			result[path] = sha
+		// Only submodules are pinned entries: mode 160000, type commit.
+		if fields[0] == "160000" && fields[1] == "commit" {
+			result[path] = fields[2]
 		}
 	}
 	return result

@@ -36,6 +36,28 @@ func doc(path string, reqs ...*model.Node) model.Document {
 	}
 }
 
+// nodeCount is the graph's requirement count in its dense (uint32) form.
+func nodeCount(g *graph.Graph) int { return int(g.NodeCount32()) }
+
+// upstreamIDs returns the requirement IDs a requirement's outbound edges point
+// at, i.e. the adjacency the dense query surface exposes.
+func upstreamIDs(g *graph.Graph, id string) []string {
+	slot, ok := g.LookupID(id)
+	if !ok {
+		return nil
+	}
+	return edgeIDs(g.Outbound(slot))
+}
+
+// downstreamIDs returns the requirement IDs that trace to a requirement.
+func downstreamIDs(g *graph.Graph, id string) []string {
+	slot, ok := g.LookupID(id)
+	if !ok {
+		return nil
+	}
+	return edgeIDs(g.Inbound(slot))
+}
+
 // docWithXReqmd creates a document with a custom XReqmd configuration.
 func docWithXReqmd(path string, xr *model.XReqmd, reqs ...*model.Node) model.Document {
 	return model.Document{
@@ -58,8 +80,8 @@ func TestNew_EmptyDocs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New(nil) returned error: %v", err)
 	}
-	if got := g.NodeCount(); got != 0 {
-		t.Errorf("NodeCount = %d, want 0", got)
+	if got := nodeCount(g); got != 0 {
+		t.Errorf("nodeCount = %d, want 0", got)
 	}
 	got := g.CheckResults()
 	if len(got) != 0 {
@@ -88,8 +110,8 @@ func TestNew_SingleDocNoTraces(t *testing.T) {
 		t.Fatalf("New returned error: %v", err)
 	}
 
-	if got := g.NodeCount(); got != 1 {
-		t.Errorf("NodeCount = %d, want 1", got)
+	if got := nodeCount(g); got != 1 {
+		t.Errorf("nodeCount = %d, want 1", got)
 	}
 
 	// Single doc with no upstream sources:
@@ -122,8 +144,8 @@ func TestNew_ValidTrace(t *testing.T) {
 		t.Fatalf("New returned error: %v", err)
 	}
 
-	if got := g.NodeCount(); got != 2 {
-		t.Errorf("NodeCount = %d, want 2", got)
+	if got := nodeCount(g); got != 2 {
+		t.Errorf("nodeCount = %d, want 2", got)
 	}
 
 	results := g.CheckResults()
@@ -165,12 +187,12 @@ func TestNew_ValidTrace(t *testing.T) {
 		t.Errorf("missing downstream = %d, want 0 (leaf boundary suppresses)", missing)
 	}
 
-	// Neighbors (using UpstreamNeighbors / DownstreamNeighbors)
-	up := g.UpstreamNeighbors("IVI-FUN-001")
+	// Neighbours, read through the dense query surface.
+	up := upstreamIDs(g, "IVI-FUN-001")
 	if len(up) != 1 || up[0] != "IVI-FUN-002" {
 		t.Errorf("IVI-FUN-001 upstream = %v, want [IVI-FUN-002]", up)
 	}
-	down := g.DownstreamNeighbors("IVI-FUN-001")
+	down := downstreamIDs(g, "IVI-FUN-001")
 	if len(down) != 0 {
 		t.Errorf("IVI-FUN-001 downstream = %v, want empty", down)
 	}
@@ -193,8 +215,8 @@ func TestNew_DanglingTrace(t *testing.T) {
 		t.Fatalf("New returned error: %v", err)
 	}
 
-	if got := g.NodeCount(); got != 1 {
-		t.Errorf("NodeCount = %d, want 1", got)
+	if got := nodeCount(g); got != 1 {
+		t.Errorf("nodeCount = %d, want 1", got)
 	}
 
 	cr := g.CheckResults()
@@ -245,8 +267,8 @@ func TestNew_CircularTrace(t *testing.T) {
 		t.Fatalf("New returned error: %v", err)
 	}
 
-	if got := g.NodeCount(); got != 3 {
-		t.Errorf("NodeCount = %d, want 3", got)
+	if got := nodeCount(g); got != 3 {
+		t.Errorf("nodeCount = %d, want 3", got)
 	}
 
 	results := g.CheckResults()
@@ -973,7 +995,7 @@ func TestNew_QualifiedTraceByDocumentID(t *testing.T) {
 		t.Fatalf("New returned error: %v", err)
 	}
 
-	up := g.UpstreamNeighbors("SYS-001")
+	up := upstreamIDs(g, "SYS-001")
 	if len(up) != 1 || up[0] != "STK-001" {
 		t.Errorf("SYS-001 upstream = %v, want [STK-001]", up)
 	}
@@ -1005,37 +1027,37 @@ func TestNeighbors(t *testing.T) {
 	}
 
 	// A traces to B and C → A's upstream (parents) = [B, C]
-	upA := g.UpstreamNeighbors("A")
+	upA := upstreamIDs(g, "A")
 	if len(upA) != 2 {
-		t.Fatalf("UpstreamNeighbors(A) = %v, want [B, C] (len 2)", upA)
+		t.Fatalf("upstreamIDs(A) = %v, want [B, C] (len 2)", upA)
 	}
 	upSet := make(map[string]bool)
 	for _, id := range upA {
 		upSet[id] = true
 	}
 	if !upSet["B"] {
-		t.Errorf("UpstreamNeighbors(A) missing B, got %v", upA)
+		t.Errorf("upstreamIDs(A) missing B, got %v", upA)
 	}
 	if !upSet["C"] {
-		t.Errorf("UpstreamNeighbors(A) missing C, got %v", upA)
+		t.Errorf("upstreamIDs(A) missing C, got %v", upA)
 	}
 
 	// Nothing traces to A → A's downstream (children) = []
-	downA := g.DownstreamNeighbors("A")
+	downA := downstreamIDs(g, "A")
 	if len(downA) != 0 {
-		t.Errorf("DownstreamNeighbors(A) = %v, want empty", downA)
+		t.Errorf("downstreamIDs(A) = %v, want empty", downA)
 	}
 
 	// B doesn't trace to anything → B's upstream = []
-	upB := g.UpstreamNeighbors("B")
+	upB := upstreamIDs(g, "B")
 	if len(upB) != 0 {
-		t.Errorf("UpstreamNeighbors(B) = %v, want empty", upB)
+		t.Errorf("upstreamIDs(B) = %v, want empty", upB)
 	}
 
 	// A traces to B → B's downstream (children) = [A]
-	downB := g.DownstreamNeighbors("B")
+	downB := downstreamIDs(g, "B")
 	if len(downB) != 1 || downB[0] != "A" {
-		t.Errorf("DownstreamNeighbors(B) = %v, want [A]", downB)
+		t.Errorf("downstreamIDs(B) = %v, want [A]", downB)
 	}
 }
 
@@ -1056,11 +1078,11 @@ func TestNeighbors_NonExistent(t *testing.T) {
 		t.Fatalf("New returned error: %v", err)
 	}
 
-	if got := g.UpstreamNeighbors("Z"); got != nil {
-		t.Errorf("UpstreamNeighbors(Z) = %v, want nil", got)
+	if got := upstreamIDs(g, "Z"); got != nil {
+		t.Errorf("upstreamIDs(Z) = %v, want nil", got)
 	}
-	if got := g.DownstreamNeighbors("Z"); got != nil {
-		t.Errorf("DownstreamNeighbors(Z) = %v, want nil", got)
+	if got := downstreamIDs(g, "Z"); got != nil {
+		t.Errorf("downstreamIDs(Z) = %v, want nil", got)
 	}
 }
 
@@ -1148,8 +1170,8 @@ func TestNew_CrossDocTrace(t *testing.T) {
 		t.Fatalf("New returned error: %v", err)
 	}
 
-	if got := g.NodeCount(); got != 2 {
-		t.Errorf("NodeCount = %d, want 2", got)
+	if got := nodeCount(g); got != 2 {
+		t.Errorf("nodeCount = %d, want 2", got)
 	}
 
 	// No broken refs (cross-doc trace is valid)
@@ -1165,15 +1187,15 @@ func TestNew_CrossDocTrace(t *testing.T) {
 	}
 
 	// IVI-FUN-001 traces to SAFETY-001 → IVI's upstream = [SAFETY-001]
-	up := g.UpstreamNeighbors("IVI-FUN-001")
+	up := upstreamIDs(g, "IVI-FUN-001")
 	if len(up) != 1 || up[0] != "SAFETY-001" {
-		t.Errorf("UpstreamNeighbors(IVI-FUN-001) = %v, want [SAFETY-001]", up)
+		t.Errorf("upstreamIDs(IVI-FUN-001) = %v, want [SAFETY-001]", up)
 	}
 
 	// IVI traces to SAFETY → SAFETY's downstream = [IVI-FUN-001]
-	down := g.DownstreamNeighbors("SAFETY-001")
+	down := downstreamIDs(g, "SAFETY-001")
 	if len(down) != 1 || down[0] != "IVI-FUN-001" {
-		t.Errorf("DownstreamNeighbors(SAFETY-001) = %v, want [IVI-FUN-001]", down)
+		t.Errorf("downstreamIDs(SAFETY-001) = %v, want [IVI-FUN-001]", down)
 	}
 }
 
@@ -1300,8 +1322,8 @@ func TestNew_DuplicateIDAcrossDocuments(t *testing.T) {
 	}
 
 	// Node count should be 1 (first definition wins, second is skipped)
-	if got := g.NodeCount(); got != 1 {
-		t.Errorf("NodeCount = %d, want 1 (second duplicate skipped)", got)
+	if got := nodeCount(g); got != 1 {
+		t.Errorf("nodeCount = %d, want 1 (second duplicate skipped)", got)
 	}
 }
 
@@ -2050,12 +2072,12 @@ func TestStatus_AdditionalPropertiesFalseGraphBuilds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	if g.NodeCount() != 1 {
-		t.Errorf("NodeCount = %d, want 1", g.NodeCount())
+	if nodeCount(g) != 1 {
+		t.Errorf("nodeCount = %d, want 1", nodeCount(g))
 	}
 	// Confirm the graph lookup methods work on the additionalProperties: false doc.
-	_ = g.UpstreamNeighbors("X-001")
-	_ = g.DownstreamNeighbors("X-001")
+	_ = upstreamIDs(g, "X-001")
+	_ = downstreamIDs(g, "X-001")
 }
 
 // T14: full pipeline against the migrated spec/ tree. The 4 migrated

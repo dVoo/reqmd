@@ -84,19 +84,14 @@ var builtinDefs = []BuiltinAttr{
 	},
 }
 
-// builtinSet is a name → true map for fast lookup.
-var builtinSet map[string]bool
-
-func init() {
-	builtinSet = make(map[string]bool, len(builtinDefs))
-	for _, a := range builtinDefs {
-		builtinSet[a.Name] = true
-	}
-}
-
 // IsBuiltin returns true if name is a reserved reqmd built-in attribute.
 func IsBuiltin(name string) bool {
-	return builtinSet[name]
+	for _, a := range builtinDefs {
+		if a.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 // RejectBuiltinRedefinition checks a user schema's attrs map for any
@@ -114,31 +109,6 @@ func RejectBuiltinRedefinition(attrs map[string]any) error {
 		return fmt.Errorf("reserved built-in attribute(s) must not appear in schema.yaml: %s; reqmd injects these automatically", strings.Join(bad, ", "))
 	}
 	return nil
-}
-
-// BuiltinPropertyDefs returns a JSON Schema properties map containing
-// all built-in attribute definitions. The returned map can be merged
-// into a schema's "properties" field. Each definition map and (for the
-// status lifecycle) its enum slice is copied, so a schema that extends them
-// (x-reqmd.additional-status-values appends to the status enum) cannot reach
-// back into the package-level list. Nested literals such as the trace pattern's
-// `items` map are shared read-only — nothing may mutate them.
-func BuiltinPropertyDefs() map[string]any {
-	m := make(map[string]any, len(builtinDefs))
-	for _, a := range builtinDefs {
-		m[a.Name] = maps.Clone(a.Definition)
-	}
-	return m
-}
-
-// BuiltinNames returns the sorted list of built-in attribute names.
-func BuiltinNames() []string {
-	names := make([]string, 0, len(builtinDefs))
-	for _, a := range builtinDefs {
-		names = append(names, a.Name)
-	}
-	sort.Strings(names)
-	return names
 }
 
 // InjectBuiltins adds all built-in property definitions to the given

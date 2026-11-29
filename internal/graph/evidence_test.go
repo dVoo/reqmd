@@ -88,20 +88,26 @@ func TestMeasureEvidence_CachedMatchesUncached(t *testing.T) {
 }
 
 // TestMeasureEvidence_Memoized proves the roll-up is served from the cache:
-// after the first call, dropping the chain's inbound edges does not change
-// the answer until the cache is invalidated.
+// after the first call a stale answer is returned until the cache is
+// invalidated by the production invalidation path (SetFilter).
 func TestMeasureEvidence_Memoized(t *testing.T) {
 	g := evidenceChain(t, model.StatusApproved)
 	_, before, _ := g.measureEvidence("SYS-001")
+	if cached, ok := g.evidenceCache["SYS-001"]; !ok || !reflect.DeepEqual(cached.items, before) {
+		t.Fatalf("first call did not cache %+v (cache: %+v)", before, cached)
+	}
 
-	g.dropInbound("TEST-001")
-	if _, items, _ := g.measureEvidence("SYS-001"); !reflect.DeepEqual(items, before) {
+	// Overwrite the cached answer: a recomputed roll-up would not carry the
+	// marker, so the next call proves the answer came from the cache.
+	marker := []EvidenceItem{{Case: "sentinel", Outcome: "pass"}}
+	g.evidenceCache["SYS-001"] = evidenceResult{items: marker}
+	if _, items, _ := g.measureEvidence("SYS-001"); !reflect.DeepEqual(items, marker) {
 		t.Errorf("second call recomputed instead of using the cache: %+v", items)
 	}
 
 	g.SetFilter(nil) // invalidates the evidence cache
-	if _, items, _ := g.measureEvidence("SYS-001"); len(items) != 1 {
-		t.Errorf("items after invalidation = %+v, want the direct result only", items)
+	if _, items, _ := g.measureEvidence("SYS-001"); !reflect.DeepEqual(items, before) {
+		t.Errorf("items after invalidation = %+v, want the recomputed %+v", items, before)
 	}
 }
 
@@ -123,9 +129,9 @@ func TestMeasureEvidence_SetFilterInvalidates(t *testing.T) {
 	}
 }
 
-// TestVerificationStates_NoResultsSkipsRollup pins the early exit: without
-// result nodes no evidence is gathered and every outcome stays empty.
-func TestVerificationStates_NoResultsSkipsRollup(t *testing.T) {
+// TestMeasureVerdicts_NoResultsSkipsRollup pins the early exit every verdict
+// query shares: without result nodes no evidence is gathered at all.
+func TestMeasureVerdicts_NoResultsSkipsRollup(t *testing.T) {
 	g, err := New([]model.Document{{
 		Path:   "/docs/sys",
 		Nodes:  []*model.Node{evidenceReq("SYS-001", "/docs/sys/sys.md", map[string]any{"verify": "Test"})},
@@ -134,9 +140,8 @@ func TestVerificationStates_NoResultsSkipsRollup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	states := g.VerificationStates()
-	if st := states["SYS-001"]; !st.Eligible || st.Outcome != "" || st.Evidence != nil {
-		t.Errorf("SYS-001 = %+v, want eligible with no verdict", st)
+	if verdicts := g.MeasureVerdicts(); verdicts != nil {
+		t.Errorf("verdicts = %+v, want nil without result nodes", verdicts)
 	}
 	if g.evidenceCache != nil {
 		t.Errorf("evidence cache populated without result nodes: %+v", g.evidenceCache)

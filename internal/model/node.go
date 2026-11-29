@@ -55,12 +55,6 @@ type Node struct {
 	Level        int
 }
 
-// IsRequirement reports whether the node is a requirement (as opposed to
-// a section).
-func (n *Node) IsRequirement() bool {
-	return n.Kind == KindRequirement
-}
-
 // XReqmd holds reqmd-specific directory metadata from schema.yaml.
 // All fields map directly to the x-reqmd extension block.
 type XReqmd struct {

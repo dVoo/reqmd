@@ -135,7 +135,7 @@ type Workspace struct {
 	resultDoc      model.Document
 	parseErrors    map[string]string
 	filterWarnings []string
-	resultWarnings []string
+	resultWarnings []graph.CheckResult
 	graph          *graph.Graph
 	report         *reporter.Report
 	dirs           []string
@@ -397,7 +397,6 @@ func (w *Workspace) project(entry *DocEntry, fe *FileEntry, src []byte) error {
 
 	reqs := model.CollectRequirements(nodes)
 	facts := model.FileFacts{
-		Kind: model.FileKindReq,
 		Meta: model.DocFileMeta{Title: title},
 		Reqs: make([]model.ReqFact, 0, len(reqs)),
 	}
@@ -566,7 +565,7 @@ func (w *Workspace) loadResults() error {
 	if len(w.opts.ResultsPaths) == 0 {
 		return nil
 	}
-	merged, _, warnings, err := verify.LoadVerdicts(w.opts.ResultsPaths)
+	merged, warnings, err := verify.LoadMerged(w.opts.ResultsPaths)
 	if err != nil {
 		return fmt.Errorf("loading verification results: %w", err)
 	}
@@ -782,15 +781,11 @@ func (w *Workspace) refresh(start time.Time, cold bool) (Result, error) {
 	if w.opts.RelaxedVersions {
 		graph.DemoteOutdatedVersionPins(checks)
 	}
-	for _, msg := range w.resultWarnings {
-		if w.opts.IgnoreUnboundResults && strings.HasPrefix(msg, graph.CodeUnboundResult+":") {
+	for _, finding := range w.resultWarnings {
+		if w.opts.IgnoreUnboundResults && finding.Code == graph.CodeUnboundResult {
 			continue
 		}
-		checks = append(checks, graph.CheckResult{
-			Level:   graph.LevelWarning,
-			Code:    graph.CodeUnboundResult,
-			Message: msg,
-		})
+		checks = append(checks, finding)
 	}
 	w.graph = g
 	w.checks = checks

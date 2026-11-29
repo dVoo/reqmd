@@ -152,7 +152,7 @@ func runServe(root string, addr string, debounce time.Duration, headless bool, n
 type serveSnapshot struct {
 	graph      *graph.Graph
 	docs       []model.Document
-	boundaries map[string]exporter.DocBoundary
+	boundaries map[string]model.DocBoundary
 	// outPaths maps a document directory to its page-1 output file name.
 	outPaths map[string]string
 	// byOutPath maps an output file name to its graph document index.
@@ -243,7 +243,7 @@ func (s *serveData) buildSnapshot() (*serveSnapshot, error) {
 	snap := &serveSnapshot{
 		graph:      g,
 		docs:       docs,
-		boundaries: exporter.ComputeDocBoundaries(docs),
+		boundaries: model.ComputeDocBoundaries(docs),
 		outPaths:   outPaths,
 		byOutPath:  make(map[string]uint32, len(docs)),
 		files:      s.ws.FileHashes(),
@@ -683,15 +683,13 @@ func (s *serveData) loadDocBodies(snap *serveSnapshot, docIdx uint32) (model.Doc
 }
 
 // searchHit is one /api/search row. The project home's client renders doc, id
-// and title and follows href, so the row carries both the rendered label and the
-// document the requirement lives in.
+// and title and follows href.
 type searchHit struct {
-	ID       string `json:"id"`
-	Title    string `json:"title,omitempty"`
-	Doc      string `json:"doc"`
-	Document string `json:"document"`
-	Page     int    `json:"page"`
-	Href     string `json:"href"`
+	ID    string `json:"id"`
+	Title string `json:"title,omitempty"`
+	Doc   string `json:"doc"`
+	Page  int    `json:"page"`
+	Href  string `json:"href"`
 }
 
 // searchLimit caps one /api/search response, so a one-letter query cannot
@@ -711,12 +709,11 @@ func (s *serveData) searchHandler(w http.ResponseWriter, r *http.Request) {
 				doc = docName(snap.docs[h.DocIdx])
 			}
 			hits = append(hits, searchHit{
-				ID:       h.ID,
-				Title:    h.Title,
-				Doc:      doc,
-				Document: doc,
-				Page:     page,
-				Href:     snap.docHref(h.DocIdx, page) + "#" + h.ID,
+				ID:    h.ID,
+				Title: h.Title,
+				Doc:   doc,
+				Page:  page,
+				Href:  snap.docHref(h.DocIdx, page) + "#" + h.ID,
 			})
 		}
 	}

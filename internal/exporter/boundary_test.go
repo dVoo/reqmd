@@ -6,6 +6,9 @@ import (
 	"github.com/dVoo/reqmd/internal/model"
 )
 
+// The boundary computation lives in internal/model; these cases pin its
+// topology rules where the HTML export reads them.
+
 func TestComputeBoundaries_MixedTopology(t *testing.T) {
 	// Doc A: root (no upstream sources) — referenced by B → not leaf.
 	// Doc B: has upstream pointing at A → not root. Referenced by C → not leaf.
@@ -22,8 +25,8 @@ func TestComputeBoundaries_MixedTopology(t *testing.T) {
 		{Path: "/spec/E", XReqmd: &model.XReqmd{Upstream: &model.TraceUpstream{Sources: []string{"../D/"}}}},
 	}
 
-	got := ComputeDocBoundaries(docs)
-	want := map[string]DocBoundary{
+	got := model.ComputeDocBoundaries(docs)
+	want := map[string]model.DocBoundary{
 		"/spec/A": {IsRoot: true, IsLeaf: false},  // root, but referenced by B
 		"/spec/B": {IsRoot: false, IsLeaf: false}, // middle: has up + referenced by C,D
 		"/spec/C": {IsRoot: false, IsLeaf: true},  // leaf end
@@ -60,7 +63,7 @@ func TestComputeBoundaries_ExternalOverridesSources(t *testing.T) {
 			Upstream: &model.TraceUpstream{Sources: []string{"../something/"}},
 		}},
 	}
-	got := ComputeDocBoundaries(docs)
+	got := model.ComputeDocBoundaries(docs)
 	if got["/spec/ext"].IsRoot != true {
 		t.Errorf("external doc with sources should be root, got %+v", got["/spec/ext"])
 	}
@@ -71,8 +74,8 @@ func TestComputeBoundaries_NilXReqmd(t *testing.T) {
 	docs := []model.Document{
 		{Path: "/spec/nil"},
 	}
-	got := ComputeDocBoundaries(docs)
-	want := DocBoundary{IsRoot: true, IsLeaf: true}
+	got := model.ComputeDocBoundaries(docs)
+	want := model.DocBoundary{IsRoot: true, IsLeaf: true}
 	if got["/spec/nil"] != want {
 		t.Errorf("nil-xreqmd standalone: got %+v, want %+v", got["/spec/nil"], want)
 	}
@@ -83,7 +86,7 @@ func TestComputeBoundaries_EmptySources(t *testing.T) {
 	docs := []model.Document{
 		{Path: "/spec/empty", XReqmd: &model.XReqmd{Upstream: &model.TraceUpstream{Sources: []string{}}}},
 	}
-	got := ComputeDocBoundaries(docs)
+	got := model.ComputeDocBoundaries(docs)
 	if got["/spec/empty"].IsRoot != true {
 		t.Errorf("empty-sources doc should be root, got %+v", got["/spec/empty"])
 	}

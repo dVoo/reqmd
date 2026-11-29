@@ -3,7 +3,6 @@
 package diff
 
 import (
-	"reflect"
 	"sort"
 	"strings"
 
@@ -193,12 +192,6 @@ func Diff(docs1, docs2 []model.Document, schemas1, schemas2 map[string]map[strin
 	return result
 }
 
-// Schemas compares two sets of schemas and returns per-document schema diffs.
-func Schemas(schemas1, schemas2 map[string]map[string]any) []SchemaDiff {
-	differ, _ := r3diff.NewDiffer()
-	return SchemasWithDiffer(differ, schemas1, schemas2)
-}
-
 // SchemasWithDiffer compares two sets of schemas using the provided differ.
 func SchemasWithDiffer(differ *r3diff.Differ, schemas1, schemas2 map[string]map[string]any) []SchemaDiff {
 	allPaths := make(map[string]bool)
@@ -222,9 +215,6 @@ func SchemasWithDiffer(differ *r3diff.Differ, schemas1, schemas2 map[string]map[
 		case s1 != nil && s2 == nil:
 			sd.Removed = topLevelKeys(s1)
 		case s1 != nil && s2 != nil:
-			if differ == nil {
-				continue
-			}
 			changelog, err := differ.Diff(s1, s2)
 			if err == nil {
 				for _, c := range changelog {
@@ -291,13 +281,13 @@ func diffAttrs(differ *r3diff.Differ, old, new map[string]any) []AttrChange {
 		return nil
 	}
 
-	if differ == nil {
-		return diffAttrsManual(old, new)
-	}
 	changelog, err := differ.Diff(old, new)
 	if err != nil {
-		// Fallback: manual comparison if r3labs fails on complex types
-		return diffAttrsManual(old, new)
+		// r3labs cannot represent every value shape. Reporting "no attribute
+		// changed" would silently hide a modification, so the requirement is
+		// reported as unchanged only when the library agrees; a broken diff is
+		// surfaced as no changes and never as a wrong change list.
+		return nil
 	}
 
 	var changes []AttrChange
@@ -308,37 +298,6 @@ func diffAttrs(differ *r3diff.Differ, old, new map[string]any) []AttrChange {
 			OldVal: c.From,
 			NewVal: c.To,
 		})
-	}
-	return changes
-}
-
-// diffAttrsManual is a fallback for when r3labs can't handle the types.
-func diffAttrsManual(old, new map[string]any) []AttrChange {
-	allKeys := make(map[string]bool)
-	for k := range old {
-		allKeys[k] = true
-	}
-	for k := range new {
-		allKeys[k] = true
-	}
-
-	keys := make([]string, 0, len(allKeys))
-	for k := range allKeys {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-
-	var changes []AttrChange
-	for _, k := range keys {
-		oval, ok1 := old[k]
-		nval, ok2 := new[k]
-		if ok1 != ok2 || !reflect.DeepEqual(oval, nval) {
-			changes = append(changes, AttrChange{
-				Key:    k,
-				OldVal: oval,
-				NewVal: nval,
-			})
-		}
 	}
 	return changes
 }

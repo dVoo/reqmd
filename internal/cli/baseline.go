@@ -121,12 +121,12 @@ func runBaselineDiff(cmd *cobra.Command, args []string, opts baselineDiffOptions
 	}
 	tag1, tag2 := args[0], args[1]
 
-	docs1, schemas1, err := parser.DiscoverAtTagWithSchemas(root, tag1, opts.subdir)
+	docs1, schemas1, err := parser.DiscoverAtTag(root, tag1, opts.subdir)
 	if err != nil {
 		return fmt.Errorf("loading %s: %w", tag1, err)
 	}
 
-	docs2, schemas2, err := parser.DiscoverAtTagWithSchemas(root, tag2, opts.subdir)
+	docs2, schemas2, err := parser.DiscoverAtTag(root, tag2, opts.subdir)
 	if err != nil {
 		return fmt.Errorf("loading %s: %w", tag2, err)
 	}
@@ -185,7 +185,7 @@ func runBaselineDiffFilteredViews(cmd *cobra.Command, root string, args []string
 		ref = args[0]
 	}
 
-	docs, schemas, err := parser.DiscoverAtTagWithSchemas(root, ref, opts.subdir)
+	docs, schemas, err := parser.DiscoverAtTag(root, ref, opts.subdir)
 	if err != nil {
 		return fmt.Errorf("loading %s: %w", ref, err)
 	}

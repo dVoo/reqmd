@@ -222,7 +222,7 @@ func (o *htmlOutput) resolveFor(current string) func(string) string {
 // exporter.HTML, which carries the per-page state (boundary, document chain,
 // link resolver).
 func (o *htmlOutput) writeDocumentPages(analysis *exporter.Analysis, rctx *exporter.RenderContext) error {
-	boundaries := exporter.ComputeDocBoundaries(o.docs)
+	boundaries := model.ComputeDocBoundaries(o.docs)
 	n := len(o.exportDocs)
 	paths := make([][]string, n)
 	errs := make([]error, n)
@@ -277,7 +277,7 @@ func (o *htmlOutput) writeDocumentPages(analysis *exporter.Analysis, rctx *expor
 // boundary badge, document chain, and per-page trace link resolver. It returns
 // the output paths in page order so the caller can report them in document
 // order.
-func (o *htmlOutput) writeDocumentPage(exp *exporter.HTML, doc model.Document, boundary exporter.DocBoundary, rctx *exporter.RenderContext) ([]string, error) {
+func (o *htmlOutput) writeDocumentPage(exp *exporter.HTML, doc model.Document, boundary model.DocBoundary, rctx *exporter.RenderContext) ([]string, error) {
 	page1 := o.outPathFor(doc.Path)
 	slug := exporter.DocSlug(page1)
 	pages := exporter.DocPageCount(doc, o.hooks)

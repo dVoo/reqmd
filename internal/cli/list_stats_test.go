@@ -9,6 +9,44 @@ import (
 	"github.com/dVoo/reqmd/internal/reporter"
 )
 
+// listText, listJSON, statsText and statsJSON render through the streaming
+// writers the ls and stats commands use.
+func listText(t *testing.T, docs []reporter.DocumentSummary) string {
+	t.Helper()
+	var b strings.Builder
+	if err := reporter.FormatListTo(&b, docs); err != nil {
+		t.Fatalf("FormatListTo: %v", err)
+	}
+	return b.String()
+}
+
+func listJSON(t *testing.T, docs []reporter.DocumentSummary) string {
+	t.Helper()
+	var b strings.Builder
+	if err := reporter.FormatListJSONTo(&b, docs); err != nil {
+		t.Fatalf("FormatListJSONTo: %v", err)
+	}
+	return b.String()
+}
+
+func statsText(t *testing.T, docs []reporter.DocumentSummary, totalReqs int) string {
+	t.Helper()
+	var b strings.Builder
+	if err := reporter.FormatStatsTo(&b, docs, totalReqs); err != nil {
+		t.Fatalf("FormatStatsTo: %v", err)
+	}
+	return b.String()
+}
+
+func statsJSON(t *testing.T, docs []reporter.DocumentSummary, totalReqs int) string {
+	t.Helper()
+	var b strings.Builder
+	if err := reporter.FormatStatsJSONTo(&b, docs, totalReqs); err != nil {
+		t.Fatalf("FormatStatsJSONTo: %v", err)
+	}
+	return b.String()
+}
+
 func TestListCmd_Filter(t *testing.T) {
 	root := writeVariantSpec(t)
 
@@ -198,22 +236,22 @@ func TestListStats_ListingParseParity(t *testing.T) {
 	}
 
 	fullRows, listingRows := buildDocSummaries(full), buildDocSummaries(listing)
-	if got, want := reporter.FormatList(listingRows), reporter.FormatList(fullRows); got != want {
-		t.Fatalf("FormatList differs between parse modes\n--- listing ---\n%s\n--- full ---\n%s", got, want)
+	if got, want := listText(t, listingRows), listText(t, fullRows); got != want {
+		t.Fatalf("the ls table differs between parse modes\n--- listing ---\n%s\n--- full ---\n%s", got, want)
 	}
-	if got, want := reporter.FormatListJSON(listingRows), reporter.FormatListJSON(fullRows); got != want {
-		t.Fatalf("FormatListJSON differs between parse modes\n--- listing ---\n%s\n--- full ---\n%s", got, want)
+	if got, want := listJSON(t, listingRows), listJSON(t, fullRows); got != want {
+		t.Fatalf("the ls JSON differs between parse modes\n--- listing ---\n%s\n--- full ---\n%s", got, want)
 	}
-	if got, want := reporter.FormatStats(listingRows, 2), reporter.FormatStats(fullRows, 2); got != want {
-		t.Fatalf("FormatStats differs between parse modes\n--- listing ---\n%s\n--- full ---\n%s", got, want)
+	if got, want := statsText(t, listingRows, 2), statsText(t, fullRows, 2); got != want {
+		t.Fatalf("the stats table differs between parse modes\n--- listing ---\n%s\n--- full ---\n%s", got, want)
 	}
-	if got, want := reporter.FormatStatsJSON(listingRows, 2), reporter.FormatStatsJSON(fullRows, 2); got != want {
-		t.Fatalf("FormatStatsJSON differs between parse modes\n--- listing ---\n%s\n--- full ---\n%s", got, want)
+	if got, want := statsJSON(t, listingRows, 2), statsJSON(t, fullRows, 2); got != want {
+		t.Fatalf("the stats JSON differs between parse modes\n--- listing ---\n%s\n--- full ---\n%s", got, want)
 	}
 
 	// Guard the fixture against degenerating into "all modes drop the section":
 	// the preamble (level-0) and both named sections must be listed.
-	out := reporter.FormatList(listingRows)
+	out := listText(t, listingRows)
 	for _, want := range []string{"section", "Sub System", "Notes"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("listing should contain %q:\n%s", want, out)

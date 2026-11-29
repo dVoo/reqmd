@@ -152,15 +152,6 @@ func (r *Report) docFindings() []graph.CheckResult {
 	return out
 }
 
-// Format produces the per-file, per-requirement validation report
-// as specified in the spec tree under spec/.
-func (r *Report) Format() string {
-	var b strings.Builder
-	// FormatTo cannot fail when writing to a strings.Builder.
-	_ = r.FormatTo(&b)
-	return b.String()
-}
-
 // FormatTo streams the text report to w. bufio.Writer latches the first write
 // error and reports it from Flush, so a failing writer aborts nothing early but
 // is never silently dropped.
@@ -316,16 +307,6 @@ func (r *Report) writeText(b *bufio.Writer) {
 	b.WriteString("\n")
 }
 
-// FormatList produces a text table for `reqmd list`. Every node appears
-// in document order with a leading Type column: requirements carry their
-// ID (+ title) and attributes, containers and info items show their
-// heading text with empty attribute cells.
-func FormatList(docs []DocumentSummary) string {
-	var b strings.Builder
-	_ = FormatListTo(&b, docs)
-	return b.String()
-}
-
 // FormatListTo streams the list table to w. Every column width is a constant
 // (typeWidth, idWidth, attrWidth), so no row has to be measured and a row is
 // written as soon as it is formatted — `ls` on a million nodes used to buffer
@@ -381,23 +362,29 @@ func writeList(b *bufio.Writer, docs []DocumentSummary) {
 	}
 }
 
-// FormatStats produces a stats breakdown. The per-document header shows
-// requirement and item counts; a type breakdown section precedes the
+// FormatStatsTo streams the stats breakdown to w: the per-document header
+// shows requirement and item counts, and a type breakdown section precedes the
 // attribute-value breakdowns.
-func FormatStats(docs []DocumentSummary, totalReqs int) string {
-	var b strings.Builder
+func FormatStatsTo(w io.Writer, docs []DocumentSummary, totalReqs int) error {
+	bw := bufio.NewWriter(w)
+	if err := writeStats(bw, docs, totalReqs); err != nil {
+		return err
+	}
+	return bw.Flush()
+}
 
-	fmt.Fprintf(&b, "Requirements: %d\n", totalReqs)
-	fmt.Fprintf(&b, "Documents:    %d\n\n", len(docs))
+func writeStats(b *bufio.Writer, docs []DocumentSummary, totalReqs int) error {
+	fmt.Fprintf(b, "Requirements: %d\n", totalReqs)
+	fmt.Fprintf(b, "Documents:    %d\n\n", len(docs))
 
 	for _, doc := range docs {
-		fmt.Fprintf(&b, "=== %s (%d reqs", doc.Path, doc.ReqCount)
+		fmt.Fprintf(b, "=== %s (%d reqs", doc.Path, doc.ReqCount)
 		if doc.ItemCount > 0 {
 			label := "items"
 			if doc.ItemCount == 1 {
 				label = "item"
 			}
-			fmt.Fprintf(&b, ", %d %s", doc.ItemCount, label)
+			fmt.Fprintf(b, ", %d %s", doc.ItemCount, label)
 		}
 		b.WriteString(") ===\n")
 
@@ -409,7 +396,7 @@ func FormatStats(docs []DocumentSummary, totalReqs int) string {
 			if len(counts) > 0 {
 				b.WriteString("  type:\n")
 				for _, val := range sortedKeys(counts) {
-					fmt.Fprintf(&b, "    %-20s %d\n", val, counts[val])
+					fmt.Fprintf(b, "    %-20s %d\n", val, counts[val])
 				}
 			}
 		}
@@ -419,14 +406,14 @@ func FormatStats(docs []DocumentSummary, totalReqs int) string {
 			if len(counts[prop]) == 0 {
 				continue
 			}
-			fmt.Fprintf(&b, "  %s:\n", prop)
+			fmt.Fprintf(b, "  %s:\n", prop)
 			for _, val := range sortedKeys(counts[prop]) {
-				fmt.Fprintf(&b, "    %-20s %d\n", val, counts[prop][val])
+				fmt.Fprintf(b, "    %-20s %d\n", val, counts[prop][val])
 			}
 		}
 		b.WriteString("\n")
 	}
-	return b.String()
+	return nil
 }
 
 // DocumentSummary is the data needed for list/stats display.
@@ -523,7 +510,6 @@ type jsonListRow struct {
 	Type  string         `json:"type"`
 	ID    string         `json:"id,omitempty"`
 	Title string         `json:"title,omitempty"`
-	Body  string         `json:"body,omitempty"`
 }
 
 type jsonStatsDoc struct {
@@ -531,15 +517,6 @@ type jsonStatsDoc struct {
 	Path           string                    `json:"path"`
 	ReqCount       int                       `json:"req_count"`
 	ItemCount      int                       `json:"item_count"`
-}
-
-// FormatJSON serializes the full check report as JSON.
-func (r *Report) FormatJSON() string {
-	var b strings.Builder
-	if err := r.FormatJSONTo(&b); err != nil {
-		return fmt.Sprintf(`{"error":"json marshal: %v"}`, err)
-	}
-	return b.String()
 }
 
 // FormatJSONTo streams the JSON report to w one document section at a time, so
@@ -707,16 +684,6 @@ func jsonChecks(findings []graph.CheckResult, withID bool) []jsonChk {
 	return out
 }
 
-// FormatListJSON serializes list output as JSON. All nodes appear in
-// document order in the `rows` array with a `type` discriminator.
-func FormatListJSON(docs []DocumentSummary) string {
-	var b strings.Builder
-	if err := FormatListJSONTo(&b, docs); err != nil {
-		return fmt.Sprintf(`{"error":"json marshal: %v"}`, err)
-	}
-	return b.String()
-}
-
 // FormatListJSONTo streams the list report to w one row at a time, so peak
 // memory is one row's attributes instead of the whole report's — `ls --json` on
 // a million rows used to materialize every document's rows before writing a
@@ -794,15 +761,6 @@ func writeJSONIndented(b *bufio.Writer, prefix string, v any) error {
 	}
 	b.Write(raw)
 	return nil
-}
-
-// FormatStatsJSON serializes stats output as JSON.
-func FormatStatsJSON(docs []DocumentSummary, totalReqs int) string {
-	var b strings.Builder
-	if err := FormatStatsJSONTo(&b, docs, totalReqs); err != nil {
-		return fmt.Sprintf(`{"error":"json marshal: %v"}`, err)
-	}
-	return b.String()
 }
 
 // FormatStatsJSONTo streams the stats report to w one document at a time. Its

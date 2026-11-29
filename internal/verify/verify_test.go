@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dVoo/reqmd/internal/graph"
 	"github.com/dVoo/reqmd/internal/model"
 	"github.com/dVoo/reqmd/internal/verify"
 )
@@ -51,23 +52,23 @@ func TestLoadCTRF_PassFail(t *testing.T) {
 		"extra": {"x-reqmd": {"id": "TST-002"}}
 	}`))
 
-	results, warnings, err := verify.LoadResults([]string{path})
+	merged, warnings, err := verify.LoadMerged([]string{path})
 	if err != nil {
-		t.Fatalf("LoadResults: %v", err)
+		t.Fatalf("LoadMerged: %v", err)
 	}
 	if len(warnings) != 0 {
 		t.Errorf("warnings = %v, want none", warnings)
 	}
-	if len(results) != 2 {
-		t.Fatalf("results = %d, want 2", len(results))
+	if len(merged) != 2 {
+		t.Fatalf("merged = %d, want 2", len(merged))
 	}
 	want := map[string]verify.Outcome{
 		"TST-001": verify.OutcomePass,
 		"TST-002": verify.OutcomeFail,
 	}
-	for _, r := range results {
-		if r.Outcome != want[r.MeasureID] {
-			t.Errorf("%s outcome = %q, want %q", r.MeasureID, r.Outcome, want[r.MeasureID])
+	for key, r := range merged {
+		if r.Outcome != want[key.Target] {
+			t.Errorf("%s outcome = %q, want %q", key.Target, r.Outcome, want[key.Target])
 		}
 	}
 }
@@ -85,12 +86,12 @@ func TestLoadCTRF_UninstrumentedTestSkippedSilently(t *testing.T) {
 		"extra": {}
 	}`))
 
-	results, warnings, err := verify.LoadResults([]string{path})
+	merged, warnings, err := verify.LoadMerged([]string{path})
 	if err != nil {
-		t.Fatalf("LoadResults: %v", err)
+		t.Fatalf("LoadMerged: %v", err)
 	}
-	if len(results) != 0 {
-		t.Errorf("results = %d, want 0 (uninstrumented)", len(results))
+	if len(merged) != 0 {
+		t.Errorf("merged = %d, want 0 (uninstrumented)", len(merged))
 	}
 	if len(warnings) != 0 {
 		t.Fatalf("warnings = %d, want 0 (silent skip)", len(warnings))
@@ -109,18 +110,21 @@ func TestLoadCTRF_UnboundResultWarns(t *testing.T) {
 		"extra": {"x-reqmd": {"case": "BOOT-TIME"}}
 	}`))
 
-	results, warnings, err := verify.LoadResults([]string{path})
+	merged, warnings, err := verify.LoadMerged([]string{path})
 	if err != nil {
-		t.Fatalf("LoadResults: %v", err)
+		t.Fatalf("LoadMerged: %v", err)
 	}
-	if len(results) != 0 {
-		t.Errorf("results = %d, want 0", len(results))
+	if len(merged) != 0 {
+		t.Errorf("merged = %d, want 0", len(merged))
 	}
 	if len(warnings) != 1 {
 		t.Fatalf("warnings = %d, want 1", len(warnings))
 	}
-	if !strings.HasPrefix(warnings[0], "unbound-result:") {
-		t.Errorf("warning should carry unbound-result prefix, got %q", warnings[0])
+	if warnings[0].Code != graph.CodeUnboundResult || warnings[0].Level != graph.LevelWarning {
+		t.Errorf("warning = %+v, want a WARNING carrying the unbound-result code", warnings[0])
+	}
+	if msg := warnings[0].Message; !strings.HasPrefix(msg, "unbound-result:") {
+		t.Errorf("warning message should carry the unbound-result prefix, got %q", msg)
 	}
 }
 
@@ -134,15 +138,15 @@ func TestLoadCTRF_VersionPinPreserved(t *testing.T) {
 		"extra": {"x-reqmd": {"id": "TST-001~3"}}
 	}`))
 
-	results, _, err := verify.LoadResults([]string{path})
+	merged, _, err := verify.LoadMerged([]string{path})
 	if err != nil {
-		t.Fatalf("LoadResults: %v", err)
+		t.Fatalf("LoadMerged: %v", err)
 	}
-	if len(results) != 1 {
-		t.Fatalf("results = %d, want 1", len(results))
+	if len(merged) != 1 {
+		t.Fatalf("merged = %d, want 1", len(merged))
 	}
-	if results[0].MeasureID != "TST-001~3" {
-		t.Errorf("MeasureID = %q, want TST-001~3 (pin preserved)", results[0].MeasureID)
+	if r := merged[verify.ResultKey{Target: "TST-001"}]; r.MeasureID != "TST-001~3" {
+		t.Errorf("MeasureID = %q, want TST-001~3 (pin preserved)", r.MeasureID)
 	}
 }
 
@@ -157,12 +161,12 @@ func TestLoadCTRF_FlakyIsInconclusive(t *testing.T) {
 		"extra": {"x-reqmd": {"id": "TST-001"}}
 	}`))
 
-	results, _, err := verify.LoadResults([]string{path})
+	merged, _, err := verify.LoadMerged([]string{path})
 	if err != nil {
-		t.Fatalf("LoadResults: %v", err)
+		t.Fatalf("LoadMerged: %v", err)
 	}
-	if results[0].Outcome != verify.OutcomeInconclusive {
-		t.Errorf("flaky outcome = %q, want inconclusive", results[0].Outcome)
+	if r := merged[verify.ResultKey{Target: "TST-001"}]; r.Outcome != verify.OutcomeInconclusive {
+		t.Errorf("flaky outcome = %q, want inconclusive", r.Outcome)
 	}
 }
 
@@ -199,7 +203,7 @@ func TestMergeLatest_PinStrippedFromKey(t *testing.T) {
 // Auto-detection (non-CTRF json skipped)
 // ---------------------------------------------------------------------------
 
-func TestLoadResults_NonCTRFJsonSkipped(t *testing.T) {
+func TestLoadMerged_NonCTRFJsonSkipped(t *testing.T) {
 	dir := t.TempDir()
 	// coverage.json — not CTRF, must be skipped silently
 	writeFixture(t, filepath.Join(dir, "coverage.json"), `{"coverage": 0.95}`)
@@ -209,16 +213,16 @@ func TestLoadResults_NonCTRFJsonSkipped(t *testing.T) {
 		"extra": {"x-reqmd": {"id": "TST-001"}}
 	}`))
 
-	results, _, err := verify.LoadResults([]string{dir})
+	merged, _, err := verify.LoadMerged([]string{dir})
 	if err != nil {
-		t.Fatalf("LoadResults: %v", err)
+		t.Fatalf("LoadMerged: %v", err)
 	}
-	if len(results) != 1 {
-		t.Errorf("results = %d, want 1 (coverage.json skipped)", len(results))
+	if len(merged) != 1 {
+		t.Errorf("merged = %d, want 1 (coverage.json skipped)", len(merged))
 	}
 }
 
-func TestLoadResults_PlainJsonCTRFShapeAccepted(t *testing.T) {
+func TestLoadMerged_PlainJsonCTRFShapeAccepted(t *testing.T) {
 	dir := t.TempDir()
 	// plain .json with CTRF shape → accepted
 	writeFixture(t, filepath.Join(dir, "report.json"), ctrfReport(`{
@@ -226,12 +230,12 @@ func TestLoadResults_PlainJsonCTRFShapeAccepted(t *testing.T) {
 		"extra": {"x-reqmd": {"id": "TST-001"}}
 	}`))
 
-	results, _, err := verify.LoadResults([]string{dir})
+	merged, _, err := verify.LoadMerged([]string{dir})
 	if err != nil {
-		t.Fatalf("LoadResults: %v", err)
+		t.Fatalf("LoadMerged: %v", err)
 	}
-	if len(results) != 1 {
-		t.Errorf("results = %d, want 1 (CTRF-shaped .json accepted)", len(results))
+	if len(merged) != 1 {
+		t.Errorf("merged = %d, want 1 (CTRF-shaped .json accepted)", len(merged))
 	}
 }
 
@@ -241,7 +245,7 @@ func TestLoadCTRF_ResultsArrayRejected(t *testing.T) {
 	dir := t.TempDir()
 	writeFixture(t, filepath.Join(dir, "report.ctrf.json"), `{"results": []}`)
 
-	_, _, err := verify.LoadResults([]string{dir})
+	_, _, err := verify.LoadMerged([]string{dir})
 	if err == nil || !strings.Contains(err.Error(), "not a CTRF report") {
 		t.Fatalf("err = %v, want error containing %q", err, "not a CTRF report")
 	}
@@ -253,12 +257,12 @@ func TestLoadCTRF_ResultsArrayJsonSkippedSilently(t *testing.T) {
 	dir := t.TempDir()
 	writeFixture(t, filepath.Join(dir, "coverage.json"), `{"results": []}`)
 
-	results, _, err := verify.LoadResults([]string{dir})
+	merged, _, err := verify.LoadMerged([]string{dir})
 	if err != nil {
-		t.Fatalf("LoadResults: %v", err)
+		t.Fatalf("LoadMerged: %v", err)
 	}
-	if len(results) != 0 {
-		t.Errorf("results = %d, want 0 (array-results .json skipped)", len(results))
+	if len(merged) != 0 {
+		t.Errorf("merged = %d, want 0 (array-results .json skipped)", len(merged))
 	}
 }
 
@@ -268,7 +272,7 @@ func TestLoadCTRF_MalformedJSONError(t *testing.T) {
 	dir := t.TempDir()
 	writeFixture(t, filepath.Join(dir, "report.ctrf.json"), `{.`)
 
-	_, _, err := verify.LoadResults([]string{dir})
+	_, _, err := verify.LoadMerged([]string{dir})
 	if err == nil || !strings.Contains(err.Error(), "parsing CTRF") {
 		t.Fatalf("err = %v, want error containing %q", err, "parsing CTRF")
 	}
@@ -294,29 +298,13 @@ func TestSynthesize_ResultNodeIDAndTrace(t *testing.T) {
 	if r.ID != "RESULT:TST-001" {
 		t.Errorf("ID = %q, want RESULT:TST-001", r.ID)
 	}
-	if got := verify.ResultOutcome(r.Attrs); got != verify.OutcomePass {
+	if got, _ := r.Attrs[model.AttrResultOutcome].(string); got != string(verify.OutcomePass) {
 		t.Errorf("outcome = %q, want pass", got)
 	}
 	// trace carries the pinned measure ID so version-pin fires on stale
 	trace, _ := r.Attrs["trace"].([]any)
 	if len(trace) != 1 || trace[0] != "TST-001~3" {
 		t.Errorf("trace = %v, want [TST-001~3]", trace)
-	}
-}
-
-func TestIsResultNode(t *testing.T) {
-	cases := []struct {
-		id   string
-		want bool
-	}{
-		{"RESULT:TST-001", true},
-		{"TST-001", false},
-		{"", false},
-	}
-	for _, c := range cases {
-		if got := verify.IsResultNode(c.id); got != c.want {
-			t.Errorf("IsResultNode(%q) = %v, want %v", c.id, got, c.want)
-		}
 	}
 }
 
@@ -334,14 +322,14 @@ func TestLoadCTRF_IDWithCase_RecordsCaseKey(t *testing.T) {
 		"extra": {"x-reqmd": {"id": "TEST-001", "case": "BOOT-TIME"}}
 	}`))
 
-	results, _, err := verify.LoadResults([]string{path})
+	merged, _, err := verify.LoadMerged([]string{path})
 	if err != nil {
-		t.Fatalf("LoadResults: %v", err)
+		t.Fatalf("LoadMerged: %v", err)
 	}
-	if len(results) != 1 {
-		t.Fatalf("results = %d, want 1", len(results))
+	if len(merged) != 1 {
+		t.Fatalf("merged = %d, want 1", len(merged))
 	}
-	r := results[0]
+	r := merged[verify.ResultKey{Target: "TEST-001", Case: "BOOT-TIME"}]
 	if r.MeasureID != "TEST-001" {
 		t.Errorf("MeasureID = %q, want TEST-001", r.MeasureID)
 	}
@@ -364,14 +352,14 @@ func TestLoadCTRF_CaseAndVerifies_SynthesizesCaseBinding(t *testing.T) {
 		}}
 	}`))
 
-	results, _, err := verify.LoadResults([]string{path})
+	merged, _, err := verify.LoadMerged([]string{path})
 	if err != nil {
-		t.Fatalf("LoadResults: %v", err)
+		t.Fatalf("LoadMerged: %v", err)
 	}
-	if len(results) != 1 {
-		t.Fatalf("results = %d, want 1", len(results))
+	if len(merged) != 1 {
+		t.Fatalf("merged = %d, want 1", len(merged))
 	}
-	r := results[0]
+	r := merged[verify.ResultKey{Target: "TC:BOOT-TIME", Case: "BOOT-TIME"}]
 	if r.MeasureID != "TC:BOOT-TIME" {
 		t.Errorf("MeasureID = %q, want TC:BOOT-TIME", r.MeasureID)
 	}
@@ -400,15 +388,15 @@ func TestLoadCTRF_VerifiesOnly_ImplicitCaseFromSuiteName(t *testing.T) {
 			}
 		}`)
 	}
-	results, _, err := verify.LoadResults([]string{dir})
+	merged, _, err := verify.LoadMerged([]string{dir})
 	if err != nil {
-		t.Fatalf("LoadResults: %v", err)
+		t.Fatalf("LoadMerged: %v", err)
 	}
-	if len(results) != 2 {
-		t.Fatalf("results = %d, want 2 (one per suite)", len(results))
+	if len(merged) != 2 {
+		t.Fatalf("merged = %d, want 2 (one per suite)", len(merged))
 	}
 	seen := map[string]bool{}
-	for _, r := range results {
+	for _, r := range merged {
 		if r.CaseKey != "boot/Startup" && r.CaseKey != "media/Startup" {
 			t.Errorf("CaseKey = %q, want boot/Startup or media/Startup", r.CaseKey)
 		}
@@ -467,21 +455,5 @@ func TestSynthesize_CaseKeyedCreatesTCAndCasedResults(t *testing.T) {
 	resTrace, _ := resTC.Attrs["trace"].([]any)
 	if len(resTrace) != 1 || resTrace[0] != "TC:BOOT-TIME" {
 		t.Errorf("TC result trace = %v, want [TC:BOOT-TIME]", resTrace)
-	}
-}
-
-func TestIsTestCaseNode(t *testing.T) {
-	cases := []struct {
-		id   string
-		want bool
-	}{
-		{"TC:BOOT-TIME", true},
-		{"TC-001", false},
-		{"RESULT:TST-001", false},
-	}
-	for _, c := range cases {
-		if got := verify.IsTestCaseNode(c.id); got != c.want {
-			t.Errorf("IsTestCaseNode(%q) = %v, want %v", c.id, got, c.want)
-		}
 	}
 }

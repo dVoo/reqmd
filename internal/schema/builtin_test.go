@@ -1,7 +1,6 @@
 package schema
 
 import (
-	"slices"
 	"testing"
 )
 
@@ -65,32 +64,6 @@ func TestRejectBuiltinRedefinition_RejectsBuiltins(t *testing.T) {
 	}
 }
 
-func TestBuiltinPropertyDefs(t *testing.T) {
-	defs := BuiltinPropertyDefs()
-	if len(defs) != 6 {
-		t.Fatalf("BuiltinPropertyDefs() returned %d entries, want 6", len(defs))
-	}
-	for _, a := range builtinDefs {
-		if _, ok := defs[a.Name]; !ok {
-			t.Errorf("BuiltinPropertyDefs() missing %q", a.Name)
-		}
-	}
-}
-
-func TestBuiltinNames(t *testing.T) {
-	names := BuiltinNames()
-	if len(names) != 6 {
-		t.Fatalf("BuiltinNames() returned %d names, want 6", len(names))
-	}
-	// Should be sorted
-	for i := 1; i < len(names); i++ {
-		if names[i-1] > names[i] {
-			t.Errorf("BuiltinNames() not sorted: %v", names)
-			break
-		}
-	}
-}
-
 func TestInjectBuiltins_EmptySchema(t *testing.T) {
 	schema := map[string]any{}
 	InjectBuiltins(schema)
@@ -142,14 +115,6 @@ func TestRejectBuiltinRedefinition_JSONSchema(t *testing.T) {
 	}
 	if !contains(err.Error(), "trace") {
 		t.Errorf("error should mention 'trace': %v", err)
-	}
-}
-
-// T1: BuiltinNames must include "status".
-func TestBuiltinNames_IncludesStatus(t *testing.T) {
-	names := BuiltinNames()
-	if !slices.Contains(names, "status") {
-		t.Errorf("BuiltinNames() = %v, want to include 'status'", names)
 	}
 }
 

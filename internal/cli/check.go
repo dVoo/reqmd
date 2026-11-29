@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"time"
 
@@ -209,9 +208,9 @@ func runFactsPipeline(facts *parser.Facts, opts checkOptions, w io.Writer) error
 	// (missing-verdict, failing-verdict) apply. It is not a reported document:
 	// it has no schema and never appears in DocHeaders.
 	graphDocs := facts.Docs
-	var resultWarnings []string
+	var resultWarnings []graph.CheckResult
 	if len(opts.resultsPaths) > 0 {
-		merged, _, warnings, err := verify.LoadVerdicts(opts.resultsPaths)
+		merged, warnings, err := verify.LoadMerged(opts.resultsPaths)
 		if err != nil {
 			return fmt.Errorf("loading verification results: %w", err)
 		}
@@ -231,7 +230,6 @@ func runFactsPipeline(facts *parser.Facts, opts checkOptions, w io.Writer) error
 	// keeps a second requirement set from staying live beside the graph through
 	// the whole check pass and the report writer.
 	facts.Docs = nil
-	graphDocs = nil
 	if err != nil {
 		report.ParseErrors = append(report.ParseErrors, reporter.ParseError{
 			File:    opts.root,
@@ -245,18 +243,14 @@ func runFactsPipeline(facts *parser.Facts, opts checkOptions, w io.Writer) error
 		if opts.relaxedVersions {
 			graph.DemoteOutdatedVersionPins(report.GraphChecks)
 		}
-		// Surface result-loader warnings as WARNING graph checks so they
-		// appear in both text and JSON output. Unbound-result warnings are
+		// Surface result-loader findings as WARNING graph checks so they
+		// appear in both text and JSON output. Unbound-result findings are
 		// suppressed when --ignore-unbound-results is set.
-		for _, warn := range resultWarnings {
-			if opts.ignoreUnboundResults && strings.HasPrefix(warn, "unbound-result:") {
+		for _, finding := range resultWarnings {
+			if opts.ignoreUnboundResults && finding.Code == graph.CodeUnboundResult {
 				continue
 			}
-			report.GraphChecks = append(report.GraphChecks, graph.CheckResult{
-				Level:   graph.LevelWarning,
-				Code:    graph.CodeUnboundResult,
-				Message: warn,
-			})
+			report.GraphChecks = append(report.GraphChecks, finding)
 		}
 	}
 

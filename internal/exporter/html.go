@@ -68,7 +68,7 @@ type HTML struct {
 	analysis      *Analysis
 	resolveLink   func(string) string
 	docChainGraph DocChainGraph
-	boundary      DocBoundary
+	boundary      model.DocBoundary
 	hooks         RenderHooks
 }
 
@@ -213,7 +213,7 @@ func (h *HTML) SetDocChainGraph(graph DocChainGraph) {
 
 // SetBoundary configures the document-level boundary flags (root/leaf
 // position in the V-model chain) used by the header badges.
-func (h *HTML) SetBoundary(b DocBoundary) {
+func (h *HTML) SetBoundary(b model.DocBoundary) {
 	h.boundary = b
 }
 
@@ -282,47 +282,45 @@ func formatAttrHTML(v any) string {
 		if len(val) == 0 {
 			return "—"
 		}
-		var sb strings.Builder
-		sb.WriteString(`<span class="attr__pills">`)
-		for i, item := range val {
-			if i > 0 {
-				sb.WriteByte(' ')
-			}
-			sb.WriteString(`<span class="attr__pill">`)
-			switch it := item.(type) {
-			case string:
-				sb.WriteString(html.EscapeString(it))
-			case nil:
-				sb.WriteString(`<em>null</em>`)
-			default:
-				sb.WriteString(html.EscapeString(formatAttrHTML(it)))
-			}
-			sb.WriteString(`</span>`)
-		}
-		sb.WriteString(`</span>`)
-		return sb.String()
+		return attrPillsHTML(val)
 	case []string:
 		if len(val) == 0 {
 			return "—"
 		}
-		var sb strings.Builder
-		sb.WriteString(`<span class="attr__pills">`)
+		items := make([]any, len(val))
 		for i, s := range val {
-			if i > 0 {
-				sb.WriteByte(' ')
-			}
-			sb.WriteString(`<span class="attr__pill">`)
-			sb.WriteString(html.EscapeString(s))
-			sb.WriteString(`</span>`)
+			items[i] = s
 		}
-		sb.WriteString(`</span>`)
-		return sb.String()
+		return attrPillsHTML(items)
 	case map[string]any:
 		b, _ := json.MarshalIndent(val, "", "  ")
 		return fmt.Sprintf(`<pre class="attr__nested">%s</pre>`, html.EscapeString(string(b)))
 	default:
 		return ""
 	}
+}
+
+// attrPillsHTML renders an array attribute value as inline pill tags.
+func attrPillsHTML(items []any) string {
+	var sb strings.Builder
+	sb.WriteString(`<span class="attr__pills">`)
+	for i, item := range items {
+		if i > 0 {
+			sb.WriteByte(' ')
+		}
+		sb.WriteString(`<span class="attr__pill">`)
+		switch it := item.(type) {
+		case string:
+			sb.WriteString(html.EscapeString(it))
+		case nil:
+			sb.WriteString(`<em>null</em>`)
+		default:
+			sb.WriteString(html.EscapeString(formatAttrHTML(it)))
+		}
+		sb.WriteString(`</span>`)
+	}
+	sb.WriteString(`</span>`)
+	return sb.String()
 }
 
 // renderChainGraph writes the Document Stack chain as HTML to b.

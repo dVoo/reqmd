@@ -40,9 +40,6 @@ func TestNodeAllFields(t *testing.T) {
 	if n.Source != "/test/doc.md" {
 		t.Errorf("Source = %q, want %q", n.Source, "/test/doc.md")
 	}
-	if !n.IsRequirement() {
-		t.Error("IsRequirement() = false, want true")
-	}
 }
 
 func TestNodeEdgeCases(t *testing.T) {
@@ -64,9 +61,6 @@ func TestNodeEdgeCases(t *testing.T) {
 	}
 	if n.Kind != KindRequirement {
 		t.Errorf("zero-value Kind = %v, want KindRequirement", n.Kind)
-	}
-	if !n.IsRequirement() {
-		t.Error("zero-value node should be a requirement")
 	}
 }
 

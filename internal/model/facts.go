@@ -9,25 +9,6 @@ import "strings"
 // from (internal/graph.NewFromFacts), so validation never has to keep a whole
 // tree alive.
 
-// FileKind discriminates what a FileFacts record holds. Requirement facts are
-// the only kind produced today; FileKindResult reserves the slot for the
-// verification-results fast path, so FileFacts never needs reshaping.
-type FileKind uint8
-
-const (
-	// FileKindReq is a parsed authored .md file: requirements, their trace
-	// refs and their schema validation findings.
-	FileKindReq FileKind = iota + 1
-	// FileKindResult is reserved for a verification-results file.
-	FileKindResult
-)
-
-// ResultFact is one verification result in a FileFacts of kind
-// FileKindResult. It is deliberately empty: --results entries are still
-// synthesized into requirement facts (internal/verify), so nothing fills this
-// slice yet and the results fast path owns its fields.
-type ResultFact struct{}
-
 // DocFileMeta is the per-file document metadata: path-independent, so a file
 // rename keeps its facts valid. Only the h1 title is retained — YAML
 // frontmatter is not read by any consumer of facts.
@@ -47,15 +28,9 @@ type FactFinding struct {
 // FileFacts is one file's streamed Pass-1 output. It holds no attribute maps
 // and no prose.
 type FileFacts struct {
-	Kind      FileKind
 	Meta      DocFileMeta
 	Reqs      []ReqFact
-	Results   []ResultFact // nil for FileKindReq
 	ValErrors []FactFinding
-	// ParseErr is the file's read/parse failure, empty when it parsed. The
-	// streaming callers abort on it, so it exists for the fact cache, which
-	// needs to record that a file cannot produce facts.
-	ParseErr string
 }
 
 // TraceRefFact is one `trace` entry of a requirement, split into the parts the
@@ -234,7 +209,7 @@ func DocFactsFromDocument(doc Document, opts FactOptions) DocFacts {
 	return DocFacts{
 		Path:      doc.Path,
 		XReqmd:    doc.XReqmd,
-		Files:     []FileFacts{{Kind: FileKindReq, Meta: DocFileMeta{Title: doc.Title}, Reqs: reqs}},
+		Files:     []FileFacts{{Meta: DocFileMeta{Title: doc.Title}, Reqs: reqs}},
 		Synthetic: doc.Synthetic,
 	}
 }

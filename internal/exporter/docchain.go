@@ -24,7 +24,6 @@ func BuildTitleMap(docs []model.Document) map[string]string {
 // RenderContext holds precomputed document chain and link resolution data
 // for cross-document HTML traceability. It is shared by the export and serve commands.
 type RenderContext struct {
-	reqToHTML    map[string]string
 	absMap       map[string]absDocInfo
 	downstreamOf map[string][]string
 	root         string
@@ -44,15 +43,14 @@ type absDocInfo struct {
 	doc  model.Document
 }
 
-// NewRenderContext precomputes the cross-document link map and trace chain data.
-// Page names come from OutputPaths, so the chain, the link map and the written
-// files always agree about collision-triggered disambiguation.
+// NewRenderContext precomputes the cross-document chain data. Page names come
+// from OutputPaths, so the chain and the written files always agree about
+// collision-triggered disambiguation.
 func NewRenderContext(docs []model.Document, root string) (*RenderContext, error) {
 	rctx := &RenderContext{
-		docs:      docs,
-		root:      root,
-		reqToHTML: make(map[string]string),
-		absMap:    make(map[string]absDocInfo),
+		docs:   docs,
+		root:   root,
+		absMap: make(map[string]absDocInfo),
 	}
 	outPaths := OutputPaths(docs)
 
@@ -60,9 +58,6 @@ func NewRenderContext(docs []model.Document, root string) (*RenderContext, error
 		dirName := filepath.Base(doc.Path)
 		htmlPath := outPaths[doc.Path]
 
-		for _, req := range doc.Requirements() {
-			rctx.reqToHTML[req.ID] = htmlPath
-		}
 		info := docLinkInfo{
 			id:    dirName,
 			title: docTitle(doc),
@@ -94,24 +89,6 @@ func NewRenderContext(docs []model.Document, root string) (*RenderContext, error
 	}
 
 	return rctx, nil
-}
-
-// ResolveLink returns a function that maps a requirement ID to an HTML
-// anchor link relative to the given output path. Since all HTML files
-// are written as flat siblings in the output directory, the relative
-// path between any two files is just the target filename (the
-// collision-disambiguated one, see OutputPaths). The current file is
-// detected by comparing basenames so absolute vs relative path
-// mismatches don't cause false negatives.
-func (r *RenderContext) ResolveLink(currentOutPath string) func(string) string {
-	currentBase := filepath.Base(currentOutPath)
-	return func(reqID string) string {
-		targetPath, ok := r.reqToHTML[reqID]
-		if !ok || targetPath == currentBase {
-			return "#" + reqID
-		}
-		return targetPath + "#" + reqID
-	}
 }
 
 // ChainCard represents a single document in the chain graph visualization.

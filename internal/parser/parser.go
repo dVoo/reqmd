@@ -382,15 +382,6 @@ type ParseOptions struct {
 	EmitHeadinglessRoot bool
 }
 
-// ParseFile parses one .md file into its content tree with the given options.
-func ParseFile(path string, opts ParseOptions) ([]*model.Node, string, map[string]any, error) {
-	src, err := os.ReadFile(path)
-	if err != nil {
-		return nil, "", nil, fmt.Errorf("reading %s: %w", path, err)
-	}
-	return ParseSrc(src, path, opts)
-}
-
 // ParseSrc parses one in-memory .md file into its content tree with the given
 // options. Callers that already hold the bytes (the resident workspace hashes
 // them to detect no-op events) avoid a second read.

@@ -16,6 +16,7 @@ import (
 	"github.com/dVoo/reqmd/internal/filter"
 	"github.com/dVoo/reqmd/internal/model"
 	"github.com/dVoo/reqmd/internal/parser"
+	"github.com/dVoo/reqmd/internal/reporter"
 )
 
 const testSchema = `$schema: "https://json-schema.org/draft/2020-12/schema"
@@ -52,6 +53,17 @@ func write(t *testing.T, root, rel, content string) {
 	}
 }
 
+// reportText renders a report through the streaming writer the check command
+// uses.
+func reportText(t *testing.T, r *reporter.Report) string {
+	t.Helper()
+	var b strings.Builder
+	if err := r.FormatTo(&b); err != nil {
+		t.Fatalf("FormatTo: %v", err)
+	}
+	return b.String()
+}
+
 // freshReport opens a brand-new workspace over the current on-disk state and
 // returns its formatted report, i.e. the answer a cold `reqmd check` gives.
 func freshReport(t *testing.T, root string) string {
@@ -60,7 +72,7 @@ func freshReport(t *testing.T, root string) string {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	return ws.Report().Format()
+	return reportText(t, ws.Report())
 }
 
 // TestApply_MatchesColdRun is the soundness contract of an incremental watch:
@@ -72,7 +84,7 @@ func TestApply_MatchesColdRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	if got, want := ws.Report().Format(), freshReport(t, root); got != want {
+	if got, want := reportText(t, ws.Report()), freshReport(t, root); got != want {
 		t.Fatalf("cold report mismatch:\n got:\n%s\nwant:\n%s", got, want)
 	}
 
@@ -154,7 +166,7 @@ func TestApply_MatchesColdRun(t *testing.T) {
 			if res.Changed == 0 {
 				t.Fatal("Apply reported no change")
 			}
-			if got, want := ws.Report().Format(), freshReport(t, root); got != want {
+			if got, want := reportText(t, ws.Report()), freshReport(t, root); got != want {
 				t.Fatalf("report after %q differs from a cold run:\n got:\n%s\nwant:\n%s", tc.name, got, want)
 			}
 		})
@@ -394,7 +406,7 @@ func TestApply_AbsolutePaths(t *testing.T) {
 	if res.Changed != 1 {
 		t.Fatalf("changed = %d, want 1", res.Changed)
 	}
-	if !strings.Contains(ws.Report().Format(), "SYS-001") {
+	if !strings.Contains(reportText(t, ws.Report()), "SYS-001") {
 		t.Error("report lost the edited requirement")
 	}
 }
@@ -452,7 +464,7 @@ func TestApply_ParseErrorKeepsSessionAlive(t *testing.T) {
 	if len(ws.Report().ParseErrors) != 0 {
 		t.Errorf("parse errors not cleared: %v", ws.Report().ParseErrors)
 	}
-	if got, want := ws.Report().Format(), freshReport(t, root); got != want {
+	if got, want := reportText(t, ws.Report()), freshReport(t, root); got != want {
 		t.Errorf("repaired report differs from a cold run:\n got:\n%s\nwant:\n%s", got, want)
 	}
 }

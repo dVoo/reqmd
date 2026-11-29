@@ -7,7 +7,7 @@ package graph
 //
 // The dense state arrays are filled once per graph revision, on the first query
 // (builds that never query, like `check`, pay nothing), and are invalidated by
-// every mutation the graph still supports (SetFilter, dropInbound, SetDisjointAttrs).
+// every mutation the graph still supports (SetFilter, SetDisjointAttrs).
 
 import (
 	"math"
@@ -160,8 +160,6 @@ type SearchHit struct {
 }
 
 // QueryGraph is the read-only surface the HTML exporter and serve consume.
-// NodeCount is deliberately NodeCount32: the int accessor every existing
-// caller uses stays untouched.
 type QueryGraph interface {
 	NodeCount32() uint32
 	DocCount() int
@@ -262,8 +260,8 @@ func (g *Graph) Prewarm() {
 	g.ensureDocs()
 }
 
-// verificationCode is the dense roll-up state of one node: the outcome
-// VerificationStates reports for it, without the map.
+// verificationCode is the dense roll-up state of one node: the outcome the
+// verdict checks roll up for it.
 func (g *Graph) verificationCode(slot uint32) VerificationState {
 	if g.hasFlag(slot, flagIsResult) || g.hasFlag(slot, flagSynthetic) {
 		return VerdictNone
@@ -360,7 +358,7 @@ func (g *Graph) buildUpstream(q *queryState) {
 // validNode reports whether idx names a node.
 func (g *Graph) validNode(idx uint32) bool { return idx < uint32(len(g.nodes)) }
 
-// NodeCount32 is the dense-space node count (the u32 view of NodeCount).
+// NodeCount32 is the dense-space node count.
 func (g *Graph) NodeCount32() uint32 { return uint32(len(g.nodes)) }
 
 // DocCount returns the number of discovered documents.

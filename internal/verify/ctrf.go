@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"time"
+
+	"github.com/dVoo/reqmd/internal/graph"
 )
 
 // CTRF report shape. Only the fields reqmd needs are decoded; the per-test
@@ -30,7 +32,7 @@ type ctrfTest struct {
 }
 
 // loadCTRFFile parses one CTRF JSON file into Results.
-func loadCTRFFile(path string) ([]Result, []string, error) {
+func loadCTRFFile(path string) ([]Result, []graph.CheckResult, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, nil, fmt.Errorf("reading %s: %w", path, err)
@@ -47,9 +49,9 @@ func loadCTRFFile(path string) ([]Result, []string, error) {
 //   - no id but verifies present → a test case is synthesized under the
 //     case key (explicit `case`, else normalized (suite, name)) with trace
 //     edges to each verifies ref (patterns D/E).
-//   - x-reqmd present but nothing bindable → an "unbound-result" warning.
+//   - x-reqmd present but nothing bindable → an "unbound-result" finding.
 //   - no x-reqmd block → skipped silently.
-func loadCTRFData(data []byte, path string) ([]Result, []string, error) {
+func loadCTRFData(data []byte, path string) ([]Result, []graph.CheckResult, error) {
 	var probe struct {
 		Results json.RawMessage `json:"results"`
 	}
@@ -65,7 +67,7 @@ func loadCTRFData(data []byte, path string) ([]Result, []string, error) {
 	}
 
 	var results []Result
-	var warnings []string
+	var warnings []graph.CheckResult
 	for _, t := range report.Tests {
 		fields := extractXReqmd(t.Extra)
 		if !fields.present {
@@ -93,7 +95,11 @@ func loadCTRFData(data []byte, path string) ([]Result, []string, error) {
 			result.CaseKey = caseKey
 			result.MeasureID = testCasePrefix + caseKey
 		default:
-			warnings = append(warnings, fmt.Sprintf("unbound-result: CTRF test %q in %s declares x-reqmd but binds nothing (need id or verifies)", t.Name, path))
+			warnings = append(warnings, graph.CheckResult{
+				Level:   graph.LevelWarning,
+				Code:    graph.CodeUnboundResult,
+				Message: fmt.Sprintf("unbound-result: CTRF test %q in %s declares x-reqmd but binds nothing (need id or verifies)", t.Name, path),
+			})
 			continue
 		}
 		results = append(results, result)
@@ -184,13 +190,6 @@ func msEpochToTime(stop, start int64) time.Time {
 		return time.UnixMilli(start).UTC()
 	}
 	return time.Time{}
-}
-
-// isCTRFFileData is a cheap shape check on already-read bytes.
-// Used by the dir walker to distinguish CTRF `.json` from other
-// `.json` (coverage reports, etc.) without reading the file twice.
-func isCTRFFileData(data []byte) bool {
-	return looksLikeCTRF(data)
 }
 
 // looksLikeCTRF reports whether the JSON bytes decode to an object with a

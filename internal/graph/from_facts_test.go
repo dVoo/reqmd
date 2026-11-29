@@ -264,7 +264,7 @@ func TestCSR_EdgeOrder(t *testing.T) {
 	docs := []model.DocFacts{{
 		Path:   "/spec/csr",
 		XReqmd: &model.XReqmd{DocumentID: "csr", IDPrefix: "C-"},
-		Files: []model.FileFacts{{Kind: model.FileKindReq, Reqs: []model.ReqFact{
+		Files: []model.FileFacts{{Reqs: []model.ReqFact{
 			{ID: "C-001", File: "/spec/csr/a.md"},
 			{ID: "C-002", File: "/spec/csr/a.md", ParentID: "C-001", IsChild: true,
 				TraceRefs: []model.TraceRefFact{
@@ -276,7 +276,7 @@ func TestCSR_EdgeOrder(t *testing.T) {
 	}, {
 		Path:   "/spec/csr2",
 		XReqmd: &model.XReqmd{DocumentID: "csr2", IDPrefix: "D-"},
-		Files: []model.FileFacts{{Kind: model.FileKindReq, Reqs: []model.ReqFact{
+		Files: []model.FileFacts{{Reqs: []model.ReqFact{
 			{ID: "D-001", File: "/spec/csr2/b.md", TraceRefs: []model.TraceRefFact{{Ref: "C-001"}}},
 		}}},
 	}}

@@ -4,7 +4,19 @@ import (
 	"testing"
 
 	"github.com/dVoo/reqmd/internal/model"
+
+	r3diff "github.com/r3labs/diff/v3"
 )
+
+// newDiffer builds the r3labs differ the schema comparison runs on.
+func newDiffer(t *testing.T) *r3diff.Differ {
+	t.Helper()
+	d, err := r3diff.NewDiffer()
+	if err != nil {
+		t.Fatalf("NewDiffer: %v", err)
+	}
+	return d
+}
 
 func TestDiff_Empty(t *testing.T) {
 	result := Diff(nil, nil, nil, nil, "v1", "v2")
@@ -258,7 +270,7 @@ func TestSchemas_AddedProperty(t *testing.T) {
 	schemas2 := map[string]map[string]any{
 		"doc1": {"properties": map[string]any{"a": "string", "b": "string"}},
 	}
-	result := Schemas(schemas1, schemas2)
+	result := SchemasWithDiffer(newDiffer(t), schemas1, schemas2)
 	if len(result) != 1 {
 		t.Fatalf("expected 1 schema diff, got %d", len(result))
 	}
@@ -274,7 +286,7 @@ func TestSchemas_RemovedProperty(t *testing.T) {
 	schemas2 := map[string]map[string]any{
 		"doc1": {"properties": map[string]any{"a": "string"}},
 	}
-	result := Schemas(schemas1, schemas2)
+	result := SchemasWithDiffer(newDiffer(t), schemas1, schemas2)
 	if len(result) != 1 {
 		t.Fatalf("expected 1 schema diff, got %d", len(result))
 	}
@@ -287,7 +299,7 @@ func TestSchemas_ChangedRequired(t *testing.T) {
 	schemas2 := map[string]map[string]any{
 		"doc1": {"required": []any{"a", "b"}},
 	}
-	result := Schemas(schemas1, schemas2)
+	result := SchemasWithDiffer(newDiffer(t), schemas1, schemas2)
 	if len(result) != 1 {
 		t.Fatalf("expected 1 schema diff, got %d", len(result))
 	}
@@ -300,7 +312,7 @@ func TestSchemas_NoChange(t *testing.T) {
 	schemas2 := map[string]map[string]any{
 		"doc1": {"properties": map[string]any{"a": "string"}},
 	}
-	result := Schemas(schemas1, schemas2)
+	result := SchemasWithDiffer(newDiffer(t), schemas1, schemas2)
 	if len(result) != 0 {
 		t.Fatalf("expected 0 schema diffs, got %d", len(result))
 	}

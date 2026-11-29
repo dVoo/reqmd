@@ -44,9 +44,11 @@ func newStatsCmd() *cobra.Command {
 			}
 
 			if jsonOutput {
-				_ = reporter.FormatStatsJSONTo(cmd.OutOrStdout(), summaries, totalReqs)
-			} else {
-				_, _ = fmt.Fprint(cmd.OutOrStdout(), reporter.FormatStats(summaries, totalReqs))
+				if err := reporter.FormatStatsJSONTo(cmd.OutOrStdout(), summaries, totalReqs); err != nil {
+					return err
+				}
+			} else if err := reporter.FormatStatsTo(cmd.OutOrStdout(), summaries, totalReqs); err != nil {
+				return err
 			}
 			return nil
 		},

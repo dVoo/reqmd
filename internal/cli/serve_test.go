@@ -16,6 +16,7 @@ import (
 
 	"github.com/dVoo/reqmd/internal/exporter"
 	"github.com/dVoo/reqmd/internal/graph"
+	"github.com/dVoo/reqmd/internal/model"
 	"github.com/dVoo/reqmd/internal/parser"
 	"github.com/dVoo/reqmd/internal/workspace"
 )
@@ -258,7 +259,7 @@ func TestServeSearchHandler(t *testing.T) {
 	if len(hits) != 1 {
 		t.Fatalf("hits = %d, want 1", len(hits))
 	}
-	if hits[0].ID != "SYS-001" || hits[0].Document != "System" || hits[0].Page != 1 {
+	if hits[0].ID != "SYS-001" || hits[0].Doc != "System" || hits[0].Page != 1 {
 		t.Errorf("hit = %+v, want SYS-001 in System on page 1", hits[0])
 	}
 	if hits[0].Href != "sys-requirements.html#SYS-001" {
@@ -398,7 +399,7 @@ func TestServePageMatchesExport(t *testing.T) {
 		}
 	}
 	hooks := exporter.RenderHooks{PageURL: exporter.PageOutputPath}
-	boundaries := exporter.ComputeDocBoundaries(docs)
+	boundaries := model.ComputeDocBoundaries(docs)
 
 	for _, doc := range docs {
 		var want bytes.Buffer

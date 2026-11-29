@@ -1,6 +1,6 @@
 package graph
 
-// Coverage states reported by CoverageStates. They describe what the
+// Coverage states reported in NodeCoverage.State. They describe what the
 // requires-trace-from check concluded for a single requirement, so exports
 // never infer coverage from link presence.
 const (
@@ -29,8 +29,8 @@ type NodeCoverage struct {
 }
 
 // TraceLink is one declared `trace` reference with its resolution and
-// version-pin state. Resolved is false for dangling and ambiguous refs; ID
-// is empty in that case. Direction is "outdated", "predated", or "" for a
+// version-pin state. Resolved is false for a dangling ref; ID is empty in that
+// case. Direction is "outdated", "predated", or "" for a
 // current/unpinned link, using the same skip rules as the version-pin check.
 type TraceLink struct {
 	Ref       string
@@ -40,70 +40,4 @@ type TraceLink struct {
 	Direction string
 	Pinned    bool
 	Resolved  bool
-}
-
-// NodeVerification is the presentation view of one requirement's
-// verification state. Eligible marks the measures the missing-verdict check
-// expects a result for; Outcome is empty when such a measure has none.
-type NodeVerification struct {
-	Outcome  string
-	Source   string
-	Evidence []EvidenceItem
-	Eligible bool
-}
-
-// CoverageStates returns the coverage state of every requirement node.
-func (g *Graph) CoverageStates() map[string]NodeCoverage {
-	out := make(map[string]NodeCoverage, len(g.nodes))
-	for slot := range g.nodes {
-		out[g.ids.str(uint32(slot))] = g.coverageState(uint32(slot))
-	}
-	return out
-}
-
-// TraceRefs returns the declared trace references of one requirement in
-// source order, each resolved to its target and annotated with the resolved
-// version and the authored version pin. References that do not resolve are
-// returned with Resolved=false so the caller can surface link health.
-func (g *Graph) TraceRefs(id string) []TraceLink {
-	slot, ok := g.lookup(id)
-	if !ok {
-		return nil
-	}
-	return g.TraceLinks(slot)
-}
-
-// VersionOf returns the declared `version` of a requirement, or 0.
-func (g *Graph) VersionOf(id string) int {
-	if slot, ok := g.lookup(id); ok {
-		return int(g.nodes[slot].version)
-	}
-	return 0
-}
-
-// VerificationStates returns the verification state of every non-synthetic
-// requirement. Eligible follows the missing-verdict gate (approved measure
-// with a `verify` attribute that is not deferred or rejected), so a
-// presentation denominator matches the check's expectation set. Without
-// result nodes no verdict can exist, so the roll-up is skipped entirely.
-func (g *Graph) VerificationStates() map[string]NodeVerification {
-	out := make(map[string]NodeVerification, len(g.nodes))
-	hasResults := g.hasResultNodes()
-	for slot := range g.nodes {
-		s := uint32(slot)
-		if g.hasFlag(s, flagIsResult) || g.hasFlag(s, flagSynthetic) {
-			continue
-		}
-		st := NodeVerification{Eligible: g.measureGate(s)}
-		if hasResults {
-			reqID := g.ids.str(s)
-			if nv, ok := g.rollupVerdict(reqID); ok {
-				st.Outcome = nv.Outcome
-				st.Source = nv.Source
-				st.Evidence = nv.Evidence
-			}
-		}
-		out[g.ids.str(s)] = st
-	}
-	return out
 }

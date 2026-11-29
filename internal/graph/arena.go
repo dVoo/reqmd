@@ -97,11 +97,6 @@ func (x *idIndex) insert(id string) {
 	}
 }
 
-// len returns the number of indexed slots.
-func (x *idIndex) len() int {
-	return len(x.offsets) - 1
-}
-
 // u16Interner deduplicates the short schema-enumerated attribute values
 // (status, disposition, verify, outcome) so a node stores a two-byte id. Index
 // 0 is the empty value. A graph with more distinct values than a uint16 can

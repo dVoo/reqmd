@@ -151,8 +151,8 @@ func TestBuildOptions_CheckResultsParity(t *testing.T) {
 				if !reflect.DeepEqual(got, reference) {
 					t.Fatalf("%s: findings differ from New\n got: %v\nwant: %v", tc.name, got, reference)
 				}
-				if g.NodeCount() != want.NodeCount() {
-					t.Fatalf("%s: node count %d, want %d", tc.name, g.NodeCount(), want.NodeCount())
+				if nodeCount(g) != nodeCount(want) {
+					t.Fatalf("%s: node count %d, want %d", tc.name, nodeCount(g), nodeCount(want))
 				}
 			}
 		})
@@ -340,11 +340,11 @@ func TestLeanBuild_NoPerNodeMaps(t *testing.T) {
 		t.Errorf("%.2f allocations per requirement, want <= 3 (maps per node would blow this)", perReq)
 	}
 
-	if got := build.UpstreamNeighbors("BIG-000002"); !reflect.DeepEqual(got, []string{"BIG-000001"}) {
-		t.Errorf("UpstreamNeighbors(BIG-000002) = %v, want the pinned ref", got)
+	if got := upstreamIDs(build, "BIG-000002"); !reflect.DeepEqual(got, []string{"BIG-000001"}) {
+		t.Errorf("upstreamIDs(BIG-000002) = %v, want the pinned ref", got)
 	}
-	if got := build.DownstreamNeighbors("BIG-000001"); !reflect.DeepEqual(got, []string{"BIG-000002"}) {
-		t.Errorf("DownstreamNeighbors(BIG-000001) = %v, want the reverse edge", got)
+	if got := downstreamIDs(build, "BIG-000001"); !reflect.DeepEqual(got, []string{"BIG-000002"}) {
+		t.Errorf("downstreamIDs(BIG-000001) = %v, want the reverse edge", got)
 	}
 }
 
@@ -359,8 +359,8 @@ func BenchmarkBuildScan(b *testing.B) {
 		if err != nil {
 			b.Fatalf("NewWithOptions: %v", err)
 		}
-		if g.NodeCount() != nodes {
-			b.Fatalf("node count = %d, want %d", g.NodeCount(), nodes)
+		if nodeCount(g) != nodes {
+			b.Fatalf("node count = %d, want %d", nodeCount(g), nodes)
 		}
 	}
 }

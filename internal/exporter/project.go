@@ -229,7 +229,6 @@ const searchEndpointScript = `(function(){
 
 // queueItem is one actionable finding on the project page.
 type queueItem struct {
-	DocID string
 	Href  string
 	ID    string
 	Title string
@@ -261,7 +260,6 @@ func (p *ProjectIndex) queue(spec queueSpec) (items []queueItem, total int) {
 				href = doc.Href + "?" + spec.query + "#" + id
 			}
 			items = append(items, queueItem{
-				DocID: strings.TrimSuffix(filepathBase(doc.Href), ".html"),
 				Href:  href,
 				ID:    id,
 				Title: p.titleMap[id],
