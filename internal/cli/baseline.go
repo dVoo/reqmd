@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 
 	"github.com/dVoo/reqmd/internal/diff"
@@ -90,15 +89,24 @@ func runBaselineDiff(cmd *cobra.Command, args []string, opts baselineDiffOptions
 		return fmt.Errorf("loading %s: %w", tag2, err)
 	}
 
-	// Apply --filter to both snapshots if active.
+	// Apply --filter to both snapshots if active. The expression is compiled
+	// once against the union of both snapshots so an attribute introduced by
+	// the newer ref is declared, and relaxed-mode warnings are printed once.
+	// Filtering stays before diffing: an attribute transition still shows as
+	// added on the newer side of the view.
 	if opts.filterExpr != "" {
-		docs1, err = applyFilter(docs1, opts.filterExpr, opts.relaxedFilter)
-		if err != nil {
-			return err
+		union := make([]model.Document, 0, len(docs1)+len(docs2))
+		union = append(append(union, docs1...), docs2...)
+		f, warnings, ferr := filter.CompileForDocs(union, opts.filterExpr, opts.relaxedFilter)
+		if ferr != nil {
+			return fmt.Errorf("compiling filter %q: %w", opts.filterExpr, ferr)
 		}
-		docs2, err = applyFilter(docs2, opts.filterExpr, opts.relaxedFilter)
-		if err != nil {
-			return err
+		filter.WriteWarnings(cmd.ErrOrStderr(), warnings)
+		if docs1, err = f.FilterDocs(docs1); err != nil {
+			return fmt.Errorf("applying filter %q: %w", opts.filterExpr, err)
+		}
+		if docs2, err = f.FilterDocs(docs2); err != nil {
+			return fmt.Errorf("applying filter %q: %w", opts.filterExpr, err)
 		}
 	}
 
@@ -137,19 +145,4 @@ func writeDiff(w io.Writer, jsonOutput bool, result *diff.Result) error {
 		return fmt.Errorf("writing output: %w", err)
 	}
 	return nil
-}
-
-// applyFilter compiles and applies a filter expression to a doc slice,
-// returning the filtered docs.
-func applyFilter(docs []model.Document, expr string, relaxedFilter bool) ([]model.Document, error) {
-	f, warnings, err := filter.CompileForDocs(docs, expr, relaxedFilter)
-	if err != nil {
-		return nil, fmt.Errorf("compiling filter %q: %w", expr, err)
-	}
-	filter.WriteWarnings(os.Stderr, warnings)
-	filtered, err := f.FilterDocs(docs)
-	if err != nil {
-		return nil, fmt.Errorf("applying filter %q: %w", expr, err)
-	}
-	return filtered, nil
 }
