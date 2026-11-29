@@ -212,7 +212,7 @@ func (v *validator) validate(b *Bundle) {
 				if k := items[j].Key; k != "" {
 					v.kinds[i][k] = items[j].Kind
 					if items[j].Kind == KindRequirement {
-						v.ids[i][k] = b.Documents[i].prefix() + k
+						v.ids[i][k] = b.Documents[i].itemID(k)
 					}
 				}
 				walk(items[j].Children)
@@ -281,7 +281,7 @@ func (v *validator) validateDerivedIdentity() {
 				it := &items[j]
 				here := append(append([]string(nil), path...), itemLabel(it))
 				if it.Kind == KindRequirement && it.Key != "" {
-					id := d.prefix() + it.Key
+					id := d.itemID(it.Key)
 					where := docName(d) + "/" + strings.Join(here, "/")
 					if _, dup := local[id]; !dup {
 						local[id] = where
@@ -610,7 +610,7 @@ func (v *validator) renderItems(idx int, d *Document, items []Item, depth int) (
 			Depth: depth,
 		}
 		if it.Kind == KindRequirement {
-			wi.ID = d.prefix() + it.Key
+			wi.ID = d.itemID(it.Key)
 			wi.Trace = append(wi.Trace, it.Refs...)
 			for _, link := range it.Links {
 				resolved, err := v.resolveLink(idx, link)
@@ -807,6 +807,10 @@ func (d *Document) prefix() string {
 	}
 	return d.XReqmd.IDPrefix
 }
+
+// itemID is the reqmd ID a requirement key renders to. It is the only place
+// that joins the document prefix and the key.
+func (d *Document) itemID(key string) string { return d.prefix() + key }
 
 // itemLabel is how an item is addressed in an error message: its title when it
 // has one (that is what a producer or reviewer recognises), else its key, else

@@ -261,12 +261,13 @@ func runExtract(cmd *cobra.Command, args []string, f *extractFlags) error {
 	for _, pkgName := range pkgNames {
 		syms := pkgBuckets[pkgName]
 		sortSymbols(syms)
-		byKey := nativeIDMap(pkgName, syms)
+		byKey := make(map[string]string, len(syms))
 		nativeIDs[pkgName] = byKey
 		emitted := make(map[string]struct{}, len(syms))
 		kept := make([]packagedSymbol, 0, len(syms))
 		for _, s := range syms {
-			id := byKey[nativeKey(s)]
+			key, id := nativeID(pkgName, s)
+			byKey[key] = id
 			if _, dup := emitted[id]; dup {
 				fmt.Fprintf(cmd.ErrOrStderr(), "warn: skipping duplicate symbol %s (%s) in package %s\n", s.Name, s.File, pkgName)
 				continue
@@ -526,16 +527,12 @@ func sortSymbols(syms []model.Symbol) {
 	})
 }
 
-// nativeIDMap maps every symbol's native key to its stable item key. The key
-// is `<Name>-<hash(pkg, nameOrReceiver.Name)>`: line-free, so edits above the
-// symbol do not churn IDs.
-func nativeIDMap(pkg string, syms []model.Symbol) map[string]string {
-	out := make(map[string]string, len(syms))
-	for _, s := range syms {
-		key := nativeKey(s)
-		out[key] = s.Name + "-" + model.ShortHash(pkg, key)
-	}
-	return out
+// nativeID returns a symbol's native key inside its package and its stable
+// item key. The item key is `<Name>-<hash(pkg, key)>`: line-free, so edits
+// above the symbol do not churn IDs.
+func nativeID(pkg string, s model.Symbol) (key, id string) {
+	key = nativeKey(s)
+	return key, s.Name + "-" + model.ShortHash(pkg, key)
 }
 
 // symbolTarget is a resolved explicit reference.
