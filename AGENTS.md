@@ -97,11 +97,11 @@ independent. `check` remains requirement-scoped.
 |---------|-------------|
 | `reqmd check <root>` | Recursive walk for `schema.yaml`, check all `.md` |
 | `reqmd check --strict <root>` | CI gate: any WARNING-level finding (`broken-ref`, `missing-coverage`, `untraced`, `no-downstream`, `dangling-upstream`, ...) exits 1. JSON summary carries `"strict": true`. |
-| `reqmd check --watch <root>` (`-w`, `--debounce` 200ms) | Resident in-memory session: re-parses only the changed file, patches the graph for pure edits, re-runs the *complete* check pass every cycle. `--json` emits one NDJSON event per cycle. |
+| `reqmd check --watch <root>` (`-w`, `--debounce` 200ms) | Resident in-memory session: re-parses only the changed file, rebuilds the graph linearly from the resident per-file facts, re-runs the *complete* check pass every cycle. `--json` emits one NDJSON event per cycle. |
 | `reqmd ls <root>` | Table of all content in document order: leading `Type` column (`req`/`section`), requirements with all schema attributes, sections with heading text. `--filter "<expr>"` scopes to matching requirements and drops sections left empty. |
 | `reqmd stats <root>` | Attribute-value breakdown per document directory plus requirement/item counts and a type breakdown. `--filter "<expr>"` scopes to matching requirements. |
 | `reqmd export csv <root> [-o <dir>] [--results <path>...] [--filter "<expr>"]` | CSV export (`<dirname>-requirements.csv`) with a `Type` column; rows emitted in document order for requirements and sections. `--results` adds `Verdict`, `Verdict Source`, and `Verdict Cases` columns from ephemeral verification results. `--filter` exports only matching requirements. |
-| `reqmd export html <root> [-o <dir>] [--results <path>...] [--filter "<expr>"] [--relaxed-filter]` | HTML export: a project home (`index.html`: document catalog, project-wide health, actionable queues, cross-document search) plus one page per document. Document view is server-rendered and readable without JS (compact app bar, resizable outline with scroll-spy, sticky search/filter toolbar, neutral cards with status/coverage/verdict chips, collapsible attribute/rationale/evidence/trace details). Table, Trace, and Coverage views render on demand client-side from one embedded `pageModel` (no hidden analytical DOM). Coverage/verdict/link health come from graph analysis (`CoverageStates`, `VerificationStates`, `TraceRefs`), including `no verdict` in the verification denominator. CSS and client JS are embedded and exports work offline, except a page containing a ` ```mermaid ` diagram, which loads the version-pinned Mermaid runtime from a CDN (`SW-EXP-004`). URL state uses repeated `f=attr:value` params and preserves explicitly empty filter sets; `#REQ-ID` deep links open Document mode. ⌘K palette with focus trap, `g d`/`g t`/`g r`/`g c`. `--results` renders verdict chips + evidence. `--filter` exports only matching requirements; `--relaxed-filter` allows undeclared attributes. |
+| `reqmd export html <root> [-o <dir>] [--results <path>...] [--filter "<expr>"] [--relaxed-filter] [--single-file]` | HTML export: a project home (`index.html`: document catalog, project-wide health, actionable queues, cross-document search) plus one page per document. A document above 25,000 requirements paginates at 1,000 requirements a page (`<slug>-requirements-p2.html`, whole top-level subtrees so a section is never split; `--single-file` keeps one page per document for archival output). Document view is server-rendered and readable without JS (compact app bar, resizable outline with scroll-spy, sticky search/filter toolbar, neutral cards with status/coverage/verdict chips, collapsible attribute/rationale/evidence/trace details). Table, Trace, and Coverage views render on demand client-side from one embedded `pageModel` (no hidden analytical DOM). Coverage/verdict/link health come from graph analysis (`CoverageStates`, `VerificationStates`, `TraceRefs`), including `no verdict` in the verification denominator. CSS and client JS are embedded and exports work offline, except a page containing a ` ```mermaid ` diagram, which loads the version-pinned Mermaid runtime from a CDN (`SW-EXP-004`). URL state uses repeated `f=attr:value` params and preserves explicitly empty filter sets; `#REQ-ID` deep links open Document mode. ⌘K palette with focus trap, `g d`/`g t`/`g r`/`g c`. `--results` renders verdict chips + evidence. `--filter` exports only matching requirements; `--relaxed-filter` allows undeclared attributes. |
 | `reqmd export json <root> [-o <dir>] [--results <path>...] [--filter "<expr>"] [--disjoint-check <attr>...]` | NDJSON export for reporting platforms (Databricks, Snowflake, BigQuery). Writes `requirements.ndjson` (one row per authored requirement, sections and synthetic result nodes excluded; built-ins promoted, remaining attributes in `attrs`), `traces.ndjson` (one row per declared trace ref of an exported requirement, with `pin`/`resolved`; `to` carries no `doc-id/` qualifier), `results.ndjson` (one row per verdict; always written, empty without `--results`), `findings.ndjson` (one row per check finding). Pure function of tree + results; repeated exports are byte-identical. `ordinal` is stable under `--filter`, which narrows requirements and traces together. Default output dir is the exported tree root. |
 | `reqmd export graph <root> [-o <dir>] [--results <path>...]` | LadybugDB graph export (requires `-tags ladybug`). `--results` includes `RESULT:` nodes with `outcome`/`source` properties for graph traversal from requirements to verification results. |
 | `reqmd check --json <root>` | JSON validation report with requirements, pass/fail, trace checks |
@@ -113,7 +113,7 @@ independent. `check` remains requirement-scoped.
 | `reqmd stats --json <root>` | JSON attribute-value breakdown per document |
 | `reqmd baseline diff <tag1> <tag2>` | Compare requirements between two git tags; also reports added/removed/updated submodules (flags: `--json`, `--filter "<expr>"` to scope both snapshots) |
 | `reqmd baseline diff --filter-a "<expr>" --filter-b "<expr>" [<ref>]` | Compare two filtered views of the same commit (default `HEAD`). "What does Premium add over Base" from a single commit. |
-| `reqmd serve <root>` | Watch for changes and serve live-reloading HTML. Flags: `--addr`, `--headless`, `--no-open`, `--debounce`, `--results`. Always serves the whole tree; the viewer filters. |
+| `reqmd serve <root>` | Watch for changes and serve live-reloading HTML through the shared exporter renderer. Flags: `--addr`, `--headless`, `--no-open`, `--debounce`, `--results`. Always serves the whole tree; the viewer filters. A snapshot holds the graph, document stubs, boundaries, output paths and per-file hashes (`KeepBodies:false`), and pages are rendered on request from it; a document above 25,000 requirements paginates by requirement rank (`?page=N`) and the project home searches through `/api/search` instead of an embedded index. Prose is read and hash-checked per document on demand; a mismatch waits up to 2 s for the next snapshot, retries once, then answers 503 with `Retry-After: 1`. Rendered pages live in a 256 MB byte-bounded LRU with per-key single-flight. |
 | `reqmd init <dir>` | Scaffold a new requirements directory. Presets: `generic` (default), `aspice`, `results` (manual verification results), or a custom preset directory path. Flags: `--preset`, `--id-prefix`, `--id`, `--title`, `--level`, `--force` |
 
 Exit codes: 0 (all valid), 1 (validation errors), 2 (parse error).
@@ -123,9 +123,11 @@ Exit codes: 0 (all valid), 1 (validation errors), 2 (parse error).
 
 ```
 cmd/reqmd/main.go → internal/cli (cobra commands)
-  → parser.Discover(root) → []model.Document
-    → goldmark AST parses each .md file
+  → parser.StreamFacts(root) → []model.DocFacts        (check: no content tree)
+    or parser.Discover(root) → []model.Document        (export, serve, repin)
+    → fast byte scanner, else goldmark AST, parses each .md file
   → schema.Compile(schema, path) → validation against JSON Schema 2020-12
+  → graph.NewFromFacts / graph.New → compact graph → check pass
   → reporter.Report → stdout output + exit code
   → exporter.{CSV,HTML} → file output
 ```
@@ -138,7 +140,7 @@ cmd/reqmd/main.go → internal/cli (cobra commands)
   Results are merged in file order (deterministic).
   Two goldmark parsers exist: the full one (`mdParser`, tables/task lists/
   frontmatter plus CommonMark inline parsers) and a block-only one used exactly
-  when `ParseOptions.DropBodies` is set (`check`, `check --watch`, `repin`,
+  when `ParseOptions.DropBodies` is set (`check --watch`, `repin`,
   `export json`/`export graph`). The block-only parser keeps CommonMark's block
   parsers verbatim (goldmark v2 exports no default list, so the priorities are
   copied from `parser.NewCommonMark`) and drops inline parsers and the
@@ -151,6 +153,11 @@ cmd/reqmd/main.go → internal/cli (cobra commands)
   which keeps the level-0 headingless prose section they list while still
   releasing every body; a `--filter` run keeps the bodies, because filter
   pruning reads node prose to decide whether a leaf section survives.
+  `check` does not use either: `parser.StreamFacts` (`parser/facts.go`) reads,
+  parses, validates, filter-matches and projects each file into
+  `model.FileFacts` while that file's attribute maps are still alive, then drops
+  the tree, so validation never holds a document tree. `graph.NewFromFacts`
+  builds the compact graph from those facts.
 - **Schema**: YAML → map → JSON marshal → `jsonschema.Schema.UnmarshalJSON` → `Resolve()`.
   Base URI set to `file://<absolute-path>/schema.yaml`.
   `Compile` injects built-ins into a *copy* of the caller's map and clones the
@@ -166,18 +173,30 @@ cmd/reqmd/main.go → internal/cli (cobra commands)
   disqualifies the fast path instead of slipping through.
 - **Graph representation**: `Graph.nodes` is a dense `[]CachedNode` sized from
   the requirement count (`&g.nodes[i]` is stable; nothing appends after the
-  index is built), indexed by a single `idToIdx map[string]uint32` plus
-  `[]docMeta` for document-level data. Adjacency is `Outbound []string` with an
-  aligned `edges []outEdge{Ref, Pin, Pinned}` (the source-form ref only when
-  `BuildOptions.KeepSourceRefs`), `Inbound` rebuilt in document order, and
-  suppressions scanned from the authored list — no per-node maps. Trace refs
-  resolve in parallel over disjoint slot ranges (`wireNodes`); the reverse
-  edges are rebuilt serially afterwards so ordering matches the old serial
-  build. `BuildOptions{KeepModel, KeepSourceRefs, DisjointAttrs}` selects a full
-  build (`New`, used by `repin`/`export`/`serve`/watch, needed for `Patch`) or a
-  lean one (`check`: parsed documents and source refs dropped, disjoint values
-  projected up front). Duplicate-ID declarations are dropped but replayed as
-  `dupAlias` edges so findings are unchanged.
+  build). `CachedNode` is a 40-byte pointer-free record — small integer indexes
+  and interned value ids only — so a million requirements are one dense array
+  with no per-node allocation. Requirement IDs live in one arena
+  (`arena.go`: the ID bytes in slot order plus an open-addressed slot index),
+  the repeated short values (status, disposition, verify, outcome) in a
+  `u16Interner`, and files, titles, requires-trace-from and suppress lists in
+  graph-level tables. Adjacency is CSR in both directions (`csr.go`: offsets,
+  targets and a parallel edge-metadata array carrying the `~N` pin and — only
+  under `BuildOptions.KeepSourceRefs` — the source-form ref), so an outbound or
+  inbound lookup is one bounds pair and a subslice. Trace refs resolve in
+  parallel over disjoint slot ranges; the reverse direction is assembled in
+  document order by a counting sort, so edge order matches the serial build.
+  `BuildOptions{KeepModel, KeepSourceRefs, KeepTitles, DisjointAttrs}` selects a
+  full build (`New`, used by `repin`/`export`/`serve`/watch) or the lean one
+  `NewFromFacts`, which is what `check` uses: it has no parsed documents at all
+  and takes the disjoint values already projected. Duplicate-ID declarations are
+  dropped but replayed as `dupAlias` edges so findings are unchanged.
+  `QueryGraph` (`query.go`) is the read-only surface the exporter and `serve`
+  read: per-node coverage, verification, outbound/inbound and trace-link views
+  plus document summaries, the document-level upstream CSR and search — all from
+  dense arrays filled once per graph revision (lazily, inside a `sync.Once`) and
+  invalidated by `SetFilter`, so a page render never walks the content tree or a
+  `map[string]any`. There is no incremental patch path: every change rebuilds
+  linearly from resident facts (see the workspace bullet).
 - **Properties order**: Required fields first (in schema's `required` order),
   then optional fields (in schema definition order).
 - **Trace ref checking**: Pass 2 graph-based trace checks (`graph.CheckResults()`) run after
@@ -233,7 +252,8 @@ cmd/reqmd/main.go → internal/cli (cobra commands)
   synthesizes one pseudo-requirement per result (`RESULT:<id>`,
   `trace: [MEASURE-ID~N]`, `x-reqmd.outcome: pass|fail|skipped|inconclusive`,
   plus `x-reqmd.verifier`/`x-reqmd.evidence`/`x-reqmd.verified-at`), and
-  appends them to the doc slice before `graph.New`. Result attributes are
+  appends them to the doc slice before the graph build (`NewFromFacts` for
+  `check`, `New` for `export`/`serve`). Result attributes are
   tool-owned and namespaced under `x-reqmd.*` (same convention as the
   reqmd-code provenance attributes) so they never collide with authored
   schema attributes. Two new graph checks fire when result nodes are
@@ -290,8 +310,10 @@ cmd/reqmd/main.go → internal/cli (cobra commands)
   profile (the 1M corpus claims 100 %, the `-prose-stress` fixture is declined by
   design). `REQMD_CPUPROFILE` / `REQMD_MEMPROFILE` write pprof profiles; `main` is
   split into `main`/`run` so those flush before `os.Exit`.
-  `parser.DiscoverWithoutBodies` is the validation-only entry point (`check`
-  uses it; `export` keeps bodies) and runs `parser.ParseSrc` through
+  `parser.DiscoverWithoutBodies` is the body-less entry point for a caller that
+  keeps the content tree but never renders it (`export json`/`export graph`,
+  `repin`; `check` streams facts instead, `export html`/`csv` keep bodies) and
+  runs `parser.ParseSrc` through
   `internal/parser/fastscan.go`'s single-pass byte scanner, falling back to the
   block-only goldmark parse for any file the scanner declines.
   `parser.DiscoverForListing` is the same body-less mode with the level-0
@@ -302,14 +324,22 @@ cmd/reqmd/main.go → internal/cli (cobra commands)
   built AST nodes nothing read — ~45 MB of allocation and ~6 % of CPU,
   verified byte-identical output on `check --json`, `ls`, `export csv` and
   `export html`.
-  Measured at 1M connected requirements on tmpfs (12 threads, median of 2 runs;
-  indicative only — the harness guidance below asks for `-runs 4` on A/B
-  comparisons) after the Stage 3 first landing: `check` 1.42 s / 1.78 GB peak RSS,
-  `check --json` 1.51 s / 1.77 GB, `ls` 1.62 s / 1.51 GB, `stats` 0.46 s /
-  1.26 GB. The remaining live heap is still the parsed documents' attribute maps
-  coexisting with the graph, so the next real step is projecting per-requirement
-  graph facts during Pass 1 and releasing attribute maps per file, not more
-  collector tuning.
+  Measured at 1M connected requirements on tmpfs (12 threads, one run per
+  command; RSS is max-of-runs and varies ±10 % between runs) after the Stage 3
+  streamed-facts / compact-graph landing: `check` 1.04 s / 1.02 GB peak RSS (was
+  1.44 s / 1.84 GB at the previous commit), `check --json` 1.19 s / 1.16 GB,
+  `ls --json` 2.41 s / 1.68 GB (was 2.32 s / 2.09 GB), and `serve` 1.97 GB peak
+  RSS / 0.66 s edit publish / 168 KB `index.html` / 2.0 MB paginated page /
+  0.38 s cold render (was 8.67 GB / 5.03 s / 150 MB / 190 MB). The live heap is
+  now the compact graph plus the facts, not the parsed attribute maps: `check`
+  never materializes the document tree (`parser.StreamFacts` validates and
+  filter-matches each file while its attribute maps are alive and then drops
+  it), which is what took `check @1M` under 1 GB. The remaining known gaps are
+  stated here rather than implied: `serve` misses both its 1.5 GB RSS and its
+  0.55 s edit-publish targets, a cold page render is 0.38 s rather than the
+  <150 ms target, and the per-file `FileFacts` disk cache (M4, so a resident
+  session could reload facts instead of re-parsing) is deferred. The next
+  memory step is that cache, not more collector tuning.
 - **Streaming report**: `internal/reporter` exposes `FormatTo(io.Writer)` /
   `FormatJSONTo(io.Writer)`; `Format()`/`FormatJSON()` are thin string wrappers
   kept for tests. The JSON writer emits one document section at a time with
@@ -332,26 +362,32 @@ cmd/reqmd/main.go → internal/cli (cobra commands)
   is max-of-runs and varies ±10 % run to run.
 - **Resident workspace (`internal/workspace`)**: backs `check --watch` and
   `serve`. The tree is held at *file* granularity (`DocEntry.Files` +
-  `Ordered`); a change batch (`ChangeSet{Paths, FullRescan}`) is applied by
-  stat'ing and hashing each path, so a content-identical touch costs nothing.
-  A `.md` change re-parses that file and re-validates only its requirements; a
-  `schema.yaml` change recompiles that document and re-validates the whole
-  document; anything touching the document set, a schema or `--results` forces
-  a full graph build. `Apply` then rebuilds the same `reporter.Report` a cold
-  `check` produces (one formatter, no drift) and re-runs the complete check
-  pass — incremental speed never comes from checking less.
-  `parser.ParseOptions.DropBodies` releases node prose for `check --watch`
-  (which never renders it); `serve` keeps bodies.
-- **Incremental graph patch (`Graph.Patch`)**: `New`, `addNode`, `wireNode` and
-  `indexDocuments` are shared with `Patch` so a full build and a patch cannot
-  disagree. `Patch` replaces the requirements of the given document
-  directories, rebuilds the reverse adjacency in document order (a replaced
-  target starts with an empty `Inbound` while surviving edges still name it by
-  ID), and clears the derived caches. It **refuses** — before mutating
-  anything — any change that alters the requirement-ID set, targets an unknown
-  document, or touches a document carrying a duplicate-ID finding; the caller
-  rebuilds. `TestPatchEquivalence` applies 200 random edits and asserts the
-  patched findings equal a fresh build's after every step.
+  `Ordered`) in the same `model.FileFacts` form `check` streams — each file's
+  requirements already schema-validated and filter-matched, every attribute map
+  and body released. `reloadFile` compares the SHA-256 of the bytes before
+  parsing, so an editor touch, a chmod or a duplicate event costs one read and
+  no parse; a `.md` change re-parses that file only, a `schema.yaml` change
+  recompiles that document, and a change touching the document set or
+  `--results` drops the affected entries. `Apply` then rebuilds the graph
+  *linearly* from the resident facts and re-runs the complete check pass, and
+  there is no patch path: a linear rebuild cannot disagree with a cold run,
+  and it is why any edit kind — attribute edit, add, delete, rename, duplicate
+  promotion, schema change, results change, new or removed document directory —
+  needs no special case. `TestApply_FuzzMatchesColdCheck` and
+  `TestOpen_FilterParity` pin filter parity across a cycle. `Apply` builds the
+  same `reporter.Report` a cold `check` produces (one formatter, no drift), and
+  incremental speed never comes from checking less.
+  `serve` opens with `KeepBodies:false`: a snapshot holds the graph, the
+  document stubs, the computed boundaries, the output paths and the per-file
+  content hashes, and every page is rendered on request from it, so an edit
+  republishes a snapshot instead of building a whole-tree analysis. A
+  document's prose is read (and hash-checked against the snapshot) only when one
+  of its pages is requested; a mismatch means a re-check is in flight, so the
+  request waits up to 2 s for the next snapshot, retries once, then answers 503
+  with `Retry-After: 1` rather than render prose the graph does not describe.
+  Rendered pages live in a 256 MB byte-bounded LRU with per-key single-flight,
+  and a render that finishes for a superseded snapshot is neither cached nor
+  served.
 - **Baseline diff (`reqmd baseline diff`)**: Loads the spec tree at two git tags
   via `git archive | tar` (no checkout), parses both with the standard pipeline,
   and produces a semantic diff of requirements (added/removed/modified with
@@ -389,9 +425,13 @@ cmd/reqmd/main.go → internal/cli (cobra commands)
   via `--disjoint-check <attr>` CLI flag (repeatable) or
   `x-reqmd.disjoint-check: <attr>` in `schema.yaml` (string or array).
   Suppression: `reqmd-suppress: [disjoint-attribute]`.
-- **HTML export architecture**: `internal/exporter` builds one `pageModel` per
-  document (`model.go`) from a `Analysis` adapter (`analysis.go`) that reads the
-  graph's coverage/verification/trace-link state. The Document view is
+- **HTML export architecture**: `internal/exporter` has **one** renderer for
+  both `export html` and `reqmd serve`: `RenderDocPage` (one document page) and
+  `RenderIndex` (the project home), parameterised by `RenderHooks` (page URL,
+  on-demand body loader, search endpoint, live-reload script, pagination,
+  `Graph` query surface, queue links). The renderer builds an `Analysis`
+  (`analysis.go`) over `graph.QueryGraph`, so coverage, verification and
+  trace-link state come from the graph's dense query arrays. The Document view is
   server-rendered; Table/Trace/Coverage are rendered on demand by the embedded
   `static/app.js` from the `#req-model` JSON. `static/style.css` and `app.js` are
   `go:embed`-ed, so exports are fully offline and JS failure never hides
@@ -405,8 +445,28 @@ cmd/reqmd/main.go → internal/cli (cobra commands)
   renders the project home; `reqmd serve`
   serves it at `/`. Client URL-state helpers are exported for
   `static/url_state.test.js`, run by `TestClientURLState` when Node is installed.
-  Document pages render on a worker pool of `min(NumCPU, docs)`; the project home
-  is written once afterwards (`internal/cli/export/html.go`).
+  Document pages render on a worker pool of
+  `min(NumCPU, docs)`; the project home is written once afterwards
+  (`internal/cli/export/html.go`). A document above 25,000 requirements
+  (`DefaultPaginationThreshold`) paginates at 1,000 requirements a page
+  (`DefaultPageSize`): `export html` packs whole top-level subtrees so a section
+  is never split and writes `<slug>-requirements-p2.html` onward (`serve` slices
+  by requirement rank so `PageOf` stays one graph read and links use
+  `?page=N`). `export html --single-file` keeps the old one-page-per-document
+  output, and a project home above the threshold drops the embedded requirement
+  index: a static export shows a note in place of the search box, while `serve`
+  wires the box to `/api/search` (`RenderHooks.SearchEndpoint`). The threshold is
+  a cliff — a document just under 25,000 requirements still renders as one page
+  (about 62 MB of HTML at 1M-corpus density). Page file names stay
+  `filepath.Base`-derived
+  (`<leaf>-requirements.html`) unless several documents share a leaf name, in
+  which case the shortest unique run of parent segments disambiguates
+  (`outpath.go`), and the chain, the link map and the written files all read the
+  same `OutputPaths` map. One path detail is unresolved: a page embeds the
+  document directory it was rendered for, spelled the way the run was given, and
+  `serve` resolves its root with `filepath.Abs` first, so a served page carries
+  absolute local paths (an `export html` run keeps the root spelling the user
+  passed).
 - **Diagrams**: ` ```mermaid ` blocks reach the exporter as body Markdown, and
   the exporter renders them with `github.com/yuin/goldmark-diagram`'s mermaid
   client renderer pointed at the pinned UMD runtime (`mermaidCDN` in
@@ -482,7 +542,7 @@ go test ./internal/verify/      # CTRF parser, manual-results loader, merge, syn
 go test ./internal/repin/        # repin tests (Build, Apply, format, whole-ref match safety)
 go test ./internal/filter/       # filter compilation, matching, FilterDocs, MatchingIDs
 go test ./internal/workspace/    # resident session: Apply vs cold run, per-file granularity, watcher, results refresh
-go test ./internal/graph/ -run TestPatch  # incremental graph patch equivalence fuzz (200 edits)
+go test ./internal/workspace/ -run TestApply_Fuzz  # 200 random edits vs a cold run
 ```
 
 Tests use inline fixtures (no external files). No integration prerequisites.

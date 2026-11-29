@@ -579,7 +579,7 @@ in the card grid marked `· undeclared`.
 | `reqmd check <file> -s <schema>` | Validate a single file against an explicit schema |
 | `reqmd check --json <root>` | JSON validation report |
 | `reqmd check --strict <root>` | Exit 1 on any WARNING-level finding, not just errors. The CI gate: without it a half-linked or partially assembled tree exits 0. `--json` adds `"strict": true` to the summary. |
-| `reqmd check --watch <root>` | `-w`. Keep the tree resident and re-check on every save: an edit re-parses only the changed file and patches the graph, then runs the **complete** check pass, so cross-document trace resolution is never weakened. `--debounce <dur>` (default 200 ms) sets the file-event window. `--json` emits one NDJSON event per cycle: `{"event":"...","changed":N,"reqs":N,"errors":N,"warnings":N,"exit_code":N,"duration_ms":N}`, where `event` is `initial` for the first cycle and `update` for every re-check. Ctrl-C to stop. |
+| `reqmd check --watch <root>` | `-w`. Keep the tree resident and re-check on every save: an edit re-parses only the changed file, rebuilds the graph linearly from the resident per-file facts, then runs the **complete** check pass, so cross-document trace resolution is never weakened. `--debounce <dur>` (default 200 ms) sets the file-event window. `--json` emits one NDJSON event per cycle: `{"event":"...","changed":N,"reqs":N,"errors":N,"warnings":N,"exit_code":N,"duration_ms":N}`, where `event` is `initial` for the first cycle and `update` for every re-check. Ctrl-C to stop. |
 | `reqmd check --relaxed-versions <root>` | Demote outdated version-pin findings from ERROR to WARNING (predated stays ERROR) |
 | `reqmd check --results <path> <root>` | Load ephemeral verification results (CTRF `.ctrf.json` or manual-results dirs) and run outcome-gated checks (missing-verdict, failing-verdict). `--results` is repeatable; auto-detects CTRF vs manual by extension + shape. Verdicts roll up over downstream test cases. |
 | `reqmd check --ignore-unbound-results <root>` | Suppress `unbound-result` warnings for verification entries that declare `x-reqmd` but bind to nothing. |
@@ -591,10 +591,10 @@ in the card grid marked `· undeclared`.
 | `reqmd stats <root>` | Attribute-value breakdown per document, plus requirement/item counts and a type breakdown. `--filter "<expr>"` scopes to matching requirements; `--relaxed-filter` allows undeclared attributes. |
 | `reqmd stats --json <root>` | JSON stats. `--filter` supported. |
 | `reqmd export csv <root> -o <dir>` | CSV export with Type, Body and Rationale columns, emitted in document order for requirements and items alike. `--results <path>` (repeatable) adds Verdict, Verdict Source and Verdict Cases columns. `--filter "<expr>"` exports only matching requirements; `--relaxed-filter` allows undeclared attributes. |
-| `reqmd export html <root> -o <dir>` | Standalone HTML: a **project home** (`index.html`) plus one page per document. The **Document** view is server-rendered (compact app bar carrying the Document/Table/Trace/Coverage switcher, resizable sidebar outline with scroll-spy, one sticky search/filter toolbar, requirement cards with status/coverage/verdict chips and collapsible attribute/rationale/evidence/trace details) and stays readable without JavaScript. **Table** (sortable grid with column chooser and expandable rows), **Trace** (selected-requirement explorer plus a size-bounded matrix), and **Coverage** (actionable exception lists) render on demand from one shared view model, so no hidden analytical DOM is emitted. Coverage, verification (including `no verdict` in the denominator), and link health are derived from the same graph analysis `reqmd check` runs. The export embeds its CSS, client script, and favicon (a data URI) — no CDN, fully offline, except that a page containing a `mermaid` diagram loads a version-pinned Mermaid runtime so the diagram renders in the browser (the one documented network exception). Chrome: ⌘K command palette, keyboard shortcuts (`/`, `g d`/`g t`/`g r`/`g c`, `t`, `?`), and URL-synced state using repeated `f=attr:value` params (`?q=&f=&view=&req=`) so a filtered view is shareable. The first load shows only `status: approved` requirements unless the document opts out with `x-reqmd.ignore-status: true` (see [Attribute filtering](#9-attribute-filtering---filter)). `--results` renders verdict chips and evidence; `--filter` exports only matching requirements; `--relaxed-filter` allows undeclared attributes. |
+| `reqmd export html <root> -o <dir>` | Standalone HTML: a **project home** (`index.html`) plus one page per document, from the same renderer `reqmd serve` uses. A document above 25,000 requirements is written as pages of 1,000 requirements (`-p2.html`, `-p3.html`, …, whole top-level subtrees so a section is never split); `--single-file` keeps the old one-page-per-document output for archival use, and a project home above that threshold shows a note instead of the embedded cross-document search index. Page file names stay `<directory>-requirements.html` unless two documents share a directory name, in which case the shortest unique run of parent segments disambiguates them. The **Document** view is server-rendered (compact app bar carrying the Document/Table/Trace/Coverage switcher, resizable sidebar outline with scroll-spy, one sticky search/filter toolbar, requirement cards with status/coverage/verdict chips and collapsible attribute/rationale/evidence/trace details) and stays readable without JavaScript. **Table** (sortable grid with column chooser and expandable rows), **Trace** (selected-requirement explorer plus a size-bounded matrix), and **Coverage** (actionable exception lists) render on demand from one shared view model, so no hidden analytical DOM is emitted. Coverage, verification (including `no verdict` in the denominator), and link health are derived from the same graph analysis `reqmd check` runs. The export embeds its CSS, client script, and favicon (a data URI) — no CDN, fully offline, except that a page containing a `mermaid` diagram loads a version-pinned Mermaid runtime so the diagram renders in the browser (the one documented network exception). Chrome: ⌘K command palette, keyboard shortcuts (`/`, `g d`/`g t`/`g r`/`g c`, `t`, `?`), and URL-synced state using repeated `f=attr:value` params (`?q=&f=&view=&req=`) so a filtered view is shareable. The first load shows only `status: approved` requirements unless the document opts out with `x-reqmd.ignore-status: true` (see [Attribute filtering](#9-attribute-filtering---filter)). `--results` renders verdict chips and evidence; `--filter` exports only matching requirements; `--relaxed-filter` allows undeclared attributes. |
 | `reqmd export json <root> -o <dir>` | Four flat NDJSON tables for reporting platforms (Databricks, Snowflake, BigQuery): `requirements.ndjson` (one row per requirement of the authored documents — sections and synthetic result/test-case nodes are not emitted; built-ins promoted to top-level keys, remaining attributes in an `attrs` envelope), `traces.ndjson` (one row per declared trace ref of the exported requirements, with `pin` and `resolved`), `results.ndjson` (one row per measure verdict; always written, empty without `--results`), and `findings.ndjson` (one row per check finding). A pure function of tree + results, so repeated exports are byte-identical. `--filter "<expr>"` narrows `requirements.ndjson` and `traces.ndjson` (`--relaxed-filter` allows undeclared attributes); refs still resolve against the full tree and findings are filter-aware; `--disjoint-check` findings land in `findings.ndjson`. |
 | `reqmd export graph <root> -o <dir>` | Exports trace graph to ladybugdb for Cypher querying (requires `-tags ladybug` build). `--results <path>` (repeatable) includes `RESULT:` nodes with `outcome` and `source` properties, enabling graph traversal from requirements through measures to verification results. |
-| `reqmd serve <root>` | Watch for changes and serve live-reloading HTML preview with SSE auto-reload (flags: `--addr`, `--headless`, `--no-open`, `--debounce`, `--results`). It runs on the same resident workspace as `check --watch`, so it reports schema validation errors as well as graph findings, re-checks incrementally, and re-renders only the pages whose document changed, lazily on request. It always serves the whole tree; the viewer's toolbar and URL state do the filtering. |
+| `reqmd serve <root>` | Watch for changes and serve live-reloading HTML preview with SSE auto-reload (flags: `--addr`, `--headless`, `--no-open`, `--debounce`, `--results`). It runs on the same resident workspace as `check --watch`, so it reports schema validation errors as well as graph findings, re-checks incrementally, and renders a page only when it is requested. It always serves the whole tree; the viewer's toolbar and URL state do the filtering. A document above 25,000 requirements paginates at 1,000 requirements a page (`?page=N`) and the project home searches through `/api/search` instead of an embedded index. A document's Markdown is read and hash-checked on demand; if it no longer matches the graph (a re-check is in flight) the request waits up to 2 s for the next snapshot, retries once, and otherwise answers `503` with `Retry-After: 1` rather than show prose the graph does not describe. Rendered pages are cached in a 256 MB byte-bounded LRU. Because `serve` resolves its root to an absolute path, the pages it writes embed absolute document directories, so a shared page shows local paths. |
 | `reqmd baseline diff <tag1> <tag2>` | Compare requirements and submodule pins between two git tags (flags: `--json`, `--filter "<expr>"` to scope both snapshots, `--relaxed-filter` to allow undeclared attributes) |
 | `reqmd baseline diff --filter-a "<expr>" --filter-b "<expr>" [<ref>]` | Compare two filtered views of the same commit (default `HEAD`). Useful for "what does Premium add over Base" reports from a single commit. |
 | `reqmd repin <root> [-y/--yes] [--json] [--promote-unpinned]` | Propose or apply `~N` version-pin updates so trace refs match the upstream's current `version`. Dry-run by default; `--yes` applies. `--promote-unpinned` also pins refs that have no `~N` against a versioned upstream. Predated findings (pin > upstream) are surfaced but never auto-fixed. |
@@ -1331,23 +1331,33 @@ programmatic parsing, and `reqmd check requirements/ --watch` while editing.
 - **Per-directory schemas.** Different subsystems (IVI, safety, system) can have
   different required fields and validation rules, all validated in one pass.
 - **Scale.** Parses thousands of files in parallel using a `runtime.NumCPU()`
-  worker pool. Measured on a 12-thread laptop (`reqmd check`, median of 5, warm
-  cache):
+  worker pool. Measured on a 12-thread laptop, on tmpfs (the sandbox root has no
+  real disk, so the I/O side is best case), one run per command; peak RSS is the
+  max over runs and varies about ±10 % between runs, so read small deltas as
+  directional:
 
-  | Tree | `check` | Peak RSS |
+  | Tree | Wall | Peak RSS |
   |---|---|---|
-  | the bundled `spec/` (1,883 reqs, 35 docs) | 61 ms | 35 MB |
-  | connected V-model, 720,000 reqs, 42 docs | 2.4 s | 1.3 GB |
-  | connected V-model, 1,000,000 reqs, 42 docs | 1.4 s | 1.8 GB |
+  | the bundled `spec/` (1,883 reqs, 35 docs), `check` | 61 ms | 35 MB |
+  | connected V-model, 1,000,000 reqs, 42 docs, `check` | 1.04 s | 1.02 GB |
+  | same tree, `check --json` | 1.19 s | 1.16 GB |
+  | same tree, `ls --json` | 2.41 s | 1.68 GB |
 
-  `check --json` adds ~0.1 s at 1M (the report is streamed, not buffered). Peak
-  RSS is dominated by the parsed attribute maps, which are alive while the trace
-  graph is built; the collector target (`REQMD_GOGC`, default 100) trades CPU for
-  RSS, and the body-less scan path avoids building Markdown prose ASTs that
-  `check` would discard. Reproduce with `./bench.sh --topology connected
+  `check` never holds the document tree: each file is read, scanned, schema
+  validated and filter-matched, reduced to a compact per-file fact record, and
+  released before the graph is built. Peak RSS is therefore the compact graph —
+  a 40-byte pointer-free node record over one ID arena plus CSR adjacency — and
+  not the parsed attribute maps, which is what took `check` at 1M from 1.44 s /
+  1.84 GB to 1.04 s / 1.02 GB. `serve` on the same tree peaks at 1.97 GB and
+  republishes an edit in 0.66 s, with a 168 KB project home and a 2.0 MB
+  paginated page (previously 8.67 GB, 5.03 s, 150 MB and 190 MB). Its 1.5 GB RSS
+  and 0.55 s edit targets are **not** met, and a cold page render is 0.38 s, not
+  the targeted <150 ms. Reproduce with `./bench.sh --topology connected
   --scales 1000000` — the harness reports wall time, exact peak RSS and
   requirement throughput, and with `--ab <older-binary>` it also proves that
-  both binaries produce byte-identical output.
+  both binaries produce byte-identical output. `REQMD_GOGC` (default 100) trades
+  CPU for RSS, and `REQMD_SCAN_STATS=1` prints the fast scanner's fallback rate
+  so a corpus that silently stopped using it is visible.
 - **Dogfooding.** The reqmd tool's own requirements are defined in `spec/`
   using the reqmd format and validate with `reqmd check spec/`. This ensures
   the format is always production-ready for the team's own use.

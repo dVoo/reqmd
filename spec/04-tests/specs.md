@@ -236,7 +236,7 @@ Tests shall pin the Python helper's contract with the format rather than its int
 
 *Rationale:* The helper mirrors a versioned contract; a drift would surface as a rejected bundle downstream rather than at the producer, so the mapping is pinned by test — but pinned against the published schema, which is the artefact a third party actually implements.
 
-### TST-WSP-001: Resident workspace and incremental patch tests
+### TST-WSP-001: Resident workspace and linear rebuild tests
 ```reqmd
 status: approved
 verify: Test
@@ -247,9 +247,9 @@ trace:
   - SW-WSP-002
   - SW-GRA-002
 ```
-Tests shall prove the incremental session cannot report something a cold run would not: for every kind of edit (attribute change, broken reference, added requirement, schema violation, extra file in a document, changed document schema, deleted document, changed verification results) the resident report after applying the change set must be byte-identical to a freshly opened session's report over the same tree. They shall also prove the shortcuts are real — a content-identical touch reports no work, editing one file of a multi-file document leaves the other file's parsed nodes untouched, `--results` changes re-synthesize verdicts — and that skipping node prose keeps prose for `serve` while dropping it for `check --watch`.
+Tests shall prove the incremental session cannot report something a cold run would not: for every kind of edit (attribute change, broken reference, added requirement, schema violation, extra file in a document, changed document schema, deleted document, changed verification results) the resident report after applying the change set must be byte-identical to a freshly opened session's report over the same tree. They shall also prove the shortcuts are real — a content-identical touch reports no work, editing one file of a multi-file document leaves the other files' facts untouched, `--results` changes re-synthesize verdicts — and that a session keeps only the per-file facts `check` streams while a caller that asks for the parsed content tree still gets it.
 
-The graph patch shall be verified differentially: a randomized suite applies 200 edits (status, version, added/dropped/broken trace references, pin changes, disposition, suppression, renames) to a multi-document fixture with version pins, coverage expectations, drafts and parent-child edges, and asserts after every edit that the patched graph's findings equal a freshly built graph's, while requiring that most edits are patched in place rather than rebuilt. A structural change (added requirement, unknown document) shall be refused without mutating the graph.
+The rebuild shall be verified differentially: a randomized suite applies 200 edits (status, version, added/dropped/broken trace references, pin changes, disposition, suppression, renames) to a multi-document fixture with version pins, coverage expectations, drafts and parent-child edges, and asserts after every edit that the resident findings equal a freshly opened session's over the same tree, alternating a changed-path batch with a forced full rescan so neither variant may change a finding. The fixture shall produce findings, and across the run at least four distinct finding codes, so the comparison cannot pass vacuously.
 
 The watcher shall report the path of a file written by an atomic save (write a temporary file, rename it over the target) within the test's deadline.
 
