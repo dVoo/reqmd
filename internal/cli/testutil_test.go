@@ -24,13 +24,17 @@ func writeFile(t *testing.T, dir, rel, content string) {
 	}
 }
 
-// runCmd executes a cobra command with args, capturing stdout+stderr.
+// runCmd executes a cobra command with args, capturing stdout+stderr. Errors and
+// usage are silenced the way the root command silences them, so what a test sees
+// is what main prints, not cobra's own "Error:" line.
 func runCmd(t *testing.T, cmd *cobra.Command, args ...string) (string, error) {
 	t.Helper()
 	var buf bytes.Buffer
 	cmd.SetOut(&buf)
 	cmd.SetErr(&buf)
 	cmd.SetArgs(args)
+	cmd.SilenceErrors = true
+	cmd.SilenceUsage = true
 	err := cmd.Execute()
 	return buf.String(), err
 }

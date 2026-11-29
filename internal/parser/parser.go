@@ -106,7 +106,9 @@ var blockParser = parser.New(
 // (document, file) so the assembled order never depends on goroutine
 // completion order.
 type fileResult struct {
-	err   error
+	// perr is the file's read or parse failure, in the report's row form. A
+	// failed file contributes no nodes; the rest of the tree is unaffected.
+	perr  *ParseError
 	meta  map[string]any
 	title string
 	nodes []*model.Node
@@ -123,6 +125,15 @@ type fileJob struct {
 // document with the given options. Every directory containing schema.yaml is a
 // document directory; one Document is returned per document directory.
 //
+// A file that cannot be read or parsed does not abort the walk: the documents it
+// returns are usable (every file that parsed contributes its nodes), and the
+// failures come back as a ParseErrors error next to them. A caller that
+// renders a report records them as its parse errors and exits 2; a caller that
+// cannot work on a partial tree (repin, init, results loading) treats them as
+// fatal, which is what the plain error return gives it. The only failures
+// returned as a bare error are the ones that make the whole tree unreadable: an
+// unreadable root, or a root holding no document at all.
+//
 // Discovery runs in two phases: a serial metadata walk (one schema read and
 // one directory listing per document directory) that builds a flat list of
 // file jobs, then a single runtime.NumCPU()-bounded worker pool that reads and
@@ -138,17 +149,30 @@ func Discover(root string, opts ParseOptions) ([]model.Document, error) {
 
 	// Phase 1: metadata. Cheap syscalls, kept serial so the file contents can
 	// claim every goroutine in phase 2.
+	var parseErrors ParseErrors
 	schemas := make([]map[string]any, len(docDirs))
 	fileLists := make([][]string, len(docDirs))
 	var jobs []fileJob
 	for i, dir := range docDirs {
 		schemaData, err := LoadSchema(dir)
 		if err != nil {
-			return nil, fmt.Errorf("loading %s: %w", dir, err)
+			// A schema that cannot be read or parsed leaves the document without
+			// a schema: it is reported as a parse error and its files still parse,
+			// so the caller keeps every requirement row it can still show.
+			parseErrors = append(parseErrors, ParseError{
+				File:    filepath.Join(dir, "schema.yaml"),
+				Message: fmt.Sprintf("loading %s: %v", dir, err),
+			})
+		} else {
+			schemas[i] = schemaData
 		}
-		schemas[i] = schemaData
 		files, err := mdFiles(dir)
-		if err != nil {
+		var fileErrs ParseErrors
+		switch {
+		case err == nil:
+		case errors.As(err, &fileErrs):
+			parseErrors = append(parseErrors, fileErrs...)
+		default:
 			return nil, fmt.Errorf("loading %s: %w", dir, err)
 		}
 		fileLists[i] = files
@@ -174,12 +198,14 @@ func Discover(root string, opts ParseOptions) ([]model.Document, error) {
 			for job := range jobCh {
 				src, readErr := os.ReadFile(job.path)
 				if readErr != nil {
-					results[job.doc][job.file] = fileResult{err: fmt.Errorf("reading %s: %w", job.path, readErr)}
+					perr := FileError(job.path, "reading", readErr)
+					results[job.doc][job.file] = fileResult{perr: &perr}
 					continue
 				}
 				nodes, title, fm, parseErr := parseMDFile(src, job.path, opts)
 				if parseErr != nil {
-					results[job.doc][job.file] = fileResult{err: fmt.Errorf("parsing %s: %w", job.path, parseErr)}
+					perr := FileError(job.path, "parsing", parseErr)
+					results[job.doc][job.file] = fileResult{perr: &perr}
 					continue
 				}
 				results[job.doc][job.file] = fileResult{nodes: nodes, title: title, meta: fm}
@@ -195,14 +221,15 @@ func Discover(root string, opts ParseOptions) ([]model.Document, error) {
 	// Phase 3: assemble in document/file order, so the tree is deterministic.
 	docs := make([]model.Document, len(docDirs))
 	for i, dir := range docDirs {
-		nodes, title, frontmatter, errs := mergeFiles(results[i])
-		if len(errs) > 0 {
-			return nil, fmt.Errorf("loading %s: parse errors: %v", dir, errs)
-		}
+		nodes, title, frontmatter, fileErrs := mergeFiles(results[i])
+		parseErrors = append(parseErrors, fileErrs...)
 
 		xReqmd, _, err := schema.ParseXReqmd(schemas[i], dir)
 		if err != nil {
-			return nil, err
+			// The x-reqmd block is the document's own metadata: a bad one is a
+			// parse error for this document and leaves it without the settings,
+			// not a reason to hide the whole tree.
+			parseErrors = append(parseErrors, FileError(dir, "parsing", err))
 		}
 
 		docs[i] = model.Document{
@@ -215,20 +242,24 @@ func Discover(root string, opts ParseOptions) ([]model.Document, error) {
 			Meta:       frontmatter,
 		}
 	}
+	if len(parseErrors) > 0 {
+		return docs, parseErrors.sorted()
+	}
 	return docs, nil
 }
 
 // mergeFiles concatenates per-file parse results into one document in file
 // order: nodes in order, the title from the first file's h1 heading, and
-// frontmatter merged first-wins per key.
-func mergeFiles(results []fileResult) ([]*model.Node, string, map[string]any, []error) {
+// frontmatter merged first-wins per key. A file that failed contributes its
+// failure and nothing else.
+func mergeFiles(results []fileResult) ([]*model.Node, string, map[string]any, []ParseError) {
 	var all []*model.Node
-	var errs []error
+	var errs []ParseError
 	mergedMeta := make(map[string]any)
 	title := ""
 	for i, r := range results {
-		if r.err != nil {
-			errs = append(errs, r.err)
+		if r.perr != nil {
+			errs = append(errs, *r.perr)
 			continue
 		}
 		all = append(all, r.nodes...)
@@ -247,22 +278,30 @@ func mergeFiles(results []fileResult) ([]*model.Node, string, map[string]any, []
 }
 
 // mdFiles returns the .md files of a document directory, sorted by name so
-// the assembled tree does not depend on directory iteration order.
+// the assembled tree does not depend on directory iteration order. An entry that
+// cannot be a regular file (a dangling link, a FIFO, a vanished entry) is not
+// opened at all — a read of it never ends — and comes back as the collected
+// ParseErrors error next to the files that are readable.
 func mdFiles(dir string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("reading %s: %w", dir, err)
 	}
 	files := make([]string, 0, len(entries))
+	var errs ParseErrors
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") {
 			continue
 		}
 		path := filepath.Join(dir, e.Name())
 		if _, err := RegularMode(path, e); err != nil {
-			return nil, err
+			errs = append(errs, FileError(path, "reading", err))
+			continue
 		}
 		files = append(files, path)
+	}
+	if len(errs) > 0 {
+		return files, errs
 	}
 	return files, nil
 }

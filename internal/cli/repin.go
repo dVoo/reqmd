@@ -3,11 +3,14 @@ package cli
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strings"
 
+	"github.com/dVoo/reqmd/internal/graph"
+	"github.com/dVoo/reqmd/internal/parser"
 	"github.com/dVoo/reqmd/internal/repin"
 
 	"github.com/mattn/go-isatty"
@@ -89,7 +92,21 @@ type repinOptions struct {
 func runRepin(cmd *cobra.Command, root string, opt repinOptions) error {
 	res, err := repin.Build(root, opt.promoteUnpinned)
 	if err != nil {
-		return fmt.Errorf("repin: %w", err)
+		// A file that cannot be read or parsed is a parse error of the run (exit
+		// 2), and the documented output still has to exist for a machine caller:
+		// the envelope of a tree that cannot be repinned is the empty one.
+		var parseErrors parser.ParseErrors
+		if !errors.As(err, &parseErrors) {
+			return fmt.Errorf("repin: %w", err)
+		}
+		writeParseErrors(os.Stderr, parseErrors)
+		if opt.jsonOutput {
+			empty := repin.Result{Deltas: []graph.RepinDelta{}, ByFile: map[string]int{}}
+			if werr := writeRepinJSON(cmd, empty, nil); werr != nil {
+				return werr
+			}
+		}
+		return exitOnFindings(parseErrors.ExitCode())
 	}
 	// No changes: short-circuit.
 	if len(res.Deltas) == 0 {

@@ -473,6 +473,67 @@ func TestApply_ParseErrorKeepsSessionAlive(t *testing.T) {
 	}
 }
 
+// TestOpen_ParseErrorDoesNotAbortColdStart checks that a cold start survives the
+// files that do not read or parse, exactly as an edit does: `reqmd watch` and
+// `reqmd serve` would otherwise die on startup for the one error a live session
+// must survive, while a schema that fails to compile keeps them alive.
+func TestOpen_ParseErrorDoesNotAbortColdStart(t *testing.T) {
+	root := writeSpec(t)
+	// The broken file replaces sw.md, so the document keeps its schema and one of
+	// the two documents keeps its requirement.
+	write(t, root, "sw/sw.md", "# Software\n\n## SW-001: Client\n```reqmd\npriority: [unclosed\n```\n")
+
+	ws, res, err := Open(Options{Root: root})
+	if err != nil {
+		t.Fatalf("Open returned an error for a parse failure: %v", err)
+	}
+	report := ws.Report()
+	if len(report.ParseErrors) != 1 {
+		t.Fatalf("parse errors = %v, want exactly one", report.ParseErrors)
+	}
+	if got, want := report.ParseErrors[0].File, filepath.Join(root, "sw", "sw.md"); got != want {
+		t.Errorf("parse error file = %q, want %q", got, want)
+	}
+	if !strings.HasPrefix(report.ParseErrors[0].Message, "parsing: ") {
+		t.Errorf("parse error message = %q, want the parse verb and no repeated path", report.ParseErrors[0].Message)
+	}
+	if code := report.ExitCode(); code != 2 {
+		t.Errorf("exit code = %d, want 2", code)
+	}
+	if res.Errors == 0 {
+		t.Error("cold start reported 0 errors for an unparsable file")
+	}
+	if len(report.DocHeaders) != 2 || report.TotalReqs != 1 {
+		t.Errorf("documents = %d, total = %d; want both documents and the one requirement that parsed",
+			len(report.DocHeaders), report.TotalReqs)
+	}
+
+	// A schema that cannot be parsed is this document's schema failure: the
+	// session still starts, its requirements are unvalidated, and they stay out of
+	// the counts.
+	write(t, root, "sw/schema.yaml", "title: [unclosed\n")
+	ws, _, err = Open(Options{Root: root})
+	if err != nil {
+		t.Fatalf("Open returned an error for a schema that does not parse: %v", err)
+	}
+	report = ws.Report()
+	if len(report.ParseErrors) != 2 {
+		t.Fatalf("parse errors = %v, want the broken file and the broken schema", report.ParseErrors)
+	}
+	var schemaRow bool
+	for _, pe := range report.ParseErrors {
+		if pe.File == filepath.Join(root, "sw") && strings.HasPrefix(pe.Message, "compiling schema: ") {
+			schemaRow = true
+		}
+	}
+	if !schemaRow {
+		t.Errorf("parse errors = %v, want a schema row for the document", report.ParseErrors)
+	}
+	if code := report.ExitCode(); code != 2 {
+		t.Errorf("exit code = %d, want 2", code)
+	}
+}
+
 // --- randomized edit fuzz ------------------------------------------------
 //
 // The fuzz tree is an in-memory model rendered to disk, so a random edit is one

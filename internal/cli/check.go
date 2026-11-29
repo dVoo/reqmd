@@ -91,6 +91,10 @@ type checkOptions struct {
 // document headers and per-requirement validation findings come from the facts,
 // and the trace checks run on a graph built from them.
 //
+// fileParseErrors are the tree's file-level read and parse failures. They are
+// report rows and the run exits 2, so one unreadable or unparsable file never
+// swallows the whole report.
+//
 // opts.ignoreCodes drops findings by their graph check code before the report
 // and the exit code are computed.
 //
@@ -98,7 +102,7 @@ type checkOptions struct {
 //
 // The report is streamed to w as soon as it is complete, so the whole rendered
 // report never sits in memory next to the graph.
-func runFactsPipeline(facts *parser.Facts, opts checkOptions, w io.Writer) error {
+func runFactsPipeline(facts *parser.Facts, fileParseErrors parser.ParseErrors, opts checkOptions, w io.Writer) error {
 	// --filter scoping. The stream evaluated the expression once per
 	// requirement, while its attribute map was alive, and recorded the match;
 	// the graph is still scoped by ID set exactly as before, so a duplicate ID
@@ -140,7 +144,12 @@ func runFactsPipeline(facts *parser.Facts, opts checkOptions, w io.Writer) error
 	// Pass 2: the trace graph over the whole tree. The disjoint-check attributes
 	// were projected by the stream, so the graph must be told the same set.
 	g, err := graph.NewFromFacts(graphDocs, facts.DisjointAttrs)
-	var parseErrors []reporter.ParseError
+	// File-level failures come first: they explain which requirements are
+	// missing, and a graph failure can follow them.
+	parseErrors := make([]reporter.ParseError, 0, len(fileParseErrors)+1)
+	for _, pe := range fileParseErrors {
+		parseErrors = append(parseErrors, reporter.ParseError{File: pe.File, Message: pe.Message})
+	}
 	var checks []graph.CheckResult
 	if err != nil {
 		parseErrors = append(parseErrors, reporter.ParseError{
@@ -184,7 +193,11 @@ func validateDir(root string, opts checkOptions, w io.Writer) error {
 		FilterExpr:    opts.filterExpr,
 		RelaxedFilter: opts.relaxedFilter,
 	})
-	if err != nil {
+	// A file that cannot be read or parsed is a parse error of the run, not an
+	// abort: its row joins the report and the run exits 2. Everything the stream
+	// could still read is checked and reported.
+	var fileErrors parser.ParseErrors
+	if err != nil && !errors.As(err, &fileErrors) {
 		// --filter runs inside the stream (the attribute maps are only alive
 		// there), so its two failure stages come back wrapped and are reported
 		// with the wording they always had.
@@ -206,7 +219,7 @@ func validateDir(root string, opts checkOptions, w io.Writer) error {
 		}
 	}
 	opts.root = root
-	return runFactsPipeline(facts, opts, w)
+	return runFactsPipeline(facts, fileErrors, opts, w)
 }
 
 // writeReport streams the report to w in text or JSON form.

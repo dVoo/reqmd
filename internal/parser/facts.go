@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"slices"
+	"strings"
 	"sync"
 
 	"github.com/dVoo/reqmd/internal/filter"
@@ -68,6 +70,62 @@ func (b *factsBudget) acquire(size int) (release func()) {
 	}
 }
 
+// ParseError is one file-level read or parse failure: the file, and the message
+// that failed on it. It is the parse path's transport form of the report's row
+// (reporter.ParseError), which the CLI converts it to at the report boundary.
+// It cannot be that type directly: reporter reads the graph, and the graph's own
+// tests read the parser.
+type ParseError struct {
+	File    string
+	Message string
+}
+
+func (e ParseError) Error() string { return e.File + ": " + e.Message }
+
+// ParseErrors is a tree walk's collection of file-level read and parse failures,
+// in walk order. Both parse paths return it next to whatever they could still
+// read, so a single unreadable or unparsable file is never an aborted run: a
+// caller that renders a report records the collection as the report's parse
+// errors (and exits 2), and one that cannot work on a partial tree treats it as
+// fatal.
+type ParseErrors []ParseError
+
+// Error renders the collection as one line, for the callers that treat it as
+// fatal.
+func (e ParseErrors) Error() string {
+	msgs := make([]string, len(e))
+	for i, pe := range e {
+		msgs[i] = pe.Error()
+	}
+	return "parse errors: [" + strings.Join(msgs, "; ") + "]"
+}
+
+// sorted puts a walk's collected failures in file order, so the report does not
+// depend on which phase or worker found them: a cold run and a resident session
+// walk the same tree and print the same rows in the same order.
+func (e ParseErrors) sorted() ParseErrors {
+	slices.SortStableFunc(e, func(a, b ParseError) int { return strings.Compare(a.File, b.File) })
+	return e
+}
+
+// ExitCode is the process status a run carrying these failures reports, the same
+// code a report containing them exits with.
+func (e ParseErrors) ExitCode() int {
+	if len(e) > 0 {
+		return 2
+	}
+	return 0
+}
+
+// FileError builds the failure of one file: the verb that failed on it
+// ("reading", "parsing") and the detail. The path the inner error may already
+// carry is dropped, because the row names the file itself.
+func FileError(file, verb string, err error) ParseError {
+	msg := strings.TrimPrefix(err.Error(), verb+" "+file+": ")
+	msg = strings.TrimPrefix(msg, file+": ")
+	return ParseError{File: file, Message: verb + ": " + msg}
+}
+
 // FactsOptions tunes the streamed Pass-1 fact extraction.
 type FactsOptions struct {
 	// Fact holds the per-requirement projection knobs.
@@ -115,7 +173,12 @@ func (e *FilterError) Unwrap() error { return e.Err }
 // factsResult is the streamed output of one file: its facts, or the failure
 // that prevented them.
 type factsResult struct {
-	err  error
+	// err is a --filter failure. The expression runs per requirement inside the
+	// stream, so its failure aborts the run the way it always did.
+	err error
+	// perr is a read or parse failure, in the report's row form: it is a parse
+	// error of the run, never a reason to abort it.
+	perr *ParseError
 	file model.FileFacts
 	// foundRefs lists the --filter variable names present on this file's
 	// requirements (relaxed mode only), so the worker needs no shared map.
@@ -138,15 +201,20 @@ type docPlan struct {
 // facts, so the caller can build the graph and the report without ever holding
 // a parsed content tree. Each file is read, parsed, filter-matched, validated
 // against its document's compiled schema and projected while its attribute maps
-// are alive; the tree is then dropped. Errors are the ones Discover reports,
-// with the same wording.
+// are alive; the tree is then dropped.
+//
+// A file that cannot be read or parsed does not abort the stream: the facts it
+// returns are usable (every file that parsed contributes its requirements), and
+// the failures come back as a ParseErrors error next to them, for the
+// report to carry. Only an unreadable root, a root with no document, or a
+// --filter failure is returned as a bare error.
 func StreamFacts(root string, opts FactsOptions) (*Facts, error) {
 	docDirs, err := findDocDirs(root)
 	if err != nil {
 		return nil, err
 	}
 
-	plans, err := planDocs(docDirs)
+	plans, parseErrors, err := planDocs(docDirs)
 	if err != nil {
 		return nil, err
 	}
@@ -218,31 +286,29 @@ func StreamFacts(root string, opts FactsOptions) (*Facts, error) {
 	facts := &Facts{DisjointAttrs: disjoint, Docs: make([]model.DocFacts, len(plans))}
 	var filterErr error
 	for i := range plans {
-		var errs []error
 		files := make([]model.FileFacts, len(plans[i].files))
 		for j := range files {
 			res := results[i][j]
-			if res.err != nil {
+			switch {
+			case res.err != nil:
 				// A --filter failure aborts the run the way it always did, but
-				// a read or parse failure is reported first: the parse happened
-				// before the filter ever ran in the pre-stream pipeline.
-				var fe *FilterError
-				if errors.As(res.err, &fe) {
-					if filterErr == nil {
-						filterErr = fe
-					}
-					continue
+				// the first one wins: the parse happened before the filter ever
+				// ran in the pre-stream pipeline.
+				if filterErr == nil {
+					filterErr = res.err
 				}
-				errs = append(errs, res.err)
+				continue
+			case res.perr != nil:
+				// A file-level read or parse failure is a report row; the
+				// collection is put in file order before it is returned, so the
+				// report never depends on the order the workers finished in.
+				parseErrors = append(parseErrors, *res.perr)
 				continue
 			}
 			files[j] = res.file
 			for _, ref := range res.foundRefs {
 				found[ref] = struct{}{}
 			}
-		}
-		if len(errs) > 0 {
-			return nil, fmt.Errorf("loading %s: parse errors: %v", plans[i].dir, errs)
 		}
 		facts.Docs[i] = model.DocFacts{
 			Path:        plans[i].dir,
@@ -263,6 +329,9 @@ func StreamFacts(root string, opts FactsOptions) (*Facts, error) {
 		// f is what reproduces a whole-tree pass's warnings.
 		facts.FilterWarnings = f.Warnings(declaredAttrs(plans), found)
 	}
+	if len(parseErrors) > 0 {
+		return facts, parseErrors.sorted()
+	}
 	return facts, nil
 }
 
@@ -270,25 +339,38 @@ func StreamFacts(root string, opts FactsOptions) (*Facts, error) {
 // It is the serial-if-cheap phase of the stream: one schema read, one schema
 // compile and one directory listing per document directory, before any file
 // content is read.
-func planDocs(docDirs []string) ([]docPlan, error) {
+//
+// A schema or directory entry that cannot be read is not fatal: a schema that
+// fails to load leaves its document without a schema (and so reported as a
+// parse error, with every requirement unvalidated), and an entry that cannot be
+// a regular file is reported and skipped.
+func planDocs(docDirs []string) ([]docPlan, ParseErrors, error) {
 	plans := make([]docPlan, len(docDirs))
 	schemas := make([]map[string]any, len(docDirs))
+	var parseErrors ParseErrors
 	for i, dir := range docDirs {
+		plans[i] = docPlan{dir: dir}
 		schemaData, err := LoadSchema(dir)
 		if err != nil {
-			return nil, fmt.Errorf("loading %s: %w", dir, err)
+			// The document keeps its files (and so its requirement rows) but has
+			// nothing to validate them against, exactly as when its schema fails
+			// to compile.
+			plans[i].schemaErr = fmt.Sprintf("loading %s: %v", dir, err)
+		} else {
+			schemas[i] = schemaData
+			plans[i].title = schema.Title(schemaData)
+			plans[i].props = schema.ExtractProperties(schemaData)
 		}
-		schemas[i] = schemaData
 		files, err := mdFiles(dir)
-		if err != nil {
-			return nil, fmt.Errorf("loading %s: %w", dir, err)
+		var fileErrs ParseErrors
+		switch {
+		case err == nil:
+		case errors.As(err, &fileErrs):
+			parseErrors = append(parseErrors, fileErrs...)
+		default:
+			return nil, nil, fmt.Errorf("loading %s: %w", dir, err)
 		}
-		plans[i] = docPlan{
-			dir:   dir,
-			title: schema.Title(schemaData),
-			props: schema.ExtractProperties(schemaData),
-			files: files,
-		}
+		plans[i].files = files
 	}
 
 	// Schemas are independent, so compile them in parallel; the compiled
@@ -297,6 +379,9 @@ func planDocs(docDirs []string) ([]docPlan, error) {
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
 	for i := range plans {
+		if plans[i].schemaErr != "" {
+			continue // nothing to compile: the schema itself did not load
+		}
 		sem <- struct{}{}
 		wg.Go(func() {
 			defer func() { <-sem }()
@@ -309,7 +394,7 @@ func planDocs(docDirs []string) ([]docPlan, error) {
 		})
 	}
 	wg.Wait()
-	return plans, nil
+	return plans, parseErrors, nil
 }
 
 // declaredAttrs is the schema-declared attribute set across all documents,
@@ -367,11 +452,19 @@ func fileFacts(path string, projection FileProjection, budget *factsBudget) fact
 
 	src, err := os.ReadFile(path)
 	if err != nil {
-		return factsResult{err: fmt.Errorf("reading %s: %w", path, err)}
+		perr := FileError(path, "reading", err)
+		return factsResult{perr: &perr}
 	}
 	out, err := ProjectFile(path, src, projection)
 	if err != nil {
-		return factsResult{err: err}
+		// Only the filter can fail inside the projection and it must still abort
+		// the run, so it is told apart from a file that does not parse.
+		var fe *FilterError
+		if errors.As(err, &fe) {
+			return factsResult{err: err}
+		}
+		perr := FileError(path, "parsing", err)
+		return factsResult{perr: &perr}
 	}
 	return factsResult{file: out.Facts, foundRefs: out.FoundRefs}
 }

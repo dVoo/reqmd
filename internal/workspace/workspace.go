@@ -330,17 +330,23 @@ func parallelEntries(entries []*DocEntry, fn func(*DocEntry) error) error {
 	return nil
 }
 
-// loadSchema reads and compiles a document's schema.yaml.
+// loadSchema reads and compiles a document's schema.yaml. A schema that cannot
+// be read or parsed is recorded as the document's compile failure instead of
+// killing the session: there is nothing to validate its requirements against, so
+// they are reported unvalidated and stay out of the counts, exactly as for a
+// schema that does not compile.
 func (w *Workspace) loadSchema(entry *DocEntry) error {
 	path := filepath.Join(entry.Dir, "schema.yaml")
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return fmt.Errorf("reading schema %s: %w", path, err)
+		w.schemaLoadFailed(entry, fmt.Errorf("reading schema: %w", err))
+		return nil
 	}
 	entry.SchemaHash = sha256.Sum256(raw)
 	entry.Schema, err = parser.ParseSchema(raw)
 	if err != nil {
-		return fmt.Errorf("loading %s: %w", entry.Dir, err)
+		w.schemaLoadFailed(entry, err)
+		return nil
 	}
 	entry.Properties = schema.ExtractProperties(entry.Schema)
 	entry.Compiled, entry.CompileErr = schema.Compile(entry.Schema, entry.Dir)
@@ -351,18 +357,37 @@ func (w *Workspace) loadSchema(entry *DocEntry) error {
 	return nil
 }
 
-// loadFiles parses every .md file of a document, in name order.
+// schemaLoadFailed records a schema that could not be read or parsed. The
+// document keeps listing its requirement rows, all unvalidated.
+func (w *Workspace) schemaLoadFailed(entry *DocEntry, err error) {
+	entry.Schema, entry.Properties, entry.XReqmd = nil, nil, nil
+	entry.Compiled = nil
+	entry.CompileErr = fmt.Errorf("loading %s: %w", entry.Dir, err)
+}
+
+// loadFiles parses every .md file of a document, in name order. A file that
+// cannot be read or parsed is recorded as a parse error and left out of the
+// document; the rest of the tree is unaffected, so a cold start survives exactly
+// the failures an edit already survives.
 func (w *Workspace) loadFiles(entry *DocEntry) error {
 	files, err := parser.MDFiles(entry.Dir)
-	if err != nil {
+	var fileErrs parser.ParseErrors
+	if err != nil && !errors.As(err, &fileErrs) {
 		return fmt.Errorf("loading %s: %w", entry.Dir, err)
 	}
+	// Every recorded failure of this directory is re-derived below, so the stale
+	// ones are dropped first and an entry that cannot be a file at all is
+	// recorded after the drop.
 	entry.drop()
+	w.dropParseErrors(entry.Dir)
+	for _, pe := range fileErrs {
+		w.parseErrors[pe.File] = pe.Message
+	}
 	entry.Files = make(map[string]*FileEntry, len(files))
 	for _, path := range files {
 		fe, err := w.loadFile(entry, path)
 		if err != nil {
-			return err
+			continue // loadFile already recorded the failure as a parse error
 		}
 		entry.Files[path] = fe
 		entry.Ordered = append(entry.Ordered, path)
@@ -371,17 +396,32 @@ func (w *Workspace) loadFiles(entry *DocEntry) error {
 	return nil
 }
 
-// loadFile reads, parses and projects one .md file.
+// loadFile reads, parses and projects one .md file. A failure is recorded as the
+// file's parse error and returned.
 func (w *Workspace) loadFile(entry *DocEntry, path string) (*FileEntry, error) {
 	src, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("reading %s: %w", path, err)
+		pe := parser.FileError(path, "reading", err)
+		w.parseErrors[path] = pe.Message
+		return nil, err
 	}
 	fe := &FileEntry{Path: path, Hash: sha256.Sum256(src)}
 	if err := w.project(entry, fe, src); err != nil {
+		pe := parser.FileError(path, "parsing", err)
+		w.parseErrors[path] = pe.Message
 		return nil, err
 	}
 	return fe, nil
+}
+
+// dropParseErrors clears the recorded failures of one document directory, which
+// re-reading all of its files replaces.
+func (w *Workspace) dropParseErrors(dir string) {
+	for path := range w.parseErrors {
+		if filepath.Dir(path) == dir {
+			delete(w.parseErrors, path)
+		}
+	}
 }
 
 // project reduces one file to its fact form with the pipeline's one file→facts
@@ -624,7 +664,7 @@ func (w *Workspace) reloadFile(entry *DocEntry, path string) bool {
 			delete(w.parseErrors, path)
 		default:
 			w.removeFile(entry, path)
-			w.parseErrors[path] = fmt.Errorf("reading %s: %w", path, err).Error()
+			w.parseErrors[path] = parser.FileError(path, "reading", err).Message
 		}
 		return true
 	}
@@ -638,7 +678,7 @@ func (w *Workspace) reloadFile(entry *DocEntry, path string) bool {
 		// unrepresentable) requirements and report the problem as a parse
 		// error, exactly as a cold run does.
 		w.removeFile(entry, path)
-		w.parseErrors[path] = err.Error()
+		w.parseErrors[path] = parser.FileError(path, "parsing", err).Message
 		return true
 	}
 	delete(w.parseErrors, path)
@@ -653,18 +693,9 @@ func (w *Workspace) reloadFile(entry *DocEntry, path string) bool {
 // reparseDoc re-reads and re-projects every file of a document. A schema change
 // invalidates each requirement's validation and every projected disjoint value,
 // and the attribute maps those came from are gone, so the document is re-parsed
-// rather than re-validated.
+// rather than re-validated: a full re-read is exactly loadFiles.
 func (w *Workspace) reparseDoc(entry *DocEntry) error {
-	files, err := parser.MDFiles(entry.Dir)
-	if err != nil {
-		return fmt.Errorf("loading %s: %w", entry.Dir, err)
-	}
-	entry.drop()
-	for _, path := range files {
-		w.reloadFile(entry, path)
-	}
-	w.assemble(entry)
-	return nil
+	return w.loadFiles(entry)
 }
 
 // removeFile drops a deleted file from its document. The caller reassembles.

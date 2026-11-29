@@ -5,6 +5,7 @@
 package spec
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/dVoo/reqmd/internal/filter"
@@ -42,16 +43,26 @@ type Result struct {
 	HasResults bool
 	// FilterWarnings are the compile-time warnings to show the user.
 	FilterWarnings []string
+	// ParseErrors are the tree's file-level read and parse failures. They are a
+	// report row and an exit code 2, never an aborted load: Docs holds every file
+	// that did parse, so a caller prints what it can and then fails the run.
+	ParseErrors parser.ParseErrors
 }
 
 // Load parses root and returns the tree, the filtered view, and the graph.
+//
+// A file that cannot be read or parsed is collected into Result.ParseErrors
+// instead of failing the load, so every tree-reading command reports the same
+// failures and exits 2. Only an unreadable root, an invalid --filter expression,
+// unreadable --results input, or a graph that cannot be built is an error here.
 func Load(root string, opts Options) (*Result, error) {
 	docs, err := parser.Discover(root, opts.Parse)
-	if err != nil {
+	var parseErrors parser.ParseErrors
+	if err != nil && !errors.As(err, &parseErrors) {
 		return nil, fmt.Errorf("discovering documents: %w", err)
 	}
 
-	res := &Result{Docs: docs, ExportDocs: docs}
+	res := &Result{Docs: docs, ExportDocs: docs, ParseErrors: parseErrors}
 	if opts.Filter != "" {
 		f, warnings, ferr := filter.CompileForDocs(docs, opts.Filter, opts.RelaxedFilter)
 		if ferr != nil {

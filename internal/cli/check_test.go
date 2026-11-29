@@ -3,10 +3,15 @@ package cli
 import (
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/dVoo/reqmd/internal/repin"
 	"github.com/dVoo/reqmd/internal/reporter"
+
+	"github.com/spf13/cobra"
 )
 
 // jsonCheckSummary captures the parts of `check --json` output that the
@@ -448,5 +453,159 @@ func TestCheckCmd_MultiFileDocumentOrder(t *testing.T) {
 	}
 	if got, want := strings.Join(decodeIDs(out), ","), "SW-001,SW-003"; got != want {
 		t.Fatalf("filtered requirement order = %s, want %s", got, want)
+	}
+}
+
+// writeBrokenSpecTree writes one document with a file that parses and a file
+// whose reqmd block is not valid YAML: the tree every tree-reading command must
+// report on rather than abort.
+func writeBrokenSpecTree(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	writeFile(t, root, "sw/schema.yaml", variantSchema+"x-reqmd:\n  document-id: sw\n")
+	writeFile(t, root, "sw/good.md", "# Software\n\n"+
+		mdReq("SW-001", "Good", "status: approved\nvariant: [Base]\n"))
+	writeFile(t, root, "sw/bad.md", "# Software B\n\n"+
+		mdReq("SW-002", "Broken", "status: [unclosed\n"))
+	return root
+}
+
+// requireExitCode asserts the process status a command returned.
+func requireExitCode(t *testing.T, err error, want int) {
+	t.Helper()
+	var exitErr *reporter.ExitCodeError
+	if !errors.As(err, &exitErr) {
+		t.Fatalf("error = %v, want an exit code of %d", err, want)
+	}
+	if exitErr.Code != want {
+		t.Fatalf("exit code = %d, want %d", exitErr.Code, want)
+	}
+}
+
+// TestCheckCmd_ParseErrorReportsInsteadOfAborting pins the documented contract on
+// check: a file that cannot be read or parsed is a parse error (exit 2), the
+// report still exists, and --json still emits one object — the same path a
+// schema that fails to compile already took.
+func TestCheckCmd_ParseErrorReportsInsteadOfAborting(t *testing.T) {
+	root := writeBrokenSpecTree(t)
+
+	out, err := runCmd(t, newCheckCmd(), "--json", root)
+	requireExitCode(t, err, 2)
+
+	var rep struct {
+		ParseErrors []struct {
+			File    string `json:"file"`
+			Message string `json:"message"`
+		} `json:"parse_errors"`
+		Summary struct {
+			Total       int `json:"total"`
+			ParseErrors int `json:"parse_errors"`
+		} `json:"summary"`
+		ExitCode int `json:"exit_code"`
+	}
+	if uerr := json.Unmarshal([]byte(out), &rep); uerr != nil {
+		t.Fatalf("check --json is not one JSON object: %v\n%s", uerr, out)
+	}
+	if len(rep.ParseErrors) != 1 {
+		t.Fatalf("parse_errors = %v, want the broken file", rep.ParseErrors)
+	}
+	if want := filepath.Join(root, "sw", "bad.md"); rep.ParseErrors[0].File != want {
+		t.Errorf("parse error file = %q, want %q", rep.ParseErrors[0].File, want)
+	}
+	if !strings.HasPrefix(rep.ParseErrors[0].Message, "parsing: ") {
+		t.Errorf("message = %q, want the parse verb and no repeated path", rep.ParseErrors[0].Message)
+	}
+	if rep.Summary.ParseErrors != 1 || rep.ExitCode != 2 {
+		t.Errorf("summary = %+v, exit_code = %d; want 1 parse error and exit code 2", rep.Summary, rep.ExitCode)
+	}
+	// The file that parsed is still checked: the failure costs one file, not the tree.
+	if rep.Summary.Total != 1 {
+		t.Errorf("total = %d, want the one requirement that parsed", rep.Summary.Total)
+	}
+
+	// The text form prints a PARSE ERROR section and the same summary.
+	out, err = runCmd(t, newCheckCmd(), root)
+	requireExitCode(t, err, 2)
+	if !strings.Contains(out, "PARSE ERROR — "+filepath.Join(root, "sw", "bad.md")) {
+		t.Errorf("text report has no parse-error section:\n%s", out)
+	}
+	if !strings.Contains(out, "1 parse errors") {
+		t.Errorf("text summary does not count the parse error:\n%s", out)
+	}
+}
+
+// TestListStatsExportCmd_ParseErrorExitsTwo pins that the commands that print
+// their own output format collect the same failure: they still write their
+// documented output, and the run reports exit 2.
+func TestListStatsExportCmd_ParseErrorExitsTwo(t *testing.T) {
+	root := writeBrokenSpecTree(t)
+	outDir := t.TempDir()
+
+	cases := []struct {
+		name string
+		cmd  func() *cobra.Command
+		args []string
+		// files is true for the exports, whose documented output is written files
+		// rather than stdout.
+		files  bool
+		isJSON bool
+	}{
+		{name: "ls", cmd: newListCmd},
+		{name: "ls-json", cmd: newListCmd, args: []string{"--json"}, isJSON: true},
+		{name: "stats", cmd: newStatsCmd},
+		{name: "stats-json", cmd: newStatsCmd, args: []string{"--json"}, isJSON: true},
+		{name: "export-csv", cmd: newCsvCmd, args: []string{"-o", outDir}, files: true},
+		{name: "export-json", cmd: newJSONCmd, args: []string{"-o", outDir}, files: true},
+		{name: "export-html", cmd: newHTMLCmd, args: []string{"-o", outDir}, files: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := runCmd(t, tc.cmd(), append(tc.args, root)...)
+			requireExitCode(t, err, 2)
+			if tc.files {
+				written, rerr := os.ReadDir(outDir)
+				if rerr != nil {
+					t.Fatalf("read output dir: %v", rerr)
+				}
+				if len(written) == 0 {
+					t.Fatal("no output written: the export must still run for the files that parsed")
+				}
+				return
+			}
+			if strings.TrimSpace(out) == "" {
+				t.Fatalf("stdout is empty: the documented output must still be written")
+			}
+			if tc.isJSON && !json.Valid([]byte(out)) {
+				t.Fatalf("stdout is not valid JSON:\n%s", out)
+			}
+		})
+	}
+}
+
+// TestRepinCmd_ParseErrorEmitsEnvelope pins that repin reports the same failure
+// the same way: its documented envelope is written (every list empty, --json
+// still one object) and the run exits 2.
+func TestRepinCmd_ParseErrorEmitsEnvelope(t *testing.T) {
+	root := writeBrokenSpecTree(t)
+
+	out, err := runCmd(t, newRepinCmd(), "--json", root)
+	requireExitCode(t, err, 2)
+
+	var envelope struct {
+		Apply  *repin.ApplyReport `json:"apply"`
+		ByFile map[string]int     `json:"by_file"`
+		Deltas []json.RawMessage  `json:"deltas"`
+	}
+	if uerr := json.Unmarshal([]byte(out), &envelope); uerr != nil {
+		t.Fatalf("repin --json is not one JSON object: %v\n%s", uerr, out)
+	}
+	if envelope.Apply != nil {
+		t.Errorf("apply = %+v, want null: nothing was written", envelope.Apply)
+	}
+	if envelope.Deltas == nil || len(envelope.Deltas) != 0 {
+		t.Errorf("deltas = %v, want an empty array", envelope.Deltas)
+	}
+	if envelope.ByFile == nil || len(envelope.ByFile) != 0 {
+		t.Errorf("by_file = %v, want an empty object", envelope.ByFile)
 	}
 }

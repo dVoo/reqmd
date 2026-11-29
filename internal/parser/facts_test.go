@@ -411,24 +411,106 @@ func TestStreamFacts_DisjointAttrs(t *testing.T) {
 	}
 }
 
-// TestStreamFacts_ParseErrorAborts pins that a structural parse failure is
-// still fatal, with the message Discover reports.
-func TestStreamFacts_ParseErrorAborts(t *testing.T) {
+// TestStreamFacts_CollectsParseErrors pins that a structural parse failure is a
+// report row, not an aborted stream: the files that did parse keep their facts
+// and the failure comes back as a typed collection next to them, so `check` can
+// print its report and exit 2.
+func TestStreamFacts_CollectsParseErrors(t *testing.T) {
 	root := writeFactsSpec(t, `
 req/schema.yaml:
   $schema: "https://json-schema.org/draft/2020-12/schema"
   type: object
-req/req.md:
+req/good.md:
+  # Good
+
+  ## R-001: fine
+
+  `+"```reqmd\nstatus: approved\n```\n"+`
+req/bad.md:
   # Level one requirement
 
   `+"```reqmd\nstatus: approved\n```\n"+`
 `)
-	_, err := StreamFacts(root, FactsOptions{})
+	facts, err := StreamFacts(root, FactsOptions{})
 	if err == nil {
-		t.Fatal("a level-1 requirement must fail the stream")
+		t.Fatal("a file that does not parse must be reported")
 	}
-	if !strings.Contains(err.Error(), "parse errors") || !strings.Contains(err.Error(), "level-1 requirement") {
-		t.Errorf("error = %v, want the parse-error report", err)
+	var parseErrors ParseErrors
+	if !errors.As(err, &parseErrors) {
+		t.Fatalf("error = %v, want the collected parse errors", err)
+	}
+	if len(parseErrors) != 1 {
+		t.Fatalf("parse errors = %v, want exactly the broken file", parseErrors)
+	}
+	pe := parseErrors[0]
+	if !strings.HasSuffix(pe.File, "bad.md") {
+		t.Errorf("file = %q, want the file that failed", pe.File)
+	}
+	if !strings.HasPrefix(pe.Message, "parsing: ") || !strings.Contains(pe.Message, "level-1 requirement") {
+		t.Errorf("message = %q, want the parse failure without a repeated path", pe.Message)
+	}
+	if parseErrors.ExitCode() != 2 {
+		t.Errorf("exit code = %d, want 2", parseErrors.ExitCode())
+	}
+	// The stream is still usable: the file that parsed contributed its facts and
+	// its document, so the report shows what could be read.
+	if facts == nil {
+		t.Fatal("facts = nil, want the readable part of the tree")
+	}
+	if len(facts.Docs) != 1 {
+		t.Fatalf("docs = %d, want the one document that still parses", len(facts.Docs))
+	}
+	var ids []string
+	for _, file := range facts.Docs[0].Files {
+		for _, req := range file.Reqs {
+			ids = append(ids, req.ID)
+		}
+	}
+	if len(ids) != 1 || ids[0] != "R-001" {
+		t.Errorf("requirements = %v, want only R-001 from the file that parsed", ids)
+	}
+}
+
+// TestDiscover_CollectsParseErrors pins the same contract on the content-tree
+// path every listing and export reads: a file that does not parse is a collected
+// failure and the documents around it still come back.
+func TestDiscover_CollectsParseErrors(t *testing.T) {
+	root := writeFactsSpec(t, `
+req/schema.yaml:
+  $schema: "https://json-schema.org/draft/2020-12/schema"
+  type: object
+req/good.md:
+  # Good
+
+  ## R-001: fine
+
+  `+"```reqmd\nstatus: approved\n```\n"+`
+req/bad.md:
+  # Bad
+
+  ## R-002: broken
+
+  `+"```reqmd\nstatus: [unclosed\n```\n"+`
+`)
+	docs, err := Discover(root, ParseOptions{})
+	var parseErrors ParseErrors
+	if !errors.As(err, &parseErrors) {
+		t.Fatalf("error = %v, want the collected parse errors", err)
+	}
+	if len(parseErrors) != 1 || !strings.HasSuffix(parseErrors[0].File, "bad.md") {
+		t.Fatalf("parse errors = %v, want exactly the broken file", parseErrors)
+	}
+	if len(docs) != 1 {
+		t.Fatalf("docs = %d, want the one document that still parses", len(docs))
+	}
+	var ids []string
+	for _, node := range docs[0].Nodes {
+		if node.ID != "" {
+			ids = append(ids, node.ID)
+		}
+	}
+	if len(ids) != 1 || ids[0] != "R-001" {
+		t.Errorf("requirements = %v, want only R-001 from the file that parsed", ids)
 	}
 }
 

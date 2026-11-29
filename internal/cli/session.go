@@ -26,18 +26,34 @@ const defaultDebounce = 200 * time.Millisecond
 
 // session is the load-then-run step every tree-reading command shares. It owns
 // the output stream the command writes to, so report formatting and its error
-// wording are not re-implemented per command.
+// wording are not re-implemented per command, and it owns the exit status of the
+// failures the command still writes its output for.
 type session struct {
 	out        io.Writer
 	jsonOutput bool
+	// parseErrors is this run's file-level read and parse failures. It is shared
+	// with the post-run hook below, which fails the run after the command has
+	// produced its documented output.
+	parseErrors *parser.ParseErrors
 }
 
 // newSession binds a command's output stream and report format.
+//
+// A tree-level parse failure is carried by the exit code, not by an error return:
+// the command has already written its documented object (a listing, a stats
+// table, the exported files) and only the run's status is left to report. The
+// post-run hook is where that status is applied, so every command that loads a
+// tree reports the same code without a line of its own.
 func newSession(cmd *cobra.Command, jsonOutput bool) session {
-	return session{out: cmd.OutOrStdout(), jsonOutput: jsonOutput}
+	parseErrors := new(parser.ParseErrors)
+	cmd.PostRunE = func(*cobra.Command, []string) error {
+		return exitOnFindings(parseErrors.ExitCode())
+	}
+	return session{out: cmd.OutOrStdout(), jsonOutput: jsonOutput, parseErrors: parseErrors}
 }
 
-// load runs spec.Load with the flags the user set and reports filter warnings.
+// load runs spec.Load with the flags the user set, reports the filter warnings
+// and the tree's file-level failures, and records the failure exit code.
 func (s session) load(root string, flags specFlags, parse parser.ParseOptions) (*spec.Result, error) {
 	res, err := spec.Load(root, spec.Options{
 		Parse:         parse,
@@ -49,7 +65,19 @@ func (s session) load(root string, flags specFlags, parse parser.ParseOptions) (
 		return nil, err
 	}
 	filter.WriteWarnings(os.Stderr, res.FilterWarnings)
+	// The command's own output format has no parse-error section, so the files
+	// that could not be read or parsed are reported here and the run exits 2.
+	writeParseErrors(os.Stderr, res.ParseErrors)
+	*s.parseErrors = res.ParseErrors
 	return res, nil
+}
+
+// writeParseErrors writes the tree's file-level read and parse failures one per
+// line, for the commands whose own output format has no parse-error section.
+func writeParseErrors(w io.Writer, errs parser.ParseErrors) {
+	for _, pe := range errs {
+		fmt.Fprintf(w, "PARSE ERROR — %s: %s\n", pe.File, pe.Message)
+	}
 }
 
 // writeOutput writes the report in the format the flags selected, so a command
