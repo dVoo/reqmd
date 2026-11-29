@@ -1158,3 +1158,66 @@ func TestParse() {}
 		t.Errorf("links = %v, want [%s]", test.Links, method.Key)
 	}
 }
+
+// TestRunExtract_NonASCIISymbolsAreTraceable pins the producer's half of the ID
+// grammar: a name that is a legal identifier in Python, Rust or C but is not
+// ASCII (`función`) must still produce keys whose derived refs match reqmd's
+// trace-ref grammar, otherwise reqmd-import rejects the whole bundle and the
+// documented `reqmd-code | reqmd-import` pipeline fails on ordinary source.
+func TestRunExtract_NonASCIISymbolsAreTraceable(t *testing.T) {
+	src := t.TempDir()
+	writeFile(t, src, "u.py", `def función():
+    return 1
+
+# reqmd:trace función
+def test_función():
+    assert función() == 1
+`)
+	bundle, out1, _ := runTestExtract(t, []string{src}, &extractFlags{idPrefix: "IMP-"})
+	// Determinism is part of the fix: two runs must stay byte-identical.
+	if _, out2, _ := runTestExtract(t, []string{src}, &extractFlags{idPrefix: "IMP-"}); out1 != out2 {
+		t.Errorf("bundle not deterministic across runs:\nrun1:\n%s\nrun2:\n%s", out1, out2)
+	}
+
+	u := docByDir(t, bundle, "u")
+	fn := itemByTitle(t, u.Items, "función")
+	if !strings.HasPrefix(fn.Key, "funci_n-") {
+		t.Errorf("key = %q, want the non-ASCII part of the name replaced", fn.Key)
+	}
+	if id := u.XReqmd.IDPrefix + fn.Key; !exchange.IsTraceRef(id) {
+		t.Errorf("rendered ID %q is not a ref reqmd can match", id)
+	}
+
+	// renderTo is the real pipeline step: a ref outside the grammar is fatal
+	// there, so before the fix this call failed and nothing was written.
+	md := renderTo(t, bundle)["u/package.md"]
+	if !strings.Contains(md, "trace:\n  - "+u.XReqmd.IDPrefix+fn.Key) {
+		t.Errorf("rendered trace does not carry the target's ID:\n%s", md)
+	}
+}
+
+// TestRunExtract_RootDocumentHasNoUpstream pins the tree's upstream wiring: the
+// root document sits above every package document, so the package default ("..")
+// could never resolve there and every imported tree would carry a permanent
+// dangling-upstream warning (and fail `reqmd check --strict`).
+func TestRunExtract_RootDocumentHasNoUpstream(t *testing.T) {
+	src := t.TempDir()
+	writeFile(t, src, "a.go", "package alpha\n\nfunc Foo() {}\n")
+	bundle, _, _ := runTestExtract(t, []string{src}, &extractFlags{idPrefix: "IMP-"})
+
+	root := docByDir(t, bundle, ".")
+	if root.XReqmd.Upstream != nil {
+		t.Errorf("root document carries upstream sources %v, want none", root.XReqmd.Upstream.Sources)
+	}
+	if up := docByDir(t, bundle, "alpha").XReqmd.Upstream; up == nil || !slices.Equal(up.Sources, []string{".."}) {
+		t.Errorf("package document upstream = %v, want [..]", up)
+	}
+
+	files := renderTo(t, bundle)
+	if strings.Contains(files["schema.yaml"], "upstream") {
+		t.Errorf("root schema.yaml declares upstream:\n%s", files["schema.yaml"])
+	}
+	if !strings.Contains(files["alpha/schema.yaml"], "upstream") {
+		t.Errorf("alpha schema.yaml lost its upstream:\n%s", files["alpha/schema.yaml"])
+	}
+}

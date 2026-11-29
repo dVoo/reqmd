@@ -775,6 +775,52 @@ func TestBuild_IsIdempotent(t *testing.T) {
 	}
 }
 
+// TestBuild_RenderedIDMustRoundTripThroughHeading pins the renderer's half of
+// the heading grammar: reqmd reads a requirement ID by cutting the heading text
+// at the first ": ", so an ID that contains one, or that starts with
+// whitespace, is read back as a different ID. Accepting such a bundle would
+// make `reqmd-import` report success on a tree `reqmd check` then rejects.
+func TestBuild_RenderedIDMustRoundTripThroughHeading(t *testing.T) {
+	broken := func(t *testing.T, prefix, key string) error {
+		t.Helper()
+		b := bundle(Document{
+			Key:    "d",
+			Title:  "D",
+			XReqmd: &XReqmd{IDPrefix: prefix},
+			Items:  []Item{{Kind: KindRequirement, Key: key, Title: "Only"}},
+		})
+		files, err := b.Build()
+		if err == nil {
+			t.Fatalf("bundle producing the ID %q was accepted (%d files)", prefix+key, len(files))
+		}
+		return err
+	}
+
+	t.Run("colon-space in the id-prefix", func(t *testing.T) {
+		wantProblems(t, broken(t, "A: B", "d-Only-2b977a3").Error(),
+			`document "d"`,
+			`(key "d-Only-2b977a3")`,
+			`rendered requirement ID "A: Bd-Only-2b977a3" contains ": "`,
+		)
+	})
+
+	t.Run("leading whitespace in the id-prefix", func(t *testing.T) {
+		wantProblems(t, broken(t, " A-", "1").Error(),
+			`rendered requirement ID " A-1" has leading or trailing whitespace`)
+	})
+
+	// The rule is the heading grammar, not a narrower ID grammar: a bare colon
+	// (no space after it) and a non-ASCII ID both round-trip and must be kept.
+	for _, prefix := range []string{"A:B-", "IMP-método-"} {
+		render(t, bundle(Document{
+			Key:    "d",
+			Title:  "D",
+			XReqmd: &XReqmd{IDPrefix: prefix},
+			Items:  []Item{{Kind: KindRequirement, Key: "1", Title: "Only"}},
+		}))
+	}
+}
+
 // TestValidationError_ListsEveryProblem pins the report shape producers rely on.
 func TestValidationError_ListsEveryProblem(t *testing.T) {
 	_, err := bundle(Document{Key: "d"}).Build()

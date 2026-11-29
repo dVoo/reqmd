@@ -335,6 +335,25 @@ func TestRenderItemEscapesHeadingMarkdown(t *testing.T) {
 	}
 }
 
+// TestRenderItemHeadingSplitsOnTheFirstColonSpace pins the heading grammar the
+// exchange validator relies on: reqmd reads a requirement ID as the heading
+// text before the first ": ", so the writer must emit exactly that separator
+// and must leave a bare colon inside the ID alone (escaping it, or cutting at
+// the first ':', would silently change the ID reqmd reads back).
+func TestRenderItemHeadingSplitsOnTheFirstColonSpace(t *testing.T) {
+	out, err := RenderItem(Item{ID: "A:B-1", Title: "T: sub", Status: "approved"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := firstLine(out), "## A:B-1: T: sub"; got != want {
+		t.Fatalf("heading = %q, want %q", got, want)
+	}
+	id, title, found := strings.Cut(strings.TrimPrefix(firstLine(out), "## "), ": ")
+	if !found || id != "A:B-1" || title != "T: sub" {
+		t.Errorf("heading splits into (%q, %q); want (\"A:B-1\", \"T: sub\")", id, title)
+	}
+}
+
 // TestRenderDocumentEscapesTitle pins the document h1 escaping: an
 // emphasis-like title must not lose its underscores.
 func TestRenderDocumentEscapesTitle(t *testing.T) {

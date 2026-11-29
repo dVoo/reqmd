@@ -243,6 +243,11 @@ func runExtract(cmd *cobra.Command, args []string, f *extractFlags) error {
 	root.Key = "root"
 	root.Title = "Imported proxies"
 	root.XReqmd.Dir = "."
+	// The root sits above every package document, so the ".." upstream source
+	// the package documents inherit would point outside the import root and
+	// could never resolve: a freshly imported tree would carry a permanent
+	// dangling-upstream warning and fail `check --strict`.
+	root.XReqmd.Upstream = nil
 	docs := []exchange.Document{root}
 
 	pkgNames := make([]string, 0, len(pkgBuckets))
@@ -528,11 +533,12 @@ func sortSymbols(syms []model.Symbol) {
 }
 
 // nativeID returns a symbol's native key inside its package and its stable
-// item key. The item key is `<Name>-<hash(pkg, key)>`: line-free, so edits
-// above the symbol do not churn IDs.
+// item key. The item key is `<refSegment(Name)>-<hash(pkg, key)>`: line-free,
+// so edits above the symbol do not churn IDs, and ASCII-only, so every ref
+// derived from it matches reqmd's trace-ref grammar.
 func nativeID(pkg string, s model.Symbol) (key, id string) {
 	key = nativeKey(s)
-	return key, s.Name + "-" + model.ShortHash(pkg, key)
+	return key, model.RefSegment(s.Name) + "-" + model.ShortHash(pkg, key)
 }
 
 // symbolTarget is a resolved explicit reference.

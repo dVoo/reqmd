@@ -371,6 +371,11 @@ func (v *validator) validateItems(idx int, d *Document, items []Item, itemPath [
 			if err := checkBody("requirement body", it.Body); err != nil {
 				v.addf("document %q: %q: %v", docName(d), where, err)
 			}
+			if it.Key != "" {
+				if err := checkRenderedID(d.itemID(it.Key)); err != nil {
+					v.addf("document %q: %q (key %q): %v", docName(d), where, it.Key, err)
+				}
+			}
 			if prev, dup := seen[it.Key]; dup && it.Key != "" {
 				v.addf("document %q: key %q is used by both %q and %q", docName(d), it.Key, prev, where)
 			}
@@ -853,6 +858,25 @@ func checkKeyChars(field, key string) error {
 		return fmt.Errorf("%s %q must not contain '/', '~' or whitespace", field, key)
 	}
 	return nil
+}
+
+// checkRenderedID rejects a rendered requirement ID that a heading cannot
+// carry unchanged. reqmd reads an ID by cutting the heading text at the first
+// ": " and trimming the result, so an ID containing that sequence — or one
+// with a line break or surrounding whitespace — is read back as a different
+// ID (the remainder silently becomes part of the title). The import would
+// report success and reqmd check would then fail on a prefix or trace
+// mismatch, so the renderer rejects it here instead. This is the heading
+// grammar's rule, not a second ID grammar: an ID that does round-trip — a
+// non-ASCII one included — is accepted.
+func checkRenderedID(id string) error {
+	switch {
+	case strings.Contains(id, ": "):
+		return fmt.Errorf("rendered requirement ID %q contains \": \", which reqmd reads as the end of the ID", id)
+	case strings.TrimSpace(id) != id:
+		return fmt.Errorf("rendered requirement ID %q has leading or trailing whitespace, which reqmd trims off", id)
+	}
+	return checkSingleLine(fmt.Sprintf("rendered requirement ID %q", id), id)
 }
 
 // checkBody rejects prose that would change the structure the bundle declares.
