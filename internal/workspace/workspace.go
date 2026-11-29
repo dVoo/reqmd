@@ -103,9 +103,9 @@ func (e *DocEntry) drop() {
 // schema edit and a touch all resolve to the right minimal work.
 type ChangeSet struct {
 	Paths []string
-	// FullRescan re-reads the document directory list. Set when a directory or
-	// schema.yaml appeared or disappeared, and on watcher event overflow, so
-	// no edit can ever be missed.
+	// FullRescan re-reads the tree from disk: the document directory list, the
+	// schemas and every file. Set when a directory or schema.yaml appeared or
+	// disappeared, and on watcher event overflow, so no edit can ever be missed.
 	FullRescan bool
 }
 
@@ -117,7 +117,11 @@ type Result struct {
 	Errors   int
 	Warnings int
 	Changed  int // files actually re-read
-	Cold     bool
+	// Results reports that verification results were re-read. A results-only
+	// cycle changes verdicts and counts while no document file moved, so a
+	// consumer that gates on Changed would keep serving the old verdicts.
+	Results bool
+	Cold    bool
 }
 
 // Workspace is a resident spec tree plus its last check result.
@@ -579,7 +583,13 @@ func (w *Workspace) Apply(cs ChangeSet) (Result, error) {
 		}
 	}
 	if rescan || staleAll {
-		if err := w.discover(staleAll); err != nil {
+		// A rescan means the document directory list moved, and no path in this
+		// batch can be trusted to name the file it points at: a renamed
+		// document directory keeps its pre-rename paths in the watcher, so the
+		// edit that arrived after the rename is spelled with a path that no
+		// longer exists. The tree is re-read from disk instead, which is the
+		// only answer that cannot disagree with a cold run.
+		if err := w.discover(true); err != nil {
 			return Result{Duration: time.Since(start)}, err
 		}
 		for dir := range w.docs {
@@ -596,6 +606,7 @@ func (w *Workspace) Apply(cs ChangeSet) (Result, error) {
 	res, err := w.refresh(start, false)
 	res.Docs = changed
 	res.Changed = len(changed)
+	res.Results = resultsDirty
 	return res, err
 }
 
@@ -668,14 +679,14 @@ func (w *Workspace) removeFile(entry *DocEntry, path string) {
 }
 
 // isResultPath reports whether a path belongs to the ephemeral results layer
-// rather than to the spec tree.
+// rather than to the spec tree: a results file itself, or any file under a
+// results directory. A single results file lives in one of the spec tree's own
+// directories, so containment is the only test that can be used here — matching
+// the whole parent directory would swallow every edit beside the file.
 func (w *Workspace) isResultPath(path string) bool {
 	for _, rp := range w.opts.ResultsPaths {
 		rp = filepath.Clean(rp)
 		if path == rp || strings.HasPrefix(path, rp+string(os.PathSeparator)) {
-			return true
-		}
-		if filepath.Dir(path) == filepath.Dir(rp) {
 			return true
 		}
 	}

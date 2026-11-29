@@ -19,13 +19,17 @@ import (
 // an editor or IDE can drive a status bar without parsing the full report. The
 // findings themselves are one `check --json` away.
 type watchEvent struct {
-	Event      string `json:"event"` // "initial" | "update"
+	Event      string `json:"event"` // "initial" | "update" | "error"
 	Changed    int    `json:"changed"`
 	Reqs       int    `json:"reqs"`
 	Errors     int    `json:"errors"`
 	Warnings   int    `json:"warnings"`
 	ExitCode   int    `json:"exit_code"`
 	DurationMS int64  `json:"duration_ms"`
+	// Error carries the failure of a cycle that could not be applied
+	// (event "error"), so a consumer never mistakes a broken tree for an idle
+	// one.
+	Error string `json:"error,omitempty"`
 }
 
 func newWatchCmd() *cobra.Command {
@@ -50,7 +54,8 @@ and never exits non-zero: a watch session reports what is wrong and keeps
 watching, because the developer is about to fix it.
 
 The policy flags are exactly those of ` + "`reqmd check`" + `. With --json, one
-NDJSON event is written per cycle (initial, then one per change batch).`,
+NDJSON event is written per cycle (initial, then one per change batch), plus one
+error event for a cycle that could not be applied.`,
 		Example: `  reqmd watch spec/
   reqmd watch spec/ --json --strict --ignore version-pin
   reqmd watch spec/ --json --debounce 500ms`,
@@ -119,6 +124,14 @@ func runWatch(root string, opts checkOptions, debounce time.Duration, out io.Wri
 	}, func(cs workspace.ChangeSet) error {
 		res, err := ws.Apply(cs)
 		if err != nil {
+			if opts.jsonOutput {
+				// The NDJSON channel is the machine-readable one: a cycle that
+				// could not be applied must reach the consumer, or it keeps the
+				// last good counts forever while the tree stopped being checkable.
+				if writeErr := writeWatchError(out, err); writeErr != nil {
+					return writeErr
+				}
+			}
 			return err
 		}
 		if opts.jsonOutput {
@@ -133,15 +146,11 @@ func runWatch(root string, opts checkOptions, debounce time.Duration, out io.Wri
 // the findings that are active now. The full per-requirement report is
 // deliberately not reprinted — on a large tree it would drown the terminal.
 func printWatchUpdate(out io.Writer, res workspace.Result, report *reporter.Report) {
-	if res.Changed == 0 {
+	if res.Changed == 0 && !res.Results {
 		return
 	}
-	unit := "files"
-	if res.Changed == 1 {
-		unit = "file"
-	}
-	fmt.Fprintf(out, "[%s] %d %s changed (%s): %d errors, %d warnings\n",
-		time.Now().Format("15:04:05"), res.Changed, unit, formatMS(res.Duration), res.Errors, res.Warnings)
+	fmt.Fprintf(out, "[%s] %s changed (%s): %d errors, %d warnings\n",
+		time.Now().Format("15:04:05"), changeLabel(res), formatMS(res.Duration), res.Errors, res.Warnings)
 
 	for _, ve := range report.ValErrors {
 		fmt.Fprintf(out, "  ❌  %s  %s\n", ve.ReqID, ve.Message)
@@ -167,7 +176,7 @@ func printWatchUpdate(out io.Writer, res workspace.Result, report *reporter.Repo
 
 // writeWatchEvent emits one compact NDJSON line for the cycle.
 func writeWatchEvent(out io.Writer, event string, res workspace.Result, report *reporter.Report) error {
-	ev := watchEvent{
+	return writeWatchLine(out, watchEvent{
 		Event:   event,
 		Changed: res.Changed,
 		Reqs:    report.TotalReqs,
@@ -178,7 +187,16 @@ func writeWatchEvent(out io.Writer, event string, res workspace.Result, report *
 		Warnings:   res.Warnings,
 		ExitCode:   report.ExitCode(),
 		DurationMS: res.Duration.Milliseconds(),
-	}
+	})
+}
+
+// writeWatchError emits the event for a cycle that could not be applied.
+func writeWatchError(out io.Writer, err error) error {
+	return writeWatchLine(out, watchEvent{Event: "error", Error: err.Error()})
+}
+
+// writeWatchLine writes one marshalled NDJSON line.
+func writeWatchLine(out io.Writer, ev watchEvent) error {
 	b, err := json.Marshal(ev)
 	if err != nil {
 		return fmt.Errorf("encoding watch event: %w", err)

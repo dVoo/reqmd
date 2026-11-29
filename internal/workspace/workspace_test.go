@@ -320,11 +320,21 @@ x-reqmd:
 	}
 
 	writeCTRF(t, ctrf, "failed")
-	if _, err := ws.Apply(ChangeSet{Paths: []string{ctrf}}); err != nil {
+	res, err := ws.Apply(ChangeSet{Paths: []string{ctrf}})
+	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
 	if !hasCheck(ws, "failing-verdict") {
 		t.Errorf("a failing verdict was not reported after the results change: %v", ws.CheckResults())
+	}
+	// A results-only cycle moves no document file, but it does change verdicts
+	// and counts: a consumer that gates on Changed would keep serving the old
+	// ones, so the cycle says what it changed.
+	if res.Changed != 0 {
+		t.Errorf("changed = %d, want 0 (no document file moved)", res.Changed)
+	}
+	if !res.Results {
+		t.Error("a results-only cycle was not reported as one")
 	}
 }
 
@@ -960,5 +970,199 @@ func TestOpen_FilterParity(t *testing.T) {
 	if _, _, err := Open(Options{Root: root, FilterExpr: `owner == "bob"`}); err == nil ||
 		!strings.Contains(err.Error(), `unknown attribute "owner"`) {
 		t.Errorf("strict filter error = %v, want the unknown-attribute error", err)
+	}
+}
+
+// TestApply_ResultsFileInDocDirDoesNotShadowItsFiles pins the results-path test:
+// a single results file lives inside one of the spec tree's own directories, so
+// matching the parent directory made every .md edit beside it a results-only
+// cycle that was never reloaded.
+func TestApply_ResultsFileInDocDirDoesNotShadowItsFiles(t *testing.T) {
+	root := writeSpec(t)
+	ctrf := filepath.Join(root, "sw", "ci.ctrf.json")
+	writeCTRF(t, ctrf, "passed")
+
+	ws, _, err := Open(Options{Root: root, ResultsPaths: []string{ctrf}})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	before := ws.Report().TotalReqs
+
+	write(t, root, "sw/sw.md", "# Software\n\n## SW-001: Client\n```reqmd\npriority: Low\ntrace: [sys/SYS-001]\n```\nProse.\n\n## SW-002: Second\n```reqmd\npriority: High\ntrace: [sys/SYS-001]\n```\nProse.\n")
+	res, err := ws.Apply(ChangeSet{Paths: []string{filepath.Join(root, "sw", "sw.md")}})
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if res.Changed != 1 {
+		t.Errorf("changed = %d, want 1: the edit beside the results file was swallowed", res.Changed)
+	}
+	if got := ws.Report().TotalReqs; got != before+1 {
+		t.Errorf("reqs = %d, want %d: the edit was not reloaded", got, before+1)
+	}
+
+	cold, _, err := Open(Options{Root: root, ResultsPaths: []string{ctrf}})
+	if err != nil {
+		t.Fatalf("cold Open: %v", err)
+	}
+	if got, want := reportText(t, ws.Report()), reportText(t, cold.Report()); got != want {
+		t.Error("the resident report diverged from a cold run after an edit beside the results file")
+	}
+}
+
+// nextChange waits for the next change batch the watcher delivers.
+func nextChange(t *testing.T, changes <-chan ChangeSet) ChangeSet {
+	t.Helper()
+	select {
+	case cs, ok := <-changes:
+		if !ok {
+			t.Fatal("watch channel closed")
+		}
+		return cs
+	case <-time.After(5 * time.Second):
+		t.Fatal("watcher reported no change")
+		return ChangeSet{}
+	}
+}
+
+// waitRescan waits for a change batch that forces a rescan.
+func waitRescan(t *testing.T, changes <-chan ChangeSet) ChangeSet {
+	t.Helper()
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case cs, ok := <-changes:
+			if !ok {
+				t.Fatal("watch channel closed")
+			}
+			if cs.FullRescan {
+				return cs
+			}
+		case <-deadline:
+			t.Fatal("no change batch forced a rescan")
+		}
+	}
+}
+
+// applyUntilParity applies change batches until the resident report equals a
+// cold run, and fails when it does not within the deadline. It is the
+// after-an-edit half of every watcher test.
+func applyUntilParity(t *testing.T, ws *Workspace, changes <-chan ChangeSet, root string) {
+	t.Helper()
+	want := freshReport(t, root)
+	deadline := time.After(5 * time.Second)
+	for {
+		if got := reportText(t, ws.Report()); got == want {
+			return
+		}
+		select {
+		case cs := <-changes:
+			if _, err := ws.Apply(cs); err != nil {
+				t.Fatalf("Apply: %v", err)
+			}
+		case <-deadline:
+			t.Fatal("the resident report never caught up with a cold run")
+		}
+	}
+}
+
+// TestWatch_PreExistingDirGainsSchema pins the watch set: fsnotify is per
+// directory, so a schema.yaml written into a directory that existed before the
+// session started is only seen when that directory is watched too — not just the
+// directories that were documents at startup.
+func TestWatch_PreExistingDirGainsSchema(t *testing.T) {
+	root := writeSpec(t)
+	// hw/ exists from the start but is not a document: it has no schema.yaml.
+	write(t, root, "hw/hw.md", "# Hardware\n\n## HW-001: Board\n```reqmd\npriority: High\n```\nProse.\n")
+
+	ws, _, err := Open(Options{Root: root})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	changes, err := Watch(ctx, WatchOptions{Root: root, Debounce: 20 * time.Millisecond})
+	if err != nil {
+		t.Fatalf("Watch: %v", err)
+	}
+
+	write(t, root, "hw/schema.yaml", testSchema+"x-reqmd:\n  document-id: hw\n  level: hardware\n  id-prefix: HW-\n")
+
+	if _, err := ws.Apply(waitRescan(t, changes)); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if got, want := reportText(t, ws.Report()), freshReport(t, root); got != want {
+		t.Error("a schema.yaml created in a pre-existing directory left the session stale")
+	}
+}
+
+// TestWatch_DocumentDirectoryRenameStaysCurrent pins the rescan the watcher
+// owes a renamed document directory: the rename delivers a directory event with
+// no file path of its own, so the pending rescan must be debounced and flushed
+// like any edit, and the watches must be re-aligned with the renamed tree. The
+// edit inside the renamed directory is the part that only the re-alignment can
+// see.
+func TestWatch_DocumentDirectoryRenameStaysCurrent(t *testing.T) {
+	root := writeSpec(t)
+
+	ws, _, err := Open(Options{Root: root})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	changes, err := Watch(ctx, WatchOptions{Root: root, Debounce: 20 * time.Millisecond})
+	if err != nil {
+		t.Fatalf("Watch: %v", err)
+	}
+
+	if err := os.Rename(filepath.Join(root, "sys"), filepath.Join(root, "sys2")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ws.Apply(waitRescan(t, changes)); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+
+	// An edit inside the renamed directory arrives under a path the watcher
+	// only knows after the watches were re-aligned.
+	write(t, root, "sys2/sys.md", "# System\n\n## SYS-001: Platform\n```reqmd\npriority: High\n```\nProse.\n\n## SYS-002: Second\n```reqmd\npriority: Low\n```\nProse.\n")
+	applyUntilParity(t, ws, changes, root)
+}
+
+// TestWatch_HiddenMarkdownIsWatched pins the ignore list: a leading dot is not
+// an editor artifact, and `.hidden.md` is a spec file for check, ls and export,
+// so the resident session must watch it like any other.
+func TestWatch_HiddenMarkdownIsWatched(t *testing.T) {
+	root := writeSpec(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	changes, err := Watch(ctx, WatchOptions{Root: root, Debounce: 20 * time.Millisecond})
+	if err != nil {
+		t.Fatalf("Watch: %v", err)
+	}
+
+	target := filepath.Join(root, "sw", ".hidden.md")
+	write(t, root, "sw/.hidden.md", "# Software\n\n## SW-002: Hidden\n```reqmd\npriority: High\ntrace: [sys/SYS-001]\n```\nProse.\n")
+
+	for {
+		cs := nextChange(t, changes)
+		if slices.Contains(cs.Paths, target) {
+			return
+		}
+	}
+}
+
+// TestIsIgnoredName_OnlyEditorArtifacts pins what the ignore list is for: the
+// temp and lock names an editor leaves in the same event batch as the real file.
+// A dotted name is not one of them.
+func TestIsIgnoredName_OnlyEditorArtifacts(t *testing.T) {
+	for _, name := range []string{".hidden.md", "notes.md", "schema.yaml", ".config.yaml"} {
+		if isIgnoredName(name) {
+			t.Errorf("isIgnoredName(%q) = true: a real spec file must be watched", name)
+		}
+	}
+	for _, name := range []string{"notes.md~", ".#notes.md", ".notes.md.swp", "notes.md.swo", "notes.md.tmp", "notes.md.temp", "4913"} {
+		if !isIgnoredName(name) {
+			t.Errorf("isIgnoredName(%q) = false: an editor artifact must not trigger a re-check", name)
+		}
 	}
 }

@@ -488,3 +488,40 @@ func TestBrowserURL(t *testing.T) {
 		}
 	}
 }
+
+// TestServeApply_ResultsOnlyCycleRepublishes pins serve's republish gate: a
+// results-file edit moves no document file, so a gate on Changed alone left the
+// served verdicts and the home-page fail count at their old values while the
+// tree's check had already failed.
+func TestServeApply_ResultsOnlyCycleRepublishes(t *testing.T) {
+	root := writeMeasureSpec(t)
+	ctrf := filepath.Join(t.TempDir(), "run.ctrf.json")
+	writeCTRFStatus(t, ctrf, "passed")
+
+	srv, _, err := newServeData(root, []string{ctrf})
+	if err != nil {
+		t.Fatalf("newServeData: %v", err)
+	}
+	page := "/" + srv.snapshot().outPaths[filepath.Join(root, "sw")]
+	if body := serveGet(t, srv, page).Body.String(); !strings.Contains(body, "chip--pass") {
+		t.Fatalf("initial page does not report the passing verdict")
+	}
+
+	writeCTRFStatus(t, ctrf, "failed")
+	if err := srv.apply(workspace.ChangeSet{Paths: []string{ctrf}}); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+
+	if body := serveGet(t, srv, page).Body.String(); !strings.Contains(body, "chip--fail") {
+		t.Error("the served page still reports the old verdict after a results-file edit")
+	}
+	if !strings.Contains(serveGet(t, srv, "/").Body.String(), "1 fail") {
+		t.Error("the home page still reports the old fail count after a results-file edit")
+	}
+}
+
+// writeCTRFStatus writes a one-test CTRF report bound to SW-001.
+func writeCTRFStatus(t *testing.T, path, status string) {
+	t.Helper()
+	writeFile(t, filepath.Dir(path), filepath.Base(path), `{"results":{"tool":{"name":"go-test"},"summary":{"tests":1,"passed":1,"failed":0,"pending":0,"skipped":0,"other":0,"start":1700000000000,"stop":1700000000500},"tests":[{"name":"TestBase","status":"`+status+`","duration":5,"extra":{"x-reqmd":{"id":"SW-001"}}}]}}`)
+}

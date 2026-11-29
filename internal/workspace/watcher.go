@@ -9,8 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dVoo/reqmd/internal/parser"
-
 	"github.com/fsnotify/fsnotify"
 )
 
@@ -86,13 +84,18 @@ func watchFsnotify(ctx context.Context, opts WatchOptions, out chan<- ChangeSet,
 	}
 	defer func() { _ = watcher.Close() }()
 
-	for _, dir := range watchDirs(opts) {
-		if addErr := watcher.Add(dir); addErr != nil {
-			// A single unwatchable directory (permission, inotify limit) would
-			// silently lose edits there, so degrade to polling everywhere.
-			ready <- errWatcherUnavailable
-			return
-		}
+	// watchedDirs is every directory this watcher holds a watch on, so a
+	// renamed or removed document directory is recognised as such: inotify
+	// keeps reporting the pre-rename path, and document membership can only be
+	// settled by a rescan.
+	watchedDirs := make(map[string]struct{})
+	roots := watchRoots(opts)
+
+	if err := syncWatches(watcher, roots, watchedDirs); err != nil {
+		// A single unwatchable directory (permission, inotify limit) would
+		// silently lose edits there, so degrade to polling everywhere.
+		ready <- errWatcherUnavailable
+		return
 	}
 	ready <- nil
 
@@ -104,6 +107,18 @@ func watchFsnotify(ctx context.Context, opts WatchOptions, out chan<- ChangeSet,
 	flush := func() bool {
 		if len(dirty) == 0 && !rescan {
 			return true
+		}
+		if rescan {
+			// Re-align the watches with the tree before the consumer re-reads
+			// it. A directory that moved or vanished leaves a watch behind: a
+			// move keeps reporting the pre-rename path, inotify drops the watch
+			// on the moved inode, and a rename event for the old name arrives
+			// after the new one. Handing the tree to the consumer while the
+			// watches still point at the old layout would lose every edit made
+			// in the meantime.
+			if err := syncWatches(watcher, roots, watchedDirs); err != nil {
+				logf("re-watching %s: %v", opts.Root, err)
+			}
 		}
 		paths := make([]string, 0, len(dirty))
 		for p := range dirty {
@@ -118,6 +133,25 @@ func watchFsnotify(ctx context.Context, opts WatchOptions, out chan<- ChangeSet,
 		case <-ctx.Done():
 			return false
 		}
+	}
+
+	// arm (re)starts the debounce timer. A pending rescan is debounced exactly
+	// like a file edit: a directory event delivers no file path of its own, so
+	// without the timer the rescan would wait for an unrelated file event, or
+	// never run at all.
+	arm := func() {
+		if timer == nil {
+			timer = time.NewTimer(opts.Debounce)
+		} else {
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			timer.Reset(opts.Debounce)
+		}
+		timerC = timer.C
 	}
 
 	for {
@@ -139,34 +173,33 @@ func watchFsnotify(ctx context.Context, opts WatchOptions, out chan<- ChangeSet,
 			if isIgnoredName(filepath.Base(name)) {
 				continue
 			}
-			if event.Op&fsnotify.Create != 0 {
-				if fi, statErr := os.Stat(name); statErr == nil && fi.IsDir() {
-					// A new directory: watch it when it is a document, and force a
-					// rescans either way so a directory that just gained a
-					// schema.yaml is picked up.
-					watchNewDir(watcher, name)
-					rescan = true
-				} else if filepath.Base(name) == "schema.yaml" {
-					_ = watcher.Add(filepath.Dir(name))
+			switch {
+			case event.Op&fsnotify.Create != 0 && isDir(name):
+				// A new directory: watch its tree, and rescan so a directory that
+				// brought its own schema.yaml becomes a document.
+				if watchErr := watchTree(watcher, name, watchedDirs); watchErr != nil {
+					logf("watching %s: %v", name, watchErr)
+				}
+				rescan = true
+			case event.Op&fsnotify.Create != 0 && filepath.Base(name) == "schema.yaml":
+				// A schema.yaml that appears in a directory the tree already had:
+				// it turns that directory into a document.
+				rescan = true
+			case event.Op&(fsnotify.Rename|fsnotify.Remove) != 0:
+				// A directory that was renamed or removed leaves its old path in
+				// the document list; the watcher follows the inode, so the paths it
+				// reports from now on no longer exist.
+				if _, watched := watchedDirs[name]; watched {
 					rescan = true
 				}
 			}
-			if !isWatchedExtension(name) {
+			if isWatchedExtension(name) {
+				dirty[name] = struct{}{}
+			}
+			if len(dirty) == 0 && !rescan {
 				continue
 			}
-			dirty[name] = struct{}{}
-			if timer == nil {
-				timer = time.NewTimer(opts.Debounce)
-			} else {
-				if !timer.Stop() {
-					select {
-					case <-timer.C:
-					default:
-					}
-				}
-				timer.Reset(opts.Debounce)
-			}
-			timerC = timer.C
+			arm()
 
 		case <-timerC:
 			timerC = nil
@@ -183,6 +216,7 @@ func watchFsnotify(ctx context.Context, opts WatchOptions, out chan<- ChangeSet,
 				// everything rather than guess which paths changed.
 				rescan = true
 				dirty[opts.Root] = struct{}{}
+				arm()
 				continue
 			}
 			logf("watcher error: %v", err)
@@ -190,46 +224,81 @@ func watchFsnotify(ctx context.Context, opts WatchOptions, out chan<- ChangeSet,
 	}
 }
 
-// watchNewDir adds a newly created directory tree to the watcher.
-func watchNewDir(watcher *fsnotify.Watcher, dir string) {
-	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return fs.SkipDir
-		}
+// watchTree adds dir and every directory below it to the watcher. fsnotify is
+// per directory, not recursive, and the tree keeps directories that are not
+// documents yet: a schema.yaml written into one of them turns it into a
+// document, and no watch on that directory would mean no event at all.
+//
+// Hidden directories are skipped: a check never reads a document out of VCS or
+// tool metadata, and watching a .git tree costs thousands of watches.
+func watchTree(watcher *fsnotify.Watcher, dir string, watched map[string]struct{}) error {
+	return walkTree(dir, func(path string, d fs.DirEntry) error {
 		if !d.IsDir() {
 			return nil
 		}
-		_ = watcher.Add(path)
+		if err := watcher.Add(path); err != nil {
+			return err
+		}
+		watched[path] = struct{}{}
 		return nil
 	})
 }
 
-// watchDirs returns every directory that must be watched: the tree root, every
-// document directory, and the results directories (including their manual
-// result document dirs).
-func watchDirs(opts WatchOptions) []string {
-	dirs := []string{opts.Root}
-	if docDirs, err := parser.DocDirs(opts.Root); err == nil {
-		dirs = append(dirs, docDirs...)
-	}
-	for _, rp := range opts.ResultsPaths {
-		info, err := os.Stat(rp)
-		switch {
-		case err != nil:
-			dirs = append(dirs, filepath.Dir(rp))
-		case info.IsDir():
-			dirs = append(dirs, rp)
-			if sub, err := parser.DocDirs(rp); err == nil {
-				dirs = append(dirs, sub...)
-			}
-		default:
-			dirs = append(dirs, filepath.Dir(rp))
+// syncWatches makes the installed watches match the tree on disk: every
+// directory below the watched roots is watched, and the watch on a directory
+// that no longer exists is dropped. It runs at startup and again before every
+// rescan is delivered, because a rescan is exactly the moment the tree's shape
+// changed.
+func syncWatches(watcher *fsnotify.Watcher, roots []string, watched map[string]struct{}) error {
+	for _, root := range roots {
+		if err := watchTree(watcher, root, watched); err != nil {
+			return err
 		}
 	}
+	for dir := range watched {
+		if _, err := os.Stat(dir); err != nil {
+			_ = watcher.Remove(dir)
+			delete(watched, dir)
+		}
+	}
+	return nil
+}
 
-	seen := make(map[string]bool, len(dirs))
-	out := dirs[:0]
-	for _, dir := range dirs {
+// walkTree walks one watched tree, calling fn for every directory and file that
+// can affect a check. A directory that cannot be read is skipped: a single
+// permission problem must not make the whole tree unwatchable.
+func walkTree(root string, fn func(path string, d fs.DirEntry) error) error {
+	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if path == root {
+				return err
+			}
+			return fs.SkipDir
+		}
+		if d.IsDir() && path != root && strings.HasPrefix(d.Name(), ".") {
+			return fs.SkipDir
+		}
+		return fn(path, d)
+	})
+}
+
+// watchRoots returns the roots whose directory trees are watched: the spec tree
+// and each results path (the directory itself, or the one holding a single
+// results file).
+func watchRoots(opts WatchOptions) []string {
+	roots := []string{opts.Root}
+	for _, rp := range opts.ResultsPaths {
+		rp = filepath.Clean(rp)
+		if info, err := os.Stat(rp); err == nil && info.IsDir() {
+			roots = append(roots, rp)
+			continue
+		}
+		roots = append(roots, filepath.Dir(rp))
+	}
+
+	seen := make(map[string]bool, len(roots))
+	out := roots[:0]
+	for _, dir := range roots {
 		if dir == "" || seen[dir] {
 			continue
 		}
@@ -237,6 +306,12 @@ func watchDirs(opts WatchOptions) []string {
 		out = append(out, dir)
 	}
 	return out
+}
+
+// isDir reports whether path exists and is a directory.
+func isDir(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
 }
 
 // watchPolling is the fallback implementation: it compares modification times
@@ -283,21 +358,18 @@ func watchPolling(ctx context.Context, opts WatchOptions, out chan<- ChangeSet, 
 // snapshotMtimes records the modification time of every watched file.
 func snapshotMtimes(opts WatchOptions) map[string]time.Time {
 	out := make(map[string]time.Time)
-	for _, dir := range watchDirs(opts) {
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			continue
-		}
-		for _, e := range entries {
-			if e.IsDir() || !isWatchedExtension(e.Name()) {
-				continue
+	for _, root := range watchRoots(opts) {
+		_ = walkTree(root, func(path string, d fs.DirEntry) error {
+			if d.IsDir() || !isWatchedExtension(d.Name()) {
+				return nil
 			}
-			info, err := e.Info()
+			info, err := d.Info()
 			if err != nil {
-				continue
+				return nil
 			}
-			out[filepath.Join(dir, e.Name())] = info.ModTime()
-		}
+			out[path] = info.ModTime()
+			return nil
+		})
 	}
 	return out
 }
@@ -316,13 +388,16 @@ func isWatchedExtension(name string) bool {
 // isIgnoredName reports editor scratch and backup files that must never
 // trigger a re-check: atomic saves write a temp file and rename it over the
 // target, so the temp name appears in the same event batch as the real file.
+//
+// A leading dot is not one of them: `.hidden.md` is a spec file like any other
+// for `check`, `ls` and `export`, so the resident session must watch it too.
 func isIgnoredName(name string) bool {
 	switch {
-	case strings.HasPrefix(name, "."): // .#file.md (emacs lock), .file.md.swp
+	case strings.HasPrefix(name, ".#"): // emacs lock file
 		return true
 	case strings.HasSuffix(name, "~"): // backup
 		return true
-	case strings.HasSuffix(name, ".swp"), strings.HasSuffix(name, ".swo"):
+	case strings.HasSuffix(name, ".swp"), strings.HasSuffix(name, ".swo"): // vim swap, `.file.md.swp` included
 		return true
 	case strings.HasSuffix(name, ".tmp"), strings.HasSuffix(name, ".temp"):
 		return true

@@ -331,8 +331,8 @@ func (s *serveData) apply(cs workspace.ChangeSet) error {
 	if err != nil {
 		return err
 	}
-	if res.Changed == 0 {
-		return nil
+	if res.Changed == 0 && !res.Results {
+		return nil // a duplicate event: nothing moved, so nothing to republish
 	}
 	snap, err := s.buildSnapshot()
 	if err != nil {
@@ -340,7 +340,7 @@ func (s *serveData) apply(cs workspace.ChangeSet) error {
 	}
 	s.publish(snap)
 
-	s.logStatus(fmt.Sprintf("%d file(s) changed", res.Changed), res)
+	s.logStatus(changeLabel(res)+" changed", res)
 	s.notifyClients()
 	return nil
 }

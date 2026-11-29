@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -103,6 +104,24 @@ func signalContext() (context.Context, context.CancelFunc) {
 // formatMS renders a duration as whole milliseconds.
 func formatMS(d time.Duration) string {
 	return fmt.Sprintf("%dms", d.Milliseconds())
+}
+
+// changeLabel names what one cycle moved. A results-only cycle re-reads no
+// document file but does change verdicts and counts, so it must not be
+// reported as "0 files changed".
+func changeLabel(res workspace.Result) string {
+	var parts []string
+	if res.Changed > 0 {
+		unit := "files"
+		if res.Changed == 1 {
+			unit = "file"
+		}
+		parts = append(parts, fmt.Sprintf("%d %s", res.Changed, unit))
+	}
+	if res.Results {
+		parts = append(parts, "results")
+	}
+	return strings.Join(parts, " + ")
 }
 
 // exitOnFindings maps a report exit code to the process status: a clean run is
