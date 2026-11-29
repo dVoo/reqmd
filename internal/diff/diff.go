@@ -160,12 +160,17 @@ func Diff(docs1, docs2 []model.Document, schemas1, schemas2 map[string]map[strin
 				result.Added++
 
 			default:
-				// Both exist — diff attributes. A requirement that moved to a
-				// different chapter is a modification even when every attribute
-				// is identical, so the section path is reported as "parent".
+				// Both exist — diff the statement and the attributes. The heading
+				// text is the requirement statement, so a retitle is a reviewable
+				// change; a requirement that moved to a different chapter is a
+				// modification even when every attribute is identical, so the
+				// section path is reported as "parent".
 				rd.Title = r2.Title
 				rd.SectionPath = sect2[id]
 				changes := diffAttrs(differ, r1.Attrs, r2.Attrs)
+				if r1.Title != r2.Title {
+					changes = append(changes, AttrChange{Key: "title", OldVal: r1.Title, NewVal: r2.Title})
+				}
 				if oldPath, newPath := sect1[id], sect2[id]; oldPath != newPath {
 					changes = append(changes, AttrChange{Key: "parent", OldVal: oldPath, NewVal: newPath})
 				}
@@ -292,14 +297,45 @@ func diffAttrs(differ *r3diff.Differ, old, new map[string]any) []AttrChange {
 
 	var changes []AttrChange
 	for _, c := range changelog {
-		key := c.Path[len(c.Path)-1] // last element is the key name
 		changes = append(changes, AttrChange{
-			Key:    key,
+			Key:    changeKey(c.Path),
 			OldVal: c.From,
 			NewVal: c.To,
 		})
 	}
 	return changes
+}
+
+// changeKey names the changed attribute. r3labs reports a path as a flat list
+// of map keys and slice indexes, so an array-element change arrives as
+// ["variant", "1"]; reporting the bare index would drop the attribute name.
+// Slice steps render as "[i]" and map keys keep the historical last-element
+// form. The key depends on the path alone, so A→B and B→A stay mirrored.
+// shortcut: a map key that is literally a number renders as "[1]", upgrade by
+// walking the values for container types if that ever matters.
+func changeKey(path []string) string {
+	if len(path) == 0 {
+		return ""
+	}
+	last := path[len(path)-1]
+	if len(path) > 1 && isDigits(last) {
+		return strings.Join(path[:len(path)-1], ".") + "[" + last + "]"
+	}
+	return last
+}
+
+// isDigits reports whether s is a non-empty run of ASCII digits, i.e. a slice
+// index in a r3labs change path.
+func isDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // Submodules compares two maps of submodule path → commit SHA and returns

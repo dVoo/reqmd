@@ -263,6 +263,84 @@ func TestDiff_SectionMove(t *testing.T) {
 	}
 }
 
+// TestDiff_TitleChange verifies that the heading text is diffed like an
+// attribute: the heading is the requirement statement, so a retitle is a
+// modification and must not be reported as unchanged.
+func TestDiff_TitleChange(t *testing.T) {
+	build := func(title string) []model.Document {
+		return []model.Document{{
+			Path: "doc",
+			Nodes: []*model.Node{{
+				Kind:  model.KindRequirement,
+				ID:    "SYS-001",
+				Title: title,
+				Attrs: map[string]any{"status": "approved"},
+			}},
+		}}
+	}
+
+	assertRetitle := func(t *testing.T, result *Result, oldTitle, newTitle string) {
+		t.Helper()
+		if result.Modified != 1 || result.Unchanged != 0 {
+			t.Fatalf("modified/unchanged = %d/%d, want 1/0", result.Modified, result.Unchanged)
+		}
+		req := result.Documents[0].Reqs[0]
+		if req.Category != Modified {
+			t.Errorf("category = %s, want %s", req.Category, Modified)
+		}
+		if req.Title != newTitle {
+			t.Errorf("title = %q, want the new title %q", req.Title, newTitle)
+		}
+		if len(req.AttrChanges) != 1 {
+			t.Fatalf("attr changes = %+v, want exactly one title delta", req.AttrChanges)
+		}
+		got := req.AttrChanges[0]
+		if got.Key != "title" || got.OldVal != oldTitle || got.NewVal != newTitle {
+			t.Errorf("delta = %+v, want title %q -> %q", got, oldTitle, newTitle)
+		}
+	}
+
+	oldTitle, newTitle := "Boot the system", "Boot the infotainment unit"
+	assertRetitle(t, Diff(build(oldTitle), build(newTitle), nil, nil, "v1", "v2"), oldTitle, newTitle)
+	// The diff stays symmetric: the reverse comparison mirrors old and new.
+	assertRetitle(t, Diff(build(newTitle), build(oldTitle), nil, nil, "v2", "v1"), newTitle, oldTitle)
+}
+
+// TestDiff_ArrayElementKey verifies that an array-element change is named after
+// its attribute, not after the bare slice index r3labs reports in the path.
+func TestDiff_ArrayElementKey(t *testing.T) {
+	build := func(variant []any) []model.Document {
+		return []model.Document{{
+			Path: "doc",
+			Nodes: []*model.Node{{
+				Kind:  model.KindRequirement,
+				ID:    "SYS-001",
+				Title: "Parser",
+				Attrs: map[string]any{"variant": variant},
+			}},
+		}}
+	}
+
+	assertKey := func(t *testing.T, result *Result, key string, oldVal, newVal any) {
+		t.Helper()
+		req := result.Documents[0].Reqs[0]
+		if len(req.AttrChanges) != 1 {
+			t.Fatalf("attr changes = %+v, want exactly one array delta", req.AttrChanges)
+		}
+		got := req.AttrChanges[0]
+		if got.Key != key || got.OldVal != oldVal || got.NewVal != newVal {
+			t.Errorf("delta = %+v, want %s %v -> %v", got, key, oldVal, newVal)
+		}
+	}
+
+	result := Diff(build([]any{"A", "B"}), build([]any{"A", "C"}), nil, nil, "v1", "v2")
+	assertKey(t, result, "variant[1]", "B", "C")
+
+	// Symmetric: the reverse comparison reports the same key, mirrored values.
+	reverse := Diff(build([]any{"A", "C"}), build([]any{"A", "B"}), nil, nil, "v2", "v1")
+	assertKey(t, reverse, "variant[1]", "C", "B")
+}
+
 func TestSchemas_AddedProperty(t *testing.T) {
 	schemas1 := map[string]map[string]any{
 		"doc1": {"properties": map[string]any{"a": "string"}},
