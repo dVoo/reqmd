@@ -317,27 +317,6 @@ func LoadSchema(docDir string) (map[string]any, error) {
 // (the worker pool in Discover) still applies.
 const parseParallelThreshold = 256 << 10
 
-// parseMD parses a single .md file and returns the assembled content tree
-// roots, the file title (the first h1 heading, when present), and any YAML
-// frontmatter as a map.
-//
-// Level-1 headings are document titles, not content: they are never nodes
-// and can never be requirements (only h2+ can). The first h1 in the file is
-// captured as the file title; the tree assembled from the remaining nodes
-// starts at the content heading level.
-//
-// For large files with multiple root-level requirements (parent=nil), the
-// file is split at root requirement boundaries and chunks are parsed in
-// parallel. Each chunk yields a flat node stream in source order; the
-// streams are concatenated and assembled into the tree afterwards so
-// nesting across chunk boundaries (e.g. a container in chunk 0 with a
-// requirement in chunk 1) is preserved. The pre-scan to find split
-// points is a cheap line scan that replicates the stack logic without
-// building a goldmark AST.
-func parseMD(src []byte, sourcePath string) ([]*model.Node, string, map[string]any, error) {
-	return parseMDFile(src, sourcePath, ParseOptions{AllowChunking: true})
-}
-
 // ParseOptions tunes a parse.
 type ParseOptions struct {
 	// AllowChunking permits the nested intra-file chunk pool. A caller that

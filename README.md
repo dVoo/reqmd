@@ -24,7 +24,7 @@ Schema : system-requirements — System Requirements
 File   : quickstart/02-trace-your-spec/system  (1 requirements)
 =
   ⚠  SYS-001  attributes valid (see trace checks below)
-  ⚠  SYS-001  no upstream trace: no approved requirement from "software" traces to this item (1 draft downstreams ignored)
+  ⚠  SYS-001  no upstream trace: no approved requirement from "software" traces to this item (2 draft downstreams ignored)
 
 =
 Schema : test-specs — Test Specifications
@@ -436,7 +436,7 @@ x-reqmd:
 | `external` | When `true`, marks as proxy directory; untraced warnings suppressed |
 | `id-prefix` | Enforces that all requirement IDs start with this prefix; collision is an ERROR |
 | `requires-trace-from` | Document-wide default coverage expectation; inherited by requirements that don't declare their own `requires-trace-from` (see [Per-document coverage defaults](#3a-per-document-coverage-defaults)) |
-| `disjoint-check` | Names an array-typed attribute (e.g. `variant`) that trace-linked requirements must share at least one value of. Repeatable as an array. Also settable via `--disjoint-check` on `check` and `export json`. Suppression: `reqmd-suppress: [disjoint-attribute]`. |
+| `disjoint-check` | Names an array-typed attribute (e.g. `variant`) that trace-linked requirements must share at least one value of. Repeatable as an array. Also settable via `--disjoint-check` on `check` and `watch`. Suppression: `reqmd-suppress: [disjoint-attribute]`. |
 | `additional-status-values` | Lowercase extensions to the built-in `status` enum (e.g. `[review]`). See [Status lifecycle](#4-status-lifecycle). |
 | `ignore-status` | When `true`, the document opts out of the status lifecycle (see [Opting out](#4b-opting-out-of-the-lifecycle)) |
 
@@ -532,8 +532,8 @@ tree; anything else is a hard error, which turns typos into failures
 instead of silently matching nothing:
 
 ```sh
-reqmd check spec/ --filter 'variant == "Premium"'   # ok: declared
-reqmd check spec/ --filter 'variantt == "Premium"'  # error: unknown attribute
+reqmd check quickstart/14-variant-management/ --filter 'variant == "Premium"'   # ok: variant is declared
+reqmd check quickstart/14-variant-management/ --filter 'variantt == "Premium"'  # error: unknown attribute
 ```
 
 `--relaxed-filter` downgrades that check to a warning and additionally
@@ -702,8 +702,9 @@ it is not bucketed here.
 ## Baseline diff
 
 Compare two requirement baselines anchored by git tags without checking either
-one out. `reqmd baseline diff <tag1> <tag2>` extracts the repository at each tag
-via `git archive | tar`, parses both versions through the standard pipeline, and
+one out. `reqmd baseline diff <root> <refA> [<refB>]` extracts the repository at
+`<root>` (usually `.`) at each ref — `<refB>` defaults to `HEAD` — via
+`git archive | tar`, parses both versions through the standard pipeline, and
 produces a semantic diff:
 
 - **Requirements**: added (green `+`), removed (red `-`), and modified
@@ -717,7 +718,7 @@ an invalid `--filter` — but a *successful* diff exits `0`: the changes
 it reports are informational, not validation failures.
 
 ```sh
-reqmd baseline diff v1.0.0 v1.1.0
+reqmd baseline diff . v1.0.0 v1.1.0
 ```
 
 Example output (illustrative):
@@ -1241,8 +1242,8 @@ reqmd init my-project/ --preset ./my-preset/ --id-prefix MY
 | Code | Meaning |
 |------|---------|
 | 0 | All valid |
-| 1 | Validation errors, an ERROR-level trace check, or any WARNING with `--strict` |
-| 2 | Schema or file parse error (including an invalid `x-reqmd` block) |
+| 1 | Validation errors, an ERROR-level trace check, any WARNING with `--strict`, or a file that cannot be read or parsed |
+| 2 | The schema does not compile: a `schema.yaml` that is not valid JSON Schema, or whose `x-reqmd` block has an unknown key or a wrong-typed field (reported as a per-document parse error) |
 
 ---
 

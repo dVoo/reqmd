@@ -29,8 +29,22 @@ func newRepinCmd() *cobra.Command {
 For every requirement whose trace ref has a version pin (e.g. UP-001~1)
 and whose upstream's version attribute is higher (e.g. version: 3),
 repin proposes changing the pin to the upstream's current version
-(UP-001~3). By default the change list is printed and no file is
-written; pass --yes to apply.
+(UP-001~3).
+
+repin has three modes:
+
+  Interactive (stdin is a TTY): the change list is printed, then repin
+  asks "Apply N changes across M files? [y/N]" and writes the files
+  only on "y". Any other answer writes nothing.
+
+  Dry run (stdin is not a TTY, no --yes): the change list is printed
+  and no file is written.
+
+  --yes: apply every proposed change without prompting.
+
+--json never prompts: it implies the dry-run mode unless --yes is also
+given, and it always emits the same envelope, whose "apply" object is
+null when nothing was written.
 
 Predated findings (pin > upstream.version) are surfaced in the
 output but never auto-fixed — they indicate a data integrity error
@@ -39,16 +53,16 @@ that requires manual review.
 Pass --promote-unpinned to also propose pins for trace refs that
 have no ~N suffix against a versioned upstream. This converts
 "no claim" into "claimed at current version" and is opt-in.`,
-		Example: `  # Dry-run: list proposed changes
+		Example: `  # Interactive: review, then confirm
   reqmd repin spec/
 
-  # Apply
+  # Apply without prompting
   reqmd repin spec/ --yes
 
   # Also pin refs that have no ~N
   reqmd repin spec/ --yes --promote-unpinned
 
-  # Machine-readable output
+  # Machine-readable output (never prompts; writes only with --yes)
   reqmd repin spec/ --json`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -80,7 +94,7 @@ func runRepin(cmd *cobra.Command, root string, opt repinOptions) error {
 	// No changes: short-circuit.
 	if len(res.Deltas) == 0 {
 		if opt.jsonOutput {
-			return writeJSON(cmd, res)
+			return writeRepinJSON(cmd, res, nil)
 		}
 		if _, err := fmt.Fprintln(cmd.OutOrStdout(), "no version-pin changes needed"); err != nil {
 			return fmt.Errorf("writing output: %w", err)
@@ -88,45 +102,56 @@ func runRepin(cmd *cobra.Command, root string, opt repinOptions) error {
 		return nil
 	}
 
-	// Decide whether to apply. --yes applies unconditionally; in
-	// interactive mode (stdin is a TTY) we prompt first; otherwise
-	// dry-run.
+	// Decide whether to apply. --yes applies unconditionally. --json never
+	// prompts, because a machine caller cannot answer one, so it stays a dry
+	// run unless --yes is also given. Otherwise stdin decides: a TTY prompts,
+	// and a non-TTY leaves the run a dry run.
 	apply := opt.yes
-	stdinNotTTY := false
-	aborted := false
-	if !apply {
+	dryRun := false
+	if !apply && !opt.jsonOutput {
 		if !isTerminal(os.Stdin) {
-			stdinNotTTY = true
+			dryRun = true
 		} else {
 			ok, err := promptYes(cmd.ErrOrStderr(), os.Stdin, len(res.Deltas), len(res.ByFile))
 			if err != nil {
 				return err
 			}
-			apply = ok
-			if !apply {
-				aborted = true
+			if !ok {
+				// User rejected the prompt: don't dump the change list.
 				_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "aborted; no files written.")
+				return nil
 			}
+			apply = true
 		}
 	}
 
-	if aborted {
-		// User rejected the prompt: don't dump the change list.
-		return nil
-	}
 	if !apply {
 		if opt.jsonOutput {
-			return writeJSON(cmd, res)
+			return writeRepinJSON(cmd, res, nil)
 		}
 		if _, err := fmt.Fprint(cmd.OutOrStdout(), repin.FormatText(res)); err != nil {
 			return fmt.Errorf("writing output: %w", err)
 		}
-		if stdinNotTTY {
+		if dryRun {
 			_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "hint: pass --yes to apply (stdin is not a TTY).")
 		}
 		return nil
 	}
 	return applyRepin(cmd, root, res, opt)
+}
+
+// repinJSON is the envelope `repin --json` always emits. Apply is null when
+// nothing was written, so a dry run and an apply differ in one field's value
+// and never in the document's shape.
+type repinJSON struct {
+	Apply *repin.ApplyReport `json:"apply"`
+	repin.Result
+}
+
+// writeRepinJSON emits the shared envelope; applied is nil unless files were
+// written.
+func writeRepinJSON(cmd *cobra.Command, res repin.Result, applied *repin.ApplyReport) error {
+	return writeJSON(cmd, repinJSON{Apply: applied, Result: res})
 }
 
 func applyRepin(cmd *cobra.Command, root string, res repin.Result, opt repinOptions) error {
@@ -135,15 +160,7 @@ func applyRepin(cmd *cobra.Command, root string, res repin.Result, opt repinOpti
 		return fmt.Errorf("apply: %w", err)
 	}
 	if opt.jsonOutput {
-		// Emit a combined report: dry-run Result + apply outcome.
-		out := struct {
-			Apply repin.ApplyReport `json:"apply"`
-			repin.Result
-		}{
-			Apply:  rep,
-			Result: res,
-		}
-		return writeJSON(cmd, out)
+		return writeRepinJSON(cmd, res, &rep)
 	}
 	_, _ = fmt.Fprint(cmd.OutOrStdout(), repin.FormatTextApplied(rep))
 	if len(rep.Skipped) > 0 {

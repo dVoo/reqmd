@@ -15,7 +15,7 @@ func newListCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "ls <dir>",
 		Aliases: []string{"list", "l"},
-		Short:   "List all requirements as a table",
+		Short:   "List all requirements and sections as a table",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			s := newSession(cmd, jsonOutput)

@@ -10,6 +10,14 @@ import (
 	"github.com/dVoo/reqmd/internal/model"
 )
 
+// parseMD parses one .md file with chunking enabled and returns the assembled
+// content tree roots, the file title (the first h1 heading, when present), and
+// any YAML frontmatter as a map. It is the test-facing spelling of parseMDFile,
+// which Discover calls with the options it derives from the file count.
+func parseMD(src []byte, sourcePath string) ([]*model.Node, string, map[string]any, error) {
+	return parseMDFile(src, sourcePath, ParseOptions{AllowChunking: true})
+}
+
 // parseReqTree is a test helper: parses src and returns the assembled
 // content tree roots.
 func parseReqTree(t *testing.T, src []byte) []*model.Node {

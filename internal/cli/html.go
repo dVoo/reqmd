@@ -40,7 +40,7 @@ func newHTMLCmd() *cobra.Command {
 	cmd.Flags().StringVarP(&outputDir, "output", "o", "", "Output directory for HTML files")
 	flags.register(cmd,
 		"Filter requirements using an expr-lang expression. Only matching requirements are exported.",
-		"Load ephemeral verification results (CTRF .ctrf.json or manual-results dirs) to render verdict badges on measure cards. Repeatable.")
+		"Renders verdict badges on measure cards.")
 	return cmd
 }
 

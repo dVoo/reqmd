@@ -52,7 +52,7 @@ watching, because the developer is about to fix it.
 The policy flags are exactly those of ` + "`reqmd check`" + `. With --json, one
 NDJSON event is written per cycle (initial, then one per change batch).`,
 		Example: `  reqmd watch spec/
-  reqmd watch spec/ --strict --ignore version-pin
+  reqmd watch spec/ --json --strict --ignore version-pin
   reqmd watch spec/ --json --debounce 500ms`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -70,11 +70,11 @@ NDJSON event is written per cycle (initial, then one per change batch).`,
 
 	flags.register(cmd,
 		"Filter requirements using an expr-lang expression. Only matching requirements are checked and reported.",
-		"Load ephemeral verification results (CTRF .ctrf.json or manual-results dirs with schema.yaml) and run outcome-gated checks. Repeatable.")
-	cmd.Flags().StringArrayVar(&disjointChecks, "disjoint-check", nil, "Check that trace-linked requirements have overlapping values for the named array-typed attribute. Repeatable. Also settable via x-reqmd.disjoint-check in schema.yaml.")
+		outcomeChecksUsage)
+	addDisjointCheckFlag(cmd, &disjointChecks)
 	cmd.Flags().StringArrayVar(&ignoreCodes, "ignore", nil, "Drop findings with this graph check code (e.g. version-pin, unbound-result) before the report and the exit code. Repeatable.")
 	cmd.Flags().BoolVar(&strict, "strict", false, "Mark warnings as failures in the --json exit_code.")
-	cmd.Flags().DurationVar(&debounce, "debounce", defaultDebounce, "Debounce window for file events.")
+	cmd.Flags().DurationVar(&debounce, "debounce", defaultDebounce, debounceUsage)
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Emit one NDJSON event per check cycle")
 	return cmd
 }

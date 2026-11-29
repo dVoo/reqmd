@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"fmt"
+
 	"github.com/spf13/cobra"
 )
 
@@ -36,5 +38,24 @@ Run "reqmd serve <dir>" for a live-reloading HTML preview, or
 	cmd.AddCommand(newExportCmd())
 	cmd.AddCommand(newRepinCmd())
 
+	usageOnArgError(cmd)
+
 	return cmd
+}
+
+// usageOnArgError makes every command's argument-count failure print its usage
+// line. Root sets SilenceUsage, so cobra's bare "accepts 1 arg(s), received 0"
+// would otherwise leave the caller without the command's syntax.
+func usageOnArgError(cmd *cobra.Command) {
+	if inner := cmd.Args; inner != nil {
+		cmd.Args = func(c *cobra.Command, args []string) error {
+			if err := inner(c, args); err != nil {
+				return fmt.Errorf("%w\n\nUsage:\n  %s", err, c.UseLine())
+			}
+			return nil
+		}
+	}
+	for _, sub := range cmd.Commands() {
+		usageOnArgError(sub)
+	}
 }

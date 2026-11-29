@@ -303,7 +303,7 @@ func bigDocs(n int) []model.Document {
 	}}
 }
 
-// TestFactsBuild_NoPerNodeMaps pins the representation: a node record is a
+// TestLeanBuild_NoPerNodeMaps pins the representation: a node record is a
 // fixed-size value of integer indices only — no string, slice, map or pointer —
 // so a million nodes are one dense array with no per-node allocation. The
 // collections live in graph-level tables, the adjacency in the CSR arrays and

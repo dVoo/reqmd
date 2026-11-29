@@ -104,6 +104,10 @@ func runInit(cfg initConfig) error {
 		}
 	}
 
+	// The messages spell the target once, cleaned: `reqmd init my-project/`
+	// would otherwise print "my-project//".
+	displayDir := filepath.Clean(cfg.Dir)
+
 	// Create directory if needed
 	if err := os.MkdirAll(cfg.Dir, 0o750); err != nil {
 		return fmt.Errorf("creating directory %s: %w", cfg.Dir, err)
@@ -159,10 +163,10 @@ func runInit(cfg initConfig) error {
 		return fmt.Errorf("writing example: %w", err)
 	}
 
-	fmt.Fprintf(os.Stderr, "Initialized %s requirements in %s/\n", cfg.Preset, cfg.Dir)
+	fmt.Fprintf(os.Stderr, "Initialized %s requirements in %s\n", cfg.Preset, displayDir)
 	fmt.Fprintf(os.Stderr, "  %s\n", schemaPath)
 	fmt.Fprintf(os.Stderr, "  %s\n", examplePath)
-	fmt.Fprintf(os.Stderr, "Run: reqmd check %s/\n", cfg.Dir)
+	fmt.Fprintf(os.Stderr, "Run: reqmd check %s/\n", displayDir)
 	return nil
 }
 

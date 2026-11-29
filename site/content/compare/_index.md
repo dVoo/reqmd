@@ -58,11 +58,11 @@ OpenFastTrace (OFT) is the closest analog. Both keep specifications as Markdown 
 | **Lifecycle** | `status` draft/approved (extensible) + `disposition` implemented/deferred/rejected | `Status:` draft/proposed/approved/rejected |
 | **Verification** | Ingests CTRF or manual Markdown results, rolls up verdicts, gates on `missing-verdict` / `failing-verdict` | Static test coverage through trace tags in unit tests and Gherkin scenarios; no JUnit/CTRF result ingestion |
 | **Code linkage** | `reqmd-code` extracts symbols with tree-sitter into generated requirements | Trace tags in comments across many source languages, plus Gherkin |
-| **Reports** | HTML export, `serve`, CSV, NDJSON, LadybugDB graph | `oft trace` with `plain`, `html`, or `aspec` output; `oft convert` to SpecObject XML |
+| **Reports** | HTML export, `serve`, CSV, NDJSON tables | `oft trace` with `plain`, `html`, or `aspec` output; `oft convert` to SpecObject XML |
 | **Runtime** | Single Go binary | Java (JAR) |
 | **Best fit** | Typed attributes, verification verdicts, reporting/warehouse exports | Lightweight, keyword-based specs with artifact-type coverage |
 
-**Pick reqmd when** you want typed attributes, outcome-gated verification results, and export surfaces (HTML, CSV, NDJSON, graph). **Pick OFT when** you want a minimal keyword model, artifact-type coverage, and direct tagging in source and Gherkin without a separate extraction step. Both are honest choices in the same category.
+**Pick reqmd when** you want typed attributes, outcome-gated verification results, and export surfaces (HTML, CSV, NDJSON). **Pick OFT when** you want a minimal keyword model, artifact-type coverage, and direct tagging in source and Gherkin without a separate extraction step. Both are honest choices in the same category.
 
 ## reqmd vs database-backed RM suites
 

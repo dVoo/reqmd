@@ -470,3 +470,21 @@ func TestServeSnapshotHoldsNoWholeTreeModel(t *testing.T) {
 		t.Error("graph dropped requirement titles, which serve renders")
 	}
 }
+
+// TestBrowserURL covers the --open URL: a host-less listen address (":9090",
+// which serve's own example uses) must still yield a URL the browser accepts.
+func TestBrowserURL(t *testing.T) {
+	for _, tc := range []struct {
+		addr string
+		want string
+	}{
+		{":9090", "http://localhost:9090"},
+		{"localhost:8080", "http://localhost:8080"},
+		{"127.0.0.1:8080", "http://127.0.0.1:8080"},
+		{"[::1]:8080", "http://[::1]:8080"},
+	} {
+		if got := browserURL(tc.addr); got != tc.want {
+			t.Errorf("browserURL(%q) = %q, want %q", tc.addr, got, tc.want)
+		}
+	}
+}

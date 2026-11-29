@@ -52,8 +52,8 @@ const (
 // codebase: graph (Pass 2 pin extraction), repin (newRefFrom, stripPin
 // for display), and verify (MergeLatest key normalization).
 func StripPin(ref string) (bare string, pin int, pinned bool) {
-	// LastIndex, not CutLast: CutLast is new in Go 1.27 and this module targets
-	// go 1.26. Revisit if the go directive is bumped.
+	// The pin is whatever follows the last `~`: a ref may carry a `~` for other
+	// reasons, so an earlier one is not the separator.
 	idx := strings.LastIndex(ref, "~")
 	if idx < 0 {
 		return ref, 0, false

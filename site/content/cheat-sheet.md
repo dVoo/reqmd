@@ -19,8 +19,8 @@ reqmd check spec/ --results ci-out/        # load verification results
 reqmd check spec/ --results ci-out/ --results reviews/
 reqmd check spec/ --strict                 # exit 1 on any WARNING-level finding too
 reqmd check spec/ --ignore version-pin     # drop findings by check code (repeatable)
-reqmd check spec/ --filter '"Premium" in variant'   # only matching requirements
-reqmd check spec/ --disjoint-check variant # error on cross-configuration trace links
+reqmd check spec/ --filter 'priority == "Critical"'   # only matching requirements
+reqmd check quickstart/14-variant-management/ --disjoint-check variant   # ERROR on cross-configuration trace links
 ```
 
 **Exit codes:** 0 = all valid, 1 = validation errors, 2 = parse error.
@@ -50,7 +50,7 @@ Schema : system-requirements — System Requirements
 File   : quickstart/02-trace-your-spec/system  (1 requirements)
 =
   ⚠  SYS-001  attributes valid (see trace checks below)
-  ⚠  SYS-001  no upstream trace: no approved requirement from "software" traces to this item (1 draft downstreams ignored)
+  ⚠  SYS-001  no upstream trace: no approved requirement from "software" traces to this item (2 draft downstreams ignored)
 
 =
 Schema : test-specs — Test Specifications
@@ -79,6 +79,17 @@ Summary: 5 total, 5 valid, 0 invalid, 0 parse errors, 1 warnings
       "req_count": 1
     },
     {
+      "path": "quickstart/02-trace-your-spec/stakeholder",
+      "schema_title": "stakeholder-goals — Stakeholder Goals",
+      "requirements": [
+        {
+          "id": "STK-GOAL-001",
+          "valid": true
+        }
+      ],
+      "req_count": 1
+    },
+    {
       "path": "quickstart/02-trace-your-spec/system",
       "schema_title": "system-requirements — System Requirements",
       "requirements": [
@@ -87,14 +98,30 @@ Summary: 5 total, 5 valid, 0 invalid, 0 parse errors, 1 warnings
           "checks": [
             {
               "level": "WARNING",
+              "code": "missing-coverage",
               "source": "quickstart/02-trace-your-spec/system/features.md",
-              "message": "no upstream trace: no approved requirement from \"software\" traces to this item (1 draft downstreams ignored)"
+              "message": "no upstream trace: no approved requirement from \"software\" traces to this item (2 draft downstreams ignored)"
             }
           ],
           "valid": true
         }
       ],
       "req_count": 1
+    },
+    {
+      "path": "quickstart/02-trace-your-spec/tests",
+      "schema_title": "test-specs — Test Specifications",
+      "requirements": [
+        {
+          "id": "TEST-001",
+          "valid": true
+        },
+        {
+          "id": "TEST-002",
+          "valid": true
+        }
+      ],
+      "req_count": 2
     }
   ],
   "parse_errors": [],
@@ -139,7 +166,7 @@ sections show their heading text.
 ```sh
 reqmd ls spec/                # table output
 reqmd ls spec/ --json         # JSON output (rows array with a type field)
-reqmd ls spec/ --filter '"Premium" in variant'   # matching requirements plus sections still holding one
+reqmd ls spec/ --filter 'priority == "Critical"'   # matching requirements plus sections still holding one
 ```
 
 {{< details summary="Example output" >}}
@@ -285,7 +312,7 @@ One CSV file per document directory (`<dirname>-requirements.csv`).
 ```sh
 reqmd export csv spec/ -o csv-out/
 reqmd export csv spec/ -o csv-out/ --results ci-out/
-reqmd export csv spec/ -o csv-out/ --filter '"Premium" in variant'
+reqmd export csv spec/ -o csv-out/ --filter 'priority == "Critical"'
 ```
 
 With `--results`, adds `Verdict`, `Verdict Source`, and `Verdict Cases` columns.
@@ -316,7 +343,7 @@ A project home (`index.html`) plus one standalone HTML file per document, with a
 ```sh
 reqmd export html spec/ -o html-out/
 reqmd export html spec/ -o html-out/ --results ci-out/ --results reviews/
-reqmd export html spec/ -o html-out/ --filter '"Sport" in variant'
+reqmd export html spec/ -o html-out/ --filter 'priority == "Critical"'
 ```
 
 With `--results`, renders color-coded verdict badges (pass/fail/skipped/inconclusive) on measure cards.
@@ -374,7 +401,7 @@ of the same tree are byte-identical.
 ```sh
 reqmd export json spec/ -o json-out/
 reqmd export json spec/ -o json-out/ --results ci-out/ --results reviews/
-reqmd export json spec/ -o json-out/ --filter '"Premium" in variant'
+reqmd export json spec/ -o json-out/ --filter 'priority == "Critical"'
 ```
 
 | File | Row grain |
@@ -649,7 +676,7 @@ x-reqmd:
 | `disjoint-check` | string \| array | Enables the disjoint-attribute check for the named array-typed attribute(s) (e.g. `variant`) on every `reqmd check`. Same effect as the `--disjoint-check <attr>` CLI flag. |
 
 {{< callout type="warning" >}}
-**Unknown `x-reqmd` keys are ignored silently.** A misspelled option neither errors nor warns — it just never takes effect, so confirm a new key by the check output it changes.
+**Unknown `x-reqmd` keys are a hard error.** A misspelled key stops the run with a parse error and exit 2, e.g. `compiling schema: doc/schema.yaml: x-reqmd: unknown key "bogus-key"` — the block is never silently ignored, because dropping it would also lose its `document-id`, `level`, `id-prefix`, and `ignore-status` settings.
 {{< /callout >}}
 
 ### Standard JSON Schema fields

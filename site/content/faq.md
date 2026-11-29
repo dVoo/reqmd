@@ -17,7 +17,7 @@ Short answers, grouped by topic. Jump to a group, or type to filter the question
 {{< details summary="What does reqmd do?" open="true" card="true" >}}
 reqmd is a command-line tool for writing, linking, and checking requirements in plain Markdown. A requirement is a heading, a small YAML block, and some prose. `reqmd check` validates the block against the directory's JSON Schema and checks every cross-reference — broken links, missing coverage, cycles, stale version pins, failing verdicts — then exits 0 (valid), 1 (errors), or 2 (parse error).
 
-The spec lives in text files in git, next to your code or in its own repo. No database, no server, no lock-in. It also exports HTML, CSV, NDJSON, and a LadybugDB graph.
+The spec lives in text files in git, next to your code or in its own repo. No database, no server, no lock-in. It also exports HTML, CSV, and NDJSON tables.
 {{< /details >}}
 
 {{< details summary="What can I use reqmd for?" card="true" >}}

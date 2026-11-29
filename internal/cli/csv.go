@@ -74,6 +74,6 @@ func newCsvCmd() *cobra.Command {
 	cmd.Flags().StringVarP(&outputDir, "output", "o", "", "Output directory for CSV files")
 	flags.register(cmd,
 		"Filter requirements using an expr-lang expression. Only matching requirements are exported.",
-		"Load ephemeral verification results (CTRF or manual) to add Verdict, Verdict Source, and Verdict Cases columns. Repeatable.")
+		"Adds Verdict, Verdict Source, and Verdict Cases columns.")
 	return cmd
 }

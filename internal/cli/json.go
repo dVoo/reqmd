@@ -126,6 +126,6 @@ HTML exports).`,
 	cmd.Flags().StringVarP(&outputDir, "output", "o", "", "Output directory for the NDJSON tables (default: the exported tree root)")
 	flags.register(cmd,
 		"Filter requirements using an expr-lang expression. Only matching requirements are written to requirements.ndjson.",
-		"Load ephemeral verification results (CTRF or manual) to emit results.ndjson. Repeatable.")
+		"Emits results.ndjson.")
 	return cmd
 }

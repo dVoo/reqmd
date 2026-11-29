@@ -87,8 +87,8 @@ server is listening.`,
 	}
 
 	cmd.Flags().StringVar(&addr, "addr", "localhost:8080", "HTTP server address")
-	cmd.Flags().DurationVar(&debounce, "debounce", defaultDebounce, "Debounce window for file events")
-	cmd.Flags().StringArrayVar(&resultsPaths, "results", nil, "Load ephemeral verification results (CTRF .ctrf.json or manual-results dirs) and render verdict badges. Repeatable. Results paths are also watched for changes.")
+	cmd.Flags().DurationVar(&debounce, "debounce", defaultDebounce, debounceUsage)
+	addResultsFlag(cmd, &resultsPaths, "Renders verdict badges on measure cards; results paths are also watched for changes.")
 	cmd.Flags().BoolVar(&open, "open", false, "Open the preview URL in the default browser on start")
 	return cmd
 }
@@ -129,7 +129,7 @@ func runServe(root string, addr string, debounce time.Duration, open bool, resul
 		return err
 	}
 	if open {
-		url := "http://" + addr
+		url := browserURL(addr)
 		if err := openBrowser(url); err != nil {
 			fmt.Fprintf(os.Stderr, "Open browser at %s\n", url)
 		}
@@ -355,6 +355,16 @@ func (s *serveData) notifyClients() {
 		default:
 		}
 	}
+}
+
+// browserURL is the URL --open hands to the browser. A listen address may omit
+// its host (":9090", as the serve examples use), which is not a valid URL host,
+// so such an address opens on localhost.
+func browserURL(addr string) string {
+	if strings.HasPrefix(addr, ":") {
+		addr = "localhost" + addr
+	}
+	return "http://" + addr
 }
 
 // openBrowser opens the given URL in the default system browser.

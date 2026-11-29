@@ -380,7 +380,7 @@ trace:
   - ASP-SR-016
   - ASP-SR-018
 ```
-The `reqmd` binary shall provide CLI subcommands: `check` (validate), `ls` (list), `stats` (attribute-value breakdown), `export csv|html|json|graph` (CSV, standalone HTML, NDJSON tables, LadybugDB graph), `init` (scaffold from a built-in or custom preset), `serve` (live-reloading HTML preview), `baseline diff` (compare two git tags, or two filtered views of one commit), and `repin` (bulk-update version pins). All commands accept a root directory for recursive document discovery; `check`, `serve`, and every `export` subcommand accept repeatable `--results` paths, and `check`, `ls`, `stats`, `export csv|html|json`, and `baseline diff` accept `--filter`. Exit codes distinguish success (0), validation errors (1), and parse errors (2).
+The `reqmd` binary shall provide CLI subcommands: `check` (validate), `ls` (list), `stats` (attribute-value breakdown), `export csv|html|json` (CSV, standalone HTML, NDJSON tables), `init` (scaffold from a built-in or custom preset), `serve` (live-reloading HTML preview), `baseline diff` (compare a spec tree at two git refs), and `repin` (bulk-update version pins). All commands accept a root directory for recursive document discovery; `check`, `serve`, and every `export` subcommand accept repeatable `--results` paths, and `check`, `ls`, `stats`, `export csv|html|json`, and `baseline diff` accept `--filter`. Exit codes distinguish success (0), validation errors (1), and parse errors (2).
 
 *Rationale:* A single binary that walks the directory tree and handles all document directories in one pass minimizes CI complexity. Distinct exit codes enable pipeline branching (fail build on errors, warn on warnings).
 

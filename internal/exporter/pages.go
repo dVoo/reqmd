@@ -420,6 +420,3 @@ func RenderIndex(w io.Writer, p *ProjectIndex) error {
 // searchPlaceholder is the note a project home shows when the requirement tree
 // is too large to embed its search index and no search endpoint is available.
 const searchPlaceholder = "Cross-document search is not embedded in this export (the project has more requirements than the search threshold). Use the live preview (reqmd serve) to search the whole tree."
-
-// SetHooks configures pagination and endpoint behavior on the project home.
-func (p *ProjectIndex) SetHooks(h RenderHooks) { p.hooks = h }

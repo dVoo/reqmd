@@ -8,7 +8,7 @@ Compare requirement baselines between two git tags — no checkout needed.
 
 ## How it works
 
-`reqmd baseline diff <tag1> <tag2>` extracts the repository at each tag via `git archive | tar`, parses both versions through the standard pipeline, and produces a semantic diff:
+`reqmd baseline diff <root> <refA> [<refB>]` extracts the repository at `<root>` (usually `.`) at each ref — `<refB>` defaults to `HEAD` — via `git archive | tar`, parses both versions through the standard pipeline, and produces a semantic diff:
 
 - **Requirements**: added (`+`), removed (`-`), modified (`~`) with attribute-level detail. A requirement that moved to another section is a modification as well: it is reported as a `parent:` delta, because the section it sits under is part of what the requirement says. Unchanged requirements are not listed.
 - **Schemas**: new/removed top-level keys, changed values such as `required`
@@ -22,7 +22,7 @@ For a Git-backed spec repo (like the one holding your traced tree):
 
 ```sh
 # Compare two release tags
-reqmd baseline diff v1.0.0 v1.1.0
+reqmd baseline diff . v1.0.0 v1.1.0
 ```
 
 Example output (illustrative — there is no tag pair with a usable diff in the reqmd repo; the shapes are the ones the command prints):
@@ -53,7 +53,7 @@ One block per document directory (`--- <dir>/ ---`), one line per changed requir
 ## JSON output for CI
 
 ```sh
-reqmd baseline diff v1.0.0 v1.1.0 --json
+reqmd baseline diff . v1.0.0 v1.1.0 --json
 ```
 
 Produces a structured report suitable for release-note generation or CI gating.

@@ -204,8 +204,7 @@ func (g *Graph) projectDisjoint() {
 	if !g.hasModel() {
 		return
 	}
-	// The table is rebuilt from scratch, so repeated calls (a resident
-	// workspace re-projects after every edit) cannot grow it.
+	// The table is rebuilt from scratch, so repeated calls cannot grow it.
 	g.disjoints = []map[string][]string{nil}
 	for i := range g.nodes {
 		g.nodes[i].disjointIdx = g.disjointIndex(disjointValues(g.reqsFlat[i], g.disjointAttrs))
