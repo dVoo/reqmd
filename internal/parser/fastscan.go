@@ -74,7 +74,7 @@ type ScanResult struct {
 // exactly, parse it with the block parser": the result is then empty and
 // ScanFallbacks has been incremented.
 func Scan(src []byte, opts ScanOptions) (ScanResult, bool) {
-	s := &scanner{src: src, opts: opts}
+	s := &scanner{src: trimBOM(src), opts: opts}
 	// The metadata extension returns an empty map (not nil) for a file without
 	// frontmatter, and every caller treats the two alike only by accident.
 	s.res.Frontmatter = map[string]any{}
@@ -93,6 +93,15 @@ func Scan(src []byte, opts ScanOptions) (ScanResult, bool) {
 func ScanStats() (claimed, fallbacks uint64) {
 	return ScanClaimed.Load(), ScanFallbacks.Load()
 }
+
+// trimBOM removes a leading UTF-8 byte order mark. Both parse entries call it so
+// a file with a BOM produces the tree the same file without one produces. It is
+// deliberately not applied inside AttrBlockRanges, whose offsets index the
+// caller's original bytes.
+func trimBOM(src []byte) []byte { return bytes.TrimPrefix(src, bom) }
+
+// bom is the UTF-8 byte order mark, exactly as it appears at the start of a file.
+var bom = []byte{0xef, 0xbb, 0xbf}
 
 // errUnclosedFrontmatter mirrors parseMDFile's rejection of a metadata block
 // that is opened on the first line and never closed: the metadata extension
@@ -501,13 +510,10 @@ func (s *scanner) topLevel(start int, text, raw []byte) bool {
 	w, indented := indentWidth(text)
 	// A setext underline turns the open paragraph into a heading, so its text is
 	// a heading, never the level-0 content node the paragraph would otherwise
-	// open. Every other line means the paragraph was content after all.
+	// open.
 	setextLevel, setextOK := 0, false
 	if s.para && !blank && w <= 3 {
 		setextLevel, setextOK = setextBar(text[indented:])
-	}
-	if !setextOK {
-		s.flushPending()
 	}
 	if blank {
 		s.para = false
@@ -622,6 +628,9 @@ func (s *scanner) topLevel(start int, text, raw []byte) bool {
 	// stays open for the setext check above — and only becomes content once no
 	// setext underline follows it.
 	if !inParagraph {
+		// A new paragraph starts: the previous one ended as content, so its
+		// level-0 node is due even though no block has opened one yet.
+		s.flushPending()
 		s.paraStart = start
 		s.pending = !s.openNode
 	}
@@ -630,8 +639,12 @@ func (s *scanner) topLevel(start int, text, raw []byte) bool {
 }
 
 // flushPending opens the headingless node of a paragraph that did not become a
-// setext heading. It is deferred because the full parser removes the paragraph
-// node when an underline converts it.
+// setext heading. It is deferred until the paragraph is known to be content —
+// the next block (which flushes before opening its own node), a heading, or EOF
+// — because the full parser removes the paragraph node when an underline
+// converts it. Flushing earlier opened a phantom level-0 section for a
+// multi-line setext heading at the start of a file: the heading's second line
+// looked like a new paragraph until the underline arrived.
 func (s *scanner) flushPending() {
 	if !s.pending {
 		return
@@ -641,8 +654,10 @@ func (s *scanner) flushPending() {
 }
 
 // ensureNode opens the level-0 headingless node parseMDChunk creates when a
-// block appears before any heading is open.
+// block appears before any heading is open. A pending paragraph is content from
+// that point on, so it is flushed first.
 func (s *scanner) ensureNode() {
+	s.flushPending()
 	if !s.opts.EmitHeadinglessRoot || s.openNode {
 		return
 	}
@@ -660,8 +675,13 @@ func (s *scanner) heading(level int, lines [][]byte, end int, setext bool) bool 
 		return false
 	}
 	// A setext heading replaced the paragraph it was underlined on, so that
-	// paragraph never becomes a content node.
-	s.pending = false
+	// paragraph never becomes a content node; an ATX heading ends the paragraph as
+	// content, so its level-0 node opens first.
+	if setext {
+		s.pending = false
+	} else {
+		s.flushPending()
+	}
 	hasAttr := attrFenceAfter(s.src, end)
 
 	// Level 1 is the document title, never content: it cannot be a requirement,
@@ -964,40 +984,50 @@ const (
 // htmlLine advances an open HTML block. It reports whether the line belongs to
 // the block (so nothing else may claim it).
 func (s *scanner) htmlLine(text []byte) bool {
-	switch s.htmlKind {
+	kind, handled := htmlAdvance(s.htmlKind, text)
+	s.htmlKind = kind
+	return handled
+}
+
+// htmlAdvance advances an open HTML block of the given kind over one line: it
+// returns the block's kind after the line (htmlNone when the block ends) and
+// whether the line belongs to the block. It is the transition behind htmlLine,
+// shared with the root-split pre-scan, which must never split a file inside an
+// HTML block.
+func htmlAdvance(kind uint8, text []byte) (next uint8, handled bool) {
+	switch kind {
 	case htmlRawText:
 		if containsFold(text, "</script>") || containsFold(text, "</pre>") ||
 			containsFold(text, "</style>") || containsFold(text, "</textarea>") {
-			s.htmlKind = htmlNone
+			return htmlNone, true
 		}
-		return true
+		return kind, true
 	case htmlComment:
 		if bytes.Contains(text, []byte("-->")) {
-			s.htmlKind = htmlNone
+			return htmlNone, true
 		}
-		return true
+		return kind, true
 	case htmlPI:
 		if bytes.Contains(text, []byte("?>")) {
-			s.htmlKind = htmlNone
+			return htmlNone, true
 		}
-		return true
+		return kind, true
 	case htmlDeclaration:
 		if bytes.Contains(text, []byte{'>'}) {
-			s.htmlKind = htmlNone
+			return htmlNone, true
 		}
-		return true
+		return kind, true
 	case htmlCData:
 		if bytes.Contains(text, []byte("]]>")) {
-			s.htmlKind = htmlNone
+			return htmlNone, true
 		}
-		return true
+		return kind, true
 	default: // htmlBlockTag, htmlInlineTag: both end at a blank line, which is
 		// then scanned as a normal (blank) line.
 		if isBlankLine(text) {
-			s.htmlKind = htmlNone
-			return false
+			return htmlNone, false
 		}
-		return true
+		return kind, true
 	}
 }
 
@@ -1329,6 +1359,13 @@ func headingTitle(lines [][]byte, setext bool) (string, bool) {
 				run++
 			}
 			if end, ok := codeSpanClose(raw, i+run, run); ok {
+				// A code span contributes its content, normalized by the inline
+				// parser; a span over a line break is declined below.
+				content := raw[i+run : end-run]
+				if strings.ContainsRune(content, '\n') {
+					return "", false
+				}
+				b.WriteString(codeSpanText(content))
 				i = end - 1
 				continue
 			}
@@ -1367,6 +1404,25 @@ func codeSpanClose(b string, pos, n int) (int, bool) {
 		i = j
 	}
 	return 0, false
+}
+
+// codeSpanText normalizes a code span's content the way the inline parser's value
+// does: one leading and one trailing space are removed when both are there and
+// the content is not all blank (util.IsBlank is isSpaceByte). A span over a line
+// break is declined, so the content never holds one.
+func codeSpanText(content string) string {
+	if len(content) < 2 {
+		return content
+	}
+	blank := true
+	for i := 0; i < len(content) && blank; i++ {
+		blank = isSpaceByte(content[i])
+	}
+	first, last := content[0], content[len(content)-1]
+	if blank || !(first == ' ' || first == '\n') || !(last == ' ' || last == '\n') {
+		return content
+	}
+	return content[1 : len(content)-1]
 }
 
 // entityLen reports the length of a character reference at the start of b. The

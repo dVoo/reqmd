@@ -207,6 +207,54 @@ func readInRoot(root *os.Root, dir, path string) ([]byte, error) {
 	return data, nil
 }
 
+// ctrfPending is one CTRF file read during the walk: the bytes the shape check
+// already needed, so loadCTRFData does not read it a second time.
+type ctrfPending struct {
+	path string
+	data []byte
+}
+
+// loadDirCTRF reads the CTRF-shaped .json files of one walked results directory.
+// The read goes through the directory's canonical path — os.Root refuses a path
+// whose components include a symlink — which must stay inside realRoot, the
+// resolved results directory the user named: a link that leaves it is refused
+// loudly rather than followed.
+func loadDirCTRF(root *os.Root, realRoot, path string) ([]ctrfPending, error) {
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return nil, err
+	}
+	if rel, err := filepath.Rel(realRoot, real); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return nil, fmt.Errorf("%s is a symbolic link outside the results directory", path)
+	}
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return nil, err
+	}
+	var files []ctrfPending
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".json") {
+			continue
+		}
+		file := filepath.Join(path, name)
+		// A non-regular entry (FIFO, device) would block the read forever.
+		if _, err := parser.RegularMode(file, e); err != nil {
+			return nil, err
+		}
+		data, err := readInRoot(root, realRoot, filepath.Join(real, name))
+		if err != nil {
+			return nil, fmt.Errorf("reading %s: %w", file, err)
+		}
+		// CTRF by extension needs no probe; a plain .json is read once and
+		// shape-checked, and a non-CTRF `.json` (coverage.json, etc.) is skipped.
+		if strings.HasSuffix(name, ".ctrf.json") || looksLikeCTRF(data) {
+			files = append(files, ctrfPending{file, data})
+		}
+	}
+	return files, nil
+}
+
 // loadDir walks a results directory. CTRF files (`.ctrf.json` or
 // CTRF-shaped `.json`) are parsed directly. Subdirectories with a
 // `schema.yaml` are loaded as manual-results document dirs via
@@ -219,13 +267,6 @@ func loadDir(dir string) ([]Result, []graph.CheckResult, error) {
 	var results []Result
 	var warnings []graph.CheckResult
 
-	// CTRF files pending load: (path, data) pairs. The data is
-	// already read during the walk for the shape check, so we pass
-	// it to loadCTRFData to avoid a second read.
-	type ctrfPending struct {
-		path string
-		data []byte
-	}
 	var ctrfFiles []ctrfPending
 	var manualDirs []string
 
@@ -236,40 +277,24 @@ func loadDir(dir string) ([]Result, []graph.CheckResult, error) {
 		return nil, nil, fmt.Errorf("opening results dir %s: %w", dir, err)
 	}
 	defer func() { _ = root.Close() }()
+	realRoot, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, nil, fmt.Errorf("resolving results dir %s: %w", dir, err)
+	}
 
-	err = filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
+	// The walk follows symlinked directories (a CI job that links its output dir
+	// into place is ordinary) and visits each canonical directory once. A plain
+	// filepath.Walk skips a symlinked results directory entirely, which loads no
+	// results at all and leaves a failing verdict unreported.
+	err = parser.WalkDirs(dir, func(path string) error {
+		// Check for schema.yaml → manual-results doc dir.
+		if info, err := os.Stat(filepath.Join(path, "schema.yaml")); err == nil && info.Mode().IsRegular() {
+			manualDirs = append(manualDirs, path)
+			return filepath.SkipDir // don't descend into schema dirs
 		}
-		if info.IsDir() {
-			// Check for schema.yaml → manual-results doc dir.
-			if _, err := os.Stat(filepath.Join(path, "schema.yaml")); err == nil {
-				manualDirs = append(manualDirs, path)
-				return filepath.SkipDir // don't descend into schema dirs
-			}
-			return nil
-		}
-		// CTRF by extension: no probe needed.
-		if strings.HasSuffix(info.Name(), ".ctrf.json") {
-			data, err := readInRoot(root, dir, path)
-			if err != nil {
-				return fmt.Errorf("reading %s: %w", path, err)
-			}
-			ctrfFiles = append(ctrfFiles, ctrfPending{path, data})
-			return nil
-		}
-		// Plain .json: read once, shape-check, cache if CTRF.
-		if strings.HasSuffix(info.Name(), ".json") {
-			data, err := readInRoot(root, dir, path)
-			if err != nil {
-				return fmt.Errorf("reading %s: %w", path, err)
-			}
-			if looksLikeCTRF(data) {
-				ctrfFiles = append(ctrfFiles, ctrfPending{path, data})
-			}
-			// Non-CTRF .json (coverage.json, etc.) → skip silently.
-		}
-		return nil
+		files, err := loadDirCTRF(root, realRoot, path)
+		ctrfFiles = append(ctrfFiles, files...)
+		return err
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("walking %s: %w", dir, err)

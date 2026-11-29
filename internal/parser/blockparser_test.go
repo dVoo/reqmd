@@ -217,20 +217,25 @@ func TestBlockParserAdversarialFixtures(t *testing.T) {
 		"link ref after attr":  "## REQ-001: Link ref after\n\n```reqmd\nstatus: approved\n```\n\n[ref]: /url\n",
 		"setext wrapped lines": "REQ-001: A setext heading that\nwraps onto two lines\n===" + attr,
 		"markup in last line":  "REQ-001: Setext heading\nwith **bold** tail\n===" + attr,
-		"tilde fence":          "## REQ-001: Tildes" + attr + "~~~go\n## not a heading\n~~~\n",
-		"long fence":           "## REQ-001: Four backticks" + attr + "````md\n## still not a heading\n```\n````\n",
-		"indented code":        "## REQ-001: Indented" + attr + "    ## fake heading\n    prose\n",
-		"blockquote heading":   "## REQ-001: Quote follows" + attr + "> ## quoted heading\n> prose\n",
-		"generated marker":     "<!-- reqmd: generated -->\n\n## REQ-001: Generated" + attr,
-		"yaml reqmd fence":     "## REQ-001: Alt fence\n\n```yaml reqmd\nstatus: approved\ntrace: [STK-001]\n```\n",
-		"no trailing newline":  "## REQ-001: No newline at EOF\n\n```reqmd\nstatus: approved\n```",
-		"crlf file":            "# CRLF Title\r\n\r\n## REQ-001: Windows line endings\r\n\r\n```reqmd\r\nstatus: approved\r\n```\r\n\r\nProse.\r\n",
-		"plain prose":          "Intro prose before any heading.\n\n## REQ-001: After prose" + attr,
-		"unclosed frontmatter": "---\ntitle: never closed\n\n## REQ-001: Swallowed" + attr,
-		"frontmatter":          "---\ntitle: Frontmatter title\nowner: spec\n---\n\n# Doc Title\n\n## REQ-001: Has frontmatter" + attr,
-		"h1 requirement":       "# REQ-001: h1 cannot be a requirement" + attr,
-		"second h1":            "# First\n\n# Second\n",
-		"suppressions":         "## REQ-001: Suppressed\n\n```reqmd\nstatus: approved\nreqmd-suppress: [version-pin, untraced]\n```\n",
+		// A marked-up continuation line that starts its own block must stay the
+		// heading's text: re-emitting the lines into a fragment let a list marker
+		// claim it, so the two parse modes read different titles.
+		"markup in a list-like line":    "*emph* intro\n\t- REQ-9: nasty\n---" + attr,
+		"markup in a heading-like line": "REQ-001: *emph* intro\n# not a heading\n---" + attr,
+		"tilde fence":                   "## REQ-001: Tildes" + attr + "~~~go\n## not a heading\n~~~\n",
+		"long fence":                    "## REQ-001: Four backticks" + attr + "````md\n## still not a heading\n```\n````\n",
+		"indented code":                 "## REQ-001: Indented" + attr + "    ## fake heading\n    prose\n",
+		"blockquote heading":            "## REQ-001: Quote follows" + attr + "> ## quoted heading\n> prose\n",
+		"generated marker":              "<!-- reqmd: generated -->\n\n## REQ-001: Generated" + attr,
+		"yaml reqmd fence":              "## REQ-001: Alt fence\n\n```yaml reqmd\nstatus: approved\ntrace: [STK-001]\n```\n",
+		"no trailing newline":           "## REQ-001: No newline at EOF\n\n```reqmd\nstatus: approved\n```",
+		"crlf file":                     "# CRLF Title\r\n\r\n## REQ-001: Windows line endings\r\n\r\n```reqmd\r\nstatus: approved\r\n```\r\n\r\nProse.\r\n",
+		"plain prose":                   "Intro prose before any heading.\n\n## REQ-001: After prose" + attr,
+		"unclosed frontmatter":          "---\ntitle: never closed\n\n## REQ-001: Swallowed" + attr,
+		"frontmatter":                   "---\ntitle: Frontmatter title\nowner: spec\n---\n\n# Doc Title\n\n## REQ-001: Has frontmatter" + attr,
+		"h1 requirement":                "# REQ-001: h1 cannot be a requirement" + attr,
+		"second h1":                     "# First\n\n# Second\n",
+		"suppressions":                  "## REQ-001: Suppressed\n\n```reqmd\nstatus: approved\nreqmd-suppress: [version-pin, untraced]\n```\n",
 	}
 	for name, src := range fixtures {
 		t.Run(name, func(t *testing.T) {
@@ -246,10 +251,8 @@ func TestBlockParserMarksUpHeadingsExactly(t *testing.T) {
 	cases := []struct{ heading, want string }{
 		{"## REQ-001: **bold** text", "REQ-001: bold text"},
 		{"## REQ-001: _em_ text", "REQ-001: em text"},
-		// A code span contributes no text: collectInlineText reads only
-		// ast.Text, and code span content is an ast.String. Pre-existing, and the
-		// fast path reproduces it exactly.
-		{"## REQ-001: `code` text", "REQ-001:  text"},
+		// A code span contributes its content, as inline parsing normalizes it.
+		{"## REQ-001: `code` text", "REQ-001: code text"},
 		// Entities are decoded by the text decoder during inline parsing.
 		{"## REQ-001: a &amp; b", "REQ-001: a & b"},
 		{"## REQ-001: <em>tag</em>", "REQ-001: tag"},

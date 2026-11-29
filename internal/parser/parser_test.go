@@ -835,24 +835,119 @@ func nodeSummary(nodes []*model.Node, depth int) string {
 // batching roots into chunks must produce exactly the tree the single-pass
 // parser produces, including the preamble (chunk 0 covers [0, first root)).
 func TestParseMD_ChunkedMatchesSerial(t *testing.T) {
-	src := bigDoc(t, 400)
+	for name, src := range map[string][]byte{
+		"plain":            bigDoc(t, 400),
+		"blocked headings": bigDocWithBlockedHeadings(t, 400),
+	} {
+		chunked, title, _, err := parseMD(src, "big.md")
+		if err != nil {
+			t.Fatalf("%s: parseMD (chunked): %v", name, err)
+		}
+		// The serial reference: one parse of the whole file, assembled the same way.
+		flat, serialTitle, _, err := parseMDChunk(src, "big.md", ParseOptions{AllowChunking: true})
+		if err != nil {
+			t.Fatalf("%s: parseMDChunk (serial reference): %v", name, err)
+		}
+		serial := assembleTree(flat)
 
-	chunked, title, _, err := parseMD(src, "big.md")
-	if err != nil {
-		t.Fatalf("parseMD (chunked): %v", err)
+		if title != serialTitle {
+			t.Errorf("%s: title = %q, want %q", name, title, serialTitle)
+		}
+		if got, want := nodeSummary(chunked, 0), nodeSummary(serial, 0); got != want {
+			t.Fatalf("%s: chunked tree differs from serial tree\n--- chunked ---\n%s\n--- serial ---\n%s", name, got, want)
+		}
 	}
-	// The serial reference: one parse of the whole file, assembled the same way.
-	flat, serialTitle, _, err := parseMDChunk(src, "big.md", ParseOptions{AllowChunking: true})
-	if err != nil {
-		t.Fatalf("parseMDChunk (serial reference): %v", err)
-	}
-	serial := assembleTree(flat)
+}
 
-	if title != serialTitle {
-		t.Errorf("title = %q, want %q", title, serialTitle)
+// bigDocWithBlockedHeadings is bigDoc plus content that looks structural but is
+// not: a fenced code block and an HTML block each holding a `## ID` line and a
+// reqmd fence, and a list item holding an indented requirement heading. None of
+// them is a top-level heading, so none may become a requirement — and, because a
+// chunk starting at one would parse its block as Markdown, none may become a
+// chunk boundary either.
+func bigDocWithBlockedHeadings(t *testing.T, roots int) []byte {
+	t.Helper()
+	var b strings.Builder
+	b.WriteString("# Big Spec\n\nIntro prose that must survive chunking.\n\n")
+	b.WriteString("## BIG-0001: first root\n\n```reqmd\nstatus: approved\n```\n\n")
+	b.WriteString("```markdown\n## FAKE-0001: fenced, not a requirement\n```reqmd\nstatus: approved\n```\n")
+	b.WriteString(strings.Repeat("Fenced filler that pads the file past the parallel threshold. ", 12))
+	b.WriteString("\n```\n\n")
+	b.WriteString("<div>\n## FAKE-0002: html block, not a requirement\n")
+	b.WriteString(strings.Repeat("HTML block filler that pads the file past the parallel threshold. ", 12))
+	b.WriteString("\n</div>\n\n")
+	b.WriteString("- list item\n  ## FAKE-0003: indented, not a root\n  ```reqmd\n  status: approved\n  ```\n")
+	b.WriteString(strings.Repeat("List filler that pads the file past the parallel threshold. ", 12))
+	b.WriteString("\n\n")
+	for i := 0; i < roots; i++ {
+		id := fmt.Sprintf("BIG-%04d", i+100)
+		b.WriteString("## " + id + ": Root requirement\n\n```reqmd\nstatus: approved\n```\n\n")
+		b.WriteString(strings.Repeat("Filler prose that pads the file past the parallel threshold. ", 12))
+		b.WriteString("\n\n")
 	}
-	if got, want := nodeSummary(chunked, 0), nodeSummary(serial, 0); got != want {
-		t.Fatalf("chunked tree differs from serial tree\n--- chunked ---\n%s\n--- serial ---\n%s", got, want)
+	src := []byte(b.String())
+	if len(src) < parseParallelThreshold {
+		t.Fatalf("fixture is %d bytes, below the %d-byte parallel threshold", len(src), parseParallelThreshold)
+	}
+	return src
+}
+
+// TestParseStripsBOM pins that a leading byte order mark is not content: the h1
+// stays the document title (a BOM before it made the line prose, so the document
+// silently lost its title) and every parse mode produces the tree of the same
+// file without one.
+func TestParseStripsBOM(t *testing.T) {
+	const plain = "# BOM Doc\n\nIntro prose.\n\n## REQ-001: After the title\n\n```reqmd\nstatus: approved\n```\n"
+	src := append([]byte{0xef, 0xbb, 0xbf}, plain...)
+
+	for _, opts := range []ParseOptions{{}, {DropBodies: true}, {DropBodies: true, EmitHeadinglessRoot: true}} {
+		nodes, title, _, err := ParseSrc(src, "bom.md", opts)
+		if err != nil {
+			t.Fatalf("%+v: %v", opts, err)
+		}
+		if title != "BOM Doc" {
+			t.Errorf("%+v: title = %q, want %q", opts, title, "BOM Doc")
+		}
+		want, _, _, err := ParseSrc([]byte(plain), "bom.md", opts)
+		if err != nil {
+			t.Fatalf("%+v: %v", opts, err)
+		}
+		if got, want := nodeStream(nodes, 0), nodeStream(want, 0); got != want {
+			t.Errorf("%+v: BOM tree differs from the same file without a BOM\n--- with BOM ---\n%s\n--- without ---\n%s", opts, got, want)
+		}
+	}
+}
+
+// TestAttrBlockRanges_IndexOriginalBytesWithBOM pins that the BOM strip stays
+// out of AttrBlockRanges: a source rewrite indexes the caller's original bytes,
+// so a range must still slice the raw file.
+func TestAttrBlockRanges_IndexOriginalBytesWithBOM(t *testing.T) {
+	const plain = "## REQ-001: X\n\n```reqmd\nstatus: approved\n```\n"
+	src := append([]byte{0xef, 0xbb, 0xbf}, plain...)
+	ranges := AttrBlockRanges(src)
+	if len(ranges) != 1 {
+		t.Fatalf("ranges = %v, want one reqmd block", ranges)
+	}
+	if got := string(src[ranges[0].Start:ranges[0].End]); got != "status: approved\n" {
+		t.Errorf("range content = %q, want the raw YAML of the block", got)
+	}
+}
+
+// TestFindRootSplits_SkipsBlockContent pins that a chunk boundary is a real
+// top-level heading line: never a line inside a fence or an HTML block (the
+// chunk parser would read that block's content as Markdown) and never an
+// indented one (which may sit inside a list item or a blockquote).
+func TestFindRootSplits_SkipsBlockContent(t *testing.T) {
+	src := bigDocWithBlockedHeadings(t, 400)
+	splits := findRootSplits(src)
+	if len(splits) < 2 {
+		t.Fatalf("splits = %v, want the root requirements", splits)
+	}
+	for _, split := range splits {
+		line, _ := nextLine(src, split)
+		if !strings.HasPrefix(string(line), "## BIG-") {
+			t.Errorf("split at %q, want a top-level root requirement heading", line)
+		}
 	}
 }
 

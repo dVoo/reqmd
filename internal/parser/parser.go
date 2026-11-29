@@ -5,6 +5,7 @@ package parser
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -254,22 +255,57 @@ func mdFiles(dir string) ([]string, error) {
 	}
 	files := make([]string, 0, len(entries))
 	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), ".md") {
-			files = append(files, filepath.Join(dir, e.Name()))
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") {
+			continue
 		}
+		path := filepath.Join(dir, e.Name())
+		if _, err := RegularMode(path, e); err != nil {
+			return nil, err
+		}
+		files = append(files, path)
 	}
 	return files, nil
+}
+
+// RegularMode returns a directory entry's file mode, following a symbolic link
+// when the entry is one. Everything the parser reads is checked against it: a
+// FIFO or a device entry named *.md blocks its read forever (a symlink to
+// /dev/zero never ends), so a non-regular entry is rejected instead of read.
+// The entry's own type bits answer that without a stat per file — the listing is
+// tuned for a million requirements — and only a symlink needs one, because its
+// type says nothing about its target.
+func RegularMode(path string, e os.DirEntry) (os.FileMode, error) {
+	mode := e.Type()
+	if mode&os.ModeSymlink != 0 {
+		info, err := os.Stat(path)
+		if err != nil {
+			return 0, fmt.Errorf("reading %s: %w", path, err)
+		}
+		mode = info.Mode()
+	}
+	if !mode.IsRegular() {
+		return 0, fmt.Errorf("reading %s: not a regular file (%s)", path, mode)
+	}
+	return mode, nil
 }
 
 // findDocDirs walks root and collects all directories containing schema.yaml.
 func findDocDirs(root string) ([]string, error) {
 	var docDirs []string
-	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+	err := WalkDirs(root, func(dir string) error {
+		entries, err := os.ReadDir(dir)
 		if err != nil {
 			return err
 		}
-		if !info.IsDir() && info.Name() == "schema.yaml" {
-			docDirs = append(docDirs, filepath.Dir(path))
+		for _, e := range entries {
+			if e.IsDir() || e.Name() != "schema.yaml" {
+				continue
+			}
+			if _, err := RegularMode(filepath.Join(dir, e.Name()), e); err != nil {
+				return err
+			}
+			docDirs = append(docDirs, dir)
+			break
 		}
 		return nil
 	})
@@ -280,6 +316,59 @@ func findDocDirs(root string) ([]string, error) {
 		return nil, fmt.Errorf("no schema.yaml found under %s", root)
 	}
 	return docDirs, nil
+}
+
+// WalkDirs calls fn for root and every directory below it, depth first in
+// lexical order, following symbolic links to directories. Every directory is
+// visited at most once: the set of canonical paths already walked is the cycle
+// guard, so a link loop terminates and two links to one directory do not count
+// its requirements twice. fn returning filepath.SkipDir prunes the directory's
+// children.
+//
+// A plain filepath.Walk does not descend into a symlinked directory, and for a
+// spec or results tree that silently hides a whole configured directory: the
+// tree validates as empty and exits 0. The per-file reads already follow a
+// symlinked document, so following the link is the consistent policy.
+func WalkDirs(root string, fn func(dir string) error) error {
+	seen := make(map[string]bool)
+	var walk func(dir string) error
+	walk = func(dir string) error {
+		real, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			return err
+		}
+		if seen[real] {
+			return nil
+		}
+		seen[real] = true
+		if err := fn(dir); err != nil {
+			if errors.Is(err, filepath.SkipDir) {
+				return nil
+			}
+			return err
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return err
+		}
+		for _, e := range entries {
+			child := filepath.Join(dir, e.Name())
+			isDir := e.IsDir()
+			if !isDir && e.Type()&os.ModeSymlink != 0 {
+				// A dangling link is no directory; the per-file reads report it.
+				info, err := os.Stat(child)
+				isDir = err == nil && info.IsDir()
+			}
+			if !isDir {
+				continue
+			}
+			if err := walk(child); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return walk(root)
 }
 
 // DocDirs returns every directory under root that contains a schema.yaml, in
@@ -352,6 +441,11 @@ func stampNodeSource(nodes []*model.Node, source string) {
 }
 
 func parseMDFile(src []byte, sourcePath string, opts ParseOptions) ([]*model.Node, string, map[string]any, error) {
+	// A byte order mark is not content: without this the h1 stays prose, the
+	// document loses its title and a level-1 heading is never seen. Every offset
+	// below (frontmatter, chunk splits) indexes the trimmed bytes.
+	src = trimBOM(src)
+
 	// A file that opens a frontmatter block and never closes it would have the
 	// rest of its content swallowed by the metadata extension, silently and with
 	// no diagnostic. Fail instead: this is the one shape where nothing else in
@@ -717,8 +811,17 @@ func popStackToLevel(stack []reqStackEntry, targetLevel int) []reqStackEntry {
 // the same stack logic as the assembly step but without building a goldmark
 // AST.
 //
+// Only a heading at column 0 is a candidate. A chunk starts at its split, so a
+// split inside a fenced code block or an HTML block would make the chunk parser
+// read that block's content as Markdown — a `## ID: title` line inside a ```
+// fence then becomes a phantom requirement that `check` never sees (it does not
+// chunk) but `export csv` does. Both blocks are therefore tracked exactly as the
+// byte scanner tracks them, and a line indented by one or more columns is not a
+// candidate either: a column-0 heading always ends any list item or blockquote
+// it appears in, while an indented one may be inside one.
+//
 // Returns the byte offsets of root requirement starts (including the heading
-// line) and any YAML frontmatter parsed from the file header.
+// line).
 //
 // If only 0 or 1 roots are found, the caller parses the whole file serially.
 func findRootSplits(src []byte) (splits []int) {
@@ -728,26 +831,56 @@ func findRootSplits(src []byte) (splits []int) {
 	_, _, pos, _ := frontmatterEnd(src)
 
 	var stack []reqStackEntry
+	var fenceChar byte
+	var fenceLen int
+	var htmlKind uint8
 
 	for pos < len(src) {
 		lineStart := pos
 		line, _ := nextLine(src, pos)
 		lineEnd := pos + len(line)
+		text := lineText(line)
 
-		// A heading marker is the line's first non-space byte; anything else is
-		// rejected before the ATX rule runs on it. The rule itself is the one
-		// atxHeading the byte scanner uses.
-		if len(line) > 0 && (line[0] == '#' || line[0] == ' ' || line[0] == '\t') {
-			w, indented := indentWidth(line)
-			if level, _, ok := atxHeading(line[indented:]); ok && w <= 3 {
-				stack = popStackToLevel(stack, level)
-				// Level 1 is the document title: it can never be a requirement.
-				if level > 1 && attrFenceAfter(src, lineEnd+1) {
-					if len(stack) == 0 {
-						splits = append(splits, lineStart)
-					}
-					stack = append(stack, reqStackEntry{level: level})
+		switch {
+		case fenceLen > 0:
+			if closesFence(text, fenceChar, fenceLen) {
+				fenceLen = 0
+			}
+		case htmlKind != htmlNone:
+			htmlKind, _ = htmlAdvance(htmlKind, text)
+		default:
+			// A fence or an HTML block opened at up to three columns indentation is
+			// a top-level block, so its content is tracked from the next line on.
+			if w, indented := indentWidth(text); w <= 3 && indented < len(text) {
+				if _, _, isFence := openFence(line, indented); isFence {
+					fenceChar, fenceLen = text[indented], fenceRunLen(text[indented:])
+					break
 				}
+				if kind := htmlOpenKind(text[indented:], false); kind != htmlNone {
+					if !htmlClosesOnOpen(kind, text) {
+						htmlKind = kind
+					}
+					break
+				}
+			}
+			// Only an unindented heading is a candidate: an indented one cannot
+			// start a top-level block, and a column-0 heading always ends any list
+			// item or blockquote it appears in. The rule itself is the one
+			// atxHeading the byte scanner uses.
+			if len(text) == 0 || text[0] != '#' {
+				break
+			}
+			level, _, ok := atxHeading(text)
+			if !ok {
+				break
+			}
+			stack = popStackToLevel(stack, level)
+			// Level 1 is the document title: it can never be a requirement.
+			if level > 1 && attrFenceAfter(src, lineEnd+1) {
+				if len(stack) == 0 {
+					splits = append(splits, lineStart)
+				}
+				stack = append(stack, reqStackEntry{level: level})
 			}
 		}
 
@@ -755,6 +888,16 @@ func findRootSplits(src []byte) (splits []int) {
 	}
 
 	return splits
+}
+
+// fenceRunLen returns the length of the backtick or tilde run that opens p, which
+// openFence has already accepted.
+func fenceRunLen(p []byte) int {
+	i := 0
+	for i < len(p) && p[i] == p[0] {
+		i++
+	}
+	return i
 }
 
 // nextLine returns the line at byte offset pos (without the trailing \n)
@@ -832,9 +975,14 @@ func blockHeadingText(h *ast.Heading, src []byte) string {
 // same inline parse the real heading got.
 //
 // The kind matters: an ATX wrapper would strip a trailing ` #` closing sequence
-// that a Setext heading keeps as text, so a one-line Setext heading (which still
-// has a single source segment) must be underlined, not prefixed with `#`s.
+// that a Setext heading keeps as text, so a Setext heading must be underlined,
+// not prefixed with `#`s. A multi-line Setext heading needs a wrapper that no
+// other block parser can claim *any* of its lines, which is why it is parsed by
+// headingFragmentParser: in mdParser a continuation line starting `- `, `#` or
+// `<div>` would start its own block and the heading's text would come out
+// different from the full parse's.
 func inlineHeadingText(segs []text.Segment, src []byte, h *ast.Heading) string {
+	p := mdParser
 	var fragment []byte
 	if h.HeadingKind != ast.HeadingKindSetext {
 		src := util.TrimRightSpace(segs[0].Bytes(src))
@@ -847,6 +995,7 @@ func inlineHeadingText(segs []text.Segment, src []byte, h *ast.Heading) string {
 		// level because the wrapper only has to yield a heading whose inline text
 		// matches — collectInlineText ignores the level — while `---` after a line
 		// starting with `-` would parse as a list or a thematic break.
+		p = headingFragmentParser
 		for i, seg := range segs {
 			if i > 0 {
 				fragment = append(fragment, '\n')
@@ -855,7 +1004,7 @@ func inlineHeadingText(segs []text.Segment, src []byte, h *ast.Heading) string {
 		}
 		fragment = append(fragment, '\n', '=', '=', '=')
 	}
-	doc := mdParser.Parse(fragment)
+	doc := p.Parse(fragment)
 	n := doc.FirstChild()
 	if n == nil {
 		return ""
@@ -868,14 +1017,39 @@ func inlineHeadingText(segs []text.Segment, src []byte, h *ast.Heading) string {
 	return collectInlineText(n, fragment)
 }
 
+// headingFragmentParser reads a setext heading's text from a fragment that
+// repeats its lines and underlines them. Only the paragraph and setext parsers
+// are installed, so no line of the fragment can start a block of its own (a
+// list, a heading, an HTML block) and the inline text is the one the real
+// heading got. Inline parsers are CommonMark's, so markup is read identically.
+var headingFragmentParser = parser.New(
+	parser.WithDefaultParsers(false),
+	parser.WithBlockParsers(
+		util.Prioritized(parser.NewSetextHeadingParser(), 100),
+		util.Prioritized(parser.NewParagraphParser(), 1000),
+	),
+	parser.WithInlineParsers(
+		util.Prioritized(parser.NewCodeSpanParser(), 100),
+		util.Prioritized(parser.NewLinkParser(), 200),
+		util.Prioritized(parser.NewAutoLinkParser(), 300),
+		util.Prioritized(parser.NewRawHTMLParser(), 400),
+		util.Prioritized(parser.NewEmphasisParser(), 500),
+	),
+)
+
 func collectInlineText(n ast.Node, src []byte) string {
 	var b strings.Builder
 	_ = ast.Walk(n, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil
 		}
-		if tn, ok := n.(*ast.Text); ok {
-			b.WriteString(tn.Value.Value(src))
+		switch v := n.(type) {
+		case *ast.Text:
+			b.WriteString(v.Value.Value(src))
+		case *ast.CodeSpan:
+			// A code span is a leaf: its content is its text, and without this
+			// case it disappears from every title, CSV cell and HTML card.
+			b.WriteString(v.Value.Value(src))
 		}
 		return ast.WalkContinue, nil
 	})
