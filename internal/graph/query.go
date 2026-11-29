@@ -7,7 +7,7 @@ package graph
 //
 // The dense state arrays are filled once per graph revision, on the first query
 // (builds that never query, like `check`, pay nothing), and are invalidated by
-// every mutation the graph still supports (SetFilter, Patch, dropInbound).
+// every mutation the graph still supports (SetFilter, dropInbound, SetDisjointAttrs).
 
 import (
 	"math"
@@ -193,7 +193,7 @@ type QueryGraph interface {
 var _ QueryGraph = (*Graph)(nil)
 
 // queryState is the graph's dense query cache. It hangs off a pointer so a
-// rebuilt graph (Patch) and a plain struct copy stay cheap, and so the lazy
+// rebuilt graph and a plain struct copy stay cheap, and so the lazy
 // fill needs no lock field on Graph itself.
 type queryState struct {
 	once      sync.Once

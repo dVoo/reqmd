@@ -902,6 +902,23 @@ func (w *Workspace) buildReport() *reporter.Report {
 				File:    entry.Dir,
 				Message: fmt.Sprintf("compiling schema: %v", entry.CompileErr),
 			})
+			// A cold check still lists a schema-error document's requirements
+			// in its header (it just never counts or validates them), so the
+			// resident report must list them too.
+			ids := make([]string, 0)
+			for _, path := range entry.Ordered {
+				fe := entry.Files[path]
+				if fe == nil {
+					continue
+				}
+				for i := range fe.Facts.Reqs {
+					if id := fe.Facts.Reqs[i].ID; w.inFilter(id) {
+						ids = append(ids, id)
+					}
+				}
+			}
+			header.ReqCount = len(ids)
+			header.ReqIDs = ids
 			report.DocHeaders = append(report.DocHeaders, header)
 			continue
 		}

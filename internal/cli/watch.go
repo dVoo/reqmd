@@ -138,10 +138,13 @@ func printWatchUpdate(out io.Writer, res workspace.Result, report *reporter.Repo
 // writeWatchEvent emits one compact NDJSON line for the cycle.
 func writeWatchEvent(out io.Writer, event string, res workspace.Result, report *reporter.Report) error {
 	ev := watchEvent{
-		Event:      event,
-		Changed:    res.Changed,
-		Reqs:       report.TotalReqs,
-		Errors:     res.Errors + len(report.ValErrors) + len(report.ParseErrors),
+		Event:   event,
+		Changed: res.Changed,
+		Reqs:    report.TotalReqs,
+		// res.Errors already includes the Pass 1 and parse errors (workspace
+		// Result counts them for every cycle), so adding them here would
+		// double-count them in every NDJSON event.
+		Errors:     res.Errors,
 		Warnings:   res.Warnings,
 		ExitCode:   report.ExitCode(),
 		DurationMS: res.Duration.Milliseconds(),

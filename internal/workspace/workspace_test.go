@@ -117,6 +117,17 @@ func TestApply_MatchesColdRun(t *testing.T) {
 			},
 		},
 		{
+			// A broken schema still lists its document's requirements in the
+			// header (the cold run does), it just never counts or validates
+			// them. The report must match the cold one either way.
+			name: "break the document schema",
+			mutate: func() {
+				// Valid YAML, invalid JSON Schema: the document compiles to an
+				// error, which is the case a cold check still lists IDs for.
+				write(t, root, "sw/schema.yaml", "type: 42\n")
+			},
+		},
+		{
 			name: "delete a file from a multi-file document",
 			mutate: func() {
 				write(t, root, "sw/extra.md", "# Extra\n\n## SW-020: Extra\n```reqmd\npriority: Low\ntrace: [sys/SYS-001]\n```\n")
