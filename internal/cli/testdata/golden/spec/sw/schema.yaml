@@ -1,0 +1,22 @@
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: sw
+title: Software Requirements
+type: object
+properties:
+  variant:
+    type: array
+    items:
+      type: string
+      enum: [Base, Premium]
+  verify:
+    type: string
+    enum: [Test, Review, Analysis]
+additionalProperties: false
+x-reqmd:
+  document-id: sw
+  level: software
+  id-prefix: SW-
+  requires-trace-from: [tests]
+  upstream:
+    sources:
+      - ../sys/

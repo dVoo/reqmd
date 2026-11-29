@@ -1,0 +1,18 @@
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: sys
+title: System Requirements
+type: object
+properties:
+  variant:
+    type: array
+    items:
+      type: string
+      enum: [Base, Premium]
+  asil:
+    type: string
+    enum: [A, B, C, D]
+additionalProperties: false
+x-reqmd:
+  document-id: sys
+  level: system
+  id-prefix: SYS-

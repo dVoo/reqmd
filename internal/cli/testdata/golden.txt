@@ -1,0 +1,616 @@
+=== check ===
+exit 0
+=
+Schema : sw — Software Requirements
+File   : testdata/golden/spec/sw  (4 requirements)
+=
+  ✅  SW-001  all attributes valid
+  ✅  SW-002  all attributes valid
+  ⚠  SW-003  attributes valid (see trace checks below)
+  ⚠  SW-003  no upstream trace: no approved requirement from "tests" traces to this item
+  ⚠  SW-004  attributes valid (see trace checks below)
+  ⚠  SW-004  broken reference: target "SYS-999" not found in "sys"
+  ⚠  SW-004  no upstream trace: no approved requirement from "tests" traces to this item
+
+=
+Schema : sys — System Requirements
+File   : testdata/golden/spec/sys  (3 requirements)
+=
+  ✅  SYS-001  all attributes valid
+  ✅  SYS-002  all attributes valid
+  ✅  SYS-003  all attributes valid
+
+=
+Schema : tests — Test Specifications
+File   : testdata/golden/spec/tests  (2 requirements)
+=
+  ✅  TC-001  all attributes valid
+  ✅  TC-002  all attributes valid
+
+Summary: 9 total, 9 valid, 0 invalid, 0 parse errors, 3 warnings
+
+=== check-strict ===
+exit 1
+=
+Schema : sw — Software Requirements
+File   : testdata/golden/spec/sw  (4 requirements)
+=
+  ✅  SW-001  all attributes valid
+  ✅  SW-002  all attributes valid
+  ⚠  SW-003  attributes valid (see trace checks below)
+  ⚠  SW-003  no upstream trace: no approved requirement from "tests" traces to this item
+  ⚠  SW-004  attributes valid (see trace checks below)
+  ⚠  SW-004  broken reference: target "SYS-999" not found in "sys"
+  ⚠  SW-004  no upstream trace: no approved requirement from "tests" traces to this item
+
+=
+Schema : sys — System Requirements
+File   : testdata/golden/spec/sys  (3 requirements)
+=
+  ✅  SYS-001  all attributes valid
+  ✅  SYS-002  all attributes valid
+  ✅  SYS-003  all attributes valid
+
+=
+Schema : tests — Test Specifications
+File   : testdata/golden/spec/tests  (2 requirements)
+=
+  ✅  TC-001  all attributes valid
+  ✅  TC-002  all attributes valid
+
+Summary: 9 total, 9 valid, 0 invalid, 0 parse errors, 3 warnings
+
+=== check-json ===
+exit 0
+{
+  "documents": [
+    {
+      "path": "testdata/golden/spec/sw",
+      "schema_title": "sw — Software Requirements",
+      "requirements": [
+        {
+          "id": "SW-001",
+          "valid": true
+        },
+        {
+          "id": "SW-002",
+          "valid": true
+        },
+        {
+          "id": "SW-003",
+          "checks": [
+            {
+              "level": "WARNING",
+              "code": "missing-coverage",
+              "source": "testdata/golden/spec/sw/sw.md",
+              "message": "no upstream trace: no approved requirement from \"tests\" traces to this item"
+            }
+          ],
+          "valid": true
+        },
+        {
+          "id": "SW-004",
+          "checks": [
+            {
+              "level": "WARNING",
+              "code": "broken-ref",
+              "source": "testdata/golden/spec/sw/sw.md",
+              "message": "broken reference: target \"SYS-999\" not found in \"sys\""
+            },
+            {
+              "level": "WARNING",
+              "code": "missing-coverage",
+              "source": "testdata/golden/spec/sw/sw.md",
+              "message": "no upstream trace: no approved requirement from \"tests\" traces to this item"
+            }
+          ],
+          "valid": true
+        }
+      ],
+      "req_count": 4
+    },
+    {
+      "path": "testdata/golden/spec/sys",
+      "schema_title": "sys — System Requirements",
+      "requirements": [
+        {
+          "id": "SYS-001",
+          "valid": true
+        },
+        {
+          "id": "SYS-002",
+          "valid": true
+        },
+        {
+          "id": "SYS-003",
+          "valid": true
+        }
+      ],
+      "req_count": 3
+    },
+    {
+      "path": "testdata/golden/spec/tests",
+      "schema_title": "tests — Test Specifications",
+      "requirements": [
+        {
+          "id": "TC-001",
+          "valid": true
+        },
+        {
+          "id": "TC-002",
+          "valid": true
+        }
+      ],
+      "req_count": 2
+    }
+  ],
+  "parse_errors": [],
+  "summary": {
+    "total": 9,
+    "valid": 9,
+    "invalid": 0,
+    "parse_errors": 0,
+    "warnings": 3
+  },
+  "version": 1,
+  "exit_code": 0
+}
+
+=== check-results ===
+exit 1
+=
+Schema : sw — Software Requirements
+File   : testdata/golden/spec/sw  (4 requirements)
+=
+  ✅  SW-001  all attributes valid (verified: pass — testdata/golden/results/results.md)
+  ❌  SW-002  attributes valid (see trace checks below)
+  ❌  SW-002  failing verdict: rolled-up verification result is fail: testdata/golden/results/results.md
+  ⚠  SW-003  attributes valid (see trace checks below)
+  ⚠  SW-003  no upstream trace: no approved requirement from "tests" traces to this item
+  ⚠  SW-003  missing verdict: no verification result or downstream test-case result covers this measure
+  ⚠  SW-004  attributes valid (see trace checks below)
+  ⚠  SW-004  broken reference: target "SYS-999" not found in "sys"
+  ⚠  SW-004  no upstream trace: no approved requirement from "tests" traces to this item
+  ⚠  SW-004  missing verdict: no verification result or downstream test-case result covers this measure
+
+=
+Schema : sys — System Requirements
+File   : testdata/golden/spec/sys  (3 requirements)
+=
+  ✅  SYS-001  all attributes valid
+  ✅  SYS-002  all attributes valid
+  ✅  SYS-003  all attributes valid
+
+=
+Schema : tests — Test Specifications
+File   : testdata/golden/spec/tests  (2 requirements)
+=
+  ✅  TC-001  all attributes valid
+  ✅  TC-002  all attributes valid
+
+Summary: 9 total, 9 valid, 1 invalid, 0 parse errors, 5 warnings
+
+=== check-filter ===
+exit 0
+=
+Schema : sw — Software Requirements
+File   : testdata/golden/spec/sw  (2 requirements)
+=
+  ✅  SW-001  all attributes valid
+  ✅  SW-002  all attributes valid
+
+=
+Schema : sys — System Requirements
+File   : testdata/golden/spec/sys  (2 requirements)
+=
+  ✅  SYS-001  all attributes valid
+  ✅  SYS-003  all attributes valid
+
+=
+Schema : tests — Test Specifications
+File   : testdata/golden/spec/tests  (2 requirements)
+=
+  ✅  TC-001  all attributes valid
+  ✅  TC-002  all attributes valid
+
+Summary: 6 total, 6 valid, 0 invalid, 0 parse errors, 1 warnings
+
+=== ls ===
+exit 0
+=== testdata/golden/spec/sw ===
+Type       | ID                       | variant      | verify       | trace        | disposition  | disposition-reason | requires-trace-from | version      | status       | 
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+section    | Parser                   |              |              |              |              |              |              |              |              | 
+req        | SW-001: Tokenizer        | ["Base","Premium"] | Test         | ["sys/SYS-001~2"] |              |              |              | 1            | approved     | 
+req        | SW-002: Grammar          | ["Premium"]  | Test         | ["sys/SYS-003~1"] |              |              |              |              | approved     | 
+req        | SW-003: Diagnostics writer | ["Base"]     | Review       | ["sys/SYS-002"] |              |              |              |              | approved     | 
+req        | SW-004: Broken reference | ["Base"]     | Test         | ["sys/SYS-999"] |              |              |              |              | approved     | 
+
+=== testdata/golden/spec/sys ===
+Type       | ID                       | asil         | variant      | trace        | disposition  | disposition-reason | requires-trace-from | version      | status       | 
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+section    |                          |              |              |              |              |              |              |              |              | 
+section    | Platform                 |              |              |              |              |              |              |              |              | 
+req        | SYS-001: Platform services | C            | ["Base","Premium"] |              |              |              |              | 2            | approved     | 
+req        | SYS-002: Diagnostics port | B            | ["Base"]     |              |              |              |              |              | draft        | 
+req        | SYS-003: Fault containment | D            | ["Base","Premium"] |              |              |              |              | 1            | approved     | 
+
+=== testdata/golden/spec/tests ===
+Type       | ID                       | variant      | trace        | disposition  | disposition-reason | requires-trace-from | version      | status       | 
+-------------------------------------------------------------------------------------------------------------------------------------------------
+section    | SW-001 tokenizer         |              |              |              |              |              |              |              | 
+req        | TC-001: Tokenizer unit test | ["Base","Premium"] | ["sw/SW-001"] |              |              |              |              | approved     | 
+section    | SW-002 grammar           |              |              |              |              |              |              |              | 
+req        | TC-002: Grammar round trip | ["Premium"]  | ["sw/SW-002"] |              |              |              |              | approved     | 
+
+
+=== ls-json ===
+exit 0
+{
+  "documents": [
+    {
+      "path": "testdata/golden/spec/sw",
+      "properties": [
+        "variant",
+        "verify",
+        "trace",
+        "disposition",
+        "disposition-reason",
+        "requires-trace-from",
+        "version",
+        "status"
+      ],
+      "rows": [
+        {
+          "type": "section",
+          "title": "Parser"
+        },
+        {
+          "attrs": {
+            "status": "approved",
+            "trace": [
+              "sys/SYS-001~2"
+            ],
+            "variant": [
+              "Base",
+              "Premium"
+            ],
+            "verify": "Test",
+            "version": 1
+          },
+          "type": "req",
+          "id": "SW-001",
+          "title": "Tokenizer"
+        },
+        {
+          "attrs": {
+            "status": "approved",
+            "trace": [
+              "sys/SYS-003~1"
+            ],
+            "variant": [
+              "Premium"
+            ],
+            "verify": "Test"
+          },
+          "type": "req",
+          "id": "SW-002",
+          "title": "Grammar"
+        },
+        {
+          "attrs": {
+            "status": "approved",
+            "trace": [
+              "sys/SYS-002"
+            ],
+            "variant": [
+              "Base"
+            ],
+            "verify": "Review"
+          },
+          "type": "req",
+          "id": "SW-003",
+          "title": "Diagnostics writer"
+        },
+        {
+          "attrs": {
+            "status": "approved",
+            "trace": [
+              "sys/SYS-999"
+            ],
+            "variant": [
+              "Base"
+            ],
+            "verify": "Test"
+          },
+          "type": "req",
+          "id": "SW-004",
+          "title": "Broken reference"
+        }
+      ]
+    },
+    {
+      "path": "testdata/golden/spec/sys",
+      "properties": [
+        "asil",
+        "variant",
+        "trace",
+        "disposition",
+        "disposition-reason",
+        "requires-trace-from",
+        "version",
+        "status"
+      ],
+      "rows": [
+        {
+          "type": "section"
+        },
+        {
+          "type": "section",
+          "title": "Platform"
+        },
+        {
+          "attrs": {
+            "asil": "C",
+            "status": "approved",
+            "variant": [
+              "Base",
+              "Premium"
+            ],
+            "version": 2
+          },
+          "type": "req",
+          "id": "SYS-001",
+          "title": "Platform services"
+        },
+        {
+          "attrs": {
+            "asil": "B",
+            "status": "draft",
+            "variant": [
+              "Base"
+            ]
+          },
+          "type": "req",
+          "id": "SYS-002",
+          "title": "Diagnostics port"
+        },
+        {
+          "attrs": {
+            "asil": "D",
+            "status": "approved",
+            "variant": [
+              "Base",
+              "Premium"
+            ],
+            "version": 1
+          },
+          "type": "req",
+          "id": "SYS-003",
+          "title": "Fault containment"
+        }
+      ]
+    },
+    {
+      "path": "testdata/golden/spec/tests",
+      "properties": [
+        "variant",
+        "trace",
+        "disposition",
+        "disposition-reason",
+        "requires-trace-from",
+        "version",
+        "status"
+      ],
+      "rows": [
+        {
+          "type": "section",
+          "title": "SW-001 tokenizer"
+        },
+        {
+          "attrs": {
+            "status": "approved",
+            "trace": [
+              "sw/SW-001"
+            ],
+            "variant": [
+              "Base",
+              "Premium"
+            ]
+          },
+          "type": "req",
+          "id": "TC-001",
+          "title": "Tokenizer unit test"
+        },
+        {
+          "type": "section",
+          "title": "SW-002 grammar"
+        },
+        {
+          "attrs": {
+            "status": "approved",
+            "trace": [
+              "sw/SW-002"
+            ],
+            "variant": [
+              "Premium"
+            ]
+          },
+          "type": "req",
+          "id": "TC-002",
+          "title": "Grammar round trip"
+        }
+      ]
+    }
+  ]
+}
+
+=== ls-filter ===
+exit 0
+=== testdata/golden/spec/sw ===
+Type       | ID                       | variant      | verify       | trace        | disposition  | disposition-reason | requires-trace-from | version      | status       | 
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+section    | Parser                   |              |              |              |              |              |              |              |              | 
+req        | SW-001: Tokenizer        | ["Base","Premium"] | Test         | ["sys/SYS-001~2"] |              |              |              | 1            | approved     | 
+req        | SW-002: Grammar          | ["Premium"]  | Test         | ["sys/SYS-003~1"] |              |              |              |              | approved     | 
+
+=== testdata/golden/spec/sys ===
+Type       | ID                       | asil         | variant      | trace        | disposition  | disposition-reason | requires-trace-from | version      | status       | 
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+section    |                          |              |              |              |              |              |              |              |              | 
+section    | Platform                 |              |              |              |              |              |              |              |              | 
+req        | SYS-001: Platform services | C            | ["Base","Premium"] |              |              |              |              | 2            | approved     | 
+req        | SYS-003: Fault containment | D            | ["Base","Premium"] |              |              |              |              | 1            | approved     | 
+
+=== testdata/golden/spec/tests ===
+Type       | ID                       | variant      | trace        | disposition  | disposition-reason | requires-trace-from | version      | status       | 
+-------------------------------------------------------------------------------------------------------------------------------------------------
+section    | SW-001 tokenizer         |              |              |              |              |              |              |              | 
+req        | TC-001: Tokenizer unit test | ["Base","Premium"] | ["sw/SW-001"] |              |              |              |              | approved     | 
+section    | SW-002 grammar           |              |              |              |              |              |              |              | 
+req        | TC-002: Grammar round trip | ["Premium"]  | ["sw/SW-002"] |              |              |              |              | approved     | 
+
+
+=== stats ===
+exit 0
+Requirements: 9
+Documents:    3
+
+=== testdata/golden/spec/sw (4 reqs, 1 item) ===
+  type:
+    req                  4
+    section              1
+  verify:
+    Review               1
+    Test                 3
+  status:
+    approved             4
+
+=== testdata/golden/spec/sys (3 reqs, 2 items) ===
+  type:
+    req                  3
+    section              2
+  asil:
+    B                    1
+    C                    1
+    D                    1
+  status:
+    approved             2
+    draft                1
+
+=== testdata/golden/spec/tests (2 reqs, 2 items) ===
+  type:
+    req                  2
+    section              2
+  status:
+    approved             2
+
+
+=== stats-json ===
+exit 0
+{
+  "documents": [
+    {
+      "attribute_stats": {
+        "status": {
+          "approved": 4
+        },
+        "verify": {
+          "Review": 1,
+          "Test": 3
+        }
+      },
+      "path": "testdata/golden/spec/sw",
+      "req_count": 4,
+      "item_count": 1
+    },
+    {
+      "attribute_stats": {
+        "asil": {
+          "B": 1,
+          "C": 1,
+          "D": 1
+        },
+        "status": {
+          "approved": 2,
+          "draft": 1
+        }
+      },
+      "path": "testdata/golden/spec/sys",
+      "req_count": 3,
+      "item_count": 2
+    },
+    {
+      "attribute_stats": {
+        "status": {
+          "approved": 2
+        }
+      },
+      "path": "testdata/golden/spec/tests",
+      "req_count": 2,
+      "item_count": 2
+    }
+  ],
+  "total_requirements": 9,
+  "total_documents": 3
+}
+
+=== export-csv ===
+exit 0
+--- sw-requirements.csv (595 bytes)
+Type,ID,Title,variant,verify,trace,disposition,disposition-reason,requires-trace-from,version,status,Body,Rationale
+section,,Parser,,,,,,,,,,
+req,SW-001,Tokenizer,"[""Base"",""Premium""]",Test,"[""sys/SYS-001~2""]",,,,1,approved,Splits input into tokens.,
+req,SW-002,Grammar,"[""Premium""]",Test,"[""sys/SYS-003~1""]",,,,,approved,Parses the token stream.,
+req,SW-003,Diagnostics writer,"[""Base""]",Review,"[""sys/SYS-002""]",,,,,approved,Writes diagnostic messages.,
+req,SW-004,Broken reference,"[""Base""]",Test,"[""sys/SYS-999""]",,,,,approved,References a requirement that does not exist.,
+--- sys-requirements.csv (643 bytes)
+Type,ID,Title,asil,variant,trace,disposition,disposition-reason,requires-trace-from,version,status,Body,Rationale
+section,,,,,,,,,,,Intro prose for the system document.,
+section,,Platform,,,,,,,,,SYS-001 is broad on purpose: it has a section parent.,
+req,SYS-001,Platform services,C,"[""Base"",""Premium""]",,,,,2,approved,The platform hosts every software component.,One boundary to own keeps the interfaces auditable.
+req,SYS-002,Diagnostics port,B,"[""Base""]",,,,,,draft,Diagnostics stay optional while the port is under review.,
+req,SYS-003,Fault containment,D,"[""Base"",""Premium""]",,,,,1,approved,Faults are contained per component.,
+--- tests-requirements.csv (428 bytes)
+Type,ID,Title,variant,trace,disposition,disposition-reason,requires-trace-from,version,status,Body,Rationale
+section,,SW-001 tokenizer,,,,,,,,,
+req,TC-001,Tokenizer unit test,"[""Base"",""Premium""]","[""sw/SW-001""]",,,,,approved,Exercises the tokenizer on the reference grammar.,
+section,,SW-002 grammar,,,,,,,,,
+req,TC-002,Grammar round trip,"[""Premium""]","[""sw/SW-002""]",,,,,approved,Round-trips the reference grammar.,
+
+=== export-json ===
+exit 0
+--- findings.ndjson (637 bytes)
+{"level":"WARNING","req_id":"SW-003","code":"missing-coverage","direction":"","outcome":"","file":"testdata/golden/spec/sw/sw.md","message":"no upstream trace: no approved requirement from \"tests\" traces to this item"}
+{"level":"WARNING","req_id":"SW-004","code":"broken-ref","direction":"","outcome":"","file":"testdata/golden/spec/sw/sw.md","message":"broken reference: target \"SYS-999\" not found in \"sys\""}
+{"level":"WARNING","req_id":"SW-004","code":"missing-coverage","direction":"","outcome":"","file":"testdata/golden/spec/sw/sw.md","message":"no upstream trace: no approved requirement from \"tests\" traces to this item"}
+--- requirements.ndjson (3810 bytes)
+{"attrs":{"variant":["Base","Premium"]},"id":"SW-001","title":"Tokenizer","doc_path":"testdata/golden/spec/sw","doc_title":"Software Requirements","level":"software","section_path":"Parser","ordinal":1,"status":"approved","disposition":"","disposition_reason":"","verify":"Test","parent_id":"","source":"testdata/golden/spec/sw/sw.md","trace":["sys/SYS-001~2"],"requires_trace_from":null,"suppressions":null,"version":"1"}
+{"attrs":{"variant":["Premium"]},"id":"SW-002","title":"Grammar","doc_path":"testdata/golden/spec/sw","doc_title":"Software Requirements","level":"software","section_path":"Parser","ordinal":2,"status":"approved","disposition":"","disposition_reason":"","verify":"Test","parent_id":"","source":"testdata/golden/spec/sw/sw.md","trace":["sys/SYS-003~1"],"requires_trace_from":null,"suppressions":null,"version":null}
+{"attrs":{"variant":["Base"]},"id":"SW-003","title":"Diagnostics writer","doc_path":"testdata/golden/spec/sw","doc_title":"Software Requirements","level":"software","section_path":"Parser","ordinal":3,"status":"approved","disposition":"","disposition_reason":"","verify":"Review","parent_id":"","source":"testdata/golden/spec/sw/sw.md","trace":["sys/SYS-002"],"requires_trace_from":null,"suppressions":null,"version":null}
+{"attrs":{"variant":["Base"]},"id":"SW-004","title":"Broken reference","doc_path":"testdata/golden/spec/sw","doc_title":"Software Requirements","level":"software","section_path":"Parser","ordinal":4,"status":"approved","disposition":"","disposition_reason":"","verify":"Test","parent_id":"","source":"testdata/golden/spec/sw/sw.md","trace":["sys/SYS-999"],"requires_trace_from":null,"suppressions":null,"version":null}
+{"attrs":{"asil":"C","variant":["Base","Premium"]},"id":"SYS-001","title":"Platform services","doc_path":"testdata/golden/spec/sys","doc_title":"System Requirements","level":"system","section_path":"Platform","ordinal":1,"status":"approved","disposition":"","disposition_reason":"","verify":"","parent_id":"","source":"testdata/golden/spec/sys/sys.md","trace":null,"requires_trace_from":null,"suppressions":null,"version":"2"}
+{"attrs":{"asil":"B","variant":["Base"]},"id":"SYS-002","title":"Diagnostics port","doc_path":"testdata/golden/spec/sys","doc_title":"System Requirements","level":"system","section_path":"Platform","ordinal":2,"status":"draft","disposition":"","disposition_reason":"","verify":"","parent_id":"","source":"testdata/golden/spec/sys/sys.md","trace":null,"requires_trace_from":null,"suppressions":null,"version":null}
+{"attrs":{"asil":"D","variant":["Base","Premium"]},"id":"SYS-003","title":"Fault containment","doc_path":"testdata/golden/spec/sys","doc_title":"System Requirements","level":"system","section_path":"","ordinal":3,"status":"approved","disposition":"","disposition_reason":"","verify":"","parent_id":"","source":"testdata/golden/spec/sys/sys.md","trace":null,"requires_trace_from":null,"suppressions":null,"version":"1"}
+{"attrs":{"variant":["Base","Premium"]},"id":"TC-001","title":"Tokenizer unit test","doc_path":"testdata/golden/spec/tests","doc_title":"Test Specifications","level":"tests","section_path":"SW-001 tokenizer","ordinal":1,"status":"approved","disposition":"","disposition_reason":"","verify":"","parent_id":"","source":"testdata/golden/spec/tests/tests.md","trace":["sw/SW-001"],"requires_trace_from":null,"suppressions":null,"version":null}
+{"attrs":{"variant":["Premium"]},"id":"TC-002","title":"Grammar round trip","doc_path":"testdata/golden/spec/tests","doc_title":"Test Specifications","level":"tests","section_path":"SW-002 grammar","ordinal":2,"status":"approved","disposition":"","disposition_reason":"","verify":"","parent_id":"","source":"testdata/golden/spec/tests/tests.md","trace":["sw/SW-002"],"requires_trace_from":null,"suppressions":null,"version":null}
+--- results.ndjson (0 bytes)
+--- traces.ndjson (807 bytes)
+{"from":"SW-001","to":"SYS-001","doc_id":"sys","ref":"sys/SYS-001~2","file":"testdata/golden/spec/sw/sw.md","pin":2,"resolved":true}
+{"from":"SW-002","to":"SYS-003","doc_id":"sys","ref":"sys/SYS-003~1","file":"testdata/golden/spec/sw/sw.md","pin":1,"resolved":true}
+{"from":"SW-003","to":"SYS-002","doc_id":"sys","ref":"sys/SYS-002","file":"testdata/golden/spec/sw/sw.md","pin":null,"resolved":true}
+{"from":"SW-004","to":"SYS-999","doc_id":"sys","ref":"sys/SYS-999","file":"testdata/golden/spec/sw/sw.md","pin":null,"resolved":false}
+{"from":"TC-001","to":"SW-001","doc_id":"sw","ref":"sw/SW-001","file":"testdata/golden/spec/tests/tests.md","pin":null,"resolved":true}
+{"from":"TC-002","to":"SW-002","doc_id":"sw","ref":"sw/SW-002","file":"testdata/golden/spec/tests/tests.md","pin":null,"resolved":true}
+
+=== export-html ===
+exit 0
+--- index.html (142039 bytes)
+sha256 1027b747e6edc43c5984cd1ecc6ce523d91513a94f89dea7923095f5da68ba3f
+--- sw-requirements.html (152219 bytes)
+sha256 14bfe1c6545f3e7ebb8511d4f939d42ca11f71246a12029fafd88f96aa6a78a6
+--- sys-requirements.html (151685 bytes)
+sha256 ee3402f54339ac397eece7d51b32eb8966a2f25f76e554859794478af32249bd
+--- tests-requirements.html (147624 bytes)
+sha256 0eaf2fa1f4d8e945c690a751a207a14d50bdb893b29de1565f97280c32f9ac5c
+

@@ -1,0 +1,54 @@
+name: CI
+
+# Build, vet and test every module on every push and pull request. The
+# release workflow only builds tagged binaries, so without this nothing
+# would ever run the test suite.
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    name: Build and test (Go)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # go.work links the three modules, so ./... from the root also builds
+      # reqmd-code and reqmd-import.
+      - name: Build
+        run: go build ./... ./reqmd-code/... ./reqmd-import/...
+
+      - name: Vet
+        run: go vet ./... ./reqmd-code/... ./reqmd-import/...
+
+      # Browser-backed exporter tests skip themselves when Chrome is absent;
+      # ubuntu-latest ships google-chrome, so they run here.
+      - name: Test
+        run: go test ./... ./reqmd-code/... ./reqmd-import/...
+
+  python:
+    name: Test (Python)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run tests
+        working-directory: python
+        run: python -m unittest discover -s tests -v
