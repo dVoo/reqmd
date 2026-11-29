@@ -55,6 +55,9 @@ type pageNode struct {
 	Drafts   int            `json:"drafts,omitempty"`
 	Up       []traceLink    `json:"up,omitempty"`
 	Down     []traceLink    `json:"down,omitempty"`
+	// Queues maps the exception queue IDs this requirement belongs to onto the
+	// note the queue shows for it. The sets exist once, in projectQueueSpecs.
+	Queues map[string]string `json:"queues,omitempty"`
 }
 
 // pageDocMeta carries the document facts the client toolbar and views show.
@@ -65,17 +68,39 @@ type pageDocMeta struct {
 	Level      string `json:"level,omitempty"`
 }
 
+// pageQueue is one actionable exception queue the document view renders. The
+// client groups the filtered requirements by membership; the membership, the
+// note wording, and the explanation all come from projectQueueSpecs.
+type pageQueue struct {
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	Body        string `json:"body"`
+	FilterAttr  string `json:"filterAttr,omitempty"`
+	FilterValue string `json:"filterValue,omitempty"`
+}
+
 // pageModel is the single view model for one exported document page. Every
 // analytical view, count, aggregate, and outline is derived from it, and the
 // filters are the only filtering input.
 type pageModel struct {
-	Doc           pageDocMeta `json:"doc"`
-	Filters       filterSet   `json:"filters"`
-	DefaultStatus string      `json:"defaultStatus,omitempty"`
-	StatusEnabled bool        `json:"statusEnabled"`
-	HasResults    bool        `json:"hasResults"`
-	TableCols     []string    `json:"attributeColumns,omitempty"`
-	Nodes         []pageNode  `json:"nodes"`
+	Doc            pageDocMeta       `json:"doc"`
+	Filters        filterSet         `json:"filters"`
+	DefaultStatus  string            `json:"defaultStatus,omitempty"`
+	StatusEnabled  bool              `json:"statusEnabled"`
+	HasResults     bool              `json:"hasResults"`
+	TableCols      []string          `json:"attributeColumns,omitempty"`
+	Nodes          []pageNode        `json:"nodes"`
+	Queues         []pageQueue       `json:"queues"`
+	CoverageLabels map[string]string `json:"coverageLabels"`
+}
+
+// coverageLabels is the chip text for every coverage state, so the client does
+// not keep its own copy of the vocabulary.
+var coverageLabels = map[string]string{
+	graph.CoverageCovered:     "covered",
+	graph.CoverageMissing:     "missing coverage",
+	graph.CoverageUnresolved:  "unresolved source",
+	graph.CoverageNotRequired: "not required",
 }
 
 // renderData is the single O(n) intermediate produced by buildRenderData: it
@@ -204,11 +229,13 @@ func pageMeta(doc model.Document, rd *renderData, g graph.QueryGraph, propOrder 
 			Title: docTitle(doc),
 			Dir:   doc.Path,
 		},
-		Filters:       rd.Filters,
-		StatusEnabled: doc.XReqmd == nil || !doc.XReqmd.IgnoreStatus,
-		HasResults:    g != nil && g.HasResults(),
-		TableCols:     attributeColumns(doc, propOrder),
-		Nodes:         make([]pageNode, 0, len(rd.Nodes)),
+		Filters:        rd.Filters,
+		StatusEnabled:  doc.XReqmd == nil || !doc.XReqmd.IgnoreStatus,
+		HasResults:     g != nil && g.HasResults(),
+		TableCols:      attributeColumns(doc, propOrder),
+		Nodes:          make([]pageNode, 0, len(rd.Nodes)),
+		Queues:         pageQueues(),
+		CoverageLabels: coverageLabels,
 	}
 	if p.StatusEnabled {
 		p.DefaultStatus = model.StatusApproved
@@ -255,7 +282,30 @@ func pageNodeFor(n *model.Node, anchor string, g graph.QueryGraph, href func(str
 	pn.Drafts = facts.Cov.Drafts
 	pn.Up = facts.Up
 	pn.Down = facts.Down
+	for _, spec := range projectQueueSpecs {
+		if note, ok := spec.match(facts); ok {
+			if pn.Queues == nil {
+				pn.Queues = make(map[string]string, len(projectQueueSpecs))
+			}
+			pn.Queues[spec.id] = note
+		}
+	}
 	return pn
+}
+
+// pageQueues projects the project-home queue specs into the document view
+// model, so the client renders the same titles, explanations, and filters.
+func pageQueues() []pageQueue {
+	out := make([]pageQueue, 0, len(projectQueueSpecs))
+	for _, spec := range projectQueueSpecs {
+		q := pageQueue{ID: spec.id, Title: spec.title, Body: spec.body}
+		if spec.filter != nil {
+			q.FilterAttr = spec.filter.attr
+			q.FilterValue = spec.filter.value
+		}
+		out = append(out, q)
+	}
+	return out
 }
 
 // attributeColumns returns every attribute present on at least one

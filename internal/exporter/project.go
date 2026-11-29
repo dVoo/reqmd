@@ -455,43 +455,62 @@ func filepathBase(p string) string {
 }
 
 // queueSpec is one actionable queue: a title, an explanation, and the matcher
-// that decides which requirement states belong to it.
+// that decides which requirement states belong to it. The same set drives the
+// project home (server-rendered) and the document page's client-side queues,
+// so titles, explanations and note wording exist once.
 type queueSpec struct {
+	id    string
 	title string
 	body  string
 	match func(facts nodeFacts) (note string, ok bool)
-	// query is the URL state appended to each item link so the destination
-	// page opens with the same exception context the queue was built from.
-	query string
+	// filter is the client filter that isolates this queue's requirements, and
+	// query the project-link URL state that opens with the same context.
+	filter *stateFilter
+	query  string
+}
+
+// stateFilter is one client filter selection: state.coverage or state.verdict.
+type stateFilter struct {
+	attr  string
+	value string
 }
 
 // projectQueueSpecs is the fixed set of exception queues on the project home.
 var projectQueueSpecs = []queueSpec{
 	{
-		title: "Missing coverage",
-		body:  "Requirements whose expected downstream trace is missing or comes only from draft requirements.",
-		match: missingCoverageNote,
-		query: "view=document&f=state.coverage%3Amissing-coverage",
+		id:     "missing-coverage",
+		title:  "Missing coverage",
+		body:   "Requirements whose expected downstream trace is missing or comes only from draft requirements.",
+		match:  missingCoverageNote,
+		filter: &stateFilter{attr: "state.coverage", value: graph.CoverageMissing},
+		query:  "view=document&f=state.coverage%3Amissing-coverage",
 	},
 	{
-		title: "Unresolved coverage sources",
-		body:  "Requirements expecting coverage from a document-id or level that does not exist.",
-		match: unresolvedCoverageNote,
-		query: "view=document&f=state.coverage%3Aunresolved",
+		id:     "unresolved-coverage",
+		title:  "Unresolved coverage sources",
+		body:   "Requirements expecting coverage from a document-id or level that does not exist.",
+		match:  unresolvedCoverageNote,
+		filter: &stateFilter{attr: "state.coverage", value: graph.CoverageUnresolved},
+		query:  "view=document&f=state.coverage%3Aunresolved",
 	},
 	{
-		title: "Missing verdicts",
-		body:  "Approved verification measures with no verification result.",
-		match: missingVerdictNote,
-		query: "view=coverage",
+		id:     "missing-verdict",
+		title:  "Missing verdicts",
+		body:   "Approved verification measures with no verification result.",
+		match:  missingVerdictNote,
+		filter: &stateFilter{attr: "state.verdict", value: "none"},
+		query:  "view=coverage",
 	},
 	{
-		title: "Failing verification",
-		body:  "Approved measures whose rolled-up verdict is fail.",
-		match: failingVerdictNote,
-		query: "view=coverage",
+		id:     "failing-verification",
+		title:  "Failing verification",
+		body:   "Approved measures whose rolled-up verdict is fail.",
+		match:  failingVerdictNote,
+		filter: &stateFilter{attr: "state.verdict", value: "fail"},
+		query:  "view=coverage",
 	},
 	{
+		id:    "broken-traces",
 		title: "Broken and stale traces",
 		body:  "Unresolved trace references, outdated version pins, and predated pins.",
 		match: brokenTraceNote,

@@ -581,8 +581,8 @@ req,TC-002,Grammar round trip,"[""Premium""]","[""sw/SW-002""]",,,,,approved,Rou
 === export-json ===
 exit 0
 --- findings.ndjson (637 bytes)
-{"level":"WARNING","req_id":"SW-003","code":"missing-coverage","direction":"","outcome":"","file":"testdata/golden/spec/sw/sw.md","message":"no upstream trace: no approved requirement from \"tests\" traces to this item"}
 {"level":"WARNING","req_id":"SW-004","code":"broken-ref","direction":"","outcome":"","file":"testdata/golden/spec/sw/sw.md","message":"broken reference: target \"SYS-999\" not found in \"sys\""}
+{"level":"WARNING","req_id":"SW-003","code":"missing-coverage","direction":"","outcome":"","file":"testdata/golden/spec/sw/sw.md","message":"no upstream trace: no approved requirement from \"tests\" traces to this item"}
 {"level":"WARNING","req_id":"SW-004","code":"missing-coverage","direction":"","outcome":"","file":"testdata/golden/spec/sw/sw.md","message":"no upstream trace: no approved requirement from \"tests\" traces to this item"}
 --- requirements.ndjson (3810 bytes)
 {"attrs":{"variant":["Base","Premium"]},"id":"SW-001","title":"Tokenizer","doc_path":"testdata/golden/spec/sw","doc_title":"Software Requirements","level":"software","section_path":"Parser","ordinal":1,"status":"approved","disposition":"","disposition_reason":"","verify":"Test","parent_id":"","source":"testdata/golden/spec/sw/sw.md","trace":["sys/SYS-001~2"],"requires_trace_from":null,"suppressions":null,"version":"1"}
@@ -605,12 +605,12 @@ exit 0
 
 === export-html ===
 exit 0
---- index.html (142039 bytes)
-sha256 1027b747e6edc43c5984cd1ecc6ce523d91513a94f89dea7923095f5da68ba3f
---- sw-requirements.html (152219 bytes)
-sha256 14bfe1c6545f3e7ebb8511d4f939d42ca11f71246a12029fafd88f96aa6a78a6
---- sys-requirements.html (151685 bytes)
-sha256 ee3402f54339ac397eece7d51b32eb8966a2f25f76e554859794478af32249bd
---- tests-requirements.html (147624 bytes)
-sha256 0eaf2fa1f4d8e945c690a751a207a14d50bdb893b29de1565f97280c32f9ac5c
+--- index.html (140521 bytes)
+sha256 1faf071411b8db602db18eb5978b4bd3df774f7718382e03d84836ea0f55b183
+--- sw-requirements.html (152029 bytes)
+sha256 eae454353018d9bb8e490707bcbfd4d9e9a6c437dee80379b5ed9a7807a8e02a
+--- sys-requirements.html (151231 bytes)
+sha256 d96bcb355de3150871fbb69b52fd2cf0b35c844f3753a287b7301d62f0849485
+--- tests-requirements.html (147170 bytes)
+sha256 789442a3f452016863ebd220bcd4171cb0ff53d76ca1c316722b1779bcc249ec
 

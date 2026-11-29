@@ -8,12 +8,8 @@
 (function () {
   'use strict';
 
-  var COVERAGE_LABELS = {
-    'covered': 'covered',
-    'missing-coverage': 'missing coverage',
-    'unresolved': 'unresolved source',
-    'not-required': 'not required'
-  };
+  // Coverage chip text, filled from the page model so the vocabulary lives in Go.
+  var COVERAGE_LABELS = {};
   var VERDICT_ORDER = ['fail', 'inconclusive', 'skipped', 'pass'];
 
   function readJSON(id) {
@@ -276,6 +272,7 @@
   function initDocumentPage() {
     var model = readJSON('req-model');
     if (!model) return;
+    COVERAGE_LABELS = model.coverageLabels || {};
 
     var nodes = model.nodes || [];
     var byId = {};
@@ -1277,47 +1274,19 @@
         links.unresolved + ' unresolved · ' + (links.outdated + links.predated) + ' stale pins', links.unresolved > 0 || links.outdated + links.predated > 0));
       coveragePanel.appendChild(tiles);
 
-      var broken = visible.filter(function (n) {
-        return (n.up || []).some(function (l) { return !l.resolved || l.direction === 'outdated' || l.direction === 'predated'; });
+      var queueSpecs = (model.queues || []).map(function (q) {
+        var members = visible.filter(function (n) {
+          return n.queues && Object.prototype.hasOwnProperty.call(n.queues, q.id);
+        });
+        return {
+          title: q.title,
+          body: q.body,
+          filterAttr: q.filterAttr || null,
+          filterValue: q.filterValue || null,
+          list: members,
+          noteFor: function (n) { return n.queues[q.id]; }
+        };
       });
-      var queueSpecs = [
-        {
-          title: 'Missing coverage',
-          body: 'Requirements whose expected downstream trace is missing.',
-          filterAttr: 'state.coverage', filterValue: 'missing-coverage',
-          list: visible.filter(function (n) { return n.coverage === 'missing-coverage'; })
-        },
-        {
-          title: 'Unresolved coverage sources',
-          body: 'Requirements expecting coverage from an unknown document-id or level.',
-          filterAttr: 'state.coverage', filterValue: 'unresolved',
-          list: visible.filter(function (n) { return n.coverage === 'unresolved'; })
-        },
-        {
-          title: 'Missing verdicts',
-          body: 'Eligible measures with no verification result.',
-          filterAttr: 'state.verdict', filterValue: 'none',
-          list: visible.filter(function (n) { return n.eligible && !n.verdict; })
-        },
-        {
-          title: 'Failing verification',
-          body: 'Measures whose rolled-up verdict is fail.',
-          filterAttr: 'state.verdict', filterValue: 'fail',
-          list: visible.filter(function (n) { return n.verdict === 'fail'; })
-        },
-        {
-          title: 'Broken and stale traces',
-          body: 'Requirements with unresolved references or stale version pins.',
-          list: broken,
-          noteFor: function (n) {
-            return (n.up || []).filter(function (l) { return !l.resolved || l.direction === 'outdated' || l.direction === 'predated'; })
-              .map(function (l) {
-                if (!l.resolved) return 'unresolved: ' + l.ref;
-                return (l.direction === 'outdated' ? 'outdated pin ' : 'predated pin ') + l.id + '~' + l.pin + ' (v' + l.version + ')';
-              }).join('; ');
-          }
-        }
-      ];
       var pending = queueSpecs.filter(function (spec) { return spec.list.length > 0; });
       if (pending.length) {
         var queues = el('div', { className: 'queues' });

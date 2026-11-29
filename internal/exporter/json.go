@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"sort"
 	"strings"
 
 	"github.com/dVoo/reqmd/internal/graph"
@@ -80,13 +79,15 @@ type jsonRequirement struct {
 // beneath them. Synthetic documents (verification results and test cases) are
 // skipped: the requirement table is authored truth.
 //
+// Rows are encoded per document as they are built: document order is already
+// deterministic and the ordinal column preserves it, so no sort is needed.
+//
 // ordinals maps every requirement ID to its 1-based position in the
 // unfiltered document order, so a --filtered export keeps the authored
 // numbering instead of renumbering the surviving rows.
 func (j *JSON) ExportRequirements(w io.Writer, docs []model.Document, ordinals map[string]int) error {
 	enc := json.NewEncoder(w)
 
-	var rows []jsonRequirement
 	for i := range docs {
 		doc := &docs[i]
 		if doc.Synthetic {
@@ -98,7 +99,7 @@ func (j *JSON) ExportRequirements(w io.Writer, docs []model.Document, ordinals m
 		}
 		sectionPaths := model.CollectSectionPaths(doc.Nodes)
 		for _, n := range doc.Requirements() {
-			rows = append(rows, jsonRequirement{
+			row := jsonRequirement{
 				DocPath:           doc.Path,
 				DocTitle:          doc.Title,
 				Level:             level,
@@ -117,20 +118,10 @@ func (j *JSON) ExportRequirements(w io.Writer, docs []model.Document, ordinals m
 				RequiresTraceFrom: model.AttrList(n.Attrs, model.AttrRequiresTraceFrom),
 				Version:           jsonVersion(n.Attrs),
 				Attrs:             remainingAttrs(n.Attrs),
-			})
-		}
-	}
-
-	sort.SliceStable(rows, func(a, b int) bool {
-		if rows[a].DocPath != rows[b].DocPath {
-			return rows[a].DocPath < rows[b].DocPath
-		}
-		return rows[a].ID < rows[b].ID
-	})
-
-	for i := range rows {
-		if err := enc.Encode(&rows[i]); err != nil {
-			return fmt.Errorf("writing requirement %s: %w", rows[i].ID, err)
+			}
+			if err := enc.Encode(&row); err != nil {
+				return fmt.Errorf("writing requirement %s: %w", n.ID, err)
+			}
 		}
 	}
 	return nil
@@ -154,11 +145,11 @@ type jsonTrace struct {
 // ExportTraces writes one NDJSON row per declared trace reference, read
 // from the raw `trace` attribute values and resolved against the graph.
 // Both are needed: the attribute carries the declared intent (including
-// dangling refs), the graph carries resolution.
+// dangling refs), the graph carries resolution. Rows are encoded per
+// document as they are built, in document order.
 func (j *JSON) ExportTraces(w io.Writer, docs []model.Document, g *graph.Graph) error {
 	enc := json.NewEncoder(w)
 
-	var rows []jsonTrace
 	for i := range docs {
 		doc := &docs[i]
 		if doc.Synthetic {
@@ -190,21 +181,10 @@ func (j *JSON) ExportTraces(w io.Writer, docs []model.Document, g *graph.Graph) 
 					p := pin
 					row.Pin = &p
 				}
-				rows = append(rows, row)
+				if err := enc.Encode(&row); err != nil {
+					return fmt.Errorf("writing trace %s -> %s: %w", row.From, row.Ref, err)
+				}
 			}
-		}
-	}
-
-	sort.SliceStable(rows, func(a, b int) bool {
-		if rows[a].From != rows[b].From {
-			return rows[a].From < rows[b].From
-		}
-		return rows[a].Ref < rows[b].Ref
-	})
-
-	for i := range rows {
-		if err := enc.Encode(&rows[i]); err != nil {
-			return fmt.Errorf("writing trace %s -> %s: %w", rows[i].From, rows[i].Ref, err)
 		}
 	}
 	return nil
@@ -231,40 +211,33 @@ type jsonResult struct {
 // ExportResults writes one NDJSON row per measure with a non-empty
 // evidence set. Verdicts come from the graph's strict roll-up over a
 // measure's own results and its approved downstream test cases, so the
-// value matches what HTML badges and CSV columns show.
+// value matches what HTML badges and CSV columns show. Rows are encoded in
+// document order, which is where the verdicts come from.
 func (j *JSON) ExportResults(w io.Writer, g *graph.Graph) error {
 	if j.verdicts == nil {
 		return nil
 	}
 	enc := json.NewEncoder(w)
 
-	ids := make([]string, 0, len(j.verdicts))
-	for id := range j.verdicts {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-
-	verifyByID := make(map[string]string)
 	docs := g.Documents()
 	for i := range docs {
 		for _, req := range docs[i].Requirements() {
-			verifyByID[req.ID] = model.AttrString(req.Attrs, model.AttrVerify)
-		}
-	}
-
-	for _, id := range ids {
-		v := j.verdicts[id]
-		row := jsonResult{
-			MeasureID: id,
-			Outcome:   v.Outcome,
-			Source:    v.Source,
-			Verify:    verifyByID[id],
-		}
-		for _, it := range v.Evidence {
-			row.Cases = append(row.Cases, jsonCase(it))
-		}
-		if err := enc.Encode(&row); err != nil {
-			return fmt.Errorf("writing result %s: %w", id, err)
+			v, ok := j.verdicts[req.ID]
+			if !ok {
+				continue
+			}
+			row := jsonResult{
+				MeasureID: req.ID,
+				Outcome:   v.Outcome,
+				Source:    v.Source,
+				Verify:    model.AttrString(req.Attrs, model.AttrVerify),
+			}
+			for _, it := range v.Evidence {
+				row.Cases = append(row.Cases, jsonCase(it))
+			}
+			if err := enc.Encode(&row); err != nil {
+				return fmt.Errorf("writing result %s: %w", req.ID, err)
+			}
 		}
 	}
 	return nil
@@ -283,15 +256,13 @@ type jsonFinding struct {
 }
 
 // ExportFindings writes one NDJSON row per graph check finding (the same
-// results the text and JSON reporters print). Rows are ordered by
-// requirement, then code, then message so repeated exports are identical.
+// results the text and JSON reporters print), encoded in the deterministic
+// order the graph produces them.
 func (j *JSON) ExportFindings(w io.Writer, g *graph.Graph) error {
 	enc := json.NewEncoder(w)
 
-	results := g.CheckResults()
-	rows := make([]jsonFinding, 0, len(results))
-	for _, r := range results {
-		rows = append(rows, jsonFinding{
+	for _, r := range g.CheckResults() {
+		row := jsonFinding{
 			Level:     r.Level,
 			ReqID:     r.ReqID,
 			Code:      r.Code,
@@ -299,22 +270,9 @@ func (j *JSON) ExportFindings(w io.Writer, g *graph.Graph) error {
 			Outcome:   r.Outcome,
 			File:      r.File,
 			Message:   r.Message,
-		})
-	}
-
-	sort.SliceStable(rows, func(a, b int) bool {
-		if rows[a].ReqID != rows[b].ReqID {
-			return rows[a].ReqID < rows[b].ReqID
 		}
-		if rows[a].Code != rows[b].Code {
-			return rows[a].Code < rows[b].Code
-		}
-		return rows[a].Message < rows[b].Message
-	})
-
-	for i := range rows {
-		if err := enc.Encode(&rows[i]); err != nil {
-			return fmt.Errorf("writing finding for %s: %w", rows[i].ReqID, err)
+		if err := enc.Encode(&row); err != nil {
+			return fmt.Errorf("writing finding for %s: %w", r.ReqID, err)
 		}
 	}
 	return nil
