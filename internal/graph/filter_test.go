@@ -64,7 +64,7 @@ func TestFilterAwareCoverage_FilteredOutInboundNoFalseFailure(t *testing.T) {
 		),
 	}
 
-	g, err := graph.New(docs)
+	g, err := graph.New(docs, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -119,7 +119,7 @@ func TestFilterAwareCoverage_FilteredInProviderSatisfies(t *testing.T) {
 		),
 	}
 
-	g, err := graph.New(docs)
+	g, err := graph.New(docs, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -162,7 +162,7 @@ func TestFilterAwareCoverage_DocumentDefault(t *testing.T) {
 		),
 	}
 
-	g, err := graph.New(docs)
+	g, err := graph.New(docs, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -199,7 +199,7 @@ func TestFilter_NoFilter_ParityWithUnfiltered(t *testing.T) {
 		),
 	}
 
-	g, err := graph.New(docs)
+	g, err := graph.New(docs, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -252,7 +252,7 @@ func TestDisjointAttribute_ZeroIntersection_Errors(t *testing.T) {
 		),
 	}
 
-	g, err := graph.New(docs)
+	g, err := graph.New(docs, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -290,7 +290,7 @@ func TestDisjointAttribute_PartialOverlap_NoError(t *testing.T) {
 		),
 	}
 
-	g, err := graph.New(docs)
+	g, err := graph.New(docs, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -322,7 +322,7 @@ func TestDisjointAttribute_EmptyAttribute_Exempt(t *testing.T) {
 		),
 	}
 
-	g, err := graph.New(docs)
+	g, err := graph.New(docs, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -354,7 +354,7 @@ func TestDisjointAttribute_NoAttrsSet_NoCheck(t *testing.T) {
 		),
 	}
 
-	g, err := graph.New(docs)
+	g, err := graph.New(docs, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

@@ -104,7 +104,7 @@ func nodeState(cov graph.CoverageDetail, ver graph.VerificationDetail, real map[
 		Up:              upLinks(links, real, titleMap),
 	}
 	for _, miss := range cov.Misses {
-		if miss.Unknown {
+		if miss.Kind == graph.CoverageMissUnknown {
 			st.Unknown = append(st.Unknown, miss.From)
 		} else {
 			st.Misses = append(st.Misses, miss.From)

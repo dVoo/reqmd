@@ -67,7 +67,7 @@ func newCsvCmd() *cobra.Command {
 
 			var verdicts map[string]exporter.VerdictInfo
 			if hasResults {
-				g, err := graph.New(graphDocs)
+				g, err := graph.New(graphDocs, nil)
 				if err != nil {
 					return fmt.Errorf("building trace graph: %w", err)
 				}

@@ -30,7 +30,7 @@ func TestRepinDeltas_Outdated(t *testing.T) {
 			"title": "Down",
 			"trace": []any{"UP-001~1"},
 		})),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -75,7 +75,7 @@ func TestRepinDeltas_Current(t *testing.T) {
 		doc("/docs/down", req("DN-001", "/docs/down/dn.md", map[string]any{
 			"trace": []any{"UP-001~3"},
 		})),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -96,7 +96,7 @@ func TestRepinDeltas_Predated(t *testing.T) {
 		doc("/docs/down", req("DN-001", "/docs/down/dn.md", map[string]any{
 			"trace": []any{"UP-001~5"},
 		})),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -121,7 +121,7 @@ func TestRepinDeltas_UnpinnedNoPromote(t *testing.T) {
 		doc("/docs/down", req("DN-001", "/docs/down/dn.md", map[string]any{
 			"trace": []any{"UP-001"},
 		})),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -142,7 +142,7 @@ func TestRepinDeltas_UnpinnedPromote(t *testing.T) {
 		doc("/docs/down", req("DN-001", "/docs/down/dn.md", map[string]any{
 			"trace": []any{"UP-001"},
 		})),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -177,7 +177,7 @@ func TestRepinDeltas_ExternalSkipped(t *testing.T) {
 		doc("/docs/down", req("DN-001", "/docs/down/dn.md", map[string]any{
 			"trace": []any{"UP-001~1"},
 		})),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -198,7 +198,7 @@ func TestRepinDeltas_UnversionedSkipped(t *testing.T) {
 		doc("/docs/down", req("DN-001", "/docs/down/dn.md", map[string]any{
 			"trace": []any{"UP-001~1"},
 		})),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -219,7 +219,7 @@ func TestRepinDeltas_Suppressed(t *testing.T) {
 		doc("/docs/down", reqWithSuppressions("DN-001", "/docs/down/dn.md", []string{"version-pin"}, map[string]any{
 			"trace": []any{"UP-001~1"},
 		})),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -240,7 +240,7 @@ func TestRepinDeltas_QualifiedSourceRef(t *testing.T) {
 		doc("/docs/down", req("DN-001", "/docs/down/dn.md", map[string]any{
 			"trace": []any{"upstream/UP-001~1"},
 		})),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -267,7 +267,7 @@ func TestRepinDeltas_ResultSkipped(t *testing.T) {
 			"trace":           []any{"MEAS-001~1"},
 			"x-reqmd.outcome": "pass",
 		})),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -297,7 +297,7 @@ func TestRepinDeltas_SyntheticSkipped(t *testing.T) {
 				}),
 			},
 		},
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -324,7 +324,7 @@ func TestRepinDeltas_Sorted(t *testing.T) {
 		doc("/docs/a", req("A-1", "/docs/a/a.md", map[string]any{
 			"trace": []any{"UP-001~3"},
 		})),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -369,7 +369,7 @@ func TestRepinAndPinCheck_RepeatedTargetKeepsStalePin(t *testing.T) {
 					"title": "Down",
 					"trace": c.trace,
 				})),
-			})
+			}, nil)
 			if err != nil {
 				t.Fatalf("New: %v", err)
 			}

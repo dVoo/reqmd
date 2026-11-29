@@ -79,7 +79,7 @@ func resultDocs() []model.Document {
 // exporter path uses.
 func buildFixture(t *testing.T, docs []model.Document) *graph.Graph {
 	t.Helper()
-	g, err := graph.New(docs)
+	g, err := graph.New(docs, nil)
 	if err != nil {
 		t.Fatalf("graph.New: %v", err)
 	}
@@ -170,24 +170,37 @@ func TestQueryGraph_StatesAreSpecific(t *testing.T) {
 	}
 }
 
-// TestQueryGraph_Titles pins the KeepTitles contract: graph.New keeps titles
-// (the export/serve path), the lean check build does not.
+// TestQueryGraph_Titles pins where a title comes from: a model build reads the
+// retained node, a facts build its own title table, and both answer the same.
 func TestQueryGraph_Titles(t *testing.T) {
 	g := buildFixture(t, queryFixture())
 	slot, _ := g.LookupID("MID-005")
 	if got := g.Title(slot); got != "Child" {
-		t.Errorf("Title = %q, want %q", got, "Child")
+		t.Errorf("model build Title = %q, want %q", got, "Child")
 	}
 
-	// The check build (and any build that does not ask for titles) projects
-	// facts without them.
-	lean, err := graph.NewWithOptions(queryFixture(), graph.BuildOptions{KeepModel: true})
-	if err != nil {
-		t.Fatalf("NewWithOptions: %v", err)
+	// The check path projects titles onto its facts (model.FactOptions); the
+	// graph stores them because it has no model to read.
+	docs := queryFixture()
+	facts := make([]model.DocFacts, len(docs))
+	for i := range docs {
+		facts[i] = model.DocFactsFromDocument(docs[i], model.FactOptions{KeepTitles: true})
 	}
-	for idx := range lean.NodeCount32() {
-		if got := lean.Title(idx); got != "" {
-			t.Fatalf("lean build kept title %q for %s", got, lean.IDString(idx))
+	fromFacts, err := graph.NewFromFacts(facts, nil)
+	if err != nil {
+		t.Fatalf("NewFromFacts: %v", err)
+	}
+	for idx := range g.NodeCount32() {
+		want := g.Title(idx)
+		if want == "" {
+			continue
+		}
+		factSlot, ok := fromFacts.LookupID(g.IDString(idx))
+		if !ok {
+			t.Fatalf("%s missing from the facts build", g.IDString(idx))
+		}
+		if got := fromFacts.Title(factSlot); got != want {
+			t.Errorf("%s title = %q in the facts build, want %q", g.IDString(idx), got, want)
 		}
 	}
 }
@@ -301,7 +314,7 @@ func TestQueryGraph_CoverageDetailMisses(t *testing.T) {
 	if a1.State != graph.CovMissing || a1.Drafts != 1 {
 		t.Errorf("A-1 = %+v, want missing coverage with one draft", a1)
 	}
-	if want := []graph.CoverageMiss{{From: "b"}}; !reflect.DeepEqual(a1.Misses, want) {
+	if want := []graph.CoverageMiss{{From: "b", Kind: graph.CoverageMissMissing}}; !reflect.DeepEqual(a1.Misses, want) {
 		t.Errorf("A-1 misses = %+v, want %+v", a1.Misses, want)
 	}
 
@@ -310,7 +323,7 @@ func TestQueryGraph_CoverageDetailMisses(t *testing.T) {
 	if a2.State != graph.CovUnresolved {
 		t.Errorf("A-2 state = %v, want unresolved", a2.State)
 	}
-	if want := []graph.CoverageMiss{{From: "ghost", Unknown: true}}; !reflect.DeepEqual(a2.Misses, want) {
+	if want := []graph.CoverageMiss{{From: "ghost", Kind: graph.CoverageMissUnknown}}; !reflect.DeepEqual(a2.Misses, want) {
 		t.Errorf("A-2 misses = %+v, want %+v", a2.Misses, want)
 	}
 
@@ -318,6 +331,20 @@ func TestQueryGraph_CoverageDetailMisses(t *testing.T) {
 	a3 := g.CoverageDetail(lookup("A-3"))
 	if a3.State != graph.CovCovered || a3.Misses != nil || a3.Drafts != 0 {
 		t.Errorf("A-3 = %+v, want covered with no misses", a3)
+	}
+}
+
+// TestQueryGraph_DocSchemaTitleFallsBackToID pins the schema-title fallback on a
+// document whose schema declares only `$id`: the summary names it, exactly as
+// the report does, instead of showing nothing.
+func TestQueryGraph_DocSchemaTitleFallsBackToID(t *testing.T) {
+	doc := docWithXReqmd("/docs/id-only", &model.XReqmd{DocumentID: "id-only", Level: "id-only"},
+		req("IO-1", "/docs/id-only/io.md", map[string]any{}))
+	doc.Schema = map[string]any{"$id": "/docs/id-only/schema.yaml"}
+	g := buildFixture(t, []model.Document{doc})
+
+	if got := g.DocSummary(0).SchemaTitle; got != "/docs/id-only/schema.yaml" {
+		t.Errorf("SchemaTitle = %q, want the $id", got)
 	}
 }
 
@@ -374,10 +401,11 @@ func TestQueryGraph_DocSummaryMetadata(t *testing.T) {
 	if !reflect.DeepEqual(a.AdditionalStatusValues, []string{"review"}) {
 		t.Errorf("doc a additional status = %v, want [review]", a.AdditionalStatusValues)
 	}
-	// The fixture schema carries a title and the document no h1: the summary
-	// keeps them apart so the exporter can fall back.
-	if a.SchemaTitle != "Test" || a.Title != "" {
-		t.Errorf("doc a titles = %q / schema %q, want empty h1 and schema Test", a.Title, a.SchemaTitle)
+	// The fixture schema carries an $id and a title and the document no h1: the
+	// summary keeps the h1 and the schema title apart so the exporter can fall
+	// back, and spells the schema title the way the report does.
+	if want := "/docs/a/schema.yaml — Test"; a.SchemaTitle != want || a.Title != "" {
+		t.Errorf("doc a titles = %q / schema %q, want empty h1 and schema %q", a.Title, a.SchemaTitle, want)
 	}
 
 	b := g.DocSummary(docIndex(t, g, "/docs/b"))

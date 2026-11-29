@@ -291,7 +291,7 @@ func TestRenderDocPageRankPagination(t *testing.T) {
 // from.
 func TestPageOf(t *testing.T) {
 	doc := pagedDoc(4, 30) // 120 requirements in rank order
-	g, err := graph.New([]model.Document{doc})
+	g, err := graph.New([]model.Document{doc}, nil)
 	if err != nil {
 		t.Fatalf("graph.New: %v", err)
 	}
@@ -332,7 +332,7 @@ func TestDocAnalysisMatchesWholeTreeAnalysis(t *testing.T) {
 		},
 	}
 	docs := []model.Document{sys, sw}
-	g, err := graph.NewWithOptions(docs, graph.BuildOptions{KeepModel: true, KeepTitles: true, KeepSourceRefs: true})
+	g, err := graph.New(docs, nil)
 	if err != nil {
 		t.Fatalf("graph.New: %v", err)
 	}

@@ -55,7 +55,7 @@ func measureDoc(reqs ...*model.Node) model.Document {
 func TestCheckResults_NoResults_NoOutcomeChecks(t *testing.T) {
 	g, err := graph.New([]model.Document{
 		measureDoc(measureReq(model.StatusApproved)),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -75,7 +75,7 @@ func TestMissingVerdict_MeasureWithoutResult(t *testing.T) {
 	g, err := graph.New([]model.Document{
 		measureDoc(measureReq(model.StatusApproved)),
 		resultDoc(resultReq("TST-002", "pass")), // result for a *different* measure
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -98,7 +98,7 @@ func TestMissingVerdict_MeasureWithResult_NoFinding(t *testing.T) {
 	g, err := graph.New([]model.Document{
 		measureDoc(measureReq(model.StatusApproved)),
 		resultDoc(resultReq("TST-001", "pass")),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -114,7 +114,7 @@ func TestMissingVerdict_DraftMeasureSkipped(t *testing.T) {
 	g, err := graph.New([]model.Document{
 		measureDoc(measureReq(model.StatusDraft)),
 		resultDoc(resultReq("TST-002", "pass")), // result for a different measure
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -134,7 +134,7 @@ func TestFailingVerdict_MeasureFails(t *testing.T) {
 	g, err := graph.New([]model.Document{
 		measureDoc(measureReq(model.StatusApproved)),
 		resultDoc(resultReq("TST-001", "fail")),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -157,7 +157,7 @@ func TestFailingVerdict_MeasurePasses_NoFinding(t *testing.T) {
 	g, err := graph.New([]model.Document{
 		measureDoc(measureReq(model.StatusApproved)),
 		resultDoc(resultReq("TST-001", "pass")),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -180,7 +180,7 @@ func TestVersionPin_StaleResultPin(t *testing.T) {
 	g, err := graph.New([]model.Document{
 		measureDoc(measure),
 		resultDoc(staleResultReq("TST-001~3", "pass")),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -252,7 +252,7 @@ func TestCaseKeyedResult_MeasureChecks(t *testing.T) {
 	g, err := graph.New([]model.Document{
 		measureDoc(measureReq(model.StatusApproved)),
 		resultDoc(casedResultReq("TST-001", "fail")),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -289,7 +289,7 @@ func TestSynthChain_TCToRequirement_NoBrokenRefs(t *testing.T) {
 		tcNodeReq("TC:BOOT-TIME", "SYS-001"),
 		casedResultReq("TC:BOOT-TIME", "pass"),
 	)
-	g, err := graph.New([]model.Document{req, results})
+	g, err := graph.New([]model.Document{req, results}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -305,7 +305,7 @@ func TestSynthChain_TCToRequirement_NoBrokenRefs(t *testing.T) {
 		tcNodeReq("TC:BOOT-TIME", "SYS-001"),
 		casedResultReq("TC:BOOT-TIME", "fail"),
 	)
-	g2, err := graph.New([]model.Document{req, resultsFailing})
+	g2, err := graph.New([]model.Document{req, resultsFailing}, nil)
 	if err != nil {
 		t.Fatalf("New (failing): %v", err)
 	}
@@ -336,7 +336,7 @@ func TestRollup_MixedEvidenceOneFailingFails(t *testing.T) {
 		resultReq("SYS-001", "pass"),
 		casedResultReq("TEST-001", "fail"),
 	)
-	g, err := graph.New([]model.Document{sys, tc, results})
+	g, err := graph.New([]model.Document{sys, tc, results}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -365,7 +365,7 @@ func TestRollup_DraftTCIgnored(t *testing.T) {
 		}),
 	)
 	results := resultDoc(casedResultReq("TEST-001", "pass"))
-	g, err := graph.New([]model.Document{sys, tc, results})
+	g, err := graph.New([]model.Document{sys, tc, results}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -388,7 +388,7 @@ func TestRollup_FilterExcludesTestsDoc(t *testing.T) {
 		req("TEST-001", "/docs/tests/t.md", map[string]any{"verify": "Test", "trace": []any{"SYS-001"}}),
 	)
 	results := resultDoc(casedResultReq("TEST-001", "fail"))
-	g, err := graph.New([]model.Document{sys, tc, results})
+	g, err := graph.New([]model.Document{sys, tc, results}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -419,7 +419,7 @@ func TestVerdict_DeferredDispositionSuppresses(t *testing.T) {
 		}),
 	)
 	results := resultDoc(resultReq("SYS-001", "fail"))
-	g, err := graph.New([]model.Document{sys, results})
+	g, err := graph.New([]model.Document{sys, results}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -446,7 +446,7 @@ func TestMeasureVerdicts_EvidenceCarriesDescription(t *testing.T) {
 		tc,
 		casedResultReq("TC:BOOT-TIME", "pass"),
 	)
-	g, err := graph.New([]model.Document{sys, results})
+	g, err := graph.New([]model.Document{sys, results}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

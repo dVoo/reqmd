@@ -62,7 +62,7 @@ func Build(root string, promoteUnpinned bool) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("discovering docs: %w", err)
 	}
-	g, err := graph.New(docs)
+	g, err := graph.New(docs, nil)
 	if err != nil {
 		return Result{}, fmt.Errorf("building graph: %w", err)
 	}

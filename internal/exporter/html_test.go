@@ -14,7 +14,7 @@ import (
 // analysisFor builds the presentation analysis from a document set.
 func analysisFor(t *testing.T, docs ...model.Document) *Analysis {
 	t.Helper()
-	g, err := graph.New(docs)
+	g, err := graph.New(docs, nil)
 	if err != nil {
 		t.Fatalf("graph.New: %v", err)
 	}

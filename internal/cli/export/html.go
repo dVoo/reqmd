@@ -112,7 +112,7 @@ func analyzeHTMLGraph(docs []model.Document, resultsPaths []string, matchedIDs m
 		}
 		graphDocs = append(graphDocs, verify.Synthesize(merged))
 	}
-	g, err := graph.New(graphDocs)
+	g, err := graph.New(graphDocs, nil)
 	if err != nil {
 		return nil, fmt.Errorf("building trace graph: %w", err)
 	}

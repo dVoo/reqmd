@@ -106,12 +106,9 @@ HTML exports).`,
 
 			// One graph build feeds all three derived tables: traces,
 			// verdicts, and findings.
-			g, err := graph.New(graphDocs)
+			g, err := graph.New(graphDocs, graph.CollectDisjointAttrs(docs, disjointChecks))
 			if err != nil {
 				return fmt.Errorf("building trace graph: %w", err)
-			}
-			if attrs := graph.CollectDisjointAttrs(docs, disjointChecks); len(attrs) > 0 {
-				g.SetDisjointAttrs(attrs)
 			}
 			if filterSet != nil {
 				g.SetFilter(filterSet)

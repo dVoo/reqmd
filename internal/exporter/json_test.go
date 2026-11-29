@@ -216,7 +216,7 @@ func TestJSONExportRequirements(t *testing.T) {
 
 func TestJSONExportTraces(t *testing.T) {
 	docs := jsonDocs()
-	g, err := graph.New(docs)
+	g, err := graph.New(docs, nil)
 	if err != nil {
 		t.Fatalf("graph build failed: %v", err)
 	}
@@ -280,7 +280,7 @@ func TestJSONExportTraces(t *testing.T) {
 
 func TestJSONExportFindings(t *testing.T) {
 	docs := jsonDocs()
-	g, err := graph.New(docs)
+	g, err := graph.New(docs, nil)
 	if err != nil {
 		t.Fatalf("graph build failed: %v", err)
 	}
@@ -351,7 +351,7 @@ func TestJSONExportOrdinalStableUnderFilter(t *testing.T) {
 
 func TestJSONExportDeterministic(t *testing.T) {
 	docs := jsonDocs()
-	g, err := graph.New(docs)
+	g, err := graph.New(docs, nil)
 	if err != nil {
 		t.Fatalf("graph build failed: %v", err)
 	}
@@ -387,7 +387,7 @@ func TestJSONExportStableColumns(t *testing.T) {
 	// warehouse schema inference sees only the columns of whichever row it
 	// samples first. Attrs is the one intentional exception.
 	docs := jsonDocs()
-	g, err := graph.New(docs)
+	g, err := graph.New(docs, nil)
 	if err != nil {
 		t.Fatalf("graph build failed: %v", err)
 	}
@@ -460,7 +460,7 @@ func TestJSONExportStableColumns(t *testing.T) {
 
 func TestJSONExportResults(t *testing.T) {
 	docs := jsonDocs()
-	g, err := graph.New(docs)
+	g, err := graph.New(docs, nil)
 	if err != nil {
 		t.Fatalf("graph build failed: %v", err)
 	}
@@ -506,7 +506,7 @@ func TestJSONExportResults(t *testing.T) {
 
 func TestJSONExportResultsWithoutResults(t *testing.T) {
 	docs := jsonDocs()
-	g, err := graph.New(docs)
+	g, err := graph.New(docs, nil)
 	if err != nil {
 		t.Fatalf("graph build failed: %v", err)
 	}

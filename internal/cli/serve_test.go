@@ -381,9 +381,9 @@ func TestServePageMatchesExport(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Discover: %v", err)
 	}
-	g, err := graph.NewWithOptions(docs, graph.BuildOptions{KeepModel: true, KeepTitles: true, KeepSourceRefs: true})
+	g, err := graph.New(docs, nil)
 	if err != nil {
-		t.Fatalf("graph.NewWithOptions: %v", err)
+		t.Fatalf("graph.New: %v", err)
 	}
 	analysis := exporter.NewAnalysis(g, exporter.BuildTitleMap(docs))
 	rctx, err := exporter.NewRenderContext(docs, root)

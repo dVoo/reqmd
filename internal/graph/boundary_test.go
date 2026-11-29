@@ -41,7 +41,7 @@ func threeLayerChain(upstreamSources []string) []model.Document {
 func TestBoundaries_RelativeSourceSpellings(t *testing.T) {
 	for _, src := range []string{"../up", "../up/", "/docs/up", "./../up"} {
 		t.Run(src, func(t *testing.T) {
-			g, err := graph.New(threeLayerChain([]string{src}))
+			g, err := graph.New(threeLayerChain([]string{src}), nil)
 			if err != nil {
 				t.Fatalf("New: %v", err)
 			}
@@ -73,7 +73,7 @@ func TestBoundaries_PathSpellingIndependence(t *testing.T) {
 	for spelled, want := range variants {
 		t.Run(spelled, func(t *testing.T) {
 			docs := threeLayerChainSpelled(spelled)
-			g, err := graph.New(docs)
+			g, err := graph.New(docs, nil)
 			if err != nil {
 				t.Fatalf("New: %v", err)
 			}
@@ -100,7 +100,7 @@ func threeLayerChainSpelled(upSpelling string) []model.Document {
 // another in the exported page.
 func TestBoundaries_ParityWithExporter(t *testing.T) {
 	docs := threeLayerChain([]string{"../up"})
-	g, err := graph.New(docs)
+	g, err := graph.New(docs, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -135,7 +135,7 @@ func TestNew_DuplicateDocumentID(t *testing.T) {
 		docWithXReqmd("/docs/b", &model.XReqmd{DocumentID: "shared", Level: "b"},
 			req("B-001", "/docs/b/b.md", map[string]any{}),
 		),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -178,7 +178,7 @@ func TestNew_DanglingUpstream(t *testing.T) {
 		},
 			req("SYS-001", "/docs/sys/sys.md", map[string]any{}),
 		),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -221,7 +221,7 @@ func TestCheckResults_EveryFindingHasCode(t *testing.T) {
 			req("A-001", "/docs/b/b.md", map[string]any{}),
 		),
 	}
-	g, err := graph.New(docs)
+	g, err := graph.New(docs, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -248,7 +248,7 @@ func TestIDPrefixes_SameDocumentSharedPrefix(t *testing.T) {
 		),
 	}
 	for range 5 {
-		g, err := graph.New(docs)
+		g, err := graph.New(docs, nil)
 		if err != nil {
 			t.Fatalf("New: %v", err)
 		}
@@ -321,7 +321,7 @@ func TestCheckResults_Deterministic(t *testing.T) {
 
 	var want []graph.CheckResult
 	for run := range 8 {
-		g, err := graph.New(docs)
+		g, err := graph.New(docs, nil)
 		if err != nil {
 			t.Fatalf("run %d: New: %v", run, err)
 		}

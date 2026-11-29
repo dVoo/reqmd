@@ -470,7 +470,7 @@ func graphNodeState(g graph.QueryGraph, idx uint32, withDown bool) NodeState {
 		Evidence:        evidenceItems(ver.Evidence),
 	}
 	for _, miss := range cov.Misses {
-		if miss.Unknown {
+		if miss.Kind == graph.CoverageMissUnknown {
 			st.Unknown = append(st.Unknown, miss.From)
 		} else {
 			st.Misses = append(st.Misses, miss.From)

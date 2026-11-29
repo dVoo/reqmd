@@ -24,8 +24,8 @@ func (m outEdgeMeta) isTrace() bool { return m.flags&edgeParent == 0 }
 // is a counting sort that keeps that order within each node — the order a
 // serial build has always produced.
 type stagedEdge struct {
-	// ref is the source-form reference, retained only with
-	// BuildOptions.KeepSourceRefs (repin rewrites it in place).
+	// ref is the source-form reference, retained when the build kept the
+	// authored text (repin rewrites it in place).
 	ref  string
 	meta outEdgeMeta
 	src  uint32
@@ -40,7 +40,7 @@ type edgeCSR struct {
 	outOffsets []uint32
 	outTargets []uint32
 	outMeta    []outEdgeMeta
-	outRefs    []string // per-edge source-form refs; nil unless KeepSourceRefs
+	outRefs    []string // per-edge source-form refs; nil when the build kept none
 	inOffsets  []uint32
 	inSources  []uint32
 }
@@ -74,10 +74,8 @@ func (c *edgeCSR) build(staged []stagedEdge, nodes int, withRefs bool) {
 	}
 
 	// The reverse direction is built from the finished outbound adjacency, in
-	// source slot order and then that source's own edge order. That is the
-	// order the serial build appended inbound entries in — including a
-	// duplicate's replayed edges, which sit at the end of its winner's list —
-	// and the coverage check's draft count depends on it.
+	// source slot order and then that source's own edge order: the order the
+	// serial build appended inbound entries in.
 	c.inOffsets = make([]uint32, nodes+1)
 	for src := range nodes {
 		for k := c.outOffsets[src]; k < c.outOffsets[src+1]; k++ {
@@ -113,7 +111,7 @@ func (c *edgeCSR) ins(slot uint32) []uint32 {
 }
 
 // outEdges returns slot's outbound targets, their edge state and their
-// source-form refs (nil unless KeepSourceRefs), in declaration order.
+// source-form refs (nil when the build kept none), in declaration order.
 func (c *edgeCSR) outEdges(slot uint32) ([]uint32, []outEdgeMeta, []string) {
 	lo, hi := c.outOffsets[slot], c.outOffsets[slot+1]
 	if len(c.outRefs) == 0 {

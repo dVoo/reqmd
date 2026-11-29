@@ -76,9 +76,9 @@ func docWithXReqmd(path string, xr *model.XReqmd, reqs ...*model.Node) model.Doc
 // ---------------------------------------------------------------------------
 
 func TestNew_EmptyDocs(t *testing.T) {
-	g, err := graph.New(nil)
+	g, err := graph.New(nil, nil)
 	if err != nil {
-		t.Fatalf("New(nil) returned error: %v", err)
+		t.Fatalf("New(nil, nil) returned error: %v", err)
 	}
 	if got := nodeCount(g); got != 0 {
 		t.Errorf("nodeCount = %d, want 0", got)
@@ -105,7 +105,7 @@ func TestNew_SingleDocNoTraces(t *testing.T) {
 				"asil":  "B",
 			}),
 		),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New returned error: %v", err)
 	}
@@ -139,7 +139,7 @@ func TestNew_ValidTrace(t *testing.T) {
 				"title": "Splash screen",
 			}),
 		),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New returned error: %v", err)
 	}
@@ -210,7 +210,7 @@ func TestNew_DanglingTrace(t *testing.T) {
 				"trace": []any{"DOES-NOT-EXIST"},
 			}),
 		),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New returned error: %v", err)
 	}
@@ -262,7 +262,7 @@ func TestNew_CircularTrace(t *testing.T) {
 				"trace": []any{"A"},
 			}),
 		),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New returned error: %v", err)
 	}
@@ -295,7 +295,7 @@ func TestNew_OrphanDetection(t *testing.T) {
 			}),
 			req("B", "/docs/sys/b.md", map[string]any{}),
 		),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New returned error: %v", err)
 	}
@@ -339,7 +339,7 @@ func TestNew_LeafBoundarySuppressesUntraced(t *testing.T) {
 		req("LEAF", "/docs/leaf/leaf.md", map[string]any{}),
 	)
 
-	g, err := graph.New([]model.Document{root, mid, leaf})
+	g, err := graph.New([]model.Document{root, mid, leaf}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -365,7 +365,7 @@ func TestNew_RootBoundarySuppressesOrphan(t *testing.T) {
 		req("CHILD", "/docs/child/child.md", map[string]any{}),
 	)
 
-	g, err := graph.New([]model.Document{rootDoc, childDoc})
+	g, err := graph.New([]model.Document{rootDoc, childDoc}, nil)
 	if err != nil {
 		t.Fatalf("New returned error: %v", err)
 	}
@@ -424,7 +424,7 @@ func TestNew_NonBoundaryOrphanAndMissing(t *testing.T) {
 		}),
 	)
 
-	g, err := graph.New([]model.Document{upDoc, midDoc, leafDoc})
+	g, err := graph.New([]model.Document{upDoc, midDoc, leafDoc}, nil)
 	if err != nil {
 		t.Fatalf("New returned error: %v", err)
 	}
@@ -466,7 +466,7 @@ func TestNew_DispositionSuppressesOrphan(t *testing.T) {
 			}),
 			req("B", "/docs/sys/b.md", map[string]any{}),
 		),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New returned error: %v", err)
 	}
@@ -516,7 +516,7 @@ func TestNew_DispositionWithoutRationale(t *testing.T) {
 				"disposition": "rejected",
 			}),
 		),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New returned error: %v", err)
 	}
@@ -589,7 +589,7 @@ func TestNew_NeedsCoverageSatisfied(t *testing.T) {
 		}),
 	)
 
-	g, err := graph.New([]model.Document{stkDoc, sysDoc, swDoc})
+	g, err := graph.New([]model.Document{stkDoc, sysDoc, swDoc}, nil)
 	if err != nil {
 		t.Fatalf("New returned error: %v", err)
 	}
@@ -625,7 +625,7 @@ func TestNew_NeedsCoverageMissing(t *testing.T) {
 		}),
 	)
 
-	g, err := graph.New([]model.Document{stkDoc, sysDoc})
+	g, err := graph.New([]model.Document{stkDoc, sysDoc}, nil)
 	if err != nil {
 		t.Fatalf("New returned error: %v", err)
 	}
@@ -653,7 +653,7 @@ func TestNew_NeedsCoverageUnknownTarget(t *testing.T) {
 			"requires-trace-from": []any{"nonexistent"},
 		}),
 	)
-	g, err := graph.New([]model.Document{stkDoc})
+	g, err := graph.New([]model.Document{stkDoc}, nil)
 	if err != nil {
 		t.Fatalf("New returned error: %v", err)
 	}
@@ -682,7 +682,7 @@ func TestNew_NeedsEmptySaysNoCoverageExpected(t *testing.T) {
 			"requires-trace-from": []any{},
 		}),
 	)
-	g, err := graph.New([]model.Document{stkDoc})
+	g, err := graph.New([]model.Document{stkDoc}, nil)
 	if err != nil {
 		t.Fatalf("New returned error: %v", err)
 	}
@@ -717,7 +717,7 @@ func TestNew_NeedsSuppressesGenericOrphan(t *testing.T) {
 			"trace": []any{"stakeholder/STK-001"},
 		}),
 	)
-	g, err := graph.New([]model.Document{stkDoc, sysDoc})
+	g, err := graph.New([]model.Document{stkDoc, sysDoc}, nil)
 	if err != nil {
 		t.Fatalf("New returned error: %v", err)
 	}
@@ -752,7 +752,7 @@ func TestXReqmdDefault_InheritedAndSatisfied(t *testing.T) {
 			"trace": []any{"stakeholder/STK-001"},
 		}),
 	)
-	g, err := graph.New([]model.Document{stkDoc, sysDoc})
+	g, err := graph.New([]model.Document{stkDoc, sysDoc}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -778,13 +778,107 @@ func TestXReqmdDefault_InheritedMissingCoverageWarns(t *testing.T) {
 	},
 		req("SYS-001", "/docs/sys/features.md", map[string]any{}),
 	)
-	g, err := graph.New([]model.Document{stkDoc, sysDoc})
+	g, err := graph.New([]model.Document{stkDoc, sysDoc}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
 	w := filterByMessage(g.CheckResults(), `no upstream trace: no approved requirement from "system" traces to this item`)
 	if len(w) != 2 {
 		t.Errorf("missing-coverage warnings = %d, want 2 (one per inheriting requirement); results: %v", len(w), g.CheckResults())
+	}
+}
+
+// TestSuppress_UsesFindingCode pins that a finding's own machine code is its
+// suppression name. The coverage check used to compare against the internal
+// "requires-trace-from-coverage" name, so the documented
+// `reqmd-suppress: [missing-coverage]` silently did nothing.
+func TestSuppress_UsesFindingCode(t *testing.T) {
+	// explicitCoverageFixture: STK-001 expects coverage from "system", which
+	// never traces to it -> exactly one missing-coverage finding.
+	explicitCoverage := func(suppress ...string) *graph.Graph {
+		stkDoc := docWithXReqmd("/docs/stk", &model.XReqmd{
+			Level:             "stakeholder-needs",
+			DocumentID:        "stakeholder",
+			RequiresTraceFrom: []string{"system"},
+		}, req("STK-001", "/docs/stk/needs.md", map[string]any{}))
+		sysDoc := docWithXReqmd("/docs/sys", &model.XReqmd{
+			Level:      "system-requirements",
+			DocumentID: "system",
+		}, req("SYS-001", "/docs/sys/features.md", map[string]any{}))
+		stkDoc.Nodes[0].Suppressions = suppress
+		g, err := graph.New([]model.Document{stkDoc, sysDoc}, nil)
+		if err != nil {
+			t.Fatalf("New: %v", err)
+		}
+		return g
+	}
+
+	// genericCoverageFixture: MID has no inbound and no outbound trace, sits
+	// in neither a root nor a leaf boundary, so it reports untraced AND
+	// no-downstream.
+	genericCoverage := func(suppress ...string) *graph.Graph {
+		root := docWithXReqmd("/docs/root", &model.XReqmd{Level: "root"},
+			req("ROOT", "/docs/root/root.md", map[string]any{}))
+		mid := docWithXReqmd("/docs/mid", &model.XReqmd{
+			Level:    "mid",
+			Upstream: &model.TraceUpstream{Sources: []string{"/docs/root"}},
+		}, req("MID", "/docs/mid/mid.md", map[string]any{}))
+		leaf := docWithXReqmd("/docs/leaf", &model.XReqmd{
+			Level:    "leaf",
+			Upstream: &model.TraceUpstream{Sources: []string{"/docs/mid"}},
+		}, req("LEAF", "/docs/leaf/leaf.md", map[string]any{}))
+		mid.Nodes[0].Suppressions = suppress
+		g, err := graph.New([]model.Document{root, mid, leaf}, nil)
+		if err != nil {
+			t.Fatalf("New: %v", err)
+		}
+		return g
+	}
+
+	cases := []struct {
+		name    string
+		build   func(...string) *graph.Graph
+		id      string
+		suppres []string
+		present []string
+		absent  []string
+	}{
+		{
+			name: "missing-coverage suppressed", build: explicitCoverage, id: "STK-001",
+			suppres: []string{"missing-coverage"}, absent: []string{"missing-coverage"},
+		},
+		{
+			name: "unrelated code leaves missing-coverage", build: explicitCoverage, id: "STK-001",
+			suppres: []string{"version-pin"}, present: []string{"missing-coverage"},
+		},
+		{
+			name: "untraced suppressed", build: genericCoverage, id: "MID",
+			suppres: []string{"untraced"}, absent: []string{"untraced"}, present: []string{"no-downstream"},
+		},
+		{
+			name: "no-downstream suppressed", build: genericCoverage, id: "MID",
+			suppres: []string{"no-downstream"}, absent: []string{"no-downstream"}, present: []string{"untraced"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := map[string]bool{}
+			for _, r := range tc.build(tc.suppres...).CheckResults() {
+				if r.ReqID == tc.id {
+					got[r.Code] = true
+				}
+			}
+			for _, code := range tc.present {
+				if !got[code] {
+					t.Errorf("%s: finding %q missing, want present", tc.id, code)
+				}
+			}
+			for _, code := range tc.absent {
+				if got[code] {
+					t.Errorf("%s: finding %q present, want suppressed", tc.id, code)
+				}
+			}
+		})
 	}
 }
 
@@ -800,7 +894,7 @@ func TestXReqmdDefault_EmptyDefaultOptsOutDocument(t *testing.T) {
 		req("STK-001", "/docs/stk/needs.md", map[string]any{}),
 		req("STK-002", "/docs/stk/needs.md", map[string]any{}),
 	)
-	g, err := graph.New([]model.Document{stkDoc})
+	g, err := graph.New([]model.Document{stkDoc}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -835,7 +929,7 @@ func TestXReqmdDefault_RequirementEmptyOverridesDefault(t *testing.T) {
 	},
 		req("SYS-001", "/docs/sys/features.md", map[string]any{}),
 	)
-	g, err := graph.New([]model.Document{stkDoc, sysDoc})
+	g, err := graph.New([]model.Document{stkDoc, sysDoc}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -878,7 +972,7 @@ func TestXReqmdDefault_RequirementTokensOverrideDefault(t *testing.T) {
 			"trace": []any{"stakeholder/STK-002"},
 		}),
 	)
-	g, err := graph.New([]model.Document{stkDoc, sysDoc, swDoc})
+	g, err := graph.New([]model.Document{stkDoc, sysDoc, swDoc}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -911,7 +1005,7 @@ func TestXReqmdDefault_LevelTokenResolves(t *testing.T) {
 	},
 		req("SW-B-001", "/docs/sw-b/components.md", map[string]any{}),
 	)
-	g, err := graph.New([]model.Document{stkDoc, swDocA, swDocB})
+	g, err := graph.New([]model.Document{stkDoc, swDocA, swDocB}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -928,7 +1022,7 @@ func TestXReqmdDefault_UnknownTokenWarns(t *testing.T) {
 	},
 		req("STK-001", "/docs/stk/needs.md", map[string]any{}),
 	)
-	g, err := graph.New([]model.Document{stkDoc})
+	g, err := graph.New([]model.Document{stkDoc}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -957,7 +1051,7 @@ func TestXReqmdDefault_StatusGateAppliesToInheritedDefault(t *testing.T) {
 			"trace":  []any{"stakeholder/STK-001"},
 		}),
 	)
-	g, err := graph.New([]model.Document{stkDoc, sysDoc})
+	g, err := graph.New([]model.Document{stkDoc, sysDoc}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -990,7 +1084,7 @@ func TestNew_QualifiedTraceByDocumentID(t *testing.T) {
 		}),
 	)
 
-	g, err := graph.New([]model.Document{stkDoc, sysDoc})
+	g, err := graph.New([]model.Document{stkDoc, sysDoc}, nil)
 	if err != nil {
 		t.Fatalf("New returned error: %v", err)
 	}
@@ -1021,7 +1115,7 @@ func TestNeighbors(t *testing.T) {
 			req("B", "/docs/sys/b.md", map[string]any{}),
 			req("C", "/docs/sys/c.md", map[string]any{}),
 		),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New returned error: %v", err)
 	}
@@ -1073,7 +1167,7 @@ func TestNeighbors_NonExistent(t *testing.T) {
 			}),
 			req("B", "/docs/sys/b.md", map[string]any{}),
 		),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New returned error: %v", err)
 	}
@@ -1165,7 +1259,7 @@ func TestNew_CrossDocTrace(t *testing.T) {
 				"asil": "D",
 			}),
 		),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New returned error: %v", err)
 	}
@@ -1210,7 +1304,7 @@ func TestNew_MultipleBrokenRefs(t *testing.T) {
 				"trace": []any{"MISSING-A", "MISSING-B", "MISSING-C"},
 			}),
 		),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New returned error: %v", err)
 	}
@@ -1250,7 +1344,7 @@ func TestNew_ExternalSuppressesOrphan(t *testing.T) {
 		}),
 	)
 
-	g, err := graph.New([]model.Document{extDoc})
+	g, err := graph.New([]model.Document{extDoc}, nil)
 	if err != nil {
 		t.Fatalf("New returned error: %v", err)
 	}
@@ -1280,7 +1374,7 @@ func TestNew_ChildSuppressesOrphan(t *testing.T) {
 			XReqmd: &model.XReqmd{Level: "test"},
 		},
 	}
-	g2, err := graph.New(g2docs)
+	g2, err := graph.New(g2docs, nil)
 	if err != nil {
 		t.Fatalf("New returned error: %v", err)
 	}
@@ -1307,7 +1401,7 @@ func TestNew_DuplicateIDAcrossDocuments(t *testing.T) {
 		req("STK-001", "/docs/b/needs.md", map[string]any{}),
 	)
 
-	g, _ := graph.New([]model.Document{docA, docB})
+	g, _ := graph.New([]model.Document{docA, docB}, nil)
 
 	// Should have ERROR for duplicate STK-001
 	cr := g.CheckResults()
@@ -1340,7 +1434,7 @@ func TestNew_PrefixCollisionIsError(t *testing.T) {
 		req("STK-002", "/docs/b/needs.md", map[string]any{}),
 	)
 
-	g, _ := graph.New([]model.Document{docA, docB})
+	g, _ := graph.New([]model.Document{docA, docB}, nil)
 
 	// Should have ERROR for prefix collision
 	cr := g.CheckResults()
@@ -1374,7 +1468,7 @@ func TestNew_VersionPinCurrent(t *testing.T) {
 				"trace": []any{"UP-001~3"},
 			}),
 		),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -1398,7 +1492,7 @@ func TestNew_VersionPinOutdated(t *testing.T) {
 				"trace": []any{"UP-001~3"},
 			}),
 		),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -1439,7 +1533,7 @@ func TestNew_VersionPinPredated(t *testing.T) {
 				"trace": []any{"UP-001~5"},
 			}),
 		),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -1481,7 +1575,7 @@ func TestNew_VersionPinDeterministicOrder(t *testing.T) {
 				"trace": []any{"UP-002~2", "UP-001~3"},
 			}),
 		),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -1543,7 +1637,7 @@ func TestNew_VersionPinNoPinIsClean(t *testing.T) {
 				"trace": []any{"UP-001"},
 			}),
 		),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -1565,7 +1659,7 @@ func TestNew_VersionPinUpstreamNoVersionIsClean(t *testing.T) {
 				"trace": []any{"UP-001~3"},
 			}),
 		),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -1591,7 +1685,7 @@ func TestNew_VersionPinExternalUpstreamIsClean(t *testing.T) {
 			"trace": []any{"UP-001~3"},
 		}),
 	)
-	g, err := graph.New([]model.Document{upDoc, dnDoc})
+	g, err := graph.New([]model.Document{upDoc, dnDoc}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -1617,7 +1711,7 @@ func TestNew_VersionPinSuppression(t *testing.T) {
 			}),
 		),
 		doc("/docs/down", dnReq),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -1646,7 +1740,7 @@ func TestNew_VersionPinChildWithPin(t *testing.T) {
 			XReqmd: &model.XReqmd{Level: "test"},
 		},
 	}
-	g, err := graph.New(docs)
+	g, err := graph.New(docs, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -1689,7 +1783,7 @@ func TestNew_VersionPinQualifiedRef(t *testing.T) {
 			"trace": []any{"upstream/UP-001~3"},
 		}),
 	)
-	g, err := graph.New([]model.Document{upDoc, dnDoc})
+	g, err := graph.New([]model.Document{upDoc, dnDoc}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -1736,7 +1830,7 @@ func TestStatus_DefaultIsApproved(t *testing.T) {
 				"requires-trace-from": []any{"system"},
 			}),
 		),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -1770,7 +1864,7 @@ func TestStatus_DraftDoesNotProvideCoverage(t *testing.T) {
 				"requires-trace-from": []any{"system"},
 			}),
 		),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -1805,7 +1899,7 @@ func TestStatus_ApprovedProvidesCoverage(t *testing.T) {
 				"requires-trace-from": []any{"system"},
 			}),
 		),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -1836,7 +1930,7 @@ func TestStatus_ApprovedIsCaseInsensitive(t *testing.T) {
 				"requires-trace-from": []any{"system"},
 			}),
 		),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -1869,7 +1963,7 @@ func TestStatus_IgnoreStatusOptsOut(t *testing.T) {
 				"requires-trace-from": []any{"system"},
 			}),
 		),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -1906,7 +2000,7 @@ func TestStatus_MessageMentionsDraftCount(t *testing.T) {
 				"requires-trace-from": []any{"system"},
 			}),
 		),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -1946,7 +2040,7 @@ func TestStatus_MessageHasNoParentheticalWhenZeroDrafts(t *testing.T) {
 				"requires-trace-from": []any{"system"},
 			}),
 		),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -1993,7 +2087,7 @@ func TestStatus_IgnoreAndAdditionsCombination(t *testing.T) {
 				"requires-trace-from": []any{"system"},
 			}),
 		),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -2028,7 +2122,7 @@ func TestStatus_UnknownValueIsNotApproved(t *testing.T) {
 				"requires-trace-from": []any{"system"},
 			}),
 		),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -2068,7 +2162,7 @@ func TestStatus_AdditionalPropertiesFalseGraphBuilds(t *testing.T) {
 			},
 			XReqmd: &model.XReqmd{Level: "x"},
 		},
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -2093,7 +2187,7 @@ func TestStatus_FullPipelineAgainstMigratedSpec(t *testing.T) {
 	if len(docs) == 0 {
 		t.Fatal("Discover returned no documents")
 	}
-	g, err := graph.New(docs)
+	g, err := graph.New(docs, nil)
 	if err != nil {
 		t.Fatalf("graph.New: %v", err)
 	}

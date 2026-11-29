@@ -102,9 +102,9 @@ func TestNewFromFacts_MatchesNew(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DiscoverWithoutBodies: %v", err)
 	}
-	want, err := NewWithOptions(docs, BuildOptions{DisjointAttrs: disjoint, KeepSourceRefs: true})
+	want, err := New(docs, disjoint)
 	if err != nil {
-		t.Fatalf("NewWithOptions: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	facts, err := parser.StreamFacts(root, parser.FactsOptions{
 		Fact: model.FactOptions{DisjointAttrs: disjoint, KeepSourceRefs: true},
@@ -112,7 +112,7 @@ func TestNewFromFacts_MatchesNew(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StreamFacts: %v", err)
 	}
-	got, err := NewFromFacts(facts.Docs, BuildOptions{DisjointAttrs: facts.DisjointAttrs, KeepSourceRefs: true})
+	got, err := NewFromFacts(facts.Docs, facts.DisjointAttrs)
 	if err != nil {
 		t.Fatalf("NewFromFacts: %v", err)
 	}
@@ -151,16 +151,17 @@ func compareGraphs(t *testing.T, want, got *Graph) {
 	}
 }
 
-// TestNewFromFacts_KeepsDuplicateReplay pins the one build rule that is easy to
-// lose on a fact path: a dropped duplicate still declares its edges and its
-// finding, and the first definition keeps the slot.
-func TestNewFromFacts_KeepsDuplicateReplay(t *testing.T) {
+// TestNewFromFacts_DuplicateIsDropped pins the build rule for a repeated ID:
+// the first definition keeps the slot and its edges, the declaration is
+// reported exactly once and contributes nothing else — no second node, no
+// edges, no findings of its own.
+func TestNewFromFacts_DuplicateIsDropped(t *testing.T) {
 	root := writeFactCorpus(t)
 	facts, err := parser.StreamFacts(root, parser.FactsOptions{})
 	if err != nil {
 		t.Fatalf("StreamFacts: %v", err)
 	}
-	g, err := NewFromFacts(facts.Docs, BuildOptions{})
+	g, err := NewFromFacts(facts.Docs, nil)
 	if err != nil {
 		t.Fatalf("NewFromFacts: %v", err)
 	}
@@ -174,14 +175,35 @@ func TestNewFromFacts_KeepsDuplicateReplay(t *testing.T) {
 	if filepath.Base(g.fileOf(slot)) != "a.md" {
 		t.Errorf("SW-001 resolves to %s, want the first definition in a.md", g.fileOf(slot))
 	}
-	// The winner keeps its own edge and gains the duplicate's: mid/MID-001~1
-	// from a.md and MID-003 from b.md.
-	out := strings.Join(g.outIDs(slot), ",")
-	if !strings.Contains(out, "MID-001") || !strings.Contains(out, "MID-003") {
-		t.Errorf("SW-001 outbound = %q, want both declarations' edges", out)
+	// The duplicate in b.md traces to MID-003; only the winner's own edge
+	// survives.
+	if out := strings.Join(g.outIDs(slot), ","); out != "MID-001" {
+		t.Errorf("SW-001 outbound = %q, want only the first declaration's edge", out)
+	}
+	// One node answers to the ID, and exactly one ERROR reports the repeat.
+	var named int
+	for idx := range g.NodeCount32() {
+		if g.IDString(idx) == "SW-001" {
+			named++
+		}
+	}
+	if named != 1 {
+		t.Errorf("%d nodes named SW-001, want 1", named)
+	}
+	var dupes int
+	for _, res := range g.CheckResults() {
+		if res.Code != CodeDuplicateID {
+			continue
+		}
+		dupes++
+		if res.Level != LevelError || res.ReqID != "SW-001" {
+			t.Errorf("duplicate-id finding = %+v, want one ERROR for SW-001", res)
+		}
+	}
+	if dupes != 1 {
+		t.Errorf("%d duplicate-id findings, want 1", dupes)
 	}
 }
-
 // TestNewFromFacts_CoverageIsFilterScoped pins that the filter narrows the
 // per-requirement checks on a facts graph: MID-001 inherits the document's
 // requires-trace-from default and is only reported as uncovered while it is in
@@ -192,7 +214,7 @@ func TestNewFromFacts_CoverageIsFilterScoped(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StreamFacts: %v", err)
 	}
-	g, err := NewFromFacts(facts.Docs, BuildOptions{})
+	g, err := NewFromFacts(facts.Docs, nil)
 	if err != nil {
 		t.Fatalf("NewFromFacts: %v", err)
 	}
@@ -238,7 +260,7 @@ func TestNewFromFacts_ResultDocumentJoinsGraph(t *testing.T) {
 			},
 		}},
 	}, model.FactOptions{})
-	g, err := NewFromFacts(append(facts.Docs, synth), BuildOptions{})
+	g, err := NewFromFacts(append(facts.Docs, synth), nil)
 	if err != nil {
 		t.Fatalf("NewFromFacts: %v", err)
 	}
@@ -280,7 +302,7 @@ func TestCSR_EdgeOrder(t *testing.T) {
 			{ID: "D-001", File: "/spec/csr2/b.md", TraceRefs: []model.TraceRefFact{{Ref: "C-001"}}},
 		}}},
 	}}
-	g, err := NewFromFacts(docs, BuildOptions{KeepSourceRefs: true})
+	g, err := NewFromFacts(docs, nil)
 	if err != nil {
 		t.Fatalf("NewFromFacts: %v", err)
 	}

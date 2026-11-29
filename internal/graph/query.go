@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	"github.com/dVoo/reqmd/internal/model"
+	"github.com/dVoo/reqmd/internal/schema"
 )
 
 // CoverageState is the dense one-byte form of a requirement's coverage
@@ -102,8 +103,8 @@ func verificationCode(outcome string) VerificationState {
 //
 // IgnoreStatus, AdditionalStatusValues, UpstreamSources and SchemaTitle are the
 // authored document metadata the HTML export renders. They need the retained
-// model (BuildOptions.KeepModel), which the export path always builds; a lean
-// `check` build reports the zero value.
+// model, which the export path always builds; a facts build (`check`) reports
+// the zero value.
 type DocSummary struct {
 	Dir                    string
 	DocumentID             string
@@ -301,18 +302,14 @@ func (g *Graph) docSummaries() []DocSummary {
 	return out
 }
 
-// docSchemaTitle is a document's schema `title`, the fallback page title when
-// the file carries no h1.
+// docSchemaTitle is the document's schema title, the fallback page title when
+// the file carries no h1. It is schema.Title, the same spelling the report
+// shows, so a document that declares only `$id` still names itself.
 func (g *Graph) docSchemaTitle(docIdx int) string {
-	if docIdx >= len(g.docs) || g.docs[docIdx].Schema == nil {
+	if docIdx >= len(g.docs) {
 		return ""
 	}
-	m, ok := g.docs[docIdx].Schema.(map[string]any)
-	if !ok {
-		return ""
-	}
-	s, _ := m["title"].(string)
-	return s
+	return schema.Title(g.docs[docIdx].Schema)
 }
 
 // docStatusAdditions is a document's declared extra status values, or nil.
@@ -375,11 +372,15 @@ func (g *Graph) IDString(idx uint32) string {
 	return g.ids.str(idx)
 }
 
-// Title returns a node's heading title, or "" when the build dropped titles
-// (BuildOptions.KeepTitles unset), which is the `check` path.
+// Title returns a node's heading title, or "" when the build carries none: a
+// model build reads the retained node, a facts build its own title table (a
+// `check` build projects no titles, so it answers "").
 func (g *Graph) Title(idx uint32) string {
-	if !g.keepTitles || !g.validNode(idx) {
+	if !g.validNode(idx) {
 		return ""
+	}
+	if g.hasModel() {
+		return g.reqsFlat[idx].Title
 	}
 	return g.titles.str(g.nodes[idx].titleIdx)
 }

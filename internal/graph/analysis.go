@@ -10,18 +10,32 @@ const (
 	CoverageUnresolved  = "unresolved"
 )
 
-// CoverageMiss is one unmet `requires-trace-from` expectation. Unknown is
-// true when the expected source names no known document-id or level.
+// CoverageMissKind says which expectation a CoverageMiss reports as unmet: an
+// explicit `requires-trace-from` source nothing traces from, one that names no
+// known document-id or level, or — for a requirement that declares no
+// expectation — no inbound trace at all or no outbound reference.
+type CoverageMissKind uint8
+
+const (
+	CoverageMissMissing CoverageMissKind = iota
+	CoverageMissUnknown
+	CoverageMissUntraced
+	CoverageMissNoDownstream
+)
+
+// CoverageMiss is one unmet coverage expectation. From names the expectation
+// and is empty for the two kinds a requirement declares none of (untraced,
+// no-downstream).
 type CoverageMiss struct {
-	From    string
-	Unknown bool
+	From string
+	Kind CoverageMissKind
 }
 
-// NodeCoverage is the presentation view of one requirement's upstream
-// coverage: the same conclusion checkRequiresTraceFromCoverage reaches,
-// without the CheckResult wrapper. Misses is empty unless State is
-// CoverageMissing or CoverageUnresolved; Drafts counts in-filter inbound
-// requirements ignored by the status gate.
+// NodeCoverage is the one coverage conclusion for a requirement, from which
+// both the coverage check and the HTML coverage view are derived. Misses lists
+// every unmet expectation (so a covered requirement can still report a missing
+// outbound reference), and Drafts counts in-filter inbound requirements the
+// status gate ignored.
 type NodeCoverage struct {
 	State  string
 	Misses []CoverageMiss

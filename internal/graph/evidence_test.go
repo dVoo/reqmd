@@ -42,7 +42,7 @@ func evidenceChain(t *testing.T, testStatus string) *Graph {
 		},
 		XReqmd: &model.XReqmd{Level: "verify-results"},
 	}
-	g, err := New([]model.Document{sys, tests, results})
+	g, err := New([]model.Document{sys, tests, results}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -136,7 +136,7 @@ func TestMeasureVerdicts_NoResultsSkipsRollup(t *testing.T) {
 		Path:   "/docs/sys",
 		Nodes:  []*model.Node{evidenceReq("SYS-001", "/docs/sys/sys.md", map[string]any{"verify": "Test"})},
 		XReqmd: &model.XReqmd{Level: "system-requirements"},
-	}})
+	}}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -187,7 +187,7 @@ func TestMeasureEvidence_DiamondDraftCountedOnce(t *testing.T) {
 		},
 		XReqmd: &model.XReqmd{Level: "test-specs"},
 	}
-	g, err := New([]model.Document{sys, tests, evidenceResultDoc(resultNode("RESULT:DRAFT-C", "pass", "c.ctrf.json", "DRAFT-C"))})
+	g, err := New([]model.Document{sys, tests, evidenceResultDoc(resultNode("RESULT:DRAFT-C", "pass", "c.ctrf.json", "DRAFT-C"))}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -207,7 +207,7 @@ func TestMeasureEvidence_CycleTerminates(t *testing.T) {
 		},
 		XReqmd: &model.XReqmd{Level: "system-requirements"},
 	}
-	g, err := New([]model.Document{sys, evidenceResultDoc(resultNode("RESULT:SYS-002", "fail", "b.ctrf.json", "SYS-002"))})
+	g, err := New([]model.Document{sys, evidenceResultDoc(resultNode("RESULT:SYS-002", "fail", "b.ctrf.json", "SYS-002"))}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -242,7 +242,7 @@ func longChain(n int) (*Graph, error) {
 		},
 		evidenceResultDoc(resultNode("RESULT:R-TOP", "pass", "chain.ctrf.json", "R-"+strconv.Itoa(n-1))),
 	}
-	return New(docsSlice)
+	return New(docsSlice, nil)
 }
 
 // TestMeasureEvidence_LongChainLinear guards the quadratic regression on a

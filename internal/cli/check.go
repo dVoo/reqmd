@@ -223,7 +223,7 @@ func runFactsPipeline(facts *parser.Facts, opts checkOptions, w io.Writer) error
 	// Pass 1 so report entries keep their order (compile errors before graph
 	// findings). The disjoint-check attributes were projected by the stream, so
 	// the graph must be told the same set.
-	g, err := graph.NewFromFacts(graphDocs, graph.BuildOptions{DisjointAttrs: facts.DisjointAttrs})
+	g, err := graph.NewFromFacts(graphDocs, facts.DisjointAttrs)
 	// Every finding above is a value copy (IDs, file paths, messages) and the
 	// report holds its own DocHeader/ValError data, so the facts are finished
 	// with once the graph is built: dropping the per-requirement records here

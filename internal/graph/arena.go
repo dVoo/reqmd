@@ -1,14 +1,11 @@
 package graph
 
-import (
-	"math"
-	"unsafe"
-)
+import "unsafe"
 
 // This file holds the graph's two string-compaction mechanisms: the requirement
 // ID arena (one contiguous byte buffer plus an open-addressed slot index) and
-// the interner for the repeated short attribute values. Both replace per-node
-// string headers, which on a million requirements cost more than the data.
+// the interner for the repeated short strings. Both replace per-node string
+// headers, which on a million requirements cost more than the data.
 
 const (
 	fnvOffset64 = 14695981039346656037
@@ -97,79 +94,50 @@ func (x *idIndex) insert(id string) {
 	}
 }
 
-// u16Interner deduplicates the short schema-enumerated attribute values
-// (status, disposition, verify, outcome) so a node stores a two-byte id. Index
-// 0 is the empty value. A graph with more distinct values than a uint16 can
-// name sets overflow; the build reports it rather than silently merging two
-// values under the full-table sentinel.
-type u16Interner struct {
+// interner deduplicates a stream of repeated short values (the
+// schema-enumerated status, disposition, verify and outcome values, or
+// requirement titles) into one dense table, so a node stores a two- or
+// four-byte id instead of a string header. Index 0 is the empty value.
+//
+// A T narrower than the number of distinct values sets overflow: the build
+// reports it rather than silently merging two values under the full-table
+// sentinel.
+type interner[T ~uint16 | ~uint32] struct {
 	values   []string
-	index    map[string]uint16
+	index    map[string]T
 	overflow bool
 }
 
-func newU16Interner() u16Interner {
-	return u16Interner{values: []string{""}, index: map[string]uint16{"": 0}}
+func newInterner[T ~uint16 | ~uint32]() interner[T] {
+	return interner[T]{values: []string{""}, index: map[string]T{"": 0}}
 }
 
 // intern returns s's id (0 for the empty string).
-func (in *u16Interner) intern(s string) uint16 {
+func (in *interner[T]) intern(s string) T {
 	if s == "" {
 		return 0
 	}
 	if id, ok := in.index[s]; ok {
 		return id
 	}
-	if len(in.values) > math.MaxUint16 {
+	id := T(len(in.values))
+	if int(id) != len(in.values) {
+		// The id cannot name one more value: T is full.
 		in.overflow = true
 		return 0
 	}
-	id := uint16(len(in.values))
 	in.values = append(in.values, s)
 	in.index[s] = id
 	return id
 }
 
-func (in *u16Interner) str(id uint16) string {
+// str returns the value with the given id.
+func (in *interner[T]) str(id T) string {
 	return in.values[id]
 }
 
 // release drops the dedupe map: the table is read-only after the build, and the
 // map is pure build state.
-func (in *u16Interner) release() {
+func (in *interner[T]) release() {
 	in.index = nil
-}
-
-// strTable deduplicates a stream of longer strings (requirement titles) into
-// one table. Index 0 is the empty value.
-type strTable struct {
-	values []string
-	index  map[string]uint32
-}
-
-func newStrTable() strTable {
-	return strTable{values: []string{""}, index: map[string]uint32{"": 0}}
-}
-
-func (t *strTable) intern(s string) uint32 {
-	if s == "" {
-		return 0
-	}
-	if id, ok := t.index[s]; ok {
-		return id
-	}
-	id := uint32(len(t.values))
-	t.values = append(t.values, s)
-	t.index[s] = id
-	return id
-}
-
-func (t *strTable) str(id uint32) string {
-	return t.values[id]
-}
-
-// release drops the dedupe map: the table is read-only after the build, and the
-// map is pure build state.
-func (t *strTable) release() {
-	t.index = nil
 }

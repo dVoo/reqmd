@@ -780,23 +780,16 @@ func (w *Workspace) refresh(start time.Time, cold bool) (Result, error) {
 // in-place patch: a linear rebuild cannot disagree with a cold run, and it is
 // the reason an edit may add, delete or rename a requirement freely.
 //
-// `serve` still renders from the graph's retained model, so its build is the
-// model build; the facts path is what `check --watch` uses and what `serve`
-// moves to with its own renderer.
+// A session that keeps bodies builds from the parsed model; otherwise the
+// resident facts are the input, and Options.KeepTitles/KeepSourceRefs decide
+// what those facts carry for the graph to read.
 func (w *Workspace) buildGraph() (*graph.Graph, error) {
 	if w.opts.KeepBodies {
 		docs := w.Documents()
 		if w.resultDoc.Nodes != nil {
 			docs = append(docs, w.resultDoc)
 		}
-		g, err := graph.New(docs)
-		if err != nil {
-			return nil, err
-		}
-		if len(w.disjoint) > 0 {
-			g.SetDisjointAttrs(w.disjoint)
-		}
-		return g, nil
+		return graph.New(docs, w.disjoint)
 	}
 
 	facts := w.docFacts()
@@ -805,11 +798,7 @@ func (w *Workspace) buildGraph() (*graph.Graph, error) {
 		// build. They carry no disjoint values, exactly as in a cold run.
 		facts = append(facts, model.DocFactsFromDocument(w.resultDoc, model.FactOptions{}))
 	}
-	return graph.NewFromFacts(facts, graph.BuildOptions{
-		DisjointAttrs:  w.disjoint,
-		KeepTitles:     w.opts.KeepTitles,
-		KeepSourceRefs: w.opts.KeepSourceRefs,
-	})
+	return graph.NewFromFacts(facts, w.disjoint)
 }
 
 // docFacts projects the resident entries onto the graph's input form. The

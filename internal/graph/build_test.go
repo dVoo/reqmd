@@ -12,7 +12,7 @@ import (
 	"github.com/dVoo/reqmd/internal/parser"
 )
 
-// fuzzDocs builds the fixture the build-option parity tests use: three layers
+// fuzzDocs builds the fixture the build-parity tests use: three layers
 // with cross-document traces, version pins, a coverage expectation, drafts,
 // suppressions, a parent-child edge and one requirement per interesting check.
 func fuzzDocs() []model.Document {
@@ -80,7 +80,7 @@ func fuzzDocs() []model.Document {
 	return []model.Document{up, mid, down}
 }
 
-// parityFixtures are the graph fixtures every build option must agree on:
+// parityFixtures are the graph fixtures both constructors must agree on:
 // fuzzDocs (traces, pins, coverage, drafts, suppressions, parent edges) plus a
 // duplicate-ID document and an all-checks document.
 func parityFixtures() map[string][]model.Document {
@@ -118,69 +118,71 @@ func specDocs(t *testing.T) []model.Document {
 	return docs
 }
 
-// TestBuildOptions_CheckResultsParity proves the lean build sees the same graph:
-// every build option must produce findings identical to New's.
-func TestBuildOptions_CheckResultsParity(t *testing.T) {
+// documentsAsFacts projects parsed documents onto the fact form the streamed
+// check path produces.
+func documentsAsFacts(docs []model.Document) []model.DocFacts {
+	facts := make([]model.DocFacts, len(docs))
+	for i := range docs {
+		facts[i] = model.DocFactsFromDocument(docs[i], model.FactOptions{})
+	}
+	return facts
+}
+
+// TestBuild_ConstructorParity proves the two constructors see the same graph:
+// New retains the model while NewFromFacts works from streamed facts, and both
+// must produce the same nodes and the same findings.
+func TestBuild_ConstructorParity(t *testing.T) {
 	fixtures := parityFixtures()
 	fixtures["spec"] = specDocs(t)
 
 	disjoint := []string{"variant"}
 	for name, docs := range fixtures {
 		t.Run(name, func(t *testing.T) {
-			want, err := graph.New(docs)
+			want, err := graph.New(docs, disjoint)
 			if err != nil {
 				t.Fatalf("New: %v", err)
 			}
-			want.SetDisjointAttrs(disjoint)
 			reference := want.CheckResults()
 
-			for _, tc := range []struct {
-				name string
-				opts graph.BuildOptions
-			}{
-				{"zero-options", graph.BuildOptions{}},
-				{"lean", graph.BuildOptions{KeepModel: false, KeepSourceRefs: false, DisjointAttrs: disjoint}},
-				{"lean-with-refs", graph.BuildOptions{KeepSourceRefs: true}},
-				{"model-no-refs", graph.BuildOptions{KeepModel: true}},
-			} {
-				g, err := graph.NewWithOptions(docs, tc.opts)
-				if err != nil {
-					t.Fatalf("%s: NewWithOptions: %v", tc.name, err)
-				}
-				got := g.CheckResults()
-				if !reflect.DeepEqual(got, reference) {
-					t.Fatalf("%s: findings differ from New\n got: %v\nwant: %v", tc.name, got, reference)
-				}
-				if nodeCount(g) != nodeCount(want) {
-					t.Fatalf("%s: node count %d, want %d", tc.name, nodeCount(g), nodeCount(want))
-				}
+			got, err := graph.NewFromFacts(documentsAsFacts(docs), disjoint)
+			if err != nil {
+				t.Fatalf("NewFromFacts: %v", err)
+			}
+			if findings := got.CheckResults(); !reflect.DeepEqual(findings, reference) {
+				t.Fatalf("findings differ from New\n got: %v\nwant: %v", findings, reference)
+			}
+			if nodeCount(got) != nodeCount(want) {
+				t.Fatalf("node count %d, want %d", nodeCount(got), nodeCount(want))
 			}
 		})
 	}
 }
 
-// TestBuildOptions_KeepModelContract pins what a model-less graph does and does
-// not offer: Documents() is nil, so a resident (watch/serve) session that needs
-// the parsed model must build with BuildOptions.KeepModel.
-func TestBuildOptions_KeepModelContract(t *testing.T) {
+// TestBuild_Documents pins what each constructor retains: New keeps the parsed
+// model, which is where a node's title and prose come from, and NewFromFacts
+// keeps none of it.
+func TestBuild_Documents(t *testing.T) {
 	docs := fuzzDocs()
-	lean, err := graph.NewWithOptions(docs, graph.BuildOptions{})
+	modelBuild, err := graph.New(docs, nil)
 	if err != nil {
-		t.Fatalf("NewWithOptions: %v", err)
+		t.Fatalf("New: %v", err)
 	}
-	if lean.Documents() != nil {
-		t.Errorf("Documents() = %v, want nil for a model-less build", lean.Documents())
+	if len(modelBuild.Documents()) != len(docs) {
+		t.Errorf("Documents() len = %d, want %d", len(modelBuild.Documents()), len(docs))
 	}
-	if got, err := graph.NewWithOptions(docs, graph.BuildOptions{KeepModel: true}); err != nil {
-		t.Fatalf("NewWithOptions: %v", err)
-	} else if len(got.Documents()) != len(docs) {
-		t.Errorf("Documents() len = %d, want %d", len(got.Documents()), len(docs))
+
+	factsBuild, err := graph.NewFromFacts(documentsAsFacts(docs), nil)
+	if err != nil {
+		t.Fatalf("NewFromFacts: %v", err)
+	}
+	if got := factsBuild.Documents(); got != nil {
+		t.Errorf("Documents() = %v, want nil for a facts build", got)
 	}
 }
 
-// TestBuildOptions_BuildMessages pins the verbatim text of the findings that
-// come out of graph construction, including the duplicate-ID alias behaviour.
-func TestBuildOptions_BuildMessages(t *testing.T) {
+// TestBuild_Messages pins the verbatim text of the findings that come out of
+// graph construction: the same findings from both constructors.
+func TestBuild_Messages(t *testing.T) {
 	req := func(id, src string, attrs map[string]any) *model.Node {
 		return &model.Node{Kind: model.KindRequirement, ID: id, Source: src, Attrs: attrs}
 	}
@@ -190,8 +192,7 @@ func TestBuildOptions_BuildMessages(t *testing.T) {
 		Nodes: []*model.Node{
 			req("UP-001", "/spec/up/up.md", nil),
 			req("UP-002", "/spec/up/up.md", nil),
-			// A second claim on UP-001: duplicate-id, and the winner's findings
-			// are declared twice.
+			// A second claim on UP-001: duplicate-id, and only that.
 			req("UP-001", "/spec/up/up.md", nil),
 		},
 	}, {
@@ -228,13 +229,14 @@ func TestBuildOptions_BuildMessages(t *testing.T) {
 	}
 
 	sortFindings(want)
-	for _, opts := range []graph.BuildOptions{
-		{KeepModel: true, KeepSourceRefs: true},
-		{},
-	} {
-		g, err := graph.NewWithOptions(docs, opts)
+	builds := map[string]func() (*graph.Graph, error){
+		"New":          func() (*graph.Graph, error) { return graph.New(docs, nil) },
+		"NewFromFacts": func() (*graph.Graph, error) { return graph.NewFromFacts(documentsAsFacts(docs), nil) },
+	}
+	for name, build := range builds {
+		g, err := build()
 		if err != nil {
-			t.Fatalf("NewWithOptions: %v", err)
+			t.Fatalf("%s: %v", name, err)
 		}
 		var got []graph.CheckResult
 		for _, r := range g.CheckResults() {
@@ -245,7 +247,7 @@ func TestBuildOptions_BuildMessages(t *testing.T) {
 		}
 		sortFindings(got)
 		if !reflect.DeepEqual(got, want) {
-			t.Errorf("opts %+v: findings\n got: %v\nwant: %v", opts, got, want)
+			t.Errorf("%s: findings\n got: %v\nwant: %v", name, got, want)
 		}
 	}
 }
@@ -301,7 +303,7 @@ func bigDocs(n int) []model.Document {
 	}}
 }
 
-// TestLeanBuild_NoPerNodeMaps pins the representation: a node record is a
+// TestFactsBuild_NoPerNodeMaps pins the representation: a node record is a
 // fixed-size value of integer indices only — no string, slice, map or pointer —
 // so a million nodes are one dense array with no per-node allocation. The
 // collections live in graph-level tables, the adjacency in the CSR arrays and
@@ -322,20 +324,20 @@ func TestLeanBuild_NoPerNodeMaps(t *testing.T) {
 	}
 
 	const nodes = 5000
-	docs := bigDocs(nodes)
+	facts := documentsAsFacts(bigDocs(nodes))
 
 	// Allocation count per build is the cost the collector pays; the per-node
 	// maps this replaced allocated four collections per requirement on top.
 	var build *graph.Graph
 	allocs := testing.AllocsPerRun(5, func() {
-		g, err := graph.NewWithOptions(docs, graph.BuildOptions{})
+		g, err := graph.NewFromFacts(facts, nil)
 		if err != nil {
-			t.Fatalf("NewWithOptions: %v", err)
+			t.Fatalf("NewFromFacts: %v", err)
 		}
 		build = g
 	})
 	perReq := allocs / nodes
-	t.Logf("lean build: %.2f allocations/req", perReq)
+	t.Logf("facts build: %.2f allocations/req", perReq)
 	if perReq > 3 {
 		t.Errorf("%.2f allocations per requirement, want <= 3 (maps per node would blow this)", perReq)
 	}
@@ -349,15 +351,15 @@ func TestLeanBuild_NoPerNodeMaps(t *testing.T) {
 }
 
 // BenchmarkBuildScan measures the retained objects and bytes per requirement of
-// the lean build, which is the graph's whole footprint for `check`.
+// the facts build, which is the graph's whole footprint for `check`.
 func BenchmarkBuildScan(b *testing.B) {
 	const nodes = 5000
-	docs := bigDocs(nodes)
+	facts := documentsAsFacts(bigDocs(nodes))
 	b.ReportAllocs()
 	for b.Loop() {
-		g, err := graph.NewWithOptions(docs, graph.BuildOptions{})
+		g, err := graph.NewFromFacts(facts, nil)
 		if err != nil {
-			b.Fatalf("NewWithOptions: %v", err)
+			b.Fatalf("NewFromFacts: %v", err)
 		}
 		if nodeCount(g) != nodes {
 			b.Fatalf("node count = %d, want %d", nodeCount(g), nodes)
