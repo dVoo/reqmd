@@ -9,6 +9,7 @@ import (
 	"github.com/dVoo/reqmd/internal/exporter"
 	"github.com/dVoo/reqmd/internal/filter"
 	"github.com/dVoo/reqmd/internal/graph"
+	"github.com/dVoo/reqmd/internal/model"
 	"github.com/dVoo/reqmd/internal/parser"
 	"github.com/dVoo/reqmd/internal/verify"
 
@@ -106,7 +107,7 @@ HTML exports).`,
 
 			// One graph build feeds all three derived tables: traces,
 			// verdicts, and findings.
-			g, err := graph.New(graphDocs, graph.CollectDisjointAttrs(docs, disjointChecks))
+			g, err := graph.New(graphDocs, model.CollectDisjointAttrs(docs, disjointChecks))
 			if err != nil {
 				return fmt.Errorf("building trace graph: %w", err)
 			}

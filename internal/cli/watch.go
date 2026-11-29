@@ -44,7 +44,6 @@ func runWatch(root string, opts checkOptions, debounce time.Duration, out io.Wri
 		RelaxedVersions:      opts.relaxedVersions,
 		Strict:               opts.strict,
 		IgnoreUnboundResults: opts.ignoreUnboundResults,
-		KeepBodies:           false,
 	})
 	if err != nil {
 		return err

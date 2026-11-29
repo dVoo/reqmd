@@ -334,7 +334,7 @@ func TestExitCode_GraphErrorChangesExitCode(t *testing.T) {
 func TestFormat_WithParseErrors(t *testing.T) {
 	r := Report{
 		TotalReqs: 1,
-		ValidReqs: 0,
+		ValidReqs: 1,
 		ParseErrors: []ParseError{
 			{File: "docs/broken.md", Message: "yaml: line 3: unmarshal errors"},
 		},
@@ -350,7 +350,7 @@ func TestFormat_WithParseErrors(t *testing.T) {
 	if !strings.Contains(got, "yaml: line 3: unmarshal errors") {
 		t.Errorf("format should contain the parse error message\ngot:\n%s", got)
 	}
-	if !strings.Contains(got, "Summary: 1 total, 0 valid, 0 invalid, 1 parse errors") {
+	if !strings.Contains(got, "Summary: 1 total, 1 valid, 0 invalid, 1 parse errors") {
 		t.Errorf("format should show correct summary\ngot:\n%s", got)
 	}
 }
@@ -512,7 +512,7 @@ func TestFormatStatsTo(t *testing.T) {
 func TestFormatJSON_Simple(t *testing.T) {
 	r := Report{
 		TotalReqs: 5,
-		ValidReqs: 3,
+		ValidReqs: 4,
 		DocHeaders: []DocHeader{
 			{Path: "spec/example", Title: "ivi-srs-001", ReqCount: 5, ReqIDs: []string{"R1", "R2", "R3", "R4", "R5"}},
 		},

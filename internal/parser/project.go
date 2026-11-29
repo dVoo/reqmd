@@ -26,35 +26,27 @@ type FileProjection struct {
 	Fact model.FactOptions
 	// AllowChunking permits the nested intra-file chunk pool.
 	AllowChunking bool
-	// KeepBodies retains the parsed tree and the frontmatter in the result.
-	KeepBodies bool
 }
 
-// Projection is one file's projected fact form, plus the parse output a caller
-// that renders prose still needs.
+// Projection is one file's projected fact form.
 type Projection struct {
 	Facts model.FileFacts
 	// FoundRefs lists the FileProjection.Refs names this file's requirements
 	// declare.
 	FoundRefs []string
-	// Nodes and Meta are the parsed content tree and the frontmatter, kept only
-	// when FileProjection.KeepBodies is set.
-	Nodes []*model.Node
-	Meta  map[string]any
 }
 
 // ProjectFile parses one file and reduces it to its fact form: each
 // requirement's schema validation and --filter match happen here, while its
-// attribute map is still alive, and the tree is released on return unless
-// KeepBodies is set.
+// attribute map is still alive, and the tree is released on return.
 //
 // It is the one file→facts projection in the pipeline. `check` streams it and
 // the resident workspace projects each file with it, so the two can differ only
 // in where the bytes come from and where the result is stored.
 func ProjectFile(path string, src []byte, p FileProjection) (Projection, error) {
-	nodes, title, meta, err := ParseSrc(src, path, ParseOptions{
+	nodes, title, _, err := ParseSrc(src, path, ParseOptions{
 		AllowChunking: p.AllowChunking,
-		DropBodies:    !p.KeepBodies,
+		DropBodies:    true,
 	})
 	if err != nil {
 		return Projection{}, fmt.Errorf("parsing %s: %w", path, err)
@@ -103,9 +95,5 @@ func ProjectFile(path string, src []byte, p FileProjection) (Projection, error) 
 		}
 	}
 
-	out := Projection{Facts: facts, FoundRefs: foundRefs}
-	if p.KeepBodies {
-		out.Nodes, out.Meta = nodes, meta
-	}
-	return out, nil
+	return Projection{Facts: facts, FoundRefs: foundRefs}, nil
 }

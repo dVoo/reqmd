@@ -37,7 +37,7 @@ type RenderHooks struct {
 	PageURL func(docSlug string, page int) string
 
 	// LoadDocBodies supplies a document's bodies on demand for the given
-	// graph document index, so a snapshot that dropped `KeepBodies` can still
+	// graph document index, so a snapshot that kept only facts can still
 	// render the reading view. Nil means the caller already passed the bodies.
 	LoadDocBodies func(docIdx uint32) (model.Document, error)
 

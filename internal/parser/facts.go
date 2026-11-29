@@ -3,10 +3,8 @@ package parser
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"runtime"
-	"sort"
 	"sync"
 
 	"github.com/dVoo/reqmd/internal/filter"
@@ -260,20 +258,10 @@ func StreamFacts(root string, opts FactsOptions) (*Facts, error) {
 
 	if f != nil && opts.RelaxedFilter {
 		// The relaxed warnings depend on which referenced attributes some
-		// requirement actually declares, which is only known now. Compiling
-		// again (the expression is already validated) is what reproduces the
-		// warnings a whole-tree pass emits: one "not declared in any
-		// schema.yaml" per undeclared-but-present name.
-		declared := declaredAttrs(plans)
-		valid := maps.Clone(declared)
-		for name := range found {
-			valid[name] = struct{}{}
-		}
-		_, warnings, cerr := filter.CompileRelaxed(opts.FilterExpr, valid, declared)
-		if cerr != nil {
-			return nil, &FilterError{Expr: opts.FilterExpr, Err: cerr}
-		}
-		facts.FilterWarnings = warnings
+		// requirement actually declares, which is only known now. The refs were
+		// collected when the expression compiled, so rendering the warnings from
+		// f is what reproduces a whole-tree pass's warnings.
+		facts.FilterWarnings = f.Warnings(declaredAttrs(plans), found)
 	}
 	return facts, nil
 }
@@ -328,11 +316,17 @@ func planDocs(docDirs []string) ([]docPlan, error) {
 // declaredAttrs is the schema-declared attribute set across all documents,
 // which is what the --filter typo check validates against.
 func declaredAttrs(plans []docPlan) map[string]struct{} {
+	return filter.BuildValidAttrs(planDocuments(plans))
+}
+
+// planDocuments projects the plans onto the document shape the shared
+// attribute-set helpers read.
+func planDocuments(plans []docPlan) []model.Document {
 	docs := make([]model.Document, len(plans))
 	for i := range plans {
-		docs[i] = model.Document{Path: plans[i].dir, Properties: plans[i].props}
+		docs[i] = model.Document{Path: plans[i].dir, XReqmd: plans[i].xr, Properties: plans[i].props}
 	}
-	return filter.BuildValidAttrs(docs)
+	return docs
 }
 
 // compileFactsFilter compiles the --filter expression against the
@@ -342,58 +336,28 @@ func declaredAttrs(plans []docPlan) map[string]struct{} {
 //
 // The compile deliberately runs against the declared set alone. Strict mode
 // needs no more (an undeclared name is an error there anyway), and in relaxed
-// mode the expression compiles with AllowUndefinedVariables, so a name that no
-// schema declares but some requirement carries is decided after the stream,
-// when the "present on a requirement" half of the relaxed rule is knowable.
+// mode the "present on a requirement" half of the relaxed rule is only knowable
+// after the stream, so the expression compiles first and the warnings are
+// re-rendered once the requirements have contributed.
 func compileFactsFilter(plans []docPlan, opts FactsOptions) (*filter.Filter, map[string]struct{}, error) {
 	if opts.FilterExpr == "" {
 		return nil, nil, nil
 	}
-	declared := declaredAttrs(plans)
-	if opts.RelaxedFilter {
-		f, _, err := filter.CompileRelaxed(opts.FilterExpr, declared, declared)
-		if err != nil {
-			return nil, nil, &FilterError{Expr: opts.FilterExpr, Err: err}
-		}
-		return f, make(map[string]struct{}, 8), nil
-	}
-	f, err := filter.Compile(opts.FilterExpr, declared)
+	f, err := filter.CompileDeclared(opts.FilterExpr, declaredAttrs(plans), opts.RelaxedFilter)
 	if err != nil {
 		return nil, nil, &FilterError{Expr: opts.FilterExpr, Err: err}
+	}
+	if opts.RelaxedFilter {
+		return f, make(map[string]struct{}, 8), nil
 	}
 	return f, nil, nil
 }
 
-// collectDisjointAttrs merges the --disjoint-check flags with every document's
-// x-reqmd.disjoint-check declaration, sorted and deduplicated. It mirrors
-// graph.CollectDisjointAttrs, which takes parsed documents the stream does not
-// have yet.
+// collectDisjointAttrs is the stream's view of the shared disjoint-check rule:
+// the plans still hold the schema metadata and the parsed documents do not
+// exist yet.
 func collectDisjointAttrs(flags []string, plans []docPlan) []string {
-	seen := make(map[string]struct{}, len(flags))
-	for _, attr := range flags {
-		if attr != "" {
-			seen[attr] = struct{}{}
-		}
-	}
-	for i := range plans {
-		if plans[i].xr == nil {
-			continue
-		}
-		for _, attr := range plans[i].xr.DisjointCheck {
-			if attr != "" {
-				seen[attr] = struct{}{}
-			}
-		}
-	}
-	if len(seen) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(seen))
-	for attr := range seen {
-		out = append(out, attr)
-	}
-	sort.Strings(out)
-	return out
+	return model.CollectDisjointAttrs(planDocuments(plans), flags)
 }
 
 // fileFacts streams one file: a bounded read, then the shared file→facts

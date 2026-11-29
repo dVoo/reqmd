@@ -241,46 +241,6 @@ func TestOpen_OnlyTouchedFileIsReparsed(t *testing.T) {
 	}
 }
 
-// TestOpen_KeepBodiesOption keeps the memory diet honest: check --watch keeps
-// the per-file facts and no parsed tree at all, while serve keeps the tree.
-func TestOpen_KeepBodiesOption(t *testing.T) {
-	root := writeSpec(t)
-
-	lean, _, err := Open(Options{Root: root})
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	var facts int
-	for _, doc := range lean.allDocs() {
-		for _, path := range doc.Ordered {
-			fe := doc.Files[path]
-			if fe.Nodes != nil || fe.Meta != nil {
-				t.Errorf("%s: parsed tree retained with KeepBodies false", fe.Path)
-			}
-			facts += len(fe.Facts.Reqs)
-		}
-	}
-	if facts != 2 {
-		t.Errorf("requirement facts = %d, want 2", facts)
-	}
-
-	full, _, err := Open(Options{Root: root, KeepBodies: true})
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	var bodies int
-	for _, doc := range full.Documents() {
-		for _, n := range doc.Nodes {
-			if n.Body != "" {
-				bodies++
-			}
-		}
-	}
-	if bodies == 0 {
-		t.Error("KeepBodies true dropped prose")
-	}
-}
-
 // TestWatch_DeliversChangedPaths checks the watcher reports the file that
 // changed, including an atomic-save style write.
 func TestWatch_DeliversChangedPaths(t *testing.T) {
@@ -863,7 +823,6 @@ func TestApply_FuzzMatchesColdCheck(t *testing.T) {
 		opts Options
 	}{
 		{name: "facts"},
-		{name: "bodies", opts: Options{KeepBodies: true}},
 		{name: "filter", opts: Options{FilterExpr: `priority == "High"`}},
 	}
 	for _, tc := range cases {

@@ -46,10 +46,6 @@ type Options struct {
 	RelaxedVersions      bool
 	Strict               bool
 	IgnoreUnboundResults bool
-	// KeepBodies retains each file's parsed content tree. Nothing needs it: the
-	// resident report reads the facts and `serve` re-reads a document's files on
-	// demand. It stays for callers that want the whole parsed tree resident.
-	KeepBodies bool
 	// KeepTitles retains each requirement's heading title in the graph's title
 	// table. Only `serve` reads a title (search, trace-link labels, queues).
 	KeepTitles bool
@@ -70,10 +66,6 @@ type FileEntry struct {
 	// was alive, plus the resulting validation findings. The report and the
 	// graph read this, so nothing resident holds a map[string]any.
 	Facts model.FileFacts
-	// Nodes and Meta are the parsed content tree and frontmatter, kept only
-	// when Options.KeepBodies is set. No check reads them.
-	Nodes []*model.Node
-	Meta  map[string]any
 	// FoundRefs lists the --filter variables this file's requirements declare,
 	// which is what --relaxed-filter needs to tell "unknown attribute" apart
 	// from "not declared in any schema.yaml".
@@ -177,8 +169,9 @@ func Open(opts Options) (*Workspace, Result, error) {
 func (w *Workspace) Report() *reporter.Report { return w.report }
 
 // Documents returns the authored documents in directory order. The synthetic
-// results document is not included. Full content is retained only when
-// Options.KeepBodies is set; the check pipeline reads the per-file facts.
+// results document is not included. The documents carry no content tree: the
+// check reads the per-file facts and `serve` re-reads a document's own files on
+// demand.
 func (w *Workspace) Documents() []model.Document {
 	docs := make([]model.Document, 0, len(w.dirs))
 	for _, dir := range w.dirs {
@@ -402,7 +395,6 @@ func (w *Workspace) project(entry *DocEntry, fe *FileEntry, src []byte) error {
 		Refs:          refs,
 		Fact:          model.FactOptions{DisjointAttrs: w.disjoint, KeepTitles: w.opts.KeepTitles, KeepSourceRefs: w.opts.KeepSourceRefs},
 		AllowChunking: true,
-		KeepBodies:    w.opts.KeepBodies,
 	})
 	if err != nil {
 		// The expression runs per requirement in a cold run too, so its failure
@@ -415,40 +407,26 @@ func (w *Workspace) project(entry *DocEntry, fe *FileEntry, src []byte) error {
 	}
 	fe.Facts = out.Facts
 	fe.FoundRefs = out.FoundRefs
-	if w.opts.KeepBodies {
-		fe.Nodes, fe.Meta = out.Nodes, out.Meta
-	}
 	return nil
 }
 
-// assemble rebuilds a document's merged content tree from its files.
+// assemble fills a document's header fields from its resident metadata: the
+// path and x-reqmd block, its schema's title and declared properties, and the
+// title of its first file. The requirements are not merged in — they stay in the
+// per-file facts.
 func (w *Workspace) assemble(entry *DocEntry) {
-	var nodes []*model.Node
 	title := ""
-	meta := make(map[string]any)
-	for i, path := range entry.Ordered {
-		fe := entry.Files[path]
-		if fe == nil {
-			continue
-		}
-		nodes = append(nodes, fe.Nodes...)
-		if i == 0 {
+	if len(entry.Ordered) > 0 {
+		if fe := entry.Files[entry.Ordered[0]]; fe != nil {
 			title = fe.Facts.Meta.Title
-		}
-		for k, v := range fe.Meta {
-			if _, exists := meta[k]; !exists {
-				meta[k] = v
-			}
 		}
 	}
 	entry.Document = model.Document{
 		Path:       entry.Dir,
 		Schema:     entry.Schema,
 		Title:      title,
-		Nodes:      nodes,
 		XReqmd:     entry.XReqmd,
 		Properties: entry.Properties,
-		Meta:       meta,
 	}
 }
 
@@ -471,17 +449,9 @@ func (w *Workspace) compileFilter() error {
 	// Relaxed mode compiles against the declared set alone: the compile only
 	// decides which warnings to print, and whether an undeclared name is
 	// "unknown" depends on the requirements, which are not loaded yet. The
-	// warnings are rendered afterwards by relaxedWarnings, from the same
-	// expression.
-	if w.opts.RelaxedFilter {
-		f, _, err := filter.CompileRelaxed(w.opts.FilterExpr, declared, declared)
-		if err != nil {
-			return fmt.Errorf("compiling filter %q: %w", w.opts.FilterExpr, err)
-		}
-		w.compiledFilter = f
-		return nil
-	}
-	f, err := filter.Compile(w.opts.FilterExpr, declared)
+	// warnings are rendered afterwards by relaxedWarnings, from the refs this
+	// compile collected.
+	f, err := filter.CompileDeclared(w.opts.FilterExpr, declared, w.opts.RelaxedFilter)
 	if err != nil {
 		return fmt.Errorf("compiling filter %q: %w", w.opts.FilterExpr, err)
 	}
@@ -498,27 +468,26 @@ func (w *Workspace) relaxedWarnings() []string {
 		return nil
 	}
 	declared := filter.BuildValidAttrs(w.schemaDocs())
-	valid := maps.Clone(declared)
+	found := make(map[string]struct{})
 	for _, entry := range w.allDocs() {
 		for _, path := range entry.Ordered {
 			if fe := entry.Files[path]; fe != nil {
 				for _, ref := range fe.FoundRefs {
-					valid[ref] = struct{}{}
+					found[ref] = struct{}{}
 				}
 			}
 		}
 	}
-	// The expression is already compiled and validated; this second compile
-	// only renders the warnings, exactly as a cold whole-tree run does.
-	_, warnings, _ := filter.CompileRelaxed(w.opts.FilterExpr, valid, declared)
-	return warnings
+	// The refs were captured when the expression compiled; this only renders
+	// them, exactly as a cold whole-tree run does.
+	return w.compiledFilter.Warnings(declared, found)
 }
 
 // syncDisjoint recomputes the disjoint-check attribute set from the resident
 // schemas and reports whether it changed. A change invalidates every projected
 // fact, whose values were copied while the attribute map was alive.
 func (w *Workspace) syncDisjoint() bool {
-	attrs := graph.CollectDisjointAttrs(w.schemaDocs(), w.opts.DisjointChecks)
+	attrs := model.CollectDisjointAttrs(w.schemaDocs(), w.opts.DisjointChecks)
 	if slices.Equal(attrs, w.disjoint) {
 		return false
 	}
@@ -755,7 +724,7 @@ func (w *Workspace) refresh(start time.Time, cold bool) (Result, error) {
 	}
 	w.graph = g
 	w.checks = checks
-	w.report = w.buildReport()
+	w.report = reporter.Build(w.docFacts(), w.parseErrorList(), w.opts.FilterExpr, w.filterSet, checks, w.opts.Strict)
 
 	res := Result{Duration: time.Since(start), Cold: cold}
 	for _, gc := range checks {
@@ -780,20 +749,11 @@ func (w *Workspace) refresh(start time.Time, cold bool) (Result, error) {
 // in-place patch: a linear rebuild cannot disagree with a cold run, and it is
 // the reason an edit may add, delete or rename a requirement freely.
 //
-// A session that keeps bodies builds from the parsed model; otherwise the
-// resident facts are the input, and Options.KeepTitles/KeepSourceRefs decide
+// The resident facts are the input, and Options.KeepTitles/KeepSourceRefs decide
 // what those facts carry for the graph to read.
 func (w *Workspace) buildGraph() (*graph.Graph, error) {
-	if w.opts.KeepBodies {
-		docs := w.Documents()
-		if w.resultDoc.Nodes != nil {
-			docs = append(docs, w.resultDoc)
-		}
-		return graph.New(docs, w.disjoint)
-	}
-
 	facts := w.docFacts()
-	if w.resultDoc.Nodes != nil {
+	if w.resultDoc.Synthetic {
 		// Results are synthesized requirement facts, so they join the same
 		// build. They carry no disjoint values, exactly as in a cold run.
 		facts = append(facts, model.DocFactsFromDocument(w.resultDoc, model.FactOptions{}))
@@ -827,110 +787,12 @@ func (w *Workspace) docFacts() []model.DocFacts {
 	return facts
 }
 
-// buildReport assembles the same structure a cold `check` run produces, so
-// the report formatter is shared verbatim.
-func (w *Workspace) buildReport() *reporter.Report {
-	report := &reporter.Report{Strict: w.opts.Strict, GraphChecks: w.checks}
-	if w.opts.FilterExpr != "" {
-		report.Filter = w.opts.FilterExpr
-	}
+// parseErrorList lists the session's file-level parse errors in path order, so
+// the report is identical whatever order the edits arrived in.
+func (w *Workspace) parseErrorList() []reporter.ParseError {
+	errs := make([]reporter.ParseError, 0, len(w.parseErrors))
 	for _, path := range slices.Sorted(maps.Keys(w.parseErrors)) {
-		report.ParseErrors = append(report.ParseErrors, reporter.ParseError{
-			File:    path,
-			Message: w.parseErrors[path],
-		})
+		errs = append(errs, reporter.ParseError{File: path, Message: w.parseErrors[path]})
 	}
-
-	for _, dir := range w.dirs {
-		entry := w.docs[dir]
-		if entry == nil {
-			continue
-		}
-		header := reporter.DocHeader{Path: entry.Dir, Title: schema.Title(entry.Schema)}
-		if entry.CompileErr != nil {
-			report.ParseErrors = append(report.ParseErrors, reporter.ParseError{
-				File:    entry.Dir,
-				Message: fmt.Sprintf("compiling schema: %v", entry.CompileErr),
-			})
-			// A cold check still lists a schema-error document's requirements
-			// in its header (it just never counts or validates them), so the
-			// resident report must list them too.
-			ids := make([]string, 0)
-			for _, path := range entry.Ordered {
-				fe := entry.Files[path]
-				if fe == nil {
-					continue
-				}
-				for i := range fe.Facts.Reqs {
-					if id := fe.Facts.Reqs[i].ID; w.inFilter(id) {
-						ids = append(ids, id)
-					}
-				}
-			}
-			header.ReqCount = len(ids)
-			header.ReqIDs = ids
-			report.DocHeaders = append(report.DocHeaders, header)
-			continue
-		}
-		for _, path := range entry.Ordered {
-			fe := entry.Files[path]
-			if fe == nil {
-				continue
-			}
-			for i := range fe.Facts.Reqs {
-				id := fe.Facts.Reqs[i].ID
-				if !w.inFilter(id) {
-					continue
-				}
-				header.ReqIDs = append(header.ReqIDs, id)
-			}
-			for _, ve := range fe.Facts.ValErrors {
-				if !w.inFilter(ve.ReqID) {
-					continue
-				}
-				report.ValErrors = append(report.ValErrors, reporter.ValidationError{
-					File:    ve.File,
-					ReqID:   ve.ReqID,
-					Message: ve.Message,
-				})
-			}
-		}
-		header.ReqCount = len(header.ReqIDs)
-		report.TotalReqs += header.ReqCount
-		report.ValidReqs += header.ReqCount - countInvalidReqs(report.ValErrors, header.ReqIDs)
-		report.DocHeaders = append(report.DocHeaders, header)
-	}
-
-	report.NewIndex()
-	return report
-}
-
-// inFilter reports whether a requirement ID is in the active filter set. A nil
-// set means no filter is active.
-func (w *Workspace) inFilter(reqID string) bool {
-	if w.filterSet == nil {
-		return true
-	}
-	_, ok := w.filterSet[reqID]
-	return ok
-}
-
-// countInvalidReqs counts the distinct requirements among ids that have at
-// least one Pass 1 finding, so a requirement with several findings is not
-// subtracted from the valid count more than once.
-func countInvalidReqs(errs []reporter.ValidationError, ids []string) int {
-	if len(errs) == 0 {
-		return 0
-	}
-	inDoc := make(map[string]struct{}, len(ids))
-	for _, id := range ids {
-		inDoc[id] = struct{}{}
-	}
-	invalid := make(map[string]struct{})
-	for _, ve := range errs {
-		if _, ok := inDoc[ve.ReqID]; ok {
-			invalid[ve.ReqID] = struct{}{}
-		}
-	}
-	return len(invalid)
+	return errs
 }

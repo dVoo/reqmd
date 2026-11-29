@@ -389,45 +389,6 @@ func TestParseMD_SecondH1Rejected(t *testing.T) {
 	}
 }
 
-// TestParseSingleFile verifies ParseSingleFile reads a real file from disk
-// and produces the correct results. Uses t.TempDir() for the temp file.
-func TestParseSingleFile(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "test_req.md")
-	content := []byte("## REQ-FILE\n```reqmd\nid: REQ-FILE\nasil: ASIL C\n```\nThis requirement was loaded from a file.\n\n*Rationale: file-based parsing\n")
-	if err := os.WriteFile(path, content, 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	nodes, err := ParseSingleFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	reqs := reqsOf(nodes)
-	if len(reqs) != 1 {
-		t.Fatalf("expected 1 requirement, got %d", len(reqs))
-	}
-	r := reqs[0]
-	if r.ID != "REQ-FILE" {
-		t.Errorf("ID = %q, want REQ-FILE", r.ID)
-	}
-	if r.Attrs["id"] != "REQ-FILE" {
-		t.Errorf("attrs[id] = %v, want REQ-FILE", r.Attrs["id"])
-	}
-	if r.Attrs["asil"] != "ASIL C" {
-		t.Errorf("attrs[asil] = %v, want ASIL C", r.Attrs["asil"])
-	}
-	if r.Body != "This requirement was loaded from a file." {
-		t.Errorf("Body = %q, want %q", r.Body, "This requirement was loaded from a file.")
-	}
-	if r.Rationale != "file-based parsing" {
-		t.Errorf("Rational = %q, want %q", r.Rationale, "file-based parsing")
-	}
-	if r.Source != path {
-		t.Errorf("Source = %q, want %q", r.Source, path)
-	}
-}
-
 // TestParseMD_Title verifies that a heading with "ID: Title" format
 // splits the ID and Title correctly.
 func TestParseMD_Title(t *testing.T) {

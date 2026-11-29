@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
-
 	"time"
 
 	"github.com/dVoo/reqmd/internal/filter"
@@ -15,15 +13,12 @@ import (
 	"github.com/dVoo/reqmd/internal/model"
 	"github.com/dVoo/reqmd/internal/parser"
 	"github.com/dVoo/reqmd/internal/reporter"
-	"github.com/dVoo/reqmd/internal/schema"
 	"github.com/dVoo/reqmd/internal/verify"
 
 	"github.com/spf13/cobra"
-	"gopkg.in/yaml.v3"
 )
 
 func newCheckCmd() *cobra.Command {
-	var schemaPath string
 	var jsonOutput bool
 	var relaxedVersions bool
 	var resultsPaths []string
@@ -43,8 +38,7 @@ func newCheckCmd() *cobra.Command {
 
 Given a directory, recursively finds all schema.yaml files and
 validates every .md file with requirement reqmd blocks against the
-corresponding schema. In single-file mode (-s), validates a single
-.md file against an explicit schema.
+corresponding schema.
 
 With --results, loads ephemeral verification results (CTRF reports
 and/or manual markdown results from outside the spec root) and runs
@@ -58,7 +52,6 @@ check still runs against the complete tree, so trace references across
 documents resolve exactly as in a cold run. The process stays in the
 foreground until Ctrl-C.`,
 		Example: `  reqmd check spec/
-  reqmd check path/to/file.md -s path/to/schema.yaml
   reqmd check spec/ --results ./ci-out/ --results ./reviews/
   reqmd check spec/ --watch --strict`,
 		Args: cobra.ExactArgs(1),
@@ -76,21 +69,12 @@ foreground until Ctrl-C.`,
 			}
 
 			if watch {
-				if schemaPath != "" {
-					return fmt.Errorf("--watch cannot be combined with single-file mode (-s)")
-				}
 				return runWatch(path, opts, debounce, cmd.OutOrStdout())
 			}
-
-			out := cmd.OutOrStdout()
-			if schemaPath != "" {
-				return validateSingleFile(path, schemaPath, opts, out)
-			}
-			return validateDir(path, opts, out)
+			return validateDir(path, opts, cmd.OutOrStdout())
 		},
 	}
 
-	cmd.Flags().StringVarP(&schemaPath, "schema", "s", "", "Schema file for single-file validation")
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 	cmd.Flags().BoolVar(&relaxedVersions, "relaxed-versions", false, "Demote outdated version-pin findings from ERROR to WARNING. Predated (pin ahead of upstream) stays ERROR.")
 	cmd.Flags().StringArrayVar(&resultsPaths, "results", nil, "Load ephemeral verification results (CTRF .ctrf.json or manual-results dirs with schema.yaml) and run outcome-gated checks. Repeatable. May be a dir (walked, auto-detected) or a single CTRF file.")
@@ -131,8 +115,6 @@ type checkOptions struct {
 // The report is streamed to w as soon as it is complete, so the whole rendered
 // report never sits in memory next to the graph.
 func runFactsPipeline(facts *parser.Facts, opts checkOptions, w io.Writer) error {
-	report := &reporter.Report{Strict: opts.strict}
-
 	// --filter scoping. The stream evaluated the expression once per
 	// requirement, while its attribute map was alive, and recorded the match;
 	// the graph is still scoped by ID set exactly as before, so a duplicate ID
@@ -152,55 +134,7 @@ func runFactsPipeline(facts *parser.Facts, opts checkOptions, w io.Writer) error
 				}
 			}
 		}
-		report.Filter = opts.filterExpr
 	}
-
-	// Pass 1 report: document headers and per-requirement validation findings,
-	// in document/file/requirement order. A document whose schema failed to
-	// compile is still listed, but its requirements are never counted or
-	// validated: there is nothing to validate them against.
-	for i := range facts.Docs {
-		doc := &facts.Docs[i]
-		schemaOK := doc.SchemaErr == ""
-		if !schemaOK {
-			report.ParseErrors = append(report.ParseErrors, reporter.ParseError{
-				File:    doc.Path,
-				Message: "compiling schema: " + doc.SchemaErr,
-			})
-		}
-		ids := make([]string, 0)
-		for j := range doc.Files {
-			file := &doc.Files[j]
-			for k := range file.Reqs {
-				if !filterID(filterSet, file.Reqs[k].ID) {
-					continue
-				}
-				ids = append(ids, file.Reqs[k].ID)
-				if schemaOK {
-					report.TotalReqs++
-				}
-			}
-			for _, ve := range file.ValErrors {
-				if !filterID(filterSet, ve.ReqID) {
-					continue
-				}
-				report.ValErrors = append(report.ValErrors, reporter.ValidationError{
-					File:    ve.File,
-					ReqID:   ve.ReqID,
-					Message: ve.Message,
-				})
-			}
-		}
-		report.DocHeaders = append(report.DocHeaders, reporter.DocHeader{
-			Path:     doc.Path,
-			Title:    doc.SchemaTitle,
-			ReqCount: len(ids),
-			ReqIDs:   ids,
-		})
-	}
-	// A validation finding is recorded for exactly the requirements counted
-	// above, so the remainder validated cleanly.
-	report.ValidReqs = report.TotalReqs - len(report.ValErrors)
 
 	// Load ephemeral verification results (CTRF / manual) when --results is
 	// supplied. Results are synthesized into a pseudo-document that joins the
@@ -219,19 +153,13 @@ func runFactsPipeline(facts *parser.Facts, opts checkOptions, w io.Writer) error
 		graphDocs = append(append(make([]model.DocFacts, 0, len(facts.Docs)+1), facts.Docs...), synth)
 	}
 
-	// Pass 2: the trace graph over the whole tree. Findings are consumed after
-	// Pass 1 so report entries keep their order (compile errors before graph
-	// findings). The disjoint-check attributes were projected by the stream, so
-	// the graph must be told the same set.
+	// Pass 2: the trace graph over the whole tree. The disjoint-check attributes
+	// were projected by the stream, so the graph must be told the same set.
 	g, err := graph.NewFromFacts(graphDocs, facts.DisjointAttrs)
-	// Every finding above is a value copy (IDs, file paths, messages) and the
-	// report holds its own DocHeader/ValError data, so the facts are finished
-	// with once the graph is built: dropping the per-requirement records here
-	// keeps a second requirement set from staying live beside the graph through
-	// the whole check pass and the report writer.
-	facts.Docs = nil
+	var parseErrors []reporter.ParseError
+	var checks []graph.CheckResult
 	if err != nil {
-		report.ParseErrors = append(report.ParseErrors, reporter.ParseError{
+		parseErrors = append(parseErrors, reporter.ParseError{
 			File:    opts.root,
 			Message: fmt.Sprintf("building trace graph: %v", err),
 		})
@@ -239,9 +167,9 @@ func runFactsPipeline(facts *parser.Facts, opts checkOptions, w io.Writer) error
 		if filterSet != nil {
 			g.SetFilter(filterSet)
 		}
-		report.GraphChecks = g.CheckResults()
+		checks = g.CheckResults()
 		if opts.relaxedVersions {
-			graph.DemoteOutdatedVersionPins(report.GraphChecks)
+			graph.DemoteOutdatedVersionPins(checks)
 		}
 		// Surface result-loader findings as WARNING graph checks so they
 		// appear in both text and JSON output. Unbound-result findings are
@@ -250,11 +178,17 @@ func runFactsPipeline(facts *parser.Facts, opts checkOptions, w io.Writer) error
 			if opts.ignoreUnboundResults && finding.Code == graph.CodeUnboundResult {
 				continue
 			}
-			report.GraphChecks = append(report.GraphChecks, finding)
+			checks = append(checks, finding)
 		}
 	}
 
-	report.NewIndex()
+	report := reporter.Build(facts.Docs, parseErrors, opts.filterExpr, filterSet, checks, opts.strict)
+	// Every report entry is a value copy (IDs, file paths, messages), so the
+	// facts are finished with once the report exists: dropping the
+	// per-requirement records here keeps a second requirement set from staying
+	// live beside the graph through the report writer.
+	facts.Docs = nil
+
 	code := report.ExitCode()
 	if err := writeReport(report, opts.jsonOutput, w); err != nil {
 		return fmt.Errorf("writing report: %w", err)
@@ -301,78 +235,6 @@ func validateDir(root string, opts checkOptions, w io.Writer) error {
 	}
 	opts.root = root
 	return runFactsPipeline(facts, opts, w)
-}
-
-func validateSingleFile(filePath, schemaPath string, opts checkOptions, w io.Writer) error {
-	schemaRaw, err := os.ReadFile(schemaPath)
-	if err != nil {
-		return fmt.Errorf("reading schema %s: %w", schemaPath, err)
-	}
-	var schemaAny any
-	if err = yaml.Unmarshal(schemaRaw, &schemaAny); err != nil {
-		return fmt.Errorf("parsing schema: %w", err)
-	}
-
-	reqs, err := parser.ParseSingleFile(filePath)
-	if err != nil {
-		return fmt.Errorf("parsing %s: %w", filePath, err)
-	}
-
-	// Single-file mode is one file against one explicit schema: no graph, no
-	// results, no filter. It assembles the same report shape as the directory
-	// run so both render identically.
-	dir := filepath.Dir(filePath)
-	report := &reporter.Report{Strict: opts.strict}
-	ids := make([]string, 0, len(reqs))
-	for _, req := range reqs {
-		ids = append(ids, req.ID)
-	}
-	report.DocHeaders = []reporter.DocHeader{{
-		Path:     dir,
-		Title:    schema.Title(schemaAny),
-		ReqCount: len(ids),
-		ReqIDs:   ids,
-	}}
-
-	compiled, cerr := schema.Compile(schemaAny, dir)
-	if cerr != nil {
-		report.ParseErrors = append(report.ParseErrors, reporter.ParseError{
-			File:    dir,
-			Message: fmt.Sprintf("compiling schema: %v", cerr),
-		})
-	} else {
-		report.TotalReqs = len(ids)
-		for _, req := range reqs {
-			if verr := compiled.Validate(req.Attrs); verr != nil {
-				report.ValErrors = append(report.ValErrors, reporter.ValidationError{
-					File:    req.Source,
-					ReqID:   req.ID,
-					Message: verr.Error(),
-				})
-			}
-		}
-		report.ValidReqs = report.TotalReqs - len(report.ValErrors)
-	}
-
-	report.NewIndex()
-	code := report.ExitCode()
-	if err := writeReport(report, opts.jsonOutput, w); err != nil {
-		return fmt.Errorf("writing report: %w", err)
-	}
-	if code != 0 {
-		return &reporter.ExitCodeError{Code: code}
-	}
-	return nil
-}
-
-// filterID reports whether reqID passes the active filter set. A nil set
-// means no filter is active — every requirement passes.
-func filterID(set map[string]struct{}, reqID string) bool {
-	if set == nil {
-		return true
-	}
-	_, ok := set[reqID]
-	return ok
 }
 
 // writeReport streams the report to w in text or JSON form.

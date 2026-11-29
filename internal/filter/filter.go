@@ -158,6 +158,32 @@ func (f *Filter) Expr() string { return f.expr }
 // referenced in the expression (excluding expr built-in functions).
 func (f *Filter) Refs() []string { return f.refs }
 
+// Warnings renders the --relaxed-filter warnings for this compiled expression:
+// declared is the schema-declared attribute set, found the attributes
+// requirements actually carry. A referenced name no schema declares warns as
+// "not declared in any schema.yaml" when some requirement carries it, and as
+// "unknown attribute" otherwise.
+//
+// The refs were collected at compile time, so rendering the warnings never
+// re-parses or re-compiles the expression.
+func (f *Filter) Warnings(declared, found map[string]struct{}) []string {
+	var warnings []string
+	for _, name := range f.refs {
+		if _, isVar := builtInVars[name]; isVar {
+			continue
+		}
+		if _, isDeclared := declared[name]; isDeclared {
+			continue
+		}
+		if _, isFound := found[name]; isFound {
+			warnings = append(warnings, fmt.Sprintf("filter references attribute %q not declared in any schema.yaml", name))
+			continue
+		}
+		warnings = append(warnings, fmt.Sprintf("filter references unknown attribute %q", name))
+	}
+	return warnings
+}
+
 // Match evaluates the compiled expression against a single requirement.
 // Returns (true, nil) if the requirement matches, (false, nil) if not,
 // and (false, err) if evaluation fails (e.g. type mismatch).
@@ -346,4 +372,30 @@ func (v *refCollector) Visit(node *ast.Node) {
 	if n, ok := (*node).(*ast.IdentifierNode); ok {
 		v.refs = append(v.refs, n.Value)
 	}
+}
+
+// InSet reports whether reqID passes the active filter set. A nil set means no
+// filter is active, so every ID passes.
+func InSet(set map[string]struct{}, reqID string) bool {
+	if set == nil {
+		return true
+	}
+	_, ok := set[reqID]
+	return ok
+}
+
+// CompileDeclared compiles expr against the schema-declared attribute set alone.
+// It is what a caller that must compile before any requirement is loaded uses:
+// the streamed check and the resident workspace both do.
+//
+// Strict mode needs no more. In relaxed mode an undeclared-but-present name is
+// decided after the requirements are read, so this compile reports every
+// out-of-schema reference as a warning the caller re-renders once it knows what
+// the requirements declare.
+func CompileDeclared(expr string, declared map[string]struct{}, allowUndeclared bool) (*Filter, error) {
+	if !allowUndeclared {
+		return Compile(expr, declared)
+	}
+	f, _, err := CompileRelaxed(expr, declared, declared)
+	return f, err
 }

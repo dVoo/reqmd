@@ -73,14 +73,14 @@ type referenceReport struct {
 // algorithm it replaced, not against itself.
 func referenceJSON(t *testing.T, r *Report) string {
 	t.Helper()
-	warnCount, errorCount := r.counts()
+	invalid, warnCount := r.summaryCounts()
 	jr := referenceReport{
 		Version:  1,
 		ExitCode: r.ExitCode(),
 		Summary: jsonSummary{
 			Total:       r.TotalReqs,
 			Valid:       r.ValidReqs,
-			Invalid:     len(r.ValErrors) + errorCount,
+			Invalid:     invalid,
 			ParseErrors: len(r.ParseErrors),
 			Warnings:    warnCount,
 			Filter:      r.Filter,

@@ -682,3 +682,26 @@ func TestCompileForDocs_EmptyExpression(t *testing.T) {
 		t.Fatalf("empty expression should yield (nil, nil, nil), got (%v, %v, %v)", f, warnings, err)
 	}
 }
+
+// TestInSet pins the filter membership rule: a nil set means no filter is
+// active, so every ID passes.
+func TestInSet(t *testing.T) {
+	tests := []struct {
+		name string
+		set  map[string]struct{}
+		id   string
+		want bool
+	}{
+		{name: "nil set passes", set: nil, id: "REQ-1", want: true},
+		{name: "empty set rejects", set: map[string]struct{}{}, id: "REQ-1", want: false},
+		{name: "present passes", set: map[string]struct{}{"REQ-1": {}}, id: "REQ-1", want: true},
+		{name: "absent rejects", set: map[string]struct{}{"REQ-2": {}}, id: "REQ-1", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := InSet(tt.set, tt.id); got != tt.want {
+				t.Errorf("InSet(%v, %q) = %v, want %v", tt.set, tt.id, got, tt.want)
+			}
+		})
+	}
+}

@@ -193,7 +193,6 @@ func newServeData(root string, resultsPaths []string, headless bool) (*serveData
 	ws, res, err := workspace.Open(workspace.Options{
 		Root:           root,
 		ResultsPaths:   resultsPaths,
-		KeepBodies:     false,
 		KeepTitles:     true,
 		KeepSourceRefs: true,
 	})
@@ -650,12 +649,10 @@ func (s *serveData) loadDocBodies(snap *serveSnapshot, docIdx uint32) (model.Doc
 		// A document can hold a schema only (an umbrella directory whose files
 		// live below it). It still has a page - the exporter writes one - so
 		// render the empty stub instead of answering 404.
-		stub.Nodes = nil
 		stub.Meta = make(map[string]any)
 		return stub, nil
 	}
 	doc := stub
-	doc.Nodes = nil
 	doc.Meta = make(map[string]any)
 	for i, file := range files {
 		src, err := os.ReadFile(file.Path)

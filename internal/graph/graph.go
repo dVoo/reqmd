@@ -15,9 +15,9 @@
 package graph
 
 import (
+	"github.com/dVoo/reqmd/internal/filter"
 	"github.com/dVoo/reqmd/internal/model"
 	"slices"
-	"sort"
 	"strings"
 )
 
@@ -228,15 +228,10 @@ func disjointValues(req *model.Node, attrs []string) map[string][]string {
 	return vals
 }
 
-// inFilter reports whether a requirement ID is in the active filter set.
-// Returns true when no filter is active (nil filter = check everything).
-func (g *Graph) inFilter(reqID string) bool {
-	if g.filter == nil {
-		return true
-	}
-	_, ok := g.filter[reqID]
-	return ok
-}
+// inFilter reports whether a requirement ID is in the active filter set. The
+// rule is filter.InSet's: a nil set means no filter is active, so everything is
+// in the view.
+func (g *Graph) inFilter(reqID string) bool { return filter.InSet(g.filter, reqID) }
 
 // eachInFilter calls fn for every requirement node inside the active filter
 // view, in slot order. A per-requirement check walks its nodes through this one
@@ -346,34 +341,4 @@ func (g *Graph) effectiveStatus(slot uint32) string {
 		return s
 	}
 	return model.StatusDefault
-}
-
-// CollectDisjointAttrs merges disjoint-check attribute names from CLI flags
-// and x-reqmd.disjoint-check schema declarations into a sorted,
-// deduplicated slice. Returns nil when nothing is configured.
-func CollectDisjointAttrs(docs []model.Document, cliFlags []string) []string {
-	seen := make(map[string]struct{})
-	for _, attr := range cliFlags {
-		if attr != "" {
-			seen[attr] = struct{}{}
-		}
-	}
-	for _, doc := range docs {
-		if doc.XReqmd != nil {
-			for _, attr := range doc.XReqmd.DisjointCheck {
-				if attr != "" {
-					seen[attr] = struct{}{}
-				}
-			}
-		}
-	}
-	if len(seen) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(seen))
-	for attr := range seen {
-		out = append(out, attr)
-	}
-	sort.Strings(out)
-	return out
 }

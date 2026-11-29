@@ -107,8 +107,8 @@ func (r *Report) ExitCode() int {
 }
 
 // counts tallies WARNING and ERROR-level graph checks in a single pass.
-// Shared by ExitCode, Format, and FormatJSON so the summary numbers are
-// computed the same way everywhere.
+// Shared by ExitCode and summaryCounts so the numbers are computed the same
+// way everywhere.
 func (r *Report) counts() (warnings, errors int) {
 	for _, gc := range r.GraphChecks {
 		switch gc.Level {
@@ -119,6 +119,18 @@ func (r *Report) counts() (warnings, errors int) {
 		}
 	}
 	return warnings, errors
+}
+
+// summaryCounts returns the two summary tallies the text and JSON reports
+// share. The invalid count is derived from the counted totals rather than from
+// the finding slices: a requirement is invalid once however many findings it
+// has — including the same ID declared twice and failing both times — so
+// TotalReqs == ValidReqs + invalid holds for the Pass-1 findings. Graph
+// findings are added on top because they are reported against the graph, not
+// against the requirements TotalReqs counts.
+func (r *Report) summaryCounts() (invalid, warnings int) {
+	warnings, graphErrors := r.counts()
+	return r.TotalReqs - r.ValidReqs + graphErrors, warnings
 }
 
 // resultFindings returns graph checks that belong to the verification
@@ -296,11 +308,10 @@ func (r *Report) writeText(b *bufio.Writer) {
 	}
 
 	// Summary line
-	valErrCount := len(r.ValErrors)
-	warnCount, graphErrCount := r.counts()
+	invalid, warnCount := r.summaryCounts()
 
 	fmt.Fprintf(b, "Summary: %d total, %d valid, %d invalid, %d parse errors",
-		r.TotalReqs, r.ValidReqs, valErrCount+graphErrCount, len(r.ParseErrors))
+		r.TotalReqs, r.ValidReqs, invalid, len(r.ParseErrors))
 	if warnCount > 0 {
 		fmt.Fprintf(b, ", %d warnings", warnCount)
 	}
@@ -532,10 +543,7 @@ func (r *Report) FormatJSONTo(w io.Writer) error {
 }
 
 func (r *Report) writeJSON(b *bufio.Writer) error {
-	warnCount, errorCount := r.counts()
-
-	// Count invalid (pass 1 + graph ERROR)
-	invalid := len(r.ValErrors) + errorCount
+	invalid, warnCount := r.summaryCounts()
 
 	summary := jsonSummary{
 		Total:       r.TotalReqs,

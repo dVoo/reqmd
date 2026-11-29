@@ -990,13 +990,3 @@ func renderBlock(src []byte, n ast.Node) string {
 	}
 	return strings.TrimRight(string(src[lineStart:lineEnd]), " \t")
 }
-
-// ParseSingleFile is used by `reqmd check <file> --schema <schema>`.
-func ParseSingleFile(path string) ([]*model.Node, error) {
-	src, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("reading %s: %w", path, err)
-	}
-	nodes, _, _, err := parseMD(src, path)
-	return nodes, err
-}
