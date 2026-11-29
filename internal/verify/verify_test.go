@@ -457,3 +457,116 @@ func TestSynthesize_CaseKeyedCreatesTCAndCasedResults(t *testing.T) {
 		t.Errorf("TC result trace = %v, want [TC:BOOT-TIME]", resTrace)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// Regression: merge tie-break, non-object x-reqmd, fractional timestamps
+// ---------------------------------------------------------------------------
+
+// Two results for the same measure carrying the same stop timestamp must merge
+// to the failing one whatever the order of tests[] (strict aggregation: any
+// fail means fail). Order alone used to decide, flipping the exit code.
+func TestLoadCTRF_TieBreakIsOrderIndependent(t *testing.T) {
+	const (
+		passing = `{"name":"fast_case","status":"passed","stop":1700000001000,"extra":{"x-reqmd":{"id":"TEST-001"}}}`
+		failing = `{"name":"slow_case","status":"failed","stop":1700000001000,"extra":{"x-reqmd":{"id":"TEST-001"}}}`
+	)
+	for i, order := range [][2]string{{passing, failing}, {failing, passing}} {
+		path := filepath.Join(t.TempDir(), "report.ctrf.json")
+		writeFixture(t, path, ctrfReport(order[0]+","+order[1]))
+
+		merged, _, err := verify.LoadMerged([]string{path})
+		if err != nil {
+			t.Fatalf("LoadMerged: %v", err)
+		}
+		r, ok := merged[verify.ResultKey{Target: "TEST-001"}]
+		if !ok {
+			t.Fatalf("merged has no TEST-001 entry")
+		}
+		if r.Outcome != verify.OutcomeFail {
+			t.Errorf("order %d: outcome = %q, want fail (a fail wins a timestamp tie)", i, r.Outcome)
+		}
+	}
+}
+
+// On an exact (VerifiedAt, Source) tie the more severe outcome wins.
+func TestMergeLatest_TieBreaksByOutcomeSeverity(t *testing.T) {
+	// Descending severity: index 0 is the worst outcome.
+	severity := []verify.Outcome{
+		verify.OutcomeFail, verify.OutcomeInconclusive, verify.OutcomeSkipped, verify.OutcomePass,
+	}
+	at := time.UnixMilli(1000).UTC()
+	for i := range severity {
+		for j := i + 1; j < len(severity); j++ {
+			worst, other := severity[i], severity[j]
+			for _, pair := range [][2]verify.Outcome{{worst, other}, {other, worst}} {
+				merged := verify.MergeLatest([]verify.Result{
+					{MeasureID: "TST-001", Outcome: pair[0], VerifiedAt: at, Source: "run.ctrf.json"},
+					{MeasureID: "TST-001", Outcome: pair[1], VerifiedAt: at, Source: "run.ctrf.json"},
+				})
+				if got := merged[verify.ResultKey{Target: "TST-001"}].Outcome; got != worst {
+					t.Errorf("outcomes %q then %q: merged = %q, want %q",
+						pair[0], pair[1], got, worst)
+				}
+			}
+		}
+	}
+}
+
+// A test whose extra.x-reqmd is not an object declares a binding that cannot
+// be resolved: it must warn as unbound-result instead of disappearing as if
+// the test were uninstrumented.
+func TestLoadCTRF_NonObjectXReqmdWarnsUnbound(t *testing.T) {
+	for _, block := range []string{`"SYS-003"`, `["SYS-003"]`, `null`} {
+		path := filepath.Join(t.TempDir(), "report.ctrf.json")
+		writeFixture(t, path, ctrfReport(`{
+			"name": "c",
+			"status": "passed",
+			"extra": {"x-reqmd": `+block+`}
+		}`))
+
+		merged, warnings, err := verify.LoadMerged([]string{path})
+		if err != nil {
+			t.Fatalf("x-reqmd %s: LoadMerged: %v", block, err)
+		}
+		if len(merged) != 0 {
+			t.Errorf("x-reqmd %s: merged = %d, want 0", block, len(merged))
+		}
+		if len(warnings) != 1 {
+			t.Fatalf("x-reqmd %s: warnings = %d, want 1", block, len(warnings))
+		}
+		if warnings[0].Code != graph.CodeUnboundResult || warnings[0].Level != graph.LevelWarning {
+			t.Errorf("x-reqmd %s: warning = %+v, want a WARNING carrying the unbound-result code",
+				block, warnings[0])
+		}
+	}
+}
+
+// CTRF start/stop are plain JSON numbers; fractional epoch seconds decode and
+// truncate to milliseconds, and an undecodable timestamp must not discard the
+// rest of the report.
+func TestLoadCTRF_FractionalStartStop(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "report.ctrf.json")
+	writeFixture(t, path, `{"results":{"tests":[
+		{"name":"t1","status":"passed","start":1741000000.5,"stop":1741000010.5,"extra":{"x-reqmd":{"id":"SW-001"}}},
+		{"name":"t2","status":"failed","start":"nonsense","stop":1741000020,"extra":{"x-reqmd":{"id":"SW-002"}}},
+		{"name":"t3","status":"failed","start":1741000030,"stop":null,"extra":{"x-reqmd":{"id":"SW-003"}}}
+	]}}`)
+
+	merged, _, err := verify.LoadMerged([]string{path})
+	if err != nil {
+		t.Fatalf("LoadMerged: %v", err)
+	}
+	if len(merged) != 3 {
+		t.Fatalf("merged = %d, want 3 (a bad timestamp must not lose results)", len(merged))
+	}
+	for id, want := range map[string]time.Time{
+		"SW-001": time.UnixMilli(1741000010).UTC(), // fractional stop, truncated
+		"SW-002": time.UnixMilli(1741000020).UTC(), // bad start ignored, stop used
+		"SW-003": time.UnixMilli(1741000030).UTC(), // null stop falls back to start
+	} {
+		r := merged[verify.ResultKey{Target: id}]
+		if !r.VerifiedAt.Equal(want) {
+			t.Errorf("%s: VerifiedAt = %v, want %v", id, r.VerifiedAt, want)
+		}
+	}
+}

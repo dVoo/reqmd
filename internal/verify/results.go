@@ -88,18 +88,25 @@ func resultKeyFor(r Result) ResultKey {
 }
 
 // MergeLatest returns, for each (target, case) key, the result with the
-// latest VerifiedAt. Ties are broken by lexical order of Source for
-// determinism. The `~N` pin is stripped from the key so results pinned to
-// different versions of the same measure collapse to one entry (the pin is
-// preserved on the synthesized trace edge, not the result identity).
+// latest VerifiedAt. Ties are broken by lexical order of Source, then by
+// outcome severity (fail > inconclusive > skipped > pass) so that a failure is
+// never hidden by a pass listed first — the merge depends only on content, not
+// on the order of tests[] in the input. The `~N` pin is stripped from the key
+// so results pinned to different versions of the same measure collapse to one
+// entry (the pin is preserved on the synthesized trace edge, not the result
+// identity).
 func MergeLatest(results []Result) map[ResultKey]Result {
 	byKey := make(map[ResultKey]Result)
 	for _, r := range results {
 		key := resultKeyFor(r)
 		if existing, ok := byKey[key]; ok {
-			if r.VerifiedAt.After(existing.VerifiedAt) {
+			switch {
+			case r.VerifiedAt.After(existing.VerifiedAt):
 				byKey[key] = r
-			} else if r.VerifiedAt.Equal(existing.VerifiedAt) && r.Source < existing.Source {
+			case r.VerifiedAt.Equal(existing.VerifiedAt) && r.Source < existing.Source:
+				byKey[key] = r
+			case r.VerifiedAt.Equal(existing.VerifiedAt) && r.Source == existing.Source &&
+				outcomeSeverity(r.Outcome) > outcomeSeverity(existing.Outcome):
 				byKey[key] = r
 			}
 		} else {
@@ -107,6 +114,22 @@ func MergeLatest(results []Result) map[ResultKey]Result {
 		}
 	}
 	return byKey
+}
+
+// outcomeSeverity ranks outcomes for MergeLatest's tie-break: the strict
+// aggregation rule (any fail means fail) applies to results that are otherwise
+// indistinguishable.
+func outcomeSeverity(o Outcome) int {
+	switch o {
+	case OutcomeFail:
+		return 3
+	case OutcomeInconclusive:
+		return 2
+	case OutcomeSkipped:
+		return 1
+	default:
+		return 0
+	}
 }
 
 // LoadMerged loads results from the given paths and merges them by

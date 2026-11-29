@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/dVoo/reqmd/internal/graph"
@@ -26,9 +27,23 @@ type ctrfTest struct {
 	Extra  map[string]any `json:"extra"`
 	Name   string         `json:"name"`
 	Status string         `json:"status"`
-	Stop   int64          `json:"stop"`
-	Start  int64          `json:"start"`
+	Stop   epochMilli     `json:"stop"`
+	Start  epochMilli     `json:"start"`
 	Flaky  bool           `json:"flaky"`
+}
+
+// epochMilli is a CTRF epoch-millisecond timestamp. CTRF types start/stop as
+// plain JSON numbers and reporters routinely emit fractional epoch seconds
+// (1741000000.5), so both decode here and truncate to whole milliseconds. An
+// undecodable value becomes 0 (unknown) instead of failing the decode: one odd
+// timestamp must not discard every result in the report.
+type epochMilli int64
+
+func (e *epochMilli) UnmarshalJSON(b []byte) error {
+	if f, err := strconv.ParseFloat(string(b), 64); err == nil && f > 0 {
+		*e = epochMilli(f)
+	}
+	return nil
 }
 
 // loadCTRFFile parses one CTRF JSON file into Results.
@@ -129,7 +144,10 @@ func extractXReqmd(extra map[string]any) xreqmdFields {
 	}
 	m, ok := v.(map[string]any)
 	if !ok {
-		return xreqmdFields{}
+		// Declared but not an object: nothing can bind, so it is present
+		// but empty — the caller reports unbound-result instead of treating
+		// the test as uninstrumented.
+		return xreqmdFields{present: true}
 	}
 	f := xreqmdFields{present: true}
 	if id, ok := m["id"].(string); ok {
@@ -182,12 +200,12 @@ func ctrfStatusToOutcome(status string, flaky bool) Outcome {
 
 // msEpochToTime converts a CTRF millisecond epoch to time.Time, falling
 // back to start when stop is 0, then to the zero value.
-func msEpochToTime(stop, start int64) time.Time {
+func msEpochToTime(stop, start epochMilli) time.Time {
 	if stop > 0 {
-		return time.UnixMilli(stop).UTC()
+		return time.UnixMilli(int64(stop)).UTC()
 	}
 	if start > 0 {
-		return time.UnixMilli(start).UTC()
+		return time.UnixMilli(int64(start)).UTC()
 	}
 	return time.Time{}
 }
