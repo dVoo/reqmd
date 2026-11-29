@@ -2,9 +2,11 @@ package exporter
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/dVoo/reqmd/internal/graph"
 	"github.com/dVoo/reqmd/internal/model"
 )
 
@@ -210,5 +212,143 @@ func TestRenderIndexSearchPayload(t *testing.T) {
 	}
 	if !strings.Contains(served, `data-search-endpoint="/api/search"`) {
 		t.Error("a served index must wire the search input to its endpoint")
+	}
+}
+
+// unevenDoc is a document of two sections with 3 and 12 requirements, which
+// tells rank pagination (serve) apart from subtree packing (export html).
+func unevenDoc() model.Document {
+	doc := pagedDoc(0, 0)
+	doc.Nodes = nil
+	for s, count := range []int{3, 12} {
+		sec := &model.Node{Kind: model.KindSection, Title: fmt.Sprintf("Section %d", s)}
+		for r := range count {
+			sec.Children = append(sec.Children, &model.Node{
+				Kind:   model.KindRequirement,
+				ID:     fmt.Sprintf("REQ-%d-%d", s, r),
+				Title:  fmt.Sprintf("Requirement %d %d", s, r),
+				Source: "/spec/paged/a.md",
+				Attrs:  map[string]any{"status": "approved"},
+			})
+		}
+		doc.Nodes = append(doc.Nodes, sec)
+	}
+	return doc
+}
+
+// TestRenderDocPageRankPagination pins serve's page slicing: exactly pageSize
+// requirements per page in rank order, a spanning section kept (pruned) on both
+// pages, and the same pager links as subtree packing.
+func TestRenderDocPageRankPagination(t *testing.T) {
+	doc := unevenDoc()
+	hooks := pagerHooks(10, 10)
+	hooks.PageByRank = true
+
+	if got := DocPageCount(doc, hooks); got != 2 {
+		t.Fatalf("pages = %d, want 2", got)
+	}
+	pages := DocumentPages(doc, hooks)
+	if len(pages[0]) != 10 || len(pages[1]) != 5 {
+		t.Fatalf("page sizes = %d/%d, want 10/5", len(pages[0]), len(pages[1]))
+	}
+
+	render := func(page int) string {
+		var buf strings.Builder
+		err := RenderDocPage(&buf, DocPageSpec{
+			Analysis: analysisFor(t, doc), Doc: doc, Properties: doc.Properties,
+			Slug: "paged", Page: page, Hooks: hooks,
+		})
+		if err != nil {
+			t.Fatalf("RenderDocPage(%d): %v", page, err)
+		}
+		return buf.String()
+	}
+	first, second := render(1), render(2)
+	if !strings.Contains(first, `id="REQ-0-2"`) || !strings.Contains(first, `id="REQ-1-6"`) {
+		t.Error("page 1 should hold ranks 1-10")
+	}
+	if !strings.Contains(second, `requirements 11–15 of 15`) {
+		t.Errorf("page 2 pager text is wrong")
+	}
+	if !strings.Contains(second, `id="REQ-1-7"`) || strings.Contains(second, `id="REQ-1-0"`) {
+		t.Error("page 2 should hold ranks 11-15 only")
+	}
+	// The section spanning the boundary keeps its heading on both pages.
+	if !strings.Contains(second, "Section 1") {
+		t.Error("page 2 lost the heading of the section it continues")
+	}
+	if !strings.Contains(first, `rel="next" href="paged-requirements-p2.html"`) {
+		t.Error("page 1 is missing its next-page link")
+	}
+}
+
+// TestPageOf pins the O(1) requirement-to-page answer serve builds deep links
+// from.
+func TestPageOf(t *testing.T) {
+	doc := pagedDoc(4, 30) // 120 requirements in rank order
+	g, err := graph.New([]model.Document{doc})
+	if err != nil {
+		t.Fatalf("graph.New: %v", err)
+	}
+	hooks := pagerHooks(100, 10)
+	idx, ok := g.LookupID("REQ-2-5") // rank 65
+	if !ok {
+		t.Fatal("REQ-2-5 missing from the graph")
+	}
+	if got := PageOf(g, idx, hooks); got != 7 {
+		t.Errorf("PageOf(REQ-2-5) = %d, want 7", got)
+	}
+	// Below the threshold everything is page 1.
+	if got := PageOf(g, idx, pagerHooks(1000, 10)); got != 1 {
+		t.Errorf("PageOf below the threshold = %d, want 1", got)
+	}
+}
+
+// TestDocAnalysisMatchesWholeTreeAnalysis pins that a page's graph-derived
+// analysis equals the matching slice of the whole-tree one, upstream links and
+// titles included.
+func TestDocAnalysisMatchesWholeTreeAnalysis(t *testing.T) {
+	sys := model.Document{
+		Path:       "/spec/sys",
+		Schema:     schemaWithTitle("System"),
+		Properties: []string{"status"},
+		Nodes: []*model.Node{
+			{Kind: model.KindRequirement, ID: "SYS-1", Title: "Platform", Attrs: map[string]any{"status": "approved"}},
+			{Kind: model.KindRequirement, ID: "SYS-2", Title: "Secondary", Attrs: map[string]any{"status": "approved"}},
+		},
+	}
+	sw := model.Document{
+		Path:       "/spec/sw",
+		Schema:     schemaWithTitle("Software"),
+		Properties: []string{"status"},
+		Nodes: []*model.Node{
+			{Kind: model.KindRequirement, ID: "SW-1", Title: "Client", Attrs: map[string]any{"status": "approved", "trace": []any{"SYS-1", "SYS-2"}}},
+			{Kind: model.KindRequirement, ID: "SW-2", Title: "Broken", Attrs: map[string]any{"status": "approved", "trace": []any{"NOPE-1"}}},
+		},
+	}
+	docs := []model.Document{sys, sw}
+	g, err := graph.NewWithOptions(docs, graph.BuildOptions{KeepModel: true, KeepTitles: true, KeepSourceRefs: true})
+	if err != nil {
+		t.Fatalf("graph.New: %v", err)
+	}
+	full := NewAnalysis(g, BuildTitleMap(docs))
+
+	// The sys document must see both inbound links, titles and pin state.
+	scoped := DocAnalysis(g, 0)
+	if len(scoped.Nodes) != 2 {
+		t.Fatalf("scoped nodes = %d, want the document's 2 requirements", len(scoped.Nodes))
+	}
+	for id, want := range scoped.Nodes {
+		if got := full.Nodes[id]; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: scoped state = %+v, want %+v", id, want, got)
+		}
+	}
+
+	// The tracing document keeps its resolved and unresolved links.
+	swScoped := DocAnalysis(g, 1)
+	for id, want := range swScoped.Nodes {
+		if got := full.Nodes[id]; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: scoped state = %+v, want %+v", id, want, got)
+		}
 	}
 }

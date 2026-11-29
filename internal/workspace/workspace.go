@@ -46,10 +46,16 @@ type Options struct {
 	RelaxedVersions      bool
 	Strict               bool
 	IgnoreUnboundResults bool
-	// KeepBodies retains each file's parsed content tree. Only `serve` needs it
-	// (it renders pages); `check --watch` keeps the facts alone, which is what
-	// makes a resident session cost about what a cold check costs.
+	// KeepBodies retains each file's parsed content tree. Nothing needs it: the
+	// resident report reads the facts and `serve` re-reads a document's files on
+	// demand. It stays for callers that want the whole parsed tree resident.
 	KeepBodies bool
+	// KeepTitles retains each requirement's heading title in the graph's title
+	// table. Only `serve` reads a title (search, trace-link labels, queues).
+	KeepTitles bool
+	// KeepSourceRefs retains every trace ref exactly as authored, which `serve`
+	// renders as link health. It is also what `repin` rewrites.
+	KeepSourceRefs bool
 }
 
 // FileEntry is one .md file of a document directory.
@@ -185,6 +191,34 @@ func (w *Workspace) Documents() []model.Document {
 
 // DocEntry returns the resident document for a directory, or nil.
 func (w *Workspace) DocEntry(dir string) *DocEntry { return w.docs[filepath.Clean(dir)] }
+
+// FileHash is one .md file and the hash of the bytes it had when the resident
+// state was built.
+type FileHash struct {
+	Path string
+	Hash [32]byte
+}
+
+// FileHashes returns every document's .md files and content hashes in document
+// order, as a copy. A caller that renders prose on demand compares what it reads
+// against these, so it never serves text newer than the graph it renders with.
+func (w *Workspace) FileHashes() map[string][]FileHash {
+	out := make(map[string][]FileHash, len(w.dirs))
+	for _, dir := range w.dirs {
+		entry := w.docs[dir]
+		if entry == nil {
+			continue
+		}
+		files := make([]FileHash, 0, len(entry.Ordered))
+		for _, path := range entry.Ordered {
+			if fe := entry.Files[path]; fe != nil {
+				files = append(files, FileHash{Path: fe.Path, Hash: fe.Hash})
+			}
+		}
+		out[dir] = files
+	}
+	return out
+}
 
 // Graph returns the graph built by the last check.
 func (w *Workspace) Graph() *graph.Graph { return w.graph }
@@ -367,7 +401,11 @@ func (w *Workspace) project(entry *DocEntry, fe *FileEntry, src []byte) error {
 		Meta: model.DocFileMeta{Title: title},
 		Reqs: make([]model.ReqFact, 0, len(reqs)),
 	}
-	factOpts := model.FactOptions{DisjointAttrs: w.disjoint}
+	factOpts := model.FactOptions{
+		DisjointAttrs:  w.disjoint,
+		KeepTitles:     w.opts.KeepTitles,
+		KeepSourceRefs: w.opts.KeepSourceRefs,
+	}
 	// Only a relaxed filter can reference an attribute no schema declares, and
 	// only the names on this file's requirements can settle it, so presence is
 	// recorded while the attribute map is still here.
@@ -806,7 +844,11 @@ func (w *Workspace) buildGraph() (*graph.Graph, error) {
 		// build. They carry no disjoint values, exactly as in a cold run.
 		facts = append(facts, model.DocFactsFromDocument(w.resultDoc, model.FactOptions{}))
 	}
-	return graph.NewFromFacts(facts, graph.BuildOptions{DisjointAttrs: w.disjoint})
+	return graph.NewFromFacts(facts, graph.BuildOptions{
+		DisjointAttrs:  w.disjoint,
+		KeepTitles:     w.opts.KeepTitles,
+		KeepSourceRefs: w.opts.KeepSourceRefs,
+	})
 }
 
 // docFacts projects the resident entries onto the graph's input form. The
