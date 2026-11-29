@@ -859,3 +859,66 @@ func TestHTMLExportAlert(t *testing.T) {
 		}
 	}
 }
+
+// TestHTMLExportMermaidNoFalsePositive pins SW-EXP-004 for the cases where the
+// body text mentions a mermaid fence but renders no diagram: the runtime is
+// loaded for a fenced mermaid block the renderer draws, never for text that
+// only spells the fence out (an inline code span, or a fence nested inside
+// another example).
+func TestHTMLExportMermaidNoFalsePositive(t *testing.T) {
+	for name, body := range map[string]string{
+		"inline code span": "prose with ` ```mermaid ` inline code.\n",
+		"nested example":   "````md\n```mermaid\ngraph TD; A-->B\n```\n````\n",
+		"indented code":    "    ```mermaid\n    graph TD; A-->B\n    ```\n",
+	} {
+		doc := basicDoc()
+		doc.Nodes[0].Body = body
+		out := exportPage(t, doc, doc.Properties)
+		if strings.Contains(out, mermaidCDN) {
+			t.Errorf("%s: page with no diagram loads the Mermaid runtime", name)
+		}
+	}
+}
+
+// TestHTMLExportMermaidFenceForms pins that every fence form the renderer draws
+// a diagram for still loads the runtime: a tilde fence, a longer fence, and an
+// info string with a leading space.
+func TestHTMLExportMermaidFenceForms(t *testing.T) {
+	for name, body := range map[string]string{
+		"tilde":  "~~~mermaid\ngraph TD; A-->B\n~~~\n",
+		"long":   "````mermaid\ngraph TD; A-->B\n````\n",
+		"spaced": "``` mermaid\ngraph TD; A-->B\n```\n",
+	} {
+		doc := basicDoc()
+		doc.Nodes[0].Body = body
+		out := exportPage(t, doc, doc.Properties)
+		if !strings.Contains(out, mermaidCDN) {
+			t.Errorf("%s: diagram page does not load the Mermaid runtime", name)
+		}
+	}
+}
+
+// TestRenderDocPageIndexHref pins the app-bar brand link. The default
+// per-document-directory layout writes the page one level below the project
+// home, so the page has to carry the caller's relative href; without one the
+// renderer keeps the sibling literal that serve and export -o rely on.
+func TestRenderDocPageIndexHref(t *testing.T) {
+	doc := basicDoc()
+
+	var sibling strings.Builder
+	if err := RenderDocPage(&sibling, DocPageSpec{Doc: doc, Properties: doc.Properties}); err != nil {
+		t.Fatalf("RenderDocPage: %v", err)
+	}
+	if !strings.Contains(sibling.String(), `<a class="app-bar__brand" href="index.html">`) {
+		t.Error("default page does not link to a sibling index.html")
+	}
+
+	var nested strings.Builder
+	err := RenderDocPage(&nested, DocPageSpec{Doc: doc, Properties: doc.Properties, IndexHref: "../index.html"})
+	if err != nil {
+		t.Fatalf("RenderDocPage: %v", err)
+	}
+	if !strings.Contains(nested.String(), `<a class="app-bar__brand" href="../index.html">`) {
+		t.Error("page does not use the relative project-home href")
+	}
+}

@@ -118,6 +118,10 @@ type DocPageSpec struct {
 	Slug        string
 	Page        int
 	Hooks       RenderHooks
+	// IndexHref is the page's link to the project home, relative to the page's
+	// own output directory. Empty means "index.html", the layouts where the
+	// project home is a sibling: serve, and export -o <dir>.
+	IndexHref string
 }
 
 // docPage is one page's slice of a document: whole top-level subtrees, in
@@ -278,13 +282,23 @@ func RenderDocPage(w io.Writer, spec DocPageSpec) error {
 	rd := buildRenderData(view)
 	pageData := buildPageModel(view, rd, spec.Graph, spec.ResolveLink, spec.Properties)
 
+	indexHref := spec.IndexHref
+	if indexHref == "" {
+		indexHref = "index.html"
+	}
+
 	b := bufio.NewWriterSize(w, pageBufferSize)
 
+	// diagram is set by the markdown helpers when this page emits a real Mermaid
+	// fenced block, so the runtime is loaded for a diagram that is on the page
+	// and never for one the body text only talks about.
+	var diagram bool
+
 	renderDocHead(b, title)
-	renderBodyOpen(b, title)
+	renderBodyOpen(b, title, indexHref)
 	renderTOC(b, view, rd)
 	_, _ = b.WriteString(`<div class="shell__main">` + "\n")
-	renderDocHeader(b, view, title, spec.Boundary.IsRoot, spec.Boundary.IsLeaf, rd)
+	renderDocHeader(b, view, title, spec.Boundary.IsRoot, spec.Boundary.IsLeaf, rd, &diagram)
 	if paged {
 		first := 1
 		for i := range page - 1 {
@@ -294,7 +308,7 @@ func RenderDocPage(w io.Writer, spec DocPageSpec) error {
 	}
 	renderToolbar(b, view, rd)
 	_, _ = b.WriteString("<main class=\"views\" id=\"main\">\n")
-	renderDocumentView(b, view, rd, spec.Properties, spec.Graph, spec.ResolveLink, spec.Chain)
+	renderDocumentView(b, view, rd, spec.Properties, spec.Graph, spec.ResolveLink, spec.Chain, &diagram)
 	// Analytical views are empty shells filled on demand by the client.
 	_, _ = b.WriteString(`<section class="view" data-view-panel="table" hidden></section>` + "\n")
 	_, _ = b.WriteString(`<section class="view" data-view-panel="trace" hidden></section>` + "\n")
@@ -306,7 +320,7 @@ func RenderDocPage(w io.Writer, spec DocPageSpec) error {
 	renderShortcuts(b)
 
 	renderModelJSON(b, pageData)
-	if hasDiagram(view) {
+	if diagram {
 		_, _ = b.WriteString(mermaidRuntimeOnce)
 	}
 	renderScript(b)

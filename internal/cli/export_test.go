@@ -207,3 +207,74 @@ func TestExportHTML_CollidingLeafNames(t *testing.T) {
 		}
 	}
 }
+
+// TestExportCSV_OutputDirCollidingLeafNames pins that a flat output directory
+// writes one CSV per document. Two documents whose directory leaf names match
+// used to resolve to the same file, so one document's rows were lost at exit 0.
+func TestExportCSV_OutputDirCollidingLeafNames(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "x/api/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: x-api\n")
+	writeFile(t, root, "x/api/api.md", "# API X\n\n"+mdReq("API-X-001", "X only", "status: approved\nvariant: [Base]\n"))
+	writeFile(t, root, "y/api/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: y-api\n")
+	writeFile(t, root, "y/api/api.md", "# API Y\n\n"+mdReq("API-Y-001", "Y only", "status: approved\nvariant: [Base]\n"))
+	outDir := t.TempDir()
+
+	if _, err := runCmd(t, NewRootCmd(""), "export", "csv", root, "-o", outDir); err != nil {
+		t.Fatalf("export csv failed: %v", err)
+	}
+
+	written, err := os.ReadDir(outDir)
+	if err != nil {
+		t.Fatalf("reading output directory: %v", err)
+	}
+	if len(written) != 2 {
+		names := make([]string, 0, len(written))
+		for _, e := range written {
+			names = append(names, e.Name())
+		}
+		t.Fatalf("wrote %v, want one CSV per document", names)
+	}
+	all := ""
+	for _, e := range written {
+		data, err := os.ReadFile(filepath.Join(outDir, e.Name()))
+		if err != nil {
+			t.Fatalf("reading %s: %v", e.Name(), err)
+		}
+		all += string(data)
+	}
+	for _, id := range []string{"API-X-001", "API-Y-001"} {
+		if !strings.Contains(all, id) {
+			t.Errorf("%s is missing from the exported rows", id)
+		}
+	}
+}
+
+// TestExportHTML_BrandHref pins that every document page links back to the
+// project home the export actually wrote. Without -o the pages live in
+// per-document directories, so the brand href has to climb one level.
+func TestExportHTML_BrandHref(t *testing.T) {
+	root := writeCoverageSpec(t)
+
+	if _, err := runCmd(t, NewRootCmd(""), "export", "html", root); err != nil {
+		t.Fatalf("export html failed: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, "sys", "sys-requirements.html"))
+	if err != nil {
+		t.Fatalf("reading sys page: %v", err)
+	}
+	if !strings.Contains(string(data), `<a class="app-bar__brand" href="../index.html">`) {
+		t.Error("brand link does not reach the project home from a document directory")
+	}
+
+	outDir := t.TempDir()
+	if _, err := runCmd(t, NewRootCmd(""), "export", "html", root, "-o", outDir); err != nil {
+		t.Fatalf("export html -o failed: %v", err)
+	}
+	data, err = os.ReadFile(filepath.Join(outDir, "sys-requirements.html"))
+	if err != nil {
+		t.Fatalf("reading flat sys page: %v", err)
+	}
+	if !strings.Contains(string(data), `<a class="app-bar__brand" href="index.html">`) {
+		t.Error("brand link is not a sibling index.html in the flat layout")
+	}
+}

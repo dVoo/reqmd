@@ -18,6 +18,7 @@ import (
 	diagram "github.com/yuin/goldmark-diagram"
 	emoji "github.com/yuin/goldmark-emoji/v2"
 	highlighting "github.com/yuin/goldmark-highlighting/v3"
+	"github.com/yuin/goldmark/v2/ast"
 	"github.com/yuin/goldmark/v2/extension"
 	"github.com/yuin/goldmark/v2/parser"
 	ghtml "github.com/yuin/goldmark/v2/renderer/html"
@@ -132,10 +133,18 @@ const (
 	mermaidRuntimeOnce     = `<script src="` + mermaidCDN + `"></script>` + "\n<script>\n  " + mermaidInitThemed + "\n</script>\n"
 )
 
-// renderMarkdown renders markdown content to safe HTML.
-func renderMarkdown(content string) string {
+// renderMarkdown renders markdown content to safe HTML and reports through
+// diagram whether it emitted a real Mermaid diagram: the only thing that makes
+// a page load the pinned runtime (SW-EXP-004). The test is the node the client
+// renderer draws, a fenced code block whose language is mermaid, so a
+// ```mermaid fence quoted in inline code or nested inside another example is no
+// diagram and pulls in no external request.
+func renderMarkdown(content string, diagram *bool) string {
 	src := []byte(content)
 	doc := bodyParser.Parse(src)
+	if hasMermaidFence(doc, src) {
+		*diagram = true
+	}
 	var buf bytes.Buffer
 	if err := bodyRenderer.Render(&buf, src, doc); err != nil {
 		return html.EscapeString(content)
@@ -146,28 +155,21 @@ func renderMarkdown(content string) string {
 	return strings.ReplaceAll(out, mermaidInitUpstream, mermaidInitThemed)
 }
 
-// hasDiagram reports whether a document body carries a mermaid fence, which is
-// what makes the page load the pinned runtime.
-func hasDiagram(doc model.Document) bool {
-	if desc, ok := doc.Meta["description"].(string); ok {
-		if strings.Contains(desc, "```mermaid") || strings.Contains(desc, "~~~mermaid") {
-			return true
+// hasMermaidFence reports whether the parse tree holds a fenced code block the
+// Mermaid client renderer draws. It reads the parsed nodes, never the raw body
+// text: the same language lookup the renderer does, on the same node kind.
+func hasMermaidFence(doc ast.Node, src []byte) bool {
+	found := false
+	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if cb, ok := n.(*ast.CodeBlock); ok && entering && cb.CodeBlockKind == ast.CodeBlockKindFenced {
+			if lang, ok := cb.Language(src); ok && lang == string(diagram.LanguageMermaid) {
+				found = true
+				return ast.WalkStop, nil
+			}
 		}
-	}
-	return nodesHaveDiagram(doc.Nodes)
-}
-
-func nodesHaveDiagram(nodes []*model.Node) bool {
-	for _, n := range nodes {
-		if strings.Contains(n.Body, "```mermaid") || strings.Contains(n.Body, "~~~mermaid") ||
-			strings.Contains(n.Rationale, "```mermaid") || strings.Contains(n.Rationale, "~~~mermaid") {
-			return true
-		}
-		if nodesHaveDiagram(n.Children) {
-			return true
-		}
-	}
-	return false
+		return ast.WalkContinue, nil
+	})
+	return found
 }
 
 // pageBufferSize is the buffered-writer size for one exported page.

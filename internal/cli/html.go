@@ -72,6 +72,7 @@ type htmlOutput struct {
 	outPathFor   func(string) string
 	outPathByDir map[string]string
 	reqOut       map[string]string
+	indexPath    string
 	docs         []model.Document
 	exportDocs   []model.Document
 	root         string
@@ -95,11 +96,16 @@ func newHTMLOutput(root string, docs, exportDocs []model.Document, outputDir str
 		}
 		return filepath.Join(docPath, names[docPath])
 	}
+	indexPath := filepath.Join(root, "index.html")
+	if outputDir != "" {
+		indexPath = filepath.Join(outputDir, "index.html")
+	}
 	o := &htmlOutput{
 		docs:         docs,
 		exportDocs:   exportDocs,
 		root:         root,
 		outputDir:    outputDir,
+		indexPath:    indexPath,
 		hooks:        hooks,
 		outPathFor:   outPathFor,
 		outPathByDir: make(map[string]string, len(docs)),
@@ -228,6 +234,7 @@ func (o *htmlOutput) writeDocumentPage(g graph.QueryGraph, doc model.Document, b
 				Boundary:    boundary,
 				Chain:       chain,
 				ResolveLink: o.resolveFor(outPath),
+				IndexHref:   indexHrefFor(outPath, o.indexPath),
 				Slug:        slug,
 				Page:        p,
 				Hooks:       o.hooks,
@@ -243,23 +250,30 @@ func (o *htmlOutput) writeDocumentPage(g graph.QueryGraph, doc model.Document, b
 
 // writeProjectIndex writes the project home page.
 func (o *htmlOutput) writeProjectIndex(g graph.QueryGraph) error {
-	indexPath := filepath.Join(o.root, "index.html")
-	if o.outputDir != "" {
-		indexPath = filepath.Join(o.outputDir, "index.html")
-	}
 	hrefFor := func(docPath string) string {
-		rel, err := filepath.Rel(filepath.Dir(indexPath), o.outPathFor(docPath))
+		rel, err := filepath.Rel(filepath.Dir(o.indexPath), o.outPathFor(docPath))
 		if err != nil {
 			return o.outPathFor(docPath)
 		}
 		return filepath.ToSlash(rel)
 	}
 	project := exporter.NewProjectIndex(g, o.exportDocs, hrefFor, o.hooks)
-	if err := writeHTMLFile(indexPath, project.Export); err != nil {
+	if err := writeHTMLFile(o.indexPath, project.Export); err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "Wrote %s\n", indexPath)
+	fmt.Fprintf(os.Stderr, "Wrote %s\n", o.indexPath)
 	return nil
+}
+
+// indexHrefFor is a page's relative link to the project home. The default
+// per-document-directory layout writes the page into a subdirectory, where the
+// literal "index.html" names a file the export never writes.
+func indexHrefFor(pagePath, indexPath string) string {
+	rel, err := filepath.Rel(filepath.Dir(pagePath), indexPath)
+	if err != nil {
+		return "index.html"
+	}
+	return filepath.ToSlash(rel)
 }
 
 // writeHTMLFile creates path, runs write, and reports both the write and close

@@ -283,13 +283,15 @@ const brandMark = `<svg class="app-bar__mark" width="20" height="20" viewBox="0 
 
 // renderBodyOpen writes the <body>, the app bar, the shell open, and the
 // server-rendered outline. The view switcher lives in the app bar so the
-// sticky toolbar is exactly one search-and-filter row.
-func renderBodyOpen(b *bufio.Writer, pageTitle string) {
+// sticky toolbar is exactly one search-and-filter row. indexHref is the page's
+// relative link to the project home: in the per-document-directory layout the
+// page sits one level below it.
+func renderBodyOpen(b *bufio.Writer, pageTitle, indexHref string) {
 	_, _ = b.WriteString("<body data-page=\"document\">\n")
 	_, _ = b.WriteString(`<a class="skip-link" href="#main">Skip to content</a>` + "\n")
 	_, _ = fmt.Fprintf(b, `<header class="app-bar">
   <button type="button" class="icon-btn toc-toggle" data-action="toggle-toc" aria-label="Toggle outline" aria-controls="toc" aria-expanded="false">&#9776;</button>
-  <a class="app-bar__brand" href="index.html">%sreqmd</a>
+  <a class="app-bar__brand" href="%s">%sreqmd</a>
   <span class="app-bar__sep" aria-hidden="true">/</span>
   <span class="app-bar__title">%s</span>
   <div class="app-bar__views">
@@ -306,7 +308,7 @@ func renderBodyOpen(b *bufio.Writer, pageTitle string) {
   </div>
 </header>
 <div class="shell">
-`, brandMark, html.EscapeString(pageTitle))
+`, html.EscapeString(indexHref), brandMark, html.EscapeString(pageTitle))
 }
 
 // renderTOC writes the server-rendered outline. It works without JavaScript;
@@ -357,7 +359,7 @@ func renderTOC(b *bufio.Writer, doc model.Document, rd *renderData) {
 // renderDocHeader writes the document eyebrow, title, count line, status
 // distribution, boundary badges, and the frontmatter description. The trace
 // chain lives at the top of the reading view, below the toolbar.
-func renderDocHeader(b *bufio.Writer, doc model.Document, title string, isRoot, isLeaf bool, rd *renderData) {
+func renderDocHeader(b *bufio.Writer, doc model.Document, title string, isRoot, isLeaf bool, rd *renderData, diagram *bool) {
 	_, _ = b.WriteString("<header class=\"doc-head\">\n")
 	if eyebrow := docEyebrow(doc); eyebrow != "" {
 		_, _ = fmt.Fprintf(b, "<p class=\"doc-head__eyebrow\">%s</p>\n", eyebrow)
@@ -402,7 +404,7 @@ func renderDocHeader(b *bufio.Writer, doc model.Document, title string, isRoot, 
 
 	if desc, ok := doc.Meta["description"]; ok {
 		if s, ok := desc.(string); ok && s != "" {
-			_, _ = fmt.Fprintf(b, "<div class=\"doc-head__desc prose\">\n%s\n</div>\n", renderMarkdown(s))
+			_, _ = fmt.Fprintf(b, "<div class=\"doc-head__desc prose\">\n%s\n</div>\n", renderMarkdown(s, diagram))
 		}
 	}
 	_, _ = b.WriteString("</header>\n")
@@ -533,7 +535,7 @@ func renderToolbar(b *bufio.Writer, doc model.Document, rd *renderData) {
 // requirement, containers as collapsible sections, and info items as plain
 // blocks. Contents are visible by default (no x-cloak), so the reading view
 // survives a JavaScript failure or an offline file:// open.
-func renderDocumentView(b *bufio.Writer, doc model.Document, rd *renderData, propOrder []string, g graph.QueryGraph, resolveLink func(string) string, chain DocChainGraph) {
+func renderDocumentView(b *bufio.Writer, doc model.Document, rd *renderData, propOrder []string, g graph.QueryGraph, resolveLink func(string) string, chain DocChainGraph, diagram *bool) {
 	_, _ = b.WriteString("<section class=\"view view--document\" data-view-panel=\"document\">\n")
 	_, _ = b.WriteString("<div class=\"doc\">\n")
 	renderDocChain(b, chain)
@@ -546,7 +548,7 @@ func renderDocumentView(b *bufio.Writer, doc model.Document, rd *renderData, pro
 			anchor := rd.Anchors[n]
 			switch n.Kind {
 			case model.KindRequirement:
-				renderCard(b, n, propOrder, g, resolveLink, depth > 0)
+				renderCard(b, n, propOrder, g, resolveLink, depth > 0, diagram)
 				if len(n.Children) > 0 {
 					// A requirement's children (methods, sub-requirements, and the
 					// doc sections extracted from its comment) sit in one rail so
@@ -556,7 +558,7 @@ func renderDocumentView(b *bufio.Writer, doc model.Document, rd *renderData, pro
 					_, _ = b.WriteString("</div>\n")
 				}
 			case model.KindSection:
-				renderSectionOpen(b, n, anchor, depth > 0)
+				renderSectionOpen(b, n, anchor, depth > 0, diagram)
 				// Children belong inside the folder, so the summary folds them.
 				walk(n.Children, depth+1)
 				renderSectionClose(b, n)
@@ -578,7 +580,7 @@ func renderEmptyState(b *bufio.Writer, title, body string) {
 // children. The caller renders the children and then calls renderSectionClose;
 // a section without children is a plain prose block, heading optional — an
 // untitled section is the document preamble.
-func renderSectionOpen(b *bufio.Writer, node *model.Node, anchor string, isChild bool) {
+func renderSectionOpen(b *bufio.Writer, node *model.Node, anchor string, isChild bool, diagram *bool) {
 	class := "item item--section"
 	if isChild {
 		class += " item--child"
@@ -596,7 +598,7 @@ func renderSectionOpen(b *bufio.Writer, node *model.Node, anchor string, isChild
 		}
 	}
 	if node.Body != "" {
-		_, _ = fmt.Fprintf(b, "<div class=\"item__body prose\">\n%s\n</div>\n", renderMarkdown(node.Body))
+		_, _ = fmt.Fprintf(b, "<div class=\"item__body prose\">\n%s\n</div>\n", renderMarkdown(node.Body, diagram))
 	}
 }
 
@@ -618,11 +620,11 @@ func sectionIsFolder(node *model.Node) bool {
 // renderCard writes one requirement card. Semantic state is carried on data
 // attributes (used by CSS and the client) plus at most a few state chips, so
 // the reading view stays quiet.
-func renderCard(b *bufio.Writer, req *model.Node, propOrder []string, g graph.QueryGraph, resolveLink func(string) string, isChild bool) {
+func renderCard(b *bufio.Writer, req *model.Node, propOrder []string, g graph.QueryGraph, resolveLink func(string) string, isChild bool, diagram *bool) {
 	escID := html.EscapeString(req.ID)
 	var renderedBody string
 	if req.Body != "" {
-		renderedBody = renderMarkdown(req.Body)
+		renderedBody = renderMarkdown(req.Body, diagram)
 	}
 
 	var facts nodeFacts
@@ -660,8 +662,8 @@ func renderCard(b *bufio.Writer, req *model.Node, propOrder []string, g graph.Qu
 		_, _ = fmt.Fprintf(b, "<details class=\"req__detail\"><summary class=\"req__detail-toggle\">Details%s</summary>\n<div class=\"req__detail-body\">\n",
 			detailMeta(len(rows), hasTraces, len(facts.Ver.Evidence)))
 		renderAttrGrid(b, rows)
-		renderRationale(b, req)
-		renderEvidenceList(b, facts.Ver.Evidence)
+		renderRationale(b, req, diagram)
+		renderEvidenceList(b, facts.Ver.Evidence, diagram)
 		renderTraceLinks(b, facts.Up, facts.Down)
 		_, _ = b.WriteString("</div>\n</details>\n")
 	}
@@ -846,15 +848,15 @@ func renderAttrGrid(b *bufio.Writer, rows []attrRow) {
 }
 
 // renderRationale writes the rationale block when present.
-func renderRationale(b *bufio.Writer, req *model.Node) {
+func renderRationale(b *bufio.Writer, req *model.Node, diagram *bool) {
 	if req.Rationale == "" {
 		return
 	}
-	_, _ = fmt.Fprintf(b, "<div class=\"rationale\"><strong>Rationale:</strong> %s</div>\n", renderMarkdown(req.Rationale))
+	_, _ = fmt.Fprintf(b, "<div class=\"rationale\"><strong>Rationale:</strong> %s</div>\n", renderMarkdown(req.Rationale, diagram))
 }
 
 // renderEvidenceList writes the rolled-up verification evidence.
-func renderEvidenceList(b *bufio.Writer, evidence []graph.EvidenceItem) {
+func renderEvidenceList(b *bufio.Writer, evidence []graph.EvidenceItem, diagram *bool) {
 	if len(evidence) == 0 {
 		return
 	}
@@ -871,7 +873,7 @@ func renderEvidenceList(b *bufio.Writer, evidence []graph.EvidenceItem) {
 			_, _ = fmt.Fprintf(b, "<span class=\"evidence__file\">%s</span>\n", html.EscapeString(it.File))
 		}
 		if it.Description != "" {
-			_, _ = fmt.Fprintf(b, "<div class=\"evidence__desc prose\">\n%s\n</div>\n", renderMarkdown(it.Description))
+			_, _ = fmt.Fprintf(b, "<div class=\"evidence__desc prose\">\n%s\n</div>\n", renderMarkdown(it.Description, diagram))
 		}
 		_, _ = b.WriteString("</div>\n")
 	}

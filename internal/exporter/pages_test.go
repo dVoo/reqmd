@@ -89,6 +89,36 @@ func TestOutputPaths(t *testing.T) {
 	}
 }
 
+// TestCSVOutputPaths pins that the CSV file names disambiguate exactly like the
+// page names: a flat -o directory would otherwise let two documents whose
+// directory leaf names match overwrite each other at exit 0.
+func TestCSVOutputPaths(t *testing.T) {
+	unique := []model.Document{{Path: "/spec/01-a"}, {Path: "/spec/02-b"}}
+	got := CSVOutputPaths(unique)
+	if got["/spec/01-a"] != "01-a-requirements.csv" || got["/spec/02-b"] != "02-b-requirements.csv" {
+		t.Fatalf("unique leaf names = %v, want plain CSV names", got)
+	}
+
+	colliding := []model.Document{{Path: "/x/api"}, {Path: "/y/api"}}
+	got = CSVOutputPaths(colliding)
+	if got["/x/api"] != "x-api-requirements.csv" || got["/y/api"] != "y-api-requirements.csv" {
+		t.Fatalf("colliding names = %v, want parent-segment prefixes", got)
+	}
+	seen := map[string]bool{}
+	for dir, name := range got {
+		if seen[name] {
+			t.Errorf("two documents map to %q", name)
+		}
+		seen[name] = true
+		if strings.ContainsAny(name, `/\`) {
+			t.Errorf("%s = %q, want a bare file name", dir, name)
+		}
+		if !strings.HasSuffix(name, ".csv") {
+			t.Errorf("%s = %q, want a .csv file name", dir, name)
+		}
+	}
+}
+
 // TestRenderDocPageSinglePage pins that below the threshold the shared renderer
 // emits one page with no pagination markup.
 func TestRenderDocPageSinglePage(t *testing.T) {

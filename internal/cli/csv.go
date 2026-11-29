@@ -39,13 +39,24 @@ func newCsvCmd() *cobra.Command {
 				}
 			}
 
+			// A flat output directory needs one unique file name per document:
+			// two documents whose directories share a leaf name would otherwise
+			// resolve to the same path and one document's rows would vanish.
+			var names map[string]string
+			if outputDir != "" {
+				names = exporter.CSVOutputPaths(res.Docs)
+			}
+
 			for _, doc := range res.ExportDocs {
 				props := doc.Properties
-				dirName := filepath.Base(doc.Path)
-				outPath := dirName + "-requirements.csv"
+				outPath := filepath.Base(doc.Path) + exporter.CSVSuffix
 
 				if outputDir != "" {
-					outPath = filepath.Join(outputDir, outPath)
+					name, ok := names[doc.Path]
+					if !ok {
+						return fmt.Errorf("resolving output name for %s: no unique file name", doc.Path)
+					}
+					outPath = filepath.Join(outputDir, name)
 				} else {
 					outPath = filepath.Join(doc.Path, outPath)
 				}

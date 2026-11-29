@@ -9,8 +9,11 @@ import (
 	"github.com/dVoo/reqmd/internal/model"
 )
 
-// PageSuffix is the file-name suffix of an exported document page.
-const PageSuffix = "-requirements.html"
+// File-name suffixes of the exported per-document files.
+const (
+	PageSuffix = "-requirements.html"
+	CSVSuffix  = "-requirements.csv"
+)
 
 // OutputPaths returns the exported page file name (no directory) for every
 // document directory.
@@ -20,6 +23,18 @@ const PageSuffix = "-requirements.html"
 // shared by several documents disambiguates with the shortest unique run of
 // parent path segments joined by "-" (spec §3.5).
 func OutputPaths(docs []model.Document) map[string]string {
+	return outputPaths(docs, PageSuffix)
+}
+
+// CSVOutputPaths returns the exported CSV file name (no directory) for every
+// document directory, disambiguated exactly like OutputPaths. A flat output
+// directory would otherwise let two documents whose directories share a leaf
+// name overwrite each other, losing one document's rows at exit 0.
+func CSVOutputPaths(docs []model.Document) map[string]string {
+	return outputPaths(docs, CSVSuffix)
+}
+
+func outputPaths(docs []model.Document, suffix string) map[string]string {
 	paths := make(map[string]string, len(docs))
 	byLeaf := make(map[string][]string, len(docs))
 	for _, d := range docs {
@@ -36,8 +51,8 @@ func OutputPaths(docs []model.Document) map[string]string {
 	sort.Strings(leaves)
 	for _, leaf := range leaves {
 		if len(byLeaf[leaf]) == 1 {
-			paths[byLeaf[leaf][0]] = leaf + PageSuffix
-			used[leaf+PageSuffix] = true
+			paths[byLeaf[leaf][0]] = leaf + suffix
+			used[leaf+suffix] = true
 		}
 	}
 	// Only colliding leaves are disambiguated, in sorted order so the result
@@ -47,18 +62,18 @@ func OutputPaths(docs []model.Document) map[string]string {
 			continue
 		}
 		for _, dir := range byLeaf[leaf] {
-			paths[dir] = uniqueOutputPath(dir, used)
+			paths[dir] = uniqueOutputPath(dir, suffix, used)
 		}
 	}
 	return paths
 }
 
 // uniqueOutputPath picks the shortest parent-segment suffix of dir that names
-// no other output page.
-func uniqueOutputPath(dir string, used map[string]bool) string {
+// no other output file.
+func uniqueOutputPath(dir, suffix string, used map[string]bool) string {
 	segs := strings.Split(strings.Trim(filepath.ToSlash(dir), "/"), "/")
 	for n := 2; n <= len(segs); n++ {
-		candidate := strings.Join(segs[len(segs)-n:], "-") + PageSuffix
+		candidate := strings.Join(segs[len(segs)-n:], "-") + suffix
 		if !used[candidate] {
 			used[candidate] = true
 			return candidate
@@ -68,7 +83,7 @@ func uniqueOutputPath(dir string, used map[string]bool) string {
 	// directory — impossible in one tree. Stay deterministic anyway.
 	base := strings.Join(segs, "-")
 	for i := 2; ; i++ {
-		candidate := fmt.Sprintf("%s-%d%s", base, i, PageSuffix)
+		candidate := fmt.Sprintf("%s-%d%s", base, i, suffix)
 		if !used[candidate] {
 			used[candidate] = true
 			return candidate
