@@ -1,10 +1,8 @@
 package cli
 
 import (
-	"fmt"
-	"os"
+	"io"
 
-	"github.com/dVoo/reqmd/internal/filter"
 	"github.com/dVoo/reqmd/internal/reporter"
 
 	"github.com/spf13/cobra"
@@ -12,8 +10,7 @@ import (
 
 func newListCmd() *cobra.Command {
 	var jsonOutput bool
-	var filterExpr string
-	var relaxedFilter bool
+	var flags specFlags
 
 	cmd := &cobra.Command{
 		Use:     "ls <dir>",
@@ -21,40 +18,20 @@ func newListCmd() *cobra.Command {
 		Short:   "List all requirements as a table",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			docs, err := discoverForListing(args[0], filterExpr)
+			s := newSession(cmd, jsonOutput)
+			res, err := s.load(args[0], flags, listingParseOptions(flags.filterExpr), nil)
 			if err != nil {
-				return fmt.Errorf("discovering documents: %w", err)
+				return err
 			}
-
-			if filterExpr != "" {
-				f, warnings, err := filter.CompileForDocs(docs, filterExpr, relaxedFilter)
-				if err != nil {
-					return fmt.Errorf("compiling filter %q: %w", filterExpr, err)
-				}
-				filter.WriteWarnings(os.Stderr, warnings)
-				docs, err = f.FilterDocs(docs)
-				if err != nil {
-					return fmt.Errorf("applying filter %q: %w", filterExpr, err)
-				}
-			}
-
-			summaries := buildDocSummaries(docs)
-
-			out := cmd.OutOrStdout()
-			if jsonOutput {
-				err = reporter.FormatListJSONTo(out, summaries)
-			} else {
-				err = reporter.FormatListTo(out, summaries)
-			}
-			if err != nil {
-				return fmt.Errorf("writing output: %w", err)
-			}
-			return nil
+			summaries := buildDocSummaries(res.ExportDocs)
+			return s.writeOutput(
+				func(w io.Writer) error { return reporter.FormatListJSONTo(w, summaries) },
+				func(w io.Writer) error { return reporter.FormatListTo(w, summaries) },
+			)
 		},
 	}
 
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
-	cmd.Flags().StringVar(&filterExpr, "filter", "", "Filter requirements using an expr-lang expression. Only matching requirements are listed.")
-	addRelaxedFilterFlag(cmd, &relaxedFilter)
+	flags.register(cmd, "Filter requirements using an expr-lang expression. Only matching requirements are listed.", "")
 	return cmd
 }

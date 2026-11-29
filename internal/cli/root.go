@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"github.com/dVoo/reqmd/internal/cli/export"
-
 	"github.com/spf13/cobra"
 )
 
@@ -34,7 +32,7 @@ Run "reqmd serve <dir>" for a live-reloading HTML preview, or
 	cmd.AddCommand(newInitCmd())
 	cmd.AddCommand(newServeCmd())
 	cmd.AddCommand(newBaselineCmd())
-	cmd.AddCommand(export.NewExportCmd())
+	cmd.AddCommand(newExportCmd())
 	cmd.AddCommand(newRepinCmd())
 
 	return cmd

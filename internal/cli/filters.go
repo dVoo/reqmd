@@ -11,3 +11,23 @@ const relaxedFilterUsage = "Allow the filter to reference attributes not declare
 func addRelaxedFilterFlag(cmd *cobra.Command, target *bool) {
 	cmd.Flags().BoolVar(target, "relaxed-filter", false, relaxedFilterUsage)
 }
+
+// specFlags are the flags every command that loads a tree through spec.Load
+// accepts.
+type specFlags struct {
+	filterExpr    string
+	relaxedFilter bool
+	resultsPaths  []string
+}
+
+// register adds --filter, --relaxed-filter, and (when resultsUsage is not
+// empty) --results. The per-command filter/results texts stay where they are
+// written; only the relaxed-filter text is shared, because it means the same
+// thing everywhere and three hand-written copies had drifted.
+func (s *specFlags) register(cmd *cobra.Command, filterUsage, resultsUsage string) {
+	cmd.Flags().StringVar(&s.filterExpr, "filter", "", filterUsage)
+	addRelaxedFilterFlag(cmd, &s.relaxedFilter)
+	if resultsUsage != "" {
+		cmd.Flags().StringArrayVar(&s.resultsPaths, "results", nil, resultsUsage)
+	}
+}

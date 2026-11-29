@@ -6,14 +6,14 @@ import (
 	"github.com/dVoo/reqmd/internal/reporter"
 )
 
-// discoverForListing parses the documents a listing needs. Only the unfiltered
+// listingParseOptions selects what a listing parses. Only the unfiltered
 // listing may drop prose: filter pruning reads it to decide whether a leaf
 // section has content and survives, so a filtered run keeps the bodies.
-func discoverForListing(root, filterExpr string) ([]model.Document, error) {
+func listingParseOptions(filterExpr string) parser.ParseOptions {
 	if filterExpr != "" {
-		return parser.Discover(root, parser.ParseOptions{})
+		return parser.ParseOptions{}
 	}
-	return parser.Discover(root, parser.ParseOptions{DropBodies: true, EmitHeadinglessRoot: true})
+	return parser.ParseOptions{DropBodies: true, EmitHeadinglessRoot: true}
 }
 
 // buildDocSummaries converts parsed documents into a slice of DocumentSummary

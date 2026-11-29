@@ -1,6 +1,6 @@
 //go:build !ladybug
 
-package export
+package cli
 
 import (
 	"fmt"

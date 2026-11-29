@@ -1,4 +1,4 @@
-package export
+package cli
 
 import (
 	"bufio"
@@ -7,11 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/dVoo/reqmd/internal/exporter"
-	"github.com/dVoo/reqmd/internal/filter"
-	"github.com/dVoo/reqmd/internal/graph"
-	"github.com/dVoo/reqmd/internal/model"
 	"github.com/dVoo/reqmd/internal/parser"
-	"github.com/dVoo/reqmd/internal/verify"
 
 	"github.com/spf13/cobra"
 )
@@ -26,9 +22,7 @@ const (
 
 func newJSONCmd() *cobra.Command {
 	var outputDir string
-	var resultsPaths []string
-	var filterExpr string
-	var relaxedFilter bool
+	var flags specFlags
 	var disjointChecks []string
 
 	cmd := &cobra.Command{
@@ -57,71 +51,26 @@ HTML exports).`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root := args[0]
-
-			docs, err := parser.Discover(root, parser.ParseOptions{DropBodies: true})
+			s := newSession(cmd, false)
+			res, err := s.load(root, flags, parser.ParseOptions{DropBodies: true}, disjointChecks)
 			if err != nil {
-				return fmt.Errorf("discovering documents: %w", err)
+				return err
 			}
 
 			// ordinals is keyed off the unfiltered docs so a --filtered export
 			// keeps the authored numbering instead of compressing it.
 			ordinals := make(map[string]int)
-			for i := range docs {
-				for pos, req := range docs[i].Requirements() {
+			for i := range res.Docs {
+				for pos, req := range res.Docs[i].Requirements() {
 					ordinals[req.ID] = pos + 1
 				}
 			}
 
-			// exportDocs holds the requirement rows to write. When --filter
-			// is active only matching requirements are exported; the graph
-			// is still built from the full docs so trace resolution and
-			// verdict roll-ups see the whole tree (same as CSV/HTML).
-			exportDocs := docs
-			var filterSet map[string]struct{}
-			if filterExpr != "" {
-				f, warnings, compileErr := filter.CompileForDocs(docs, filterExpr, relaxedFilter)
-				if compileErr != nil {
-					return fmt.Errorf("compiling filter %q: %w", filterExpr, compileErr)
-				}
-				filter.WriteWarnings(os.Stderr, warnings)
-				exportDocs, filterSet, err = f.FilterDocsAndIDs(docs)
-				if err != nil {
-					return fmt.Errorf("applying filter %q: %w", filterExpr, err)
-				}
-			}
-
-			// Load ephemeral verification results when --results is supplied.
-			// The synthesized result document is appended to the graph docs
-			// so verdicts roll up the same way the HTML/CSV exports do, but
-			// it is skipped by the requirement and trace writers (Synthetic).
-			graphDocs := docs
-			var hasResults bool
-			if len(resultsPaths) > 0 {
-				merged, _, loadErr := verify.LoadMerged(resultsPaths)
-				if loadErr != nil {
-					return fmt.Errorf("loading verification results: %w", loadErr)
-				}
-				graphDocs = append(graphDocs, verify.Synthesize(merged))
-				hasResults = true
-			}
-
-			// One graph build feeds all three derived tables: traces,
-			// verdicts, and findings.
-			g, err := graph.New(graphDocs, model.CollectDisjointAttrs(docs, disjointChecks))
-			if err != nil {
-				return fmt.Errorf("building trace graph: %w", err)
-			}
-			if filterSet != nil {
-				g.SetFilter(filterSet)
-			}
-
+			// One graph build feeds all three derived tables: traces, verdicts,
+			// and findings.
 			var exp exporter.JSON
-			if hasResults {
-				verdicts := make(map[string]exporter.VerdictInfo)
-				for id, v := range g.MeasureVerdicts() {
-					verdicts[id] = exporter.VerdictInfoFromGraph(v)
-				}
-				exp.SetVerdicts(verdicts)
+			if res.HasResults {
+				exp.SetVerdicts(verdictsFromGraph(res.Graph))
 			}
 
 			outDir := outputDir
@@ -137,16 +86,16 @@ HTML exports).`,
 				name  string
 			}{
 				{name: tableRequirements, write: func(w *bufio.Writer) error {
-					return exp.ExportRequirements(w, exportDocs, ordinals)
+					return exp.ExportRequirements(w, res.ExportDocs, ordinals)
 				}},
 				{name: tableTraces, write: func(w *bufio.Writer) error {
-					return exp.ExportTraces(w, exportDocs, g)
+					return exp.ExportTraces(w, res.ExportDocs, res.Graph)
 				}},
 				{name: tableResults, write: func(w *bufio.Writer) error {
-					return exp.ExportResults(w, g)
+					return exp.ExportResults(w, res.Graph)
 				}},
 				{name: tableFindings, write: func(w *bufio.Writer) error {
-					return exp.ExportFindings(w, g)
+					return exp.ExportFindings(w, res.Graph)
 				}},
 			}
 
@@ -176,9 +125,9 @@ HTML exports).`,
 	}
 
 	cmd.Flags().StringVarP(&outputDir, "output", "o", "", "Output directory for the NDJSON tables (default: the exported tree root)")
-	cmd.Flags().StringArrayVar(&resultsPaths, "results", nil, "Load ephemeral verification results (CTRF or manual) to emit results.ndjson. Repeatable.")
-	cmd.Flags().StringVar(&filterExpr, "filter", "", "Filter requirements using an expr-lang expression. Only matching requirements are written to requirements.ndjson.")
-	cmd.Flags().BoolVar(&relaxedFilter, "relaxed-filter", false, "Allow the filter to reference attributes not declared in any schema.yaml (warn instead of error).")
+	flags.register(cmd,
+		"Filter requirements using an expr-lang expression. Only matching requirements are written to requirements.ndjson.",
+		"Load ephemeral verification results (CTRF or manual) to emit results.ndjson. Repeatable.")
 	cmd.Flags().StringArrayVar(&disjointChecks, "disjoint-check", nil, "Check that trace-linked requirements have overlapping values for the named array-typed attribute. Repeatable. Also settable via x-reqmd.disjoint-check in schema.yaml.")
 	return cmd
 }

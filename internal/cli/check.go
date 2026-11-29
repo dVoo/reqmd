@@ -193,10 +193,7 @@ func runFactsPipeline(facts *parser.Facts, opts checkOptions, w io.Writer) error
 	if err := writeReport(report, opts.jsonOutput, w); err != nil {
 		return fmt.Errorf("writing report: %w", err)
 	}
-	if code != 0 {
-		return &reporter.ExitCodeError{Code: code}
-	}
-	return nil
+	return exitOnFindings(code)
 }
 
 func validateDir(root string, opts checkOptions, w io.Writer) error {
