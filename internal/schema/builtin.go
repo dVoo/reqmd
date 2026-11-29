@@ -121,6 +121,11 @@ func RejectBuiltinRedefinition(attrs map[string]any) error {
 func InjectBuiltins(schema map[string]any) {
 	props, ok := schema["properties"].(map[string]any)
 	if !ok {
+		if _, present := schema["properties"]; present {
+			// A malformed properties value is a Normalize error; replacing it
+			// with built-ins only would silently disable all attribute validation.
+			return
+		}
 		props = make(map[string]any)
 		schema["properties"] = props
 	}

@@ -29,6 +29,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -80,6 +81,9 @@ func Compile(schemaRaw any, schemaPath string) (*Compiled, error) {
 	// Inject into a copy: the caller's map is also read by ExtractProperties
 	// and Title, which must not see the injected built-ins.
 	injected := copyForInjection(normMap)
+	if err := normalizeSchemaVersion(injected); err != nil {
+		return nil, err
+	}
 	InjectBuiltins(injected)
 	applyStatusAdditions(injected, additions)
 	norm = injected
@@ -109,7 +113,9 @@ func Compile(schemaRaw any, schemaPath string) (*Compiled, error) {
 	if err != nil {
 		absPath = schemaPath
 	}
-	baseURI := "file://" + filepath.ToSlash(absPath) + "/schema.yaml"
+	// A directory name is user data: `a#b`, `a%b` or a newline inside it must
+	// stay a path segment, never a fragment, escape or control character.
+	baseURI := (&url.URL{Scheme: "file", Path: filepath.ToSlash(filepath.Join(absPath, "schema.yaml"))}).String()
 
 	resolved, err := s.Resolve(&jsonschema.ResolveOptions{
 		BaseURI: baseURI,
@@ -123,6 +129,31 @@ func Compile(schemaRaw any, schemaPath string) (*Compiled, error) {
 		storeCompiled(key, c)
 	}
 	return c, nil
+}
+
+// schemaVersions maps every accepted $schema URI (with any trailing '#' and
+// either scheme) to the exact spelling the validator library recognises. The
+// library rejects the other spellings at Validate time, which would turn a
+// config mistake into a per-requirement error, so they are canonicalised here.
+var schemaVersions = map[string]string{
+	"https://json-schema.org/draft/2020-12/schema": "https://json-schema.org/draft/2020-12/schema",
+	"http://json-schema.org/draft/2020-12/schema":  "https://json-schema.org/draft/2020-12/schema",
+	"https://json-schema.org/draft-07/schema":      "https://json-schema.org/draft-07/schema#",
+	"http://json-schema.org/draft-07/schema":       "http://json-schema.org/draft-07/schema#",
+}
+
+// normalizeSchemaVersion rejects a $schema outside the two supported drafts
+// and rewrites an accepted one to the spelling the validator library expects.
+// It edits the map it is given, so callers pass the injection copy. Normalize
+// has already rejected a non-string $schema.
+func normalizeSchemaVersion(m map[string]any) error {
+	raw := m["$schema"].(string)
+	canonical, ok := schemaVersions[strings.TrimSuffix(strings.TrimSpace(raw), "#")]
+	if !ok {
+		return fmt.Errorf("unsupported $schema %q: must be the 2020-12 (https://json-schema.org/draft/2020-12/schema) or draft-07 (http://json-schema.org/draft-07/schema#) meta-schema", raw)
+	}
+	m["$schema"] = canonical
+	return nil
 }
 
 // compiledCache dedupes compiled schemas by the SHA-256 of their normalized
@@ -538,6 +569,10 @@ func Normalize(raw any) (any, error) {
 		return nil, fmt.Errorf("schema must have a '$schema' key (e.g. \"https://json-schema.org/draft/2020-12/schema\")")
 	}
 
+	if err := validateKeywordShapes(m); err != nil {
+		return nil, err
+	}
+
 	// Check for built-in redefinition in properties
 	if props, ok := m["properties"].(map[string]any); ok {
 		if err := RejectBuiltinRedefinition(props); err != nil {
@@ -546,6 +581,98 @@ func Normalize(raw any) (any, error) {
 	}
 
 	return raw, nil
+}
+
+// validateKeywordShapes rejects a schema whose own keywords have the wrong
+// JSON type. The tool type-asserts several of them before validation runs
+// (ExtractProperties, InjectBuiltins), so a malformed one would otherwise drop
+// out silently and leave every requirement unvalidated instead of failing the
+// run. Keywords are checked in a fixed order so the reported error is stable.
+func validateKeywordShapes(m map[string]any) error {
+	if v, ok := m["$schema"]; ok {
+		if _, isString := v.(string); !isString {
+			return fmt.Errorf("$schema must be a string, got %s", jsonShape(v))
+		}
+	}
+	for _, key := range []string{"properties", "patternProperties"} {
+		if v, ok := m[key]; ok {
+			if _, isObject := v.(map[string]any); !isObject {
+				return fmt.Errorf("%s must be an object, got %s", key, jsonShape(v))
+			}
+		}
+	}
+	if v, ok := m["required"]; ok {
+		if err := requireStringArray("required", v); err != nil {
+			return err
+		}
+	}
+	if v, ok := m["enum"]; ok {
+		if _, isArray := v.([]any); !isArray {
+			return fmt.Errorf("enum must be an array, got %s", jsonShape(v))
+		}
+	}
+	if v, ok := m["type"]; ok {
+		switch t := v.(type) {
+		case string:
+		case []any:
+			for _, item := range t {
+				if _, isString := item.(string); !isString {
+					return fmt.Errorf("type must be a string or an array of strings, got an array containing %s", jsonShape(item))
+				}
+			}
+		default:
+			return fmt.Errorf("type must be a string or an array of strings, got %s", jsonShape(v))
+		}
+	}
+	if v, ok := m["items"]; ok {
+		switch v.(type) {
+		case map[string]any, []any: // 2020-12 schema, or draft-07 tuple form
+		default:
+			return fmt.Errorf("items must be an object or an array, got %s", jsonShape(v))
+		}
+	}
+	if v, ok := m["additionalProperties"]; ok {
+		switch v.(type) {
+		case bool, map[string]any:
+		default:
+			return fmt.Errorf("additionalProperties must be a boolean or an object, got %s", jsonShape(v))
+		}
+	}
+	return nil
+}
+
+// requireStringArray enforces an array of strings. The caller names the field.
+func requireStringArray(key string, v any) error {
+	switch arr := v.(type) {
+	case []any:
+		for _, item := range arr {
+			if _, isString := item.(string); !isString {
+				return fmt.Errorf("%s must be an array of strings, got an array containing %s", key, jsonShape(item))
+			}
+		}
+	case []string:
+	default:
+		return fmt.Errorf("%s must be an array of strings, got %s", key, jsonShape(v))
+	}
+	return nil
+}
+
+// jsonShape names the JSON type of a decoded YAML value for error messages.
+func jsonShape(v any) string {
+	switch v.(type) {
+	case nil:
+		return "null"
+	case map[string]any:
+		return "an object"
+	case []any, []string:
+		return "an array"
+	case string:
+		return "a string"
+	case bool:
+		return "a boolean"
+	default:
+		return "a number"
+	}
 }
 
 // ExtractProperties extracts property order from a raw JSON Schema map.

@@ -1,6 +1,8 @@
 package schema
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -474,5 +476,192 @@ func TestParseXReqmd_AbsentBlockIsNil(t *testing.T) {
 	}
 	if xr != nil || additions != nil {
 		t.Errorf("absent block should decode to nil, got %+v %v", xr, additions)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// CS-01: an invalid JSON Schema must fail compilation, never validate nothing
+// ---------------------------------------------------------------------------
+
+// TestCompile_RejectsMalformedKeywordShapes pins that a keyword whose value
+// has the wrong JSON type stops the schema from compiling. Each case used to
+// compile: Normalize type-asserted the keyword, dropped it, and InjectBuiltins
+// replaced a malformed `properties` with a built-ins-only map, so attributes
+// nothing declared validated clean (a typo silently disabled validation).
+func TestCompile_RejectsMalformedKeywordShapes(t *testing.T) {
+	cases := map[string]struct {
+		schema  map[string]any
+		wantErr string
+	}{
+		"properties-as-list": {
+			map[string]any{"properties": []any{map[string]any{"name": "priority", "type": "string"}}},
+			"properties must be an object, got an array",
+		},
+		"properties-as-string": {
+			map[string]any{"properties": "priority"},
+			"properties must be an object, got a string",
+		},
+		"properties-as-null": {
+			map[string]any{"properties": nil},
+			"properties must be an object, got null",
+		},
+		"patternProperties-as-list": {
+			map[string]any{"patternProperties": []any{}},
+			"patternProperties must be an object, got an array",
+		},
+		"required-as-string": {
+			map[string]any{"required": "asil"},
+			"required must be an array of strings, got a string",
+		},
+		"required-with-number": {
+			map[string]any{"required": []any{"asil", 7}},
+			"required must be an array of strings, got an array containing a number",
+		},
+		"enum-as-string": {
+			map[string]any{"enum": "QM"},
+			"enum must be an array, got a string",
+		},
+		"type-as-number": {
+			map[string]any{"type": 42},
+			"type must be a string or an array of strings, got a number",
+		},
+		"type-array-with-number": {
+			map[string]any{"type": []any{"object", 42}},
+			"type must be a string or an array of strings, got an array containing a number",
+		},
+		"items-as-string": {
+			map[string]any{"items": "string"},
+			"items must be an object or an array, got a string",
+		},
+		"additionalProperties-as-string": {
+			map[string]any{"additionalProperties": "false"},
+			"additionalProperties must be a boolean or an object, got a string",
+		},
+		"schema-as-number": {
+			map[string]any{"$schema": 2020},
+			"$schema must be a string, got a number",
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			raw := map[string]any{"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object"}
+			for k, v := range tc.schema {
+				raw[k] = v
+			}
+			_, err := Normalize(raw)
+			if err == nil {
+				t.Fatalf("Normalize accepted a malformed keyword: %v", tc.schema)
+			}
+			if !strings.Contains(err.Error(), tc.wantErr) {
+				t.Errorf("Normalize error = %q, want it to contain %q", err, tc.wantErr)
+			}
+			// The compile path must reject it too: a Compiled that validates
+			// nothing is worse than no schema at all.
+			if _, err := Compile(raw, "."); err == nil {
+				t.Fatal("Compile accepted a malformed keyword")
+			}
+		})
+	}
+}
+
+// TestCompile_MalformedPropertiesStillValidatesNothing is the behaviour the
+// shape check exists to prevent: with a list-valued `properties`, the tree
+// used to report every attribute - including undeclared ones - as valid.
+func TestCompile_MalformedPropertiesStillValidatesNothing(t *testing.T) {
+	raw := map[string]any{
+		"$schema":    "https://json-schema.org/draft/2020-12/schema",
+		"type":       "object",
+		"properties": []any{map[string]any{"name": "priority", "type": "string"}},
+	}
+	c, err := Compile(raw, ".")
+	if err == nil {
+		t.Fatalf("Compile returned a schema that validates nothing: %+v", c)
+	}
+}
+
+// TestCompile_UnsupportedSchemaVersionRejected pins that a $schema outside the
+// two supported drafts fails compilation. The library only rejects the version
+// at Validate time, which turned a config mistake into one ERROR finding per
+// requirement (exit 1) instead of a schema error (exit 2).
+func TestCompile_UnsupportedSchemaVersionRejected(t *testing.T) {
+	for _, version := range []string{
+		"urn:not-json-schema",
+		"https://example.com/my-meta-schema",
+		"https://json-schema.org/draft-04/schema",
+		"https://json-schema.org/draft-06/schema",
+		"",
+	} {
+		raw := map[string]any{"$schema": version, "type": "object"}
+		if _, err := Compile(raw, "."); err == nil {
+			t.Errorf("Compile accepted unsupported $schema %q", version)
+			continue
+		} else if !strings.Contains(err.Error(), "unsupported $schema") {
+			t.Errorf("$schema %q: error = %q, want an 'unsupported $schema' error", version, err)
+		}
+	}
+}
+
+// TestCompile_AcceptedSchemaVersionSpellings pins the accepted spellings: both
+// drafts with either scheme and an optional trailing '#'. Each is canonicalised
+// to the spelling the validator library recognises, so validation stays live
+// instead of failing per requirement.
+func TestCompile_AcceptedSchemaVersionSpellings(t *testing.T) {
+	for _, version := range []string{
+		"https://json-schema.org/draft/2020-12/schema",
+		"https://json-schema.org/draft/2020-12/schema#",
+		"http://json-schema.org/draft/2020-12/schema",
+		"https://json-schema.org/draft-07/schema",
+		"https://json-schema.org/draft-07/schema#",
+		"http://json-schema.org/draft-07/schema",
+		"http://json-schema.org/draft-07/schema#",
+	} {
+		raw := map[string]any{
+			"$schema": version,
+			"type":    "object",
+			"properties": map[string]any{
+				"asil": map[string]any{"type": "string", "enum": []any{"QM", "A"}},
+			},
+			"additionalProperties": false,
+		}
+		c, err := Compile(raw, ".")
+		if err != nil {
+			t.Errorf("$schema %q: Compile: %v", version, err)
+			continue
+		}
+		if err := c.Validate(map[string]any{"asil": "QM"}); err != nil {
+			t.Errorf("$schema %q: Validate(valid attrs): %v", version, err)
+		}
+		if err := c.Validate(map[string]any{"asil": "QM", "whoKnows": 42}); err == nil {
+			t.Errorf("$schema %q: undeclared attribute validated clean, schema is not in force", version)
+		}
+	}
+}
+
+// TestCompile_SpecialCharactersInDirectoryName pins the file:// base URI: a
+// directory name is user data, so '#', '%', '?' or a newline in it must stay a
+// path segment. Building the URI by string concatenation made every tree in
+// such a directory uncheckable ("must not have a fragment" / invalid escape).
+func TestCompile_SpecialCharactersInDirectoryName(t *testing.T) {
+	for _, name := range []string{"a#b", "a%b", "a?b", "a b", "a&b", "a\nb"} {
+		t.Run(name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), name)
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatalf("MkdirAll: %v", err)
+			}
+			raw := map[string]any{
+				"$schema":              "https://json-schema.org/draft/2020-12/schema",
+				"$id":                  "special",
+				"type":                 "object",
+				"properties":           map[string]any{"owner": map[string]any{"type": "string"}},
+				"additionalProperties": false,
+			}
+			c, err := Compile(raw, dir)
+			if err != nil {
+				t.Fatalf("Compile in directory %q: %v", name, err)
+			}
+			if err := c.Validate(map[string]any{"owner": "team"}); err != nil {
+				t.Errorf("Validate: %v", err)
+			}
+		})
 	}
 }

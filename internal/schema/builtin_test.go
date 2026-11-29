@@ -198,3 +198,15 @@ func containsStr(s, substr string) bool {
 	}
 	return false
 }
+
+// TestInjectBuiltins_KeepsMalformedProperties pins that a non-map `properties`
+// value is left alone. Replacing it with a built-ins-only map would drop every
+// user property and silently disable all attribute validation; Normalize
+// reports the malformed shape instead.
+func TestInjectBuiltins_KeepsMalformedProperties(t *testing.T) {
+	schema := map[string]any{"properties": []any{map[string]any{"name": "priority"}}}
+	InjectBuiltins(schema)
+	if _, isList := schema["properties"].([]any); !isList {
+		t.Fatalf("InjectBuiltins replaced a malformed properties value with %T", schema["properties"])
+	}
+}
