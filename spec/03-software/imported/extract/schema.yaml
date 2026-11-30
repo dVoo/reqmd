@@ -36,8 +36,8 @@ properties:
         type: string
 type: object
 x-reqmd:
-    document-id: golang
-    id-prefix: IMP-golang-
+    document-id: extract
+    id-prefix: IMP-extract-
     level: imported-requirements
     requires-trace-from: []
     upstream:

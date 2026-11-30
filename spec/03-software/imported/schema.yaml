@@ -39,6 +39,3 @@ x-reqmd:
     id-prefix: IMP-
     level: imported-requirements
     requires-trace-from: []
-    upstream:
-        sources:
-            - ..

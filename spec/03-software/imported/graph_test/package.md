@@ -2,85 +2,387 @@
 
 <!-- reqmd: generated -->
 
-## internal/graph/analysis\_test.go
-### IMP-graph\_test-analysisDoc-e526b2a: analysisDoc
+## internal/graph/boundary\_test.go
+### IMP-graph\_test-threeLayerChain-4385400: threeLayerChain
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
-x-reqmd.source-file: internal/graph/analysis_test.go
-x-reqmd.source-line: 12
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-analysisDoc builds a document with a document-id so qualified trace refs
-and coverage sources resolve.
-
-### IMP-graph\_test-attrs-c0facb2: attrs
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/graph/analysis_test.go
+x-reqmd.source-file: internal/graph/boundary_test.go
 x-reqmd.source-line: 16
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-### IMP-graph\_test-TestCoverageStates\_Semantic-82af143: TestCoverageStates\_Semantic
+threeLayerChain builds /docs/up ← /docs/mid ← /docs/leaf with one
+requirement each and the given upstream source spellings, so boundary
+inference can be exercised without depending on how the root path was
+spelled when discovery ran.
+
+### IMP-graph\_test-TestBoundaries\_RelativeSourceSpellings-172dde7: TestBoundaries\_RelativeSourceSpellings
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
-x-reqmd.source-file: internal/graph/analysis_test.go
-x-reqmd.source-line: 27
+x-reqmd.source-file: internal/graph/boundary_test.go
+x-reqmd.source-line: 41
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-CoverageStates-6accec7
+trace: []
 ```
 
-TestCoverageStates_Semantic pins the coverage states to the same rules the
-requires-trace-from check applies: approved providers only, draft inbound
-requirements ignored, explicit opt-out, unknown sources unresolved.
+TestBoundaries_RelativeSourceSpellings pins the regression that made every
+`upstream.sources` entry dead: the raw source string used to be compared
+against the document path, so nothing ever matched and every document was
+treated as a leaf. All spellings that name the same directory must produce
+the same topology.
 
-### IMP-graph\_test-TestCoverageStates\_GenericFallback-303ba4a: TestCoverageStates\_GenericFallback
+### IMP-graph\_test-TestBoundaries\_PathSpellingIndependence-cf8e6c6: TestBoundaries\_PathSpellingIndependence
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
-x-reqmd.source-file: internal/graph/analysis_test.go
-x-reqmd.source-line: 111
+x-reqmd.source-file: internal/graph/boundary_test.go
+x-reqmd.source-line: 67
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-CoverageStates-6accec7
+trace: []
 ```
 
-TestCoverageStates_GenericFallback checks the boundary-aware fallback used
-when a requirement declares no requires-trace-from expectation.
+TestBoundaries_PathSpellingIndependence checks that a document path spelled
+with "." or a trailing separator, or invoked absolutely, yields the same
+topology: the check output must not depend on how the root was typed.
 
-### IMP-graph\_test-TestTraceRefs-cce5c9d: TestTraceRefs
+### IMP-graph\_test-threeLayerChainSpelled-069e0fb: threeLayerChainSpelled
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
-x-reqmd.source-file: internal/graph/analysis_test.go
-x-reqmd.source-line: 156
+x-reqmd.source-file: internal/graph/boundary_test.go
+x-reqmd.source-line: 88
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-TraceRefs-8ad701a
+trace: []
 ```
 
-TestTraceRefs covers pin/version annotation and unresolved links.
+threeLayerChainSpelled is threeLayerChain with the root document's path
+spelled by the caller.
 
-### IMP-graph\_test-TestVerificationStates-bda6743: TestVerificationStates
+### IMP-graph\_test-TestBoundaries\_ParityWithExporter-8f1fc15: TestBoundaries\_ParityWithExporter
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
-x-reqmd.source-file: internal/graph/analysis_test.go
-x-reqmd.source-line: 187
+x-reqmd.source-file: internal/graph/boundary_test.go
+x-reqmd.source-line: 101
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-VerificationStates-edc734e
+trace: []
 ```
 
-TestVerificationStates checks that eligibility follows the missing-verdict
-gate and that unverified eligible measures are visible as empty outcomes.
+TestBoundaries_ParityWithExporter locks the single-implementation contract:
+the Pass 2 graph checks and the HTML export must classify every document
+identically, so a boundary can never mean one thing in the report and
+another in the exported page.
+
+### IMP-graph\_test-TestNew\_DuplicateDocumentID-62a4336: TestNew\_DuplicateDocumentID
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/boundary_test.go
+x-reqmd.source-line: 130
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestNew_DuplicateDocumentID checks that two documents claiming one
+document-id is an ERROR: it silently misroutes every `id/REQ` reference.
+
+### IMP-graph\_test-TestNew\_DanglingUpstream-82be6e0: TestNew\_DanglingUpstream
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/boundary_test.go
+x-reqmd.source-line: 173
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestNew_DanglingUpstream checks that an `upstream.sources` entry naming no
+discovered document is reported (a typo silently changes the topology).
+
+### IMP-graph\_test-TestCheckResults\_EveryFindingHasCode-e7ddffa: TestCheckResults\_EveryFindingHasCode
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/boundary_test.go
+x-reqmd.source-line: 203
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCheckResults_EveryFindingHasCode guards the machine-readable contract:
+a finding without a Code cannot be gated on by --strict policies or tooling.
+
+### IMP-graph\_test-TestIDPrefixes\_SameDocumentSharedPrefix-9b9399e: TestIDPrefixes\_SameDocumentSharedPrefix
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/boundary_test.go
+x-reqmd.source-line: 242
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestIDPrefixes_SameDocumentSharedPrefix verifies a document split over
+several .md files may use one prefix without tripping the collision rule,
+and that findings stay deterministic across runs.
+
+### IMP-graph\_test-rootDirs-bd4652e: rootDirs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/boundary_test.go
+x-reqmd.source-line: 265
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+rootDirs and leafDirs read the graph's boundary inference through the
+per-document summary the exporter and serve use.
+
+### IMP-graph\_test-leafDirs-aff906e: leafDirs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/boundary_test.go
+x-reqmd.source-line: 266
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-graph\_test-boundaryDirs-a431f80: boundaryDirs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/boundary_test.go
+x-reqmd.source-line: 268
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-graph\_test-assertDirs-b30eff0: assertDirs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/boundary_test.go
+x-reqmd.source-line: 286
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+assertDirs compares a sorted path slice against the expectation.
+
+### IMP-graph\_test-TestCheckResults\_Deterministic-53c0cb1: TestCheckResults\_Deterministic
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/boundary_test.go
+x-reqmd.source-line: 302
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCheckResults_Deterministic checks that two runs over the same documents
+produce byte-identical findings. Every check group walks Go maps, so without
+sorting the reported order (and therefore any golden output a user diffs)
+would change from run to run.
+
+## internal/graph/build\_test.go
+### IMP-graph\_test-fuzzDocs-662daa8: fuzzDocs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/build_test.go
+x-reqmd.source-line: 18
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+fuzzDocs builds the fixture the build-parity tests use: three layers
+with cross-document traces, version pins, a coverage expectation, drafts,
+suppressions, a parent-child edge and one requirement per interesting check.
+
+### IMP-graph\_test-parityFixtures-35fa749: parityFixtures
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/build_test.go
+x-reqmd.source-line: 86
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+parityFixtures are the graph fixtures both constructors must agree on:
+fuzzDocs (traces, pins, coverage, drafts, suppressions, parent edges) plus a
+duplicate-ID document and an all-checks document.
+
+### IMP-graph\_test-specDocs-1a9ec3e: specDocs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/build_test.go
+x-reqmd.source-line: 108
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+specDocs parses the repository's own spec tree, the largest graph fixture in
+the repo. Skipped when the tree is not present (module used standalone).
+
+### IMP-graph\_test-documentsAsFacts-cd64f4f: documentsAsFacts
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/build_test.go
+x-reqmd.source-line: 123
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+documentsAsFacts projects parsed documents onto the fact form the streamed
+check path produces.
+
+### IMP-graph\_test-TestBuild\_ConstructorParity-ce127b0: TestBuild\_ConstructorParity
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/build_test.go
+x-reqmd.source-line: 134
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestBuild_ConstructorParity proves the two constructors see the same graph:
+New retains the model while NewFromFacts works from streamed facts, and both
+must produce the same nodes and the same findings.
+
+### IMP-graph\_test-TestBuild\_Documents-9e80437: TestBuild\_Documents
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/build_test.go
+x-reqmd.source-line: 164
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestBuild_Documents pins what each constructor retains: New keeps the parsed
+model, which is where a node's title and prose come from, and NewFromFacts
+keeps none of it.
+
+### IMP-graph\_test-TestBuild\_Messages-a7f40a3: TestBuild\_Messages
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/build_test.go
+x-reqmd.source-line: 185
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestBuild_Messages pins the verbatim text of the findings that come out of
+graph construction: the same findings from both constructors.
+
+### IMP-graph\_test-sortFindings-3c305b4: sortFindings
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/build_test.go
+x-reqmd.source-line: 257
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+sortFindings orders findings by the same key the report uses, so the
+assertion does not depend on slot order.
+
+### IMP-graph\_test-lessFinding-3fd67e4: lessFinding
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/build_test.go
+x-reqmd.source-line: 265
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-graph\_test-bigDocs-c46e8cf: bigDocs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/build_test.go
+x-reqmd.source-line: 281
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+bigDocs builds a synthetic tree with n requirements, every one of them
+carrying a pinned trace ref and a suppression — the two per-node collections
+that used to be maps.
+
+### IMP-graph\_test-TestLeanBuild\_NoPerNodeMaps-1162c48: TestLeanBuild\_NoPerNodeMaps
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/build_test.go
+x-reqmd.source-line: 311
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestLeanBuild_NoPerNodeMaps pins the representation: a node record is a
+fixed-size value of integer indices only — no string, slice, map or pointer —
+so a million nodes are one dense array with no per-node allocation. The
+collections live in graph-level tables, the adjacency in the CSR arrays and
+the strings in the ID arena and interner.
+
+### IMP-graph\_test-BenchmarkBuildScan-d231cda: BenchmarkBuildScan
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/build_test.go
+x-reqmd.source-line: 356
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+BenchmarkBuildScan measures the retained objects and bytes per requirement of
+the facts build, which is the graph's whole footprint for `check`.
+
+### IMP-graph\_test-TestNew\_QualifiedRefResolvesByDocumentIDOnly-79d2f84: TestNew\_QualifiedRefResolvesByDocumentIDOnly
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/build_test.go
+x-reqmd.source-line: 377
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestNew_QualifiedRefResolvesByDocumentIDOnly pins CS-03 (L3-01, L10-04): a
+`<prefix>/<ID>` ref names a document-id and nothing else. The dropped
+directory fallback compared the prefix to the declaring file's directory, so
+one tree reached opposite verdicts depending on how the root argument was
+spelled — with root "." the directory was the bare "sys" and the ref
+resolved, with an absolute root it was "/spec/sys" and the ref broke.
+
+### IMP-graph\_test-TestNew\_LargeVersionAndPinAreNotTruncated-d376843: TestNew\_LargeVersionAndPinAreNotTruncated
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/build_test.go
+x-reqmd.source-line: 417
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestNew_LargeVersionAndPinAreNotTruncated pins CS-05 (L4-02, L4-03, L10-08):
+the authored version and pin are 64-bit. Truncated to int32, an authored
+`~3000000000` was reported as -1294967296 (and repin then lowered a predated
+pin), while `version: 4294967297` compared equal to pin ~1 and disabled the
+check.
 
 ## internal/graph/filter\_test.go
 ### IMP-graph\_test-TestFilterAwareCoverage\_FilteredOutInboundNoFalseFailure-f72457f: TestFilterAwareCoverage\_FilteredOutInboundNoFalseFailure
@@ -237,6 +539,24 @@ x-reqmd.symbol-kind: function
 trace: []
 ```
 
+### IMP-graph\_test-TestFilter\_GatesBuildFindings-09c02fb: TestFilter\_GatesBuildFindings
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/filter_test.go
+x-reqmd.source-line: 413
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestFilter_GatesBuildFindings pins the count/report invariant for the two
+findings the build collects itself. A broken reference and a duplicate ID
+belong to the requirement that declares them, so a requirement outside the
+--filter view contributes neither: the reporter counts every finding it is
+handed, and a counted-but-unrendered finding makes `check` exit 1 on a
+report that shows no problem at all. Document-level findings (duplicate
+document-id, dangling upstream) belong to no requirement and stay ungated.
+
 ## internal/graph/graph\_test.go
 ### IMP-graph\_test-req-267e4ee: req
 ```yaml reqmd
@@ -260,12 +580,49 @@ x-reqmd.symbol-kind: function
 trace: []
 ```
 
-### IMP-graph\_test-docWithXReqmd-56289a9: docWithXReqmd
+### IMP-graph\_test-nodeCount-0dc9d89: nodeCount
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
 x-reqmd.source-line: 40
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+nodeCount is the graph's requirement count in its dense (uint32) form.
+
+### IMP-graph\_test-upstreamIDs-fee5ee7: upstreamIDs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/graph_test.go
+x-reqmd.source-line: 44
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+upstreamIDs returns the requirement IDs a requirement's outbound edges point
+at, i.e. the adjacency the dense query surface exposes.
+
+### IMP-graph\_test-downstreamIDs-ba38610: downstreamIDs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/graph_test.go
+x-reqmd.source-line: 53
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+downstreamIDs returns the requirement IDs that trace to a requirement.
+
+### IMP-graph\_test-docWithXReqmd-56289a9: docWithXReqmd
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/graph_test.go
+x-reqmd.source-line: 62
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -277,10 +634,9 @@ docWithXReqmd creates a document with a custom XReqmd configuration.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 56
+x-reqmd.source-line: 78
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-New-16672c9
+trace: []
 ```
 
 1. Empty docs
@@ -290,10 +646,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 74
+x-reqmd.source-line: 96
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-New-16672c9
+trace: []
 ```
 
 Helpers
@@ -303,10 +658,9 @@ Helpers
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 109
+x-reqmd.source-line: 131
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-New-16672c9
+trace: []
 ```
 
 3. Valid trace — two requirements, one traces to the other
@@ -316,10 +670,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 183
+x-reqmd.source-line: 205
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-New-16672c9
+trace: []
 ```
 
 4. Dangling trace — one req traces to a non-existent ID
@@ -329,10 +682,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 230
+x-reqmd.source-line: 252
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-New-16672c9
+trace: []
 ```
 
 5. Circular trace — A→B→C→A
@@ -342,10 +694,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 268
+x-reqmd.source-line: 290
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-New-16672c9
+trace: []
 ```
 
 6. Orphan detection — A→B means A has no incoming → orphan
@@ -355,10 +706,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 303
+x-reqmd.source-line: 325
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-New-16672c9
+trace: []
 ```
 
 7. Orphan suppression via directory boundary (no upstream sources)
@@ -371,10 +721,9 @@ downstream tracer, so generic untraced must stay silent there.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 331
+x-reqmd.source-line: 353
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-New-16672c9
+trace: []
 ```
 
 ### IMP-graph\_test-TestNew\_NonBoundaryOrphanAndMissing-92dfcdf: TestNew\_NonBoundaryOrphanAndMissing
@@ -382,10 +731,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 380
+x-reqmd.source-line: 401
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-New-16672c9
+trace: []
 ```
 
 8. Orphan and missing-downstream when NOT in a boundary directory
@@ -395,10 +743,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 441
+x-reqmd.source-line: 460
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-New-16672c9
+trace: []
 ```
 
 9. Orphan suppression via disposition (no root boundary, but disposition set)
@@ -408,10 +755,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 483
+x-reqmd.source-line: 502
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-New-16672c9
+trace: []
 ```
 
 10. Disposition without rationale — deferred/rejected with no rationale
@@ -421,10 +767,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 536
+x-reqmd.source-line: 555
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-New-16672c9
+trace: []
 ```
 
 11. `needs` attribute — explicit coverage expectations
@@ -434,10 +779,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 588
+x-reqmd.source-line: 605
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-New-16672c9
+trace: []
 ```
 
 ### IMP-graph\_test-TestNew\_NeedsCoverageUnknownTarget-ae444a3: TestNew\_NeedsCoverageUnknownTarget
@@ -445,10 +789,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 628
+x-reqmd.source-line: 645
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-New-16672c9
+trace: []
 ```
 
 ### IMP-graph\_test-TestNew\_NeedsEmptySaysNoCoverageExpected-6cd29a6: TestNew\_NeedsEmptySaysNoCoverageExpected
@@ -456,10 +799,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 656
+x-reqmd.source-line: 673
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-New-16672c9
+trace: []
 ```
 
 ### IMP-graph\_test-TestNew\_NeedsSuppressesGenericOrphan-6ee3508: TestNew\_NeedsSuppressesGenericOrphan
@@ -467,10 +809,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 681
+x-reqmd.source-line: 698
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-New-16672c9
+trace: []
 ```
 
 ### IMP-graph\_test-TestXReqmdDefault\_InheritedAndSatisfied-a0808da: TestXReqmdDefault\_InheritedAndSatisfied
@@ -478,7 +819,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 720
+x-reqmd.source-line: 737
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -490,17 +831,32 @@ x-reqmd.requires-trace-from document default (SYS-FMT-003)
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 747
+x-reqmd.source-line: 764
 x-reqmd.symbol-kind: function
 trace: []
 ```
+
+### IMP-graph\_test-TestSuppress\_UsesFindingCode-549642a: TestSuppress\_UsesFindingCode
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/graph_test.go
+x-reqmd.source-line: 795
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestSuppress_UsesFindingCode pins that a finding's own machine code is its
+suppression name. The coverage check used to compare against the internal
+"requires-trace-from-coverage" name, so the documented
+`reqmd-suppress: [missing-coverage]` silently did nothing.
 
 ### IMP-graph\_test-TestXReqmdDefault\_EmptyDefaultOptsOutDocument-06f714a: TestXReqmdDefault\_EmptyDefaultOptsOutDocument
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 774
+x-reqmd.source-line: 885
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -510,7 +866,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 802
+x-reqmd.source-line: 913
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -520,7 +876,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 834
+x-reqmd.source-line: 945
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -530,7 +886,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 873
+x-reqmd.source-line: 984
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -540,7 +896,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 906
+x-reqmd.source-line: 1017
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -550,7 +906,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 924
+x-reqmd.source-line: 1035
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -560,10 +916,9 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 956
+x-reqmd.source-line: 1067
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-New-16672c9
+trace: []
 ```
 
 ### IMP-graph\_test-TestNeighbors-b80a675: TestNeighbors
@@ -571,7 +926,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 998
+x-reqmd.source-line: 1109
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -583,7 +938,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1051
+x-reqmd.source-line: 1162
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -595,7 +950,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1076
+x-reqmd.source-line: 1187
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -607,10 +962,9 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1139
+x-reqmd.source-line: 1250
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-New-16672c9
+trace: []
 ```
 
 ### IMP-graph\_test-TestNew\_MultipleBrokenRefs-4d09bde: TestNew\_MultipleBrokenRefs
@@ -618,10 +972,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1189
+x-reqmd.source-line: 1300
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-New-16672c9
+trace: []
 ```
 
 15. Multiple broken refs from same requirement
@@ -631,10 +984,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1225
+x-reqmd.source-line: 1336
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-New-16672c9
+trace: []
 ```
 
 16. External suppresses orphan
@@ -644,10 +996,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1253
+x-reqmd.source-line: 1364
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-New-16672c9
+trace: []
 ```
 
 17. Child requirement suppresses orphan via IsChild
@@ -657,10 +1008,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1284
+x-reqmd.source-line: 1395
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-New-16672c9
+trace: []
 ```
 
 18. Duplicate ID across documents
@@ -670,10 +1020,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1317
+x-reqmd.source-line: 1428
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-New-16672c9
+trace: []
 ```
 
 19. Prefix collision is WARNING, not ERROR
@@ -683,10 +1032,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1347
+x-reqmd.source-line: 1458
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-New-16672c9
+trace: []
 ```
 
 20. Version-pin checks — current, outdated, predated, no-pin, missing version, external, suppressed
@@ -696,10 +1044,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1371
+x-reqmd.source-line: 1482
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-New-16672c9
+trace: []
 ```
 
 ### IMP-graph\_test-TestNew\_VersionPinPredated-a7d0045: TestNew\_VersionPinPredated
@@ -707,10 +1054,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1412
+x-reqmd.source-line: 1523
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-New-16672c9
+trace: []
 ```
 
 ### IMP-graph\_test-TestNew\_VersionPinDeterministicOrder-d48b40c: TestNew\_VersionPinDeterministicOrder
@@ -718,10 +1064,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1450
+x-reqmd.source-line: 1561
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-New-16672c9
+trace: []
 ```
 
 ### IMP-graph\_test-slicesEqual-8eaea0f: slicesEqual
@@ -729,7 +1074,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1504
+x-reqmd.source-line: 1615
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -741,10 +1086,9 @@ slicesEqual is a tiny string-slice equality helper for the test above.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1516
+x-reqmd.source-line: 1627
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-New-16672c9
+trace: []
 ```
 
 ### IMP-graph\_test-TestNew\_VersionPinUpstreamNoVersionIsClean-3422b1d: TestNew\_VersionPinUpstreamNoVersionIsClean
@@ -752,10 +1096,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1540
+x-reqmd.source-line: 1651
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-New-16672c9
+trace: []
 ```
 
 ### IMP-graph\_test-TestNew\_VersionPinExternalUpstreamIsClean-31b24f9: TestNew\_VersionPinExternalUpstreamIsClean
@@ -763,10 +1106,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1562
+x-reqmd.source-line: 1673
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-New-16672c9
+trace: []
 ```
 
 ### IMP-graph\_test-TestNew\_VersionPinSuppression-329c1f1: TestNew\_VersionPinSuppression
@@ -774,10 +1116,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1588
+x-reqmd.source-line: 1699
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-New-16672c9
+trace: []
 ```
 
 ### IMP-graph\_test-TestNew\_VersionPinChildWithPin-6a4fc53: TestNew\_VersionPinChildWithPin
@@ -785,10 +1126,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1614
+x-reqmd.source-line: 1725
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-New-16672c9
+trace: []
 ```
 
 ### IMP-graph\_test-TestNew\_VersionPinQualifiedRef-e26aa59: TestNew\_VersionPinQualifiedRef
@@ -796,10 +1136,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1654
+x-reqmd.source-line: 1765
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-New-16672c9
+trace: []
 ```
 
 ### IMP-graph\_test-TestStatus\_DefaultIsApproved-2cdf0f5: TestStatus\_DefaultIsApproved
@@ -807,7 +1146,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1703
+x-reqmd.source-line: 1814
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -821,7 +1160,7 @@ attr is treated as approved, so it counts as a coverage provider.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1737
+x-reqmd.source-line: 1848
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -834,7 +1173,7 @@ but the only system doc is draft → missing-coverage warning.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1772
+x-reqmd.source-line: 1883
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -846,7 +1185,7 @@ T5: an approved inbound DOES satisfy coverage.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1803
+x-reqmd.source-line: 1914
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -858,7 +1197,7 @@ T6: case-insensitive — "APPROVED" still counts as approved.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1835
+x-reqmd.source-line: 1946
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -871,7 +1210,7 @@ providers regardless of their `status` value (even draft).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1868
+x-reqmd.source-line: 1979
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -884,7 +1223,7 @@ ignored)" when at least one inbound is filtered by the status gate.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1912
+x-reqmd.source-line: 2023
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -897,7 +1236,7 @@ classic case where the need simply has no inbound at all (orphan-ish).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1955
+x-reqmd.source-line: 2066
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -911,7 +1250,7 @@ extension value.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1995
+x-reqmd.source-line: 2106
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -927,7 +1266,7 @@ treated as a non-coverage provider because it's not "approved".)
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 2038
+x-reqmd.source-line: 2149
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -944,7 +1283,7 @@ schema that contains `status` in the resulting attribute set.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 2070
+x-reqmd.source-line: 2181
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -953,6 +1292,237 @@ T14: full pipeline against the migrated spec/ tree. The 4 migrated
 dirs (01a, 02, 03, 04) plus 00 and 01 must all build a graph
 successfully and produce no coverage errors stemming from the status
 gate. The graph must reflect the new status values without errors.
+
+### IMP-graph\_test-TestNew\_HeadingParentEdgeIsNotATraceRef-48b0802: TestNew\_HeadingParentEdgeIsNotATraceRef
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/graph_test.go
+x-reqmd.source-line: 2233
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+Helpers
+TestNew_HeadingParentEdgeIsNotATraceRef pins CS-16 (L3-03): a heading parent
+edge is structure, not a reference. Walking it as one produced a circular
+ERROR for a tree whose exported trace graph is acyclic, reported
+disjoint-attribute ERRORs between a parent and its child, and let mere
+nesting satisfy a requires-trace-from expectation.
+
+### IMP-graph\_test-TestNew\_CoverageTokensDedupedAndDraftsScoped-441f003: TestNew\_CoverageTokensDedupedAndDraftsScoped
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/graph_test.go
+x-reqmd.source-line: 2325
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestNew_CoverageTokensDedupedAndDraftsScoped pins CS-16 (L3-06, L4-S3): a
+requires-trace-from token spelled twice is one expectation, and the draft
+shortfall counts each draft downstream once, only from the documents the
+token names. Before, the tokens produced byte-identical findings and the
+draft count was a per-node running total across every token.
+
+## internal/graph/query\_test.go
+### IMP-graph\_test-queryFixture-4135297: queryFixture
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/query_test.go
+x-reqmd.source-line: 18
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+queryFixture is the graph every query invariant runs against: a V-model chain
+whose top document declares no upstream, a requirement covered only by a
+draft inbound (missing coverage with a draft count), a cycle, an unresolved
+reference, a version pin, a duplicate ID and a parent-child edge.
+
+### IMP-graph\_test-resultDocs-85f5ea8: resultDocs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/query_test.go
+x-reqmd.source-line: 67
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+resultDocs appends a synthetic results document that verifies MID-001, so the
+dense verification state has a verdict to report.
+
+### IMP-graph\_test-buildFixture-653b2e3: buildFixture
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/query_test.go
+x-reqmd.source-line: 80
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+buildFixture builds the graph from docs with every retention option the
+exporter path uses.
+
+### IMP-graph\_test-TestQueryGraph\_StatesAreSpecific-8058785: TestQueryGraph\_StatesAreSpecific
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/query_test.go
+x-reqmd.source-line: 92
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestQueryGraph_StatesAreSpecific locks the fixture's semantics: every dense
+state array is checked against values derived by hand from the fixture, so a
+broken fill cannot pass.
+
+### IMP-graph\_test-TestQueryGraph\_Titles-e514a0c: TestQueryGraph\_Titles
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/query_test.go
+x-reqmd.source-line: 175
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestQueryGraph_Titles pins where a title comes from: a model build reads the
+retained node, a facts build its own title table, and both answer the same.
+
+### IMP-graph\_test-TestQueryGraph\_Search-8ee0f6f: TestQueryGraph\_Search
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/query_test.go
+x-reqmd.source-line: 210
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestQueryGraph_Search checks the linear ID/title scan, including its cap and
+determinism (document order).
+
+### IMP-graph\_test-TestQueryGraph\_FilterInvalidatesDenseState-11a3be5: TestQueryGraph\_FilterInvalidatesDenseState
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/query_test.go
+x-reqmd.source-line: 242
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestQueryGraph_FilterInvalidatesDenseState proves the coverage array is
+recomputed for the active --filter view instead of going stale.
+
+### IMP-graph\_test-edgeIDs-31c2c23: edgeIDs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/query_test.go
+x-reqmd.source-line: 262
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-graph\_test-docIndex-58a3824: docIndex
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/query_test.go
+x-reqmd.source-line: 273
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-graph\_test-TestQueryGraph\_CoverageDetailMisses-99fcb94: TestQueryGraph\_CoverageDetailMisses
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/query_test.go
+x-reqmd.source-line: 287
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestQueryGraph_CoverageDetailMisses locks the unmet-expectation detail the
+HTML coverage chip renders: the missing source names, which of them are
+unknown, and the draft count.
+
+### IMP-graph\_test-TestQueryGraph\_DocSchemaTitleFallsBackToID-3c3a497: TestQueryGraph\_DocSchemaTitleFallsBackToID
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/query_test.go
+x-reqmd.source-line: 340
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestQueryGraph_DocSchemaTitleFallsBackToID pins the schema-title fallback on a
+document whose schema declares only `$id`: the summary names it, exactly as
+the report does, instead of showing nothing.
+
+### IMP-graph\_test-TestQueryGraph\_SyntheticFlag-f860c2c: TestQueryGraph\_SyntheticFlag
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/query_test.go
+x-reqmd.source-line: 353
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestQueryGraph_SyntheticFlag pins the authored/evidence split the exporter
+uses to decide which nodes may appear as trace links.
+
+### IMP-graph\_test-TestQueryGraph\_DocSummaryMetadata-c4c0360: TestQueryGraph\_DocSummaryMetadata
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/query_test.go
+x-reqmd.source-line: 382
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestQueryGraph_DocSummaryMetadata pins the authored document metadata the
+HTML export reads (status opt-out, extra status values, upstream sources,
+ID prefix and the schema-title fallback).
+
+### IMP-graph\_test-querySnapshot-e99a2d6: querySnapshot
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/query_test.go
+x-reqmd.source-line: 422
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+querySnapshot is a canonical rendering of every QueryGraph answer, so a
+concurrent read can be compared against a serial one.
+
+### IMP-graph\_test-TestQueryGraph\_ConcurrentQueries-b4adee6: TestQueryGraph\_ConcurrentQueries
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/query_test.go
+x-reqmd.source-line: 445
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestQueryGraph_ConcurrentQueries runs the whole query surface from several
+goroutines at once. Under -race this proves the lazy fill and the verdict
+memos are single-fill and read-only afterwards, which is what lets the HTML
+export render pages on a worker pool and serve read a live snapshot.
 
 ## internal/graph/repin\_test.go
 ### IMP-graph\_test-reqWithSuppressions-de5b2e2: reqWithSuppressions
@@ -976,8 +1546,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/repin_test.go
 x-reqmd.source-line: 23
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-RepinDeltas-c2e94c2
+trace: []
 ```
 
 RepinDeltas: outdated pin
@@ -989,8 +1558,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/repin_test.go
 x-reqmd.source-line: 70
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-RepinDeltas-c2e94c2
+trace: []
 ```
 
 RepinDeltas: current pin → no delta
@@ -1002,8 +1570,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/repin_test.go
 x-reqmd.source-line: 91
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-RepinDeltas-c2e94c2
+trace: []
 ```
 
 RepinDeltas: predated pin → reported but not auto-fixable
@@ -1015,8 +1582,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/repin_test.go
 x-reqmd.source-line: 116
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-RepinDeltas-c2e94c2
+trace: []
 ```
 
 RepinDeltas: unpinned ref (no promote) → empty
@@ -1028,8 +1594,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/repin_test.go
 x-reqmd.source-line: 137
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-RepinDeltas-c2e94c2
+trace: []
 ```
 
 RepinDeltas: unpinned ref (promote) → unpinned delta
@@ -1041,8 +1606,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/repin_test.go
 x-reqmd.source-line: 172
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-RepinDeltas-c2e94c2
+trace: []
 ```
 
 RepinDeltas: external upstream → skipped
@@ -1054,8 +1618,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/repin_test.go
 x-reqmd.source-line: 193
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-RepinDeltas-c2e94c2
+trace: []
 ```
 
 RepinDeltas: unversioned upstream → skipped
@@ -1067,8 +1630,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/repin_test.go
 x-reqmd.source-line: 214
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-RepinDeltas-c2e94c2
+trace: []
 ```
 
 RepinDeltas: suppressed node → skipped
@@ -1080,8 +1642,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/repin_test.go
 x-reqmd.source-line: 235
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-RepinDeltas-c2e94c2
+trace: []
 ```
 
 RepinDeltas: qualified ref (doc-id/ID~N) → SourceRef preserves the form
@@ -1093,8 +1654,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/repin_test.go
 x-reqmd.source-line: 260
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-RepinDeltas-c2e94c2
+trace: []
 ```
 
 RepinDeltas: result pseudo-requirement is not a source
@@ -1106,8 +1666,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/repin_test.go
 x-reqmd.source-line: 284
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-RepinDeltas-c2e94c2
+trace: []
 ```
 
 RepinDeltas: any node from a Synthetic document is not a source
@@ -1120,11 +1679,26 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/repin_test.go
 x-reqmd.source-line: 313
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-RepinDeltas-c2e94c2
+trace: []
 ```
 
 RepinDeltas: stable sort by file → reqID → sourceRef
+
+### IMP-graph\_test-TestRepinAndPinCheck\_RepeatedTargetKeepsStalePin-9b4a446: TestRepinAndPinCheck\_RepeatedTargetKeepsStalePin
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/repin_test.go
+x-reqmd.source-line: 352
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+Repeated trace targets
+A trace list may name the same target twice, once pinned and once not. The
+pin is a claim per target, so the stale pin must still be reported and
+repinned even when a later unpinned occurrence of the same target follows —
+dropping it would silently pass a stale version pin.
 
 ## internal/graph/verify\_test.go
 ### IMP-graph\_test-resultReq-fbde745: resultReq
@@ -1180,8 +1754,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/verify_test.go
 x-reqmd.source-line: 55
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-CheckResults-f98967d
+trace: []
 ```
 
 No result nodes → outcome checks are no-ops
@@ -1389,8 +1962,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/verify_test.go
 x-reqmd.source-line: 435
 x-reqmd.symbol-kind: function
-trace:
-  - graph/IMP-graph-MeasureVerdicts-ce3940b
+trace: []
 ```
 
 The evidence items surfaced by MeasureVerdicts carry the synthesized test

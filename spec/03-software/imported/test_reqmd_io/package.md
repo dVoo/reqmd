@@ -8,8 +8,18 @@
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 26
+x-reqmd.source-line: 30
 x-reqmd.symbol-kind: const
+trace: []
+```
+
+### IMP-test\_reqmd\_io-published\_schema-97ff86a: published\_schema
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: python/tests/test_reqmd_io.py
+x-reqmd.source-line: 35
+x-reqmd.symbol-kind: function
 trace: []
 ```
 
@@ -18,7 +28,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 31
+x-reqmd.source-line: 39
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -28,7 +38,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 32
+x-reqmd.source-line: 40
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -38,7 +48,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 35
+x-reqmd.source-line: 43
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -48,7 +58,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 41
+x-reqmd.source-line: 50
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -58,7 +68,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 45
+x-reqmd.source-line: 54
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -68,7 +78,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 51
+x-reqmd.source-line: 60
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -78,7 +88,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 58
+x-reqmd.source-line: 67
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -88,7 +98,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 59
+x-reqmd.source-line: 68
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -98,7 +108,40 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 65
+x-reqmd.source-line: 74
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+#### IMP-test\_reqmd\_io-test\_absent\_x\_reqmd\_is\_omitted-c8ed2e4: test\_absent\_x\_reqmd\_is\_omitted
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: python/tests/test_reqmd_io.py
+x-reqmd.source-line: 84
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+#### IMP-test\_reqmd\_io-test\_explicit\_empty\_requires\_trace\_from\_survives-ef9ad70: test\_explicit\_empty\_requires\_trace\_from\_survives
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: python/tests/test_reqmd_io.py
+x-reqmd.source-line: 87
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+An empty list is the format's "no downstream coverage" opt-out, so it
+must not be dropped like the other empty values.
+
+#### IMP-test\_reqmd\_io-test\_upstream\_is\_a\_block-e0a7008: test\_upstream\_is\_a\_block
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: python/tests/test_reqmd_io.py
+x-reqmd.source-line: 94
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -108,7 +151,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 75
+x-reqmd.source-line: 98
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -118,17 +161,39 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 80
+x-reqmd.source-line: 103
 x-reqmd.symbol-kind: method
 trace: []
 ```
 
-#### IMP-test\_reqmd\_io-test\_add\_unknown\_parent\_raises-a2b867d: test\_add\_unknown\_parent\_raises
+#### IMP-test\_reqmd\_io-test\_add\_resolves\_a\_parent\_added\_later-8d428ee: test\_add\_resolves\_a\_parent\_added\_later
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 90
+x-reqmd.source-line: 113
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+A flat source table may list a child before its parent.
+
+#### IMP-test\_reqmd\_io-test\_add\_keeps\_sibling\_order-66ff240: test\_add\_keeps\_sibling\_order
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: python/tests/test_reqmd_io.py
+x-reqmd.source-line: 122
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+#### IMP-test\_reqmd\_io-test\_add\_unknown\_parent\_raises\_when\_rendered-3eac33e: test\_add\_unknown\_parent\_raises\_when\_rendered
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: python/tests/test_reqmd_io.py
+x-reqmd.source-line: 130
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -138,7 +203,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 95
+x-reqmd.source-line: 136
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -150,7 +215,7 @@ Parent lookup walks the whole tree, not just the top level.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 105
+x-reqmd.source-line: 146
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -160,7 +225,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 106
+x-reqmd.source-line: 147
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -170,10 +235,9 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 110
+x-reqmd.source-line: 151
 x-reqmd.symbol-kind: method
-trace:
-  - reqmd_io/IMP-reqmd_io-to_json-960ba93
+trace: []
 ```
 
 #### IMP-test\_reqmd\_io-test\_write\_to\_file-d666727: test\_write\_to\_file
@@ -181,10 +245,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 114
+x-reqmd.source-line: 155
 x-reqmd.symbol-kind: method
-trace:
-  - reqmd_io/IMP-reqmd_io-write-c799b20
+trace: []
 ```
 
 #### IMP-test\_reqmd\_io-test\_write\_to\_stdout-6fb2a8a: test\_write\_to\_stdout
@@ -192,42 +255,159 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 120
+x-reqmd.source-line: 161
 x-reqmd.symbol-kind: method
-trace:
-  - reqmd_io/IMP-reqmd_io-write-c799b20
+trace: []
 ```
 
-### IMP-test\_reqmd\_io-SchemaConformanceTest-1650d66: SchemaConformanceTest
+### IMP-test\_reqmd\_io-TraceRefGrammarTest-c565b1d: TraceRefGrammarTest
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 127
+x-reqmd.source-line: 168
 x-reqmd.symbol-kind: type
 trace: []
 ```
 
-The neutrality proof: a Python producer validates against the published
-schema without any Go tooling. Skipped when `jsonschema` is not installed,
-the same way the client JS tests skip without node.
+The grammar exists three times (this package, exchange.TraceRefPattern in
+reqmd-import, and the published schema). Go asserts the first two agree; this
+closes the third copy.
 
-#### IMP-test\_reqmd\_io-setUp-5d89b25: setUp
+#### IMP-test\_reqmd\_io-test\_pattern\_is\_the\_published\_one-ad66433: test\_pattern\_is\_the\_published\_one
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 132
+x-reqmd.source-line: 173
 x-reqmd.symbol-kind: method
 trace: []
 ```
 
-#### IMP-test\_reqmd\_io-test\_generated\_bundle\_matches\_schema-5974e3d: test\_generated\_bundle\_matches\_schema
+#### IMP-test\_reqmd\_io-test\_verdicts-3a90da0: test\_verdicts
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 138
+x-reqmd.source-line: 177
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+#### IMP-test\_reqmd\_io-test\_the\_schema\_pattern\_rejects\_the\_same\_strings-1677baf: test\_the\_schema\_pattern\_rejects\_the\_same\_strings
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: python/tests/test_reqmd_io.py
+x-reqmd.source-line: 185
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+### IMP-test\_reqmd\_io-PublishedSchemaTest-689f393: PublishedSchemaTest
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: python/tests/test_reqmd_io.py
+x-reqmd.source-line: 195
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+The neutrality proof, runnable without `jsonschema`: every key the builder
+emits is declared by the published schema, and every required key is
+present. A field added to `to_dict()` without a matching schema change fails
+here.
+
+#### IMP-test\_reqmd\_io-setUp-2d0ab58: setUp
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: python/tests/test_reqmd_io.py
+x-reqmd.source-line: 201
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+#### IMP-test\_reqmd\_io-assert\_declared-dfb30a0: assert\_declared
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: python/tests/test_reqmd_io.py
+x-reqmd.source-line: 205
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+#### IMP-test\_reqmd\_io-check\_item-c93d699: check\_item
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: python/tests/test_reqmd_io.py
+x-reqmd.source-line: 213
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+#### IMP-test\_reqmd\_io-check\_bundle-c8928ba: check\_bundle
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: python/tests/test_reqmd_io.py
+x-reqmd.source-line: 221
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+#### IMP-test\_reqmd\_io-test\_builder\_emits\_only\_published\_keys-224ffb3: test\_builder\_emits\_only\_published\_keys
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: python/tests/test_reqmd_io.py
+x-reqmd.source-line: 233
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+#### IMP-test\_reqmd\_io-test\_an\_undeclared\_key\_is\_caught-5037aff: test\_an\_undeclared\_key\_is\_caught
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: python/tests/test_reqmd_io.py
+x-reqmd.source-line: 259
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+### IMP-test\_reqmd\_io-JsonSchemaConformanceTest-447cb40: JsonSchemaConformanceTest
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: python/tests/test_reqmd_io.py
+x-reqmd.source-line: 266
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+Full schema validation, skipped when `jsonschema` is not installed (the
+published-schema walk above is the dependency-free gate).
+
+#### IMP-test\_reqmd\_io-setUp-9dfef07: setUp
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: python/tests/test_reqmd_io.py
+x-reqmd.source-line: 270
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+#### IMP-test\_reqmd\_io-test\_generated\_bundle\_matches\_schema-234ff1f: test\_generated\_bundle\_matches\_schema
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: python/tests/test_reqmd_io.py
+x-reqmd.source-line: 276
 x-reqmd.symbol-kind: method
 trace: []
 ```

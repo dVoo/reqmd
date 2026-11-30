@@ -8,7 +8,7 @@
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/ctrf.go
-x-reqmd.source-line: 18
+x-reqmd.source-line: 21
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -26,8 +26,34 @@ Reference: https://ctrf.io/docs/full-schema
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/ctrf.go
-x-reqmd.source-line: 23
+x-reqmd.source-line: 26
 x-reqmd.symbol-kind: type
+trace: []
+```
+
+### IMP-verify-epochMilli-9c35864: epochMilli
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/verify/ctrf.go
+x-reqmd.source-line: 40
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+epochMilli is a CTRF epoch-millisecond timestamp. CTRF types start/stop as
+plain JSON numbers and reporters routinely emit fractional epoch seconds
+(1741000000.5), so both decode here and truncate to whole milliseconds. An
+undecodable value becomes 0 (unknown) instead of failing the decode: one odd
+timestamp must not discard every result in the report.
+
+#### IMP-verify-UnmarshalJSON-7ec7709: UnmarshalJSON
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/verify/ctrf.go
+x-reqmd.source-line: 42
+x-reqmd.symbol-kind: method
 trace: []
 ```
 
@@ -36,7 +62,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/ctrf.go
-x-reqmd.source-line: 33
+x-reqmd.source-line: 50
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -48,7 +74,7 @@ loadCTRFFile parses one CTRF JSON file into Results.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/ctrf.go
-x-reqmd.source-line: 52
+x-reqmd.source-line: 69
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -62,7 +88,7 @@ Binding (extra.x-reqmd):
    - no id but verifies present → a test case is synthesized under the
      case key (explicit `case`, else normalized (suite, name)) with trace
      edges to each verifies ref (patterns D/E).
-   - x-reqmd present but nothing bindable → an "unbound-result" warning.
+   - x-reqmd present but nothing bindable → an "unbound-result" finding.
    - no x-reqmd block → skipped silently.
 
 ### IMP-verify-xreqmdFields-938045a: xreqmdFields
@@ -70,7 +96,7 @@ Binding (extra.x-reqmd):
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/ctrf.go
-x-reqmd.source-line: 106
+x-reqmd.source-line: 127
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -83,7 +109,7 @@ extra.x-reqmd block. present is true when the block exists.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/ctrf.go
-x-reqmd.source-line: 116
+x-reqmd.source-line: 137
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -96,7 +122,7 @@ object. Returns present=false when there is no x-reqmd block.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/ctrf.go
-x-reqmd.source-line: 151
+x-reqmd.source-line: 175
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -110,7 +136,7 @@ bare name when the report has no suite.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/ctrf.go
-x-reqmd.source-line: 160
+x-reqmd.source-line: 184
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -123,7 +149,7 @@ inconclusive regardless of its (passing) final status.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/ctrf.go
-x-reqmd.source-line: 179
+x-reqmd.source-line: 203
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -131,26 +157,12 @@ trace: []
 msEpochToTime converts a CTRF millisecond epoch to time.Time, falling
 back to start when stop is 0, then to the zero value.
 
-### IMP-verify-isCTRFFileData-cdbc327: isCTRFFileData
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/verify/ctrf.go
-x-reqmd.source-line: 192
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-isCTRFFileData is a cheap shape check on already-read bytes.
-Used by the dir walker to distinguish CTRF `.json` from other
-`.json` (coverage reports, etc.) without reading the file twice.
-
 ### IMP-verify-looksLikeCTRF-9aaacf6: looksLikeCTRF
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/ctrf.go
-x-reqmd.source-line: 200
+x-reqmd.source-line: 217
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -165,7 +177,7 @@ decoded into Go values here (that happens once, in loadCTRFData).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/ctrf.go
-x-reqmd.source-line: 213
+x-reqmd.source-line: 230
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -180,7 +192,7 @@ This is a byte-level check — no JSON decode of the contents.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 23
+x-reqmd.source-line: 24
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -192,7 +204,7 @@ Outcome is the reqmd verdict axis derived from a verification result.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 26
+x-reqmd.source-line: 27
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -204,7 +216,7 @@ Verification result outcomes.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 26
+x-reqmd.source-line: 27
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -216,7 +228,7 @@ Verification result outcomes.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 26
+x-reqmd.source-line: 27
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -228,34 +240,19 @@ Verification result outcomes.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 26
+x-reqmd.source-line: 27
 x-reqmd.symbol-kind: const
 trace: []
 ```
 
 Verification result outcomes.
 
-### IMP-verify-Verdict-63c679f: Verdict
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 37
-x-reqmd.symbol-kind: type
-trace: []
-```
-
-Verdict is the outcome + source for a single measure, ready for
-consumption by exporters and reporters. It's the transport type
-between verify (which loads results) and exporter (which renders
-them), avoiding a direct dependency from exporter on verify.
-
 ### IMP-verify-Result-d685357: Result
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 51
+x-reqmd.source-line: 43
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -275,7 +272,7 @@ test cases.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 87
+x-reqmd.source-line: 79
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -291,7 +288,7 @@ latest-wins merging.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 93
+x-reqmd.source-line: 85
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -303,88 +300,76 @@ resultKeyFor computes the merge key for a result.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 103
+x-reqmd.source-line: 98
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 MergeLatest returns, for each (target, case) key, the result with the
-latest VerifiedAt. Ties are broken by lexical order of Source for
-determinism. The `~N` pin is stripped from the key so results pinned to
-different versions of the same measure collapse to one entry (the pin is
-preserved on the synthesized trace edge, not the result identity).
+latest VerifiedAt. Ties are broken by lexical order of Source, then by
+outcome severity (fail > inconclusive > skipped > pass) so that a failure is
+never hidden by a pass listed first — the merge depends only on content, not
+on the order of tests[] in the input. The `~N` pin is stripped from the key
+so results pinned to different versions of the same measure collapse to one
+entry (the pin is preserved on the synthesized trace edge, not the result
+identity).
+
+### IMP-verify-outcomeSeverity-6bcc465: outcomeSeverity
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/verify/results.go
+x-reqmd.source-line: 122
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+outcomeSeverity ranks outcomes for MergeLatest's tie-break: the strict
+aggregation rule (any fail means fail) applies to results that are otherwise
+indistinguishable.
 
 ### IMP-verify-LoadMerged-bff839e: LoadMerged
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 125
+x-reqmd.source-line: 139
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-LoadMerged is a convenience wrapper that loads results from the
-given paths and merges them by (target, case) key (latest verdict wins).
-Returns the merged map, any warnings, and an error. When paths
-is empty/nil, returns (nil, nil, nil) — callers should check for
-nil before calling Synthesize.
+LoadMerged loads results from the given paths and merges them by
+(target, case) key (latest verdict wins). Returns the merged map, any
+warnings as graph findings, and an error. When paths is empty/nil, returns
+(nil, nil, nil) — callers should check for nil before calling Synthesize.
 
-### IMP-verify-LoadVerdicts-8fd7b04: LoadVerdicts
+### IMP-verify-loadResults-2484b4c: loadResults
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 143
+x-reqmd.source-line: 160
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-LoadVerdicts loads results, merges by (target, case) key, and converts
-to a per-target Verdict map for exporters that render per-measure badges
-before roll-up semantics land. For targets with several cases the verdict
-is the latest result across those cases (by VerifiedAt); rolled-up verdict
-computation is a graph concern in the evidence-set phase. This is the
-shared results-loading path for check, serve, and export csv/html/graph.
-Returns all nil when paths is empty.
-
-### IMP-verify-latestVerdict-52bcba6: latestVerdict
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 149
-x-reqmd.symbol-kind: type
-trace: []
-```
-
-### IMP-verify-LoadResults-e444d2c: LoadResults
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 179
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-LoadResults walks the given paths and loads verification results from
+loadResults walks the given paths and loads verification results from
 each. A path may be:
    - a directory: walked; `.ctrf.json` and CTRF-shaped `.json` files are
      parsed as CTRF, directories containing `schema.yaml` are loaded as
      manual results via parser.Discover, other files are skipped.
    - a file: parsed as CTRF if `.ctrf.json` or CTRF-shaped `.json`.
 
-Returns the merged set of results and any warnings (e.g. unmapped CTRF
-tests). Warnings are returned as CheckResult-shaped messages via the
-returned warning slice; errors abort loading.
+Returns the loaded results and any warnings as graph findings (one
+CodeUnboundResult per CTRF test that declares x-reqmd but binds nothing);
+errors abort loading.
 
 ### IMP-verify-readInRoot-a08ae61: readInRoot
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 212
+x-reqmd.source-line: 193
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -392,12 +377,41 @@ trace: []
 readInRoot reads one file from the walked results tree through the walk
 root, refusing paths that escape it.
 
+### IMP-verify-ctrfPending-e93263c: ctrfPending
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/verify/results.go
+x-reqmd.source-line: 212
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+ctrfPending is one CTRF file read during the walk: the bytes the shape check
+already needed, so loadCTRFData does not read it a second time.
+
+### IMP-verify-loadDirCTRF-82311a2: loadDirCTRF
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/verify/results.go
+x-reqmd.source-line: 222
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+loadDirCTRF reads the CTRF-shaped .json files of one walked results directory.
+The read goes through the directory's canonical path — os.Root refuses a path
+whose components include a symlink — which must stay inside realRoot, the
+resolved results directory the user named: a link that leaves it is refused
+loudly rather than followed.
+
 ### IMP-verify-loadDir-5073ff5: loadDir
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 239
+x-reqmd.source-line: 266
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -408,31 +422,15 @@ CTRF-shaped `.json`) are parsed directly. Subdirectories with a
 parser.Discover. Non-CTRF files (coverage.json, junit.xml, etc.) are
 skipped silently.
 
-Each `.json` file is read once: the bytes are used for the CTRF
-shape check and, if it passes, for the full parse. This avoids
-the double-read that occurred when isCTRFFile and loadCTRFFile
-each opened the file independently.
-
-### IMP-verify-ctrfPending-e93263c: ctrfPending
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 246
-x-reqmd.symbol-kind: type
-trace: []
-```
-
-CTRF files pending load: (path, data) pairs. The data is
-already read during the walk for the shape check, so we pass
-it to loadCTRFData to avoid a second read.
+Each `.json` file is read once: the bytes are used for the CTRF shape check
+and, if it passes, for the full parse.
 
 ### IMP-verify-loadManualDir-d23cee7: loadManualDir
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 321
+x-reqmd.source-line: 325
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -445,7 +443,7 @@ parser pipeline and extracts result attrs from each requirement.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 342
+x-reqmd.source-line: 346
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -459,7 +457,7 @@ result). Result attributes are tool-owned and namespaced under x-reqmd.*.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 379
+x-reqmd.source-line: 383
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -476,8 +474,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results_internal_test.go
 x-reqmd.source-line: 20
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-verify-loadManualDir-d23cee7
+trace: []
 ```
 
 Manual-results loading (loadManualDir)
@@ -493,8 +490,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results_internal_test.go
 x-reqmd.source-line: 100
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-verify-resultFromReq-660ae11
+trace: []
 ```
 
 resultFromReq — direct construction tests
@@ -506,8 +502,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results_internal_test.go
 x-reqmd.source-line: 140
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-verify-resultFromReq-660ae11
+trace: []
 ```
 
 ### IMP-verify-TestResultFromReq\_NoOutcomeNotAResult-7a130a2: TestResultFromReq\_NoOutcomeNotAResult
@@ -517,8 +512,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results_internal_test.go
 x-reqmd.source-line: 184
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-verify-resultFromReq-660ae11
+trace: []
 ```
 
 ### IMP-verify-TestResultFromReq\_EmptyTraceFallsBackToReqID-3e4e555: TestResultFromReq\_EmptyTraceFallsBackToReqID
@@ -528,8 +522,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results_internal_test.go
 x-reqmd.source-line: 199
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-verify-resultFromReq-660ae11
+trace: []
 ```
 
 ## internal/verify/synth.go
@@ -655,45 +648,4 @@ trace: []
 ```
 
 toAny converts a []string into a []any for attribute maps.
-
-### IMP-verify-IsResultNode-1bd2c9b: IsResultNode
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/verify/synth.go
-x-reqmd.source-line: 163
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-IsResultNode reports whether a requirement ID belongs to a synthesized
-verification-result pseudo-requirement (i.e. produced by Synthesize).
-Used by graph checks to distinguish result nodes from authored ones.
-
-### IMP-verify-IsTestCaseNode-5f32cca: IsTestCaseNode
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/verify/synth.go
-x-reqmd.source-line: 170
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-IsTestCaseNode reports whether a requirement ID belongs to a synthesized
-test case ("TC:..."). Used to recognize case nodes independently of the
-RESULT prefix.
-
-### IMP-verify-ResultOutcome-43be5fd: ResultOutcome
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/verify/synth.go
-x-reqmd.source-line: 176
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-ResultOutcome extracts the outcome attribute from a synthesized result
-node's requirement attrs. Returns "" if not present.
 

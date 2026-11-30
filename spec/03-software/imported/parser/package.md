@@ -8,23 +8,25 @@
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrscan.go
-x-reqmd.source-line: 16
+x-reqmd.source-line: 20
 x-reqmd.symbol-kind: var
 trace: []
 ```
 
 errUnsupported is returned by the scanner for input outside the subset it
-can parse *exactly*: nested maps, multi-line scalars, duplicate keys, and
-scalars yaml.v3 would type differently (floats, timestamps, hex, big
-integers). decodeAttrs then re-parses the whole block with yaml.v3, so the
-result never depends on which path produced it.
+can parse *exactly*: nested collections, block and multi-line scalars,
+duplicate keys, and scalars yaml.v3 would type differently (floats,
+timestamps, hex, big integers). decodeAttrs then re-parses the whole block
+with yaml.v3, so the result never depends on which path produced it. A shape
+yaml.v3 accepts must never be a hard error here: the schema, not this
+scanner, decides what a reqmd block may contain.
 
 ### IMP-parser-decodeAttrs-639cc16: decodeAttrs
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrscan.go
-x-reqmd.source-line: 21
+x-reqmd.source-line: 25
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -33,12 +35,27 @@ decodeAttrs parses the contents of an ```reqmd block into a map. It runs the
 fast line scanner first and falls back to yaml.v3 for anything the scanner
 cannot reproduce byte-for-byte (see errUnsupported).
 
+### IMP-parser-applyAttrYAML-7e815b8: applyAttrYAML
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/attrscan.go
+x-reqmd.source-line: 51
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+applyAttrYAML decodes a reqmd block into n. It is the one place a reqmd block
+becomes a requirement's attributes — the block parser and the byte scanner
+both call it — so neither the decoding nor the suppression extraction can
+drift between the two parse paths.
+
 ### IMP-parser-decodeAttrYAML-b0e14ba: decodeAttrYAML
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrscan.go
-x-reqmd.source-line: 63
+x-reqmd.source-line: 90
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -56,6 +73,10 @@ Supported syntax (covers all real-world reqmd blocks):
    - # comment           (ignored)
    - blank lines          (ignored)
 
+A quoted or explicit-key mapping key (`"a": v`, `'a': v`, `? a: v`) is not
+modelled here — the key is taken raw from the line — so it reports
+errUnsupported and yaml.v3 unquotes it.
+
 Values are typed as yaml.v3 would type them:
    - unquoted → string (unless it's an int or bool literal)
    - "true"/"false" → bool
@@ -63,11 +84,12 @@ Values are typed as yaml.v3 would type them:
    - quoted → string (always, even if contents look like a number)
    - list items → []any of strings
 
-Anything it cannot reproduce exactly — malformed input, nested maps, flow
-mappings, duplicate keys, or a scalar yaml.v3 would retype (float,
-timestamp, hex, big integer) — returns errUnsupported so decodeAttrs
-re-parses the block with yaml.v3. Callers should use decodeAttrs, not this
-function directly.
+Anything it cannot reproduce exactly — malformed input, nested maps or
+lists of maps, flow mappings, block and multi-line scalars, duplicate keys, a
+scalar yaml.v3 would retype (float, timestamp, hex, big integer), or a
+quoted/flow value followed by a trailing comment — returns errUnsupported so
+decodeAttrs re-parses the block with yaml.v3. Callers should use decodeAttrs,
+not this function directly.
 
 ## internal/parser/attrscan\_test.go
 ### IMP-parser-TestDecodeAttrYAML\_Scalars-c181e5c: TestDecodeAttrYAML\_Scalars
@@ -75,10 +97,9 @@ function directly.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrscan_test.go
-x-reqmd.source-line: 11
+x-reqmd.source-line: 15
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-decodeAttrYAML-b0e14ba
+trace: []
 ```
 
 ### IMP-parser-TestDecodeAttrYAML\_QuotedStrings-552fc27: TestDecodeAttrYAML\_QuotedStrings
@@ -86,10 +107,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrscan_test.go
-x-reqmd.source-line: 31
+x-reqmd.source-line: 35
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-decodeAttrYAML-b0e14ba
+trace: []
 ```
 
 ### IMP-parser-TestDecodeAttrYAML\_BlockList-691e48c: TestDecodeAttrYAML\_BlockList
@@ -97,10 +117,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrscan_test.go
-x-reqmd.source-line: 47
+x-reqmd.source-line: 51
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-decodeAttrYAML-b0e14ba
+trace: []
 ```
 
 ### IMP-parser-TestDecodeAttrYAML\_FlowSeq-e8e0bbe: TestDecodeAttrYAML\_FlowSeq
@@ -108,10 +127,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrscan_test.go
-x-reqmd.source-line: 68
+x-reqmd.source-line: 72
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-decodeAttrYAML-b0e14ba
+trace: []
 ```
 
 ### IMP-parser-TestDecodeAttrYAML\_EmptyValue-6e824d9: TestDecodeAttrYAML\_EmptyValue
@@ -119,10 +137,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrscan_test.go
-x-reqmd.source-line: 89
+x-reqmd.source-line: 93
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-decodeAttrYAML-b0e14ba
+trace: []
 ```
 
 ### IMP-parser-TestDecodeAttrYAML\_Comments-b820f3d: TestDecodeAttrYAML\_Comments
@@ -130,10 +147,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrscan_test.go
-x-reqmd.source-line: 100
+x-reqmd.source-line: 104
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-decodeAttrYAML-b0e14ba
+trace: []
 ```
 
 ### IMP-parser-TestDecodeAttrYAML\_BlankLines-e425642: TestDecodeAttrYAML\_BlankLines
@@ -141,10 +157,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrscan_test.go
-x-reqmd.source-line: 117
+x-reqmd.source-line: 121
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-decodeAttrYAML-b0e14ba
+trace: []
 ```
 
 ### IMP-parser-TestDecodeAttrYAML\_EmptyKey-279d177: TestDecodeAttrYAML\_EmptyKey
@@ -152,10 +167,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrscan_test.go
-x-reqmd.source-line: 128
+x-reqmd.source-line: 132
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-decodeAttrYAML-b0e14ba
+trace: []
 ```
 
 ### IMP-parser-TestDecodeAttrYAML\_BadYAML-92dd0bd: TestDecodeAttrYAML\_BadYAML
@@ -163,10 +177,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrscan_test.go
-x-reqmd.source-line: 135
+x-reqmd.source-line: 139
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-decodeAttrYAML-b0e14ba
+trace: []
 ```
 
 ### IMP-parser-TestDecodeAttrYAML\_MixedTypes-54633eb: TestDecodeAttrYAML\_MixedTypes
@@ -174,10 +187,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrscan_test.go
-x-reqmd.source-line: 142
+x-reqmd.source-line: 146
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-decodeAttrYAML-b0e14ba
+trace: []
 ```
 
 ### IMP-parser-TestDecodeAttrYAML\_ParityWithYAMLv3-fe54232: TestDecodeAttrYAML\_ParityWithYAMLv3
@@ -185,35 +197,112 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrscan_test.go
-x-reqmd.source-line: 163
+x-reqmd.source-line: 172
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-decodeAttrYAML-b0e14ba
+trace: []
 ```
+
+TestDecodeAttrYAML_ParityWithYAMLv3 pins the scanner against yaml.v3 on every
+shape a reqmd block is allowed to contain: a shape yaml.v3 accepts must reach
+it (never a scanner error), and a shape yaml.v3 rejects must fail here too.
+The scanner is a fast path, never a judge of what a block may contain — that
+is the schema's job.
+
+### IMP-parser-TestDecodeAttrs\_TimestampIsJSONString-c7f82fe: TestDecodeAttrs\_TimestampIsJSONString
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/attrscan_test.go
+x-reqmd.source-line: 265
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestDecodeAttrs_TimestampIsJSONString pins that a timestamp yaml.v3 retypes
+to a time.Time reaches the schema as the string its JSON encoding has, which
+is exactly what `export json` emits for the same block. A time.Time is not a
+JSON value, so it used to fail `type: string` in check while export produced a
+string the same schema accepted.
+
+### IMP-parser-TestParseSrc\_TimestampAttributeValidates-012d3af: TestParseSrc\_TimestampAttributeValidates
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/attrscan_test.go
+x-reqmd.source-line: 297
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestParseSrc_TimestampAttributeValidates pins the bug end-to-end: an unquoted
+YAML date in a reqmd block satisfies `type: string` in the directory schema,
+because the attribute value is the string export emits.
+
+### IMP-parser-TestDecodeAttrYAML\_UnsupportedEscapeIsReported-e75968a: TestDecodeAttrYAML\_UnsupportedEscapeIsReported
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/attrscan_test.go
+x-reqmd.source-line: 325
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestDecodeAttrYAML_UnsupportedEscapeIsReported guards the fast path: an escape
+it cannot reproduce byte-for-byte must be reported as errUnsupported so
+decodeAttrs uses yaml.v3, never a value with the backslash dropped
+(`caf\u00e9` used to become `cafu00e9` while the yaml.v3 path gave `café`).
+
+### IMP-parser-TestDecodeAttrYAML\_QuotedKeyIsReported-6cac2a5: TestDecodeAttrYAML\_QuotedKeyIsReported
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/attrscan_test.go
+x-reqmd.source-line: 359
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestDecodeAttrYAML_QuotedKeyIsReported guards the fast path: a quoted mapping
+key keeps its quotes in a raw line split, so the scanner must defer to
+yaml.v3 instead of defining an attribute literally named `"a"`.
 
 ### IMP-parser-TestDecodeAttrs\_DuplicateKey-ac3785f: TestDecodeAttrs\_DuplicateKey
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrscan_test.go
-x-reqmd.source-line: 201
+x-reqmd.source-line: 382
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-decodeAttrs-639cc16
+trace: []
 ```
 
 TestDecodeAttrs_DuplicateKey rejects a repeated key instead of silently
 keeping the last value (yaml.v3 rejects it too, with a line number).
+
+### IMP-parser-TestDecodeAttrYAML\_TrailingCommentIsUnsupported-edf10bf: TestDecodeAttrYAML\_TrailingCommentIsUnsupported
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/attrscan_test.go
+x-reqmd.source-line: 392
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestDecodeAttrYAML_TrailingCommentIsUnsupported guards the fast path: a
+comment after a quoted or flow value is outside what the scanner models, so
+it must report errUnsupported (decodeAttrs then parses the block with
+yaml.v3) instead of reading the comment as part of the value.
 
 ### IMP-parser-TestDecodeAttrYAML\_UnsupportedScalarIsReported-6da2475: TestDecodeAttrYAML\_UnsupportedScalarIsReported
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrscan_test.go
-x-reqmd.source-line: 210
+x-reqmd.source-line: 407
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-decodeAttrYAML-b0e14ba
+trace: []
 ```
 
 TestDecodeAttrYAML_UnsupportedScalarIsReported guards the fast path: a
@@ -225,10 +314,9 @@ falls back, never silently stringified.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrscan_test.go
-x-reqmd.source-line: 219
+x-reqmd.source-line: 416
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseScalar-0fec6c3
+trace: []
 ```
 
 TestParseScalar covers the plain-scalar typing the scanner must reproduce
@@ -240,10 +328,9 @@ yaml.v3 instead of silently becoming a string.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrscan_test.go
-x-reqmd.source-line: 259
+x-reqmd.source-line: 456
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-isPlainStringStart-c2e4d67
+trace: []
 ```
 
 ### IMP-parser-TestIsIntegerString-0ff5297: TestIsIntegerString
@@ -251,10 +338,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrscan_test.go
-x-reqmd.source-line: 279
+x-reqmd.source-line: 476
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-isIntegerString-264690b
+trace: []
 ```
 
 ### IMP-parser-TestUnquoteYAML-6bee43a: TestUnquoteYAML
@@ -262,10 +348,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrscan_test.go
-x-reqmd.source-line: 302
+x-reqmd.source-line: 499
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-unquoteYAML-4ed7ece
+trace: []
 ```
 
 TestUnquoteYAML covers both quote styles: doubled single quotes are a
@@ -277,10 +362,9 @@ is an error (which send the block to yaml.v3).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrscan_test.go
-x-reqmd.source-line: 333
+x-reqmd.source-line: 533
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-unescapeYAMLDouble-9b443ee
+trace: []
 ```
 
 ### IMP-parser-TestLeadingSpaces-662b141: TestLeadingSpaces
@@ -288,10 +372,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrscan_test.go
-x-reqmd.source-line: 342
+x-reqmd.source-line: 549
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-leadingSpaces-223b365
+trace: []
 ```
 
 ### IMP-parser-TestParseFlowSeq-ee2b166: TestParseFlowSeq
@@ -299,10 +382,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrscan_test.go
-x-reqmd.source-line: 357
+x-reqmd.source-line: 564
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseFlowSeq-f6009f2
+trace: []
 ```
 
 TestParseFlowSeq covers flow sequences, including quoted items with commas
@@ -313,13 +395,27 @@ TestParseFlowSeq covers flow sequences, including quoted items with commas
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrscan_test.go
-x-reqmd.source-line: 389
+x-reqmd.source-line: 596
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-splitFlowItems-277c16c
+trace: []
 ```
 
 TestSplitFlowItems covers the quote- and bracket-aware comma split.
+
+### IMP-parser-TestNestedAttrReachesSchema-c146acc: TestNestedAttrReachesSchema
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/attrscan_test.go
+x-reqmd.source-line: 617
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestNestedAttrReachesSchema pins the boundary the attribute scanner must not
+police: a reqmd block with a nested mapping parses (it reaches yaml.v3 through
+errUnsupported), and the JSON Schema — not the scanner — decides whether the
+document may declare it.
 
 ## internal/parser/attrvalue.go
 ### IMP-parser-parseScalar-0fec6c3: parseScalar
@@ -327,7 +423,7 @@ TestSplitFlowItems covers the quote- and bracket-aware comma split.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrvalue.go
-x-reqmd.source-line: 15
+x-reqmd.source-line: 22
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -339,12 +435,32 @@ cannot produce (float, timestamp, hex, big integer) report errUnsupported
 so decodeAttrs re-parses the block with yaml.v3 instead of silently
 turning them into strings.
 
+A value carrying a mapping indicator (`a: b`, or a trailing colon) is not a
+scalar at all — yaml.v3 reads it as a nested map — so it reports
+errUnsupported too. This is the one place the scanner decides "that is a
+mapping, not a scalar", which is why both the value and the list-item paths
+get it.
+
+### IMP-parser-isMappingValue-5265657: isMappingValue
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/attrvalue.go
+x-reqmd.source-line: 59
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+isMappingValue reports whether a plain value carries a nested mapping, which
+yaml.v3 parses into a map and this scanner would otherwise read as one scalar
+string.
+
 ### IMP-parser-isPlainStringStart-c2e4d67: isPlainStringStart
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrvalue.go
-x-reqmd.source-line: 48
+x-reqmd.source-line: 70
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -357,7 +473,7 @@ yaml.v3 resolves as a string.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrvalue.go
-x-reqmd.source-line: 54
+x-reqmd.source-line: 76
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -370,7 +486,7 @@ sign followed by digits). Used as the gate before strconv.Atoi.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrvalue.go
-x-reqmd.source-line: 74
+x-reqmd.source-line: 96
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -382,27 +498,64 @@ unquoteYAML strips single or double quotes from a YAML scalar.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrvalue.go
-x-reqmd.source-line: 94
+x-reqmd.source-line: 121
 x-reqmd.symbol-kind: function
 trace: []
 ```
+
+unescapeYAMLDouble decodes the escapes the scanner reproduces byte-for-byte
+(\n \t \r \" \\) and reports errUnsupported for every other escape
+(\uXXXX, \xNN, \U########, \e, \0, \N, \L, \P, unknown ones) so
+decodeAttrs re-parses the block with yaml.v3 instead of dropping the
+backslash and inventing a value.
+
+### IMP-parser-normalizeYAMLValue-c47f245: normalizeYAMLValue
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/attrvalue.go
+x-reqmd.source-line: 159
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+normalizeYAMLValue rewrites the types yaml.v3 produces that no JSON Schema
+can see into the value the same tree encodes to as JSON: a timestamp becomes
+a time.Time, whose JSON form is an RFC3339Nano string. Recursing through
+mappings and sequences keeps `check` validating exactly what `export json`
+emits for the same block.
 
 ### IMP-parser-leadingSpaces-223b365: leadingSpaces
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrvalue.go
-x-reqmd.source-line: 124
+x-reqmd.source-line: 182
 x-reqmd.symbol-kind: function
 trace: []
 ```
+
+### IMP-parser-closedAtEOL-304be03: closedAtEOL
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/attrvalue.go
+x-reqmd.source-line: 194
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+closedAtEOL reports whether a quoted or flow value ends with its closing
+token. A value with anything after it — a trailing `# comment` — is outside
+what the scanner models, so decodeAttrs re-parses the block with yaml.v3.
+Values that are neither quoted nor flow always report true.
 
 ### IMP-parser-parseFlowSeq-f6009f2: parseFlowSeq
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrvalue.go
-x-reqmd.source-line: 135
+x-reqmd.source-line: 207
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -416,7 +569,7 @@ are supported.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrvalue.go
-x-reqmd.source-line: 169
+x-reqmd.source-line: 241
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -473,12 +626,26 @@ trace: []
 BenchmarkParseMD measures the whole file→content-tree path, which is what
 `reqmd check`/`ls` spend nearly all their time in.
 
+### IMP-parser-BenchmarkParseMDBodyless-ba69326: BenchmarkParseMDBodyless
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/bench_test.go
+x-reqmd.source-line: 62
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+BenchmarkParseMDBodyless measures the same documents through the block-only
+parser `reqmd check` uses, so the inline-parsing saving is visible in-process
+next to BenchmarkParseMD rather than only end to end.
+
 ### IMP-parser-syntheticDoc-ccb009f: syntheticDoc
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/bench_test.go
-x-reqmd.source-line: 63
+x-reqmd.source-line: 87
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -488,40 +655,2232 @@ requirements with reqmd blocks — the shape that exercises both the
 root-split pre-scan (above parseParallelThreshold) and the chunked
 parallel parse.
 
-## internal/parser/git.go
-### IMP-parser-DiscoverAtTagWithSchemas-5d84f4e: DiscoverAtTagWithSchemas
+## internal/parser/blockparser\_test.go
+### IMP-parser-nodeStream-4ca31b4: nodeStream
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
-x-reqmd.source-file: internal/parser/git.go
+x-reqmd.source-file: internal/parser/blockparser_test.go
 x-reqmd.source-line: 19
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-DiscoverAtTagWithSchemas extracts the repo at the given git tag into a temp
-directory, runs the standard Discover pipeline, and returns the parsed
-documents plus the raw schema.yaml content for each document directory.
+nodeStream renders the fields a body-less parse must preserve, one line per
+node, indented by depth so nesting is compared too. Body and Rationale are
+excluded on purpose: DropBodies discards them by definition.
 
-### IMP-parser-discoverAtTag-a32da82: discoverAtTag
+### IMP-parser-dropProseBlocks-20212ca: dropProseBlocks
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
-x-reqmd.source-file: internal/parser/git.go
-x-reqmd.source-line: 25
+x-reqmd.source-file: internal/parser/blockparser_test.go
+x-reqmd.source-line: 36
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-discoverAtTag extracts the repo at the given git tag and returns both the
-parsed documents and the raw schema maps per document path.
+dropProseBlocks removes the headingless level-0 nodes. They exist only to hold
+prose that precedes the first heading — a block DropBodies discards by
+definition, so it is the one difference the two modes are allowed to have.
+
+### IMP-parser-compareParseModes-37bbe5e: compareParseModes
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/blockparser_test.go
+x-reqmd.source-line: 48
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+compareParseModes asserts that a body-less parse produces the node stream, the
+document title and the frontmatter a full parse produces for the same input.
+
+### IMP-parser-TestListingParseMatchesFullParser-8708832: TestListingParseMatchesFullParser
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/blockparser_test.go
+x-reqmd.source-line: 79
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestListingParseMatchesFullParser pins the `ls`/`stats` parse mode: prose is
+dropped but the level-0 node holding it is kept, so the node stream is the
+full parse's, byte for byte, and only Body/Rationale are gone. Each fixture
+is a shape that decides what those commands print — a prose preamble, a
+document with no requirements at all, a prose-only leaf section, an attribute
+value spanning lines — or one the scanner hands to the block parser.
+
+### IMP-parser-compareListingParse-008f028: compareListingParse
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/blockparser_test.go
+x-reqmd.source-line: 126
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+compareListingParse asserts that ParseOptions{DropBodies, EmitHeadinglessRoot}
+produces the tree a full parse produces, minus every body and rationale.
+
+### IMP-parser-assertNoProse-bf2ace0: assertNoProse
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/blockparser_test.go
+x-reqmd.source-line: 153
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+assertNoProse proves the listing parse really released the prose.
+
+### IMP-parser-TestBlockParserMatchesFullParser-174cbf9: TestBlockParserMatchesFullParser
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/blockparser_test.go
+x-reqmd.source-line: 166
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestBlockParserMatchesFullParser is the invariant behind the block-only fast
+path, checked against the real spec trees: skipping inline parsing may not
+change a single field of the extracted node stream.
+
+### IMP-parser-TestBlockParserAdversarialFixtures-c097bd6: TestBlockParserAdversarialFixtures
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/blockparser_test.go
+x-reqmd.source-line: 196
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestBlockParserAdversarialFixtures feeds the inputs where block-only and full
+parsing could drift: inline markup in headings, heading and fence delimiters,
+code that looks like a heading, container blocks and line endings.
+
+### IMP-parser-TestBlockParserMarksUpHeadingsExactly-854ecc6: TestBlockParserMarksUpHeadingsExactly
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/blockparser_test.go
+x-reqmd.source-line: 250
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestBlockParserMarksUpHeadingsExactly pins the titles the fast path must
+reproduce for marked-up headings — the fallback inline parse, not the raw
+source.
+
+### IMP-parser-TestDropBodiesParseUsesScanner-b5a813a: TestDropBodiesParseUsesScanner
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/blockparser_test.go
+x-reqmd.source-line: 284
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestDropBodiesParseUsesScanner pins the body-less parse mode to the byte
+scanner: a construct Scan declines must show up as a fallback, so the scan
+really runs (the block parser alone would never touch the counter).
+
+## internal/parser/facts.go
+### IMP-parser-factsByteBudget-f6282a8: factsByteBudget
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts.go
+x-reqmd.source-line: 21
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+factsByteBudget bounds the raw source bytes in flight across the streaming
+workers. Per-file streaming alone is not enough: without a bound, every
+worker could hold a large file's source plus its parsed tree at the same
+time, which is the one transient spike that survives dropping bodies.
+
+### IMP-parser-factsByteToken-03dcf52: factsByteToken
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts.go
+x-reqmd.source-line: 26
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+factsByteToken is the accounting granularity of the budget: a file holds
+ceil(size/factsByteToken) tokens, so a tree of small files never blocks on
+rounding and the budget can overshoot by at most one token per worker.
+
+### IMP-parser-factsBudget-bc799aa: factsBudget
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts.go
+x-reqmd.source-line: 36
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+factsBudget caps the source bytes held in flight, in tokens of
+factsByteToken. A file larger than the whole budget takes every token and
+runs alone.
+
+Acquisition is all-or-nothing. Taking a share token by token deadlocks the
+moment two files' shares together exceed the budget: each worker holds part
+of its own share while waiting for the rest, so neither can ever finish and
+release. The 1M corpus (82 files of ~6 MB, 16 workers) hangs on that.
+
+#### IMP-parser-acquire-55f1002: acquire
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts.go
+x-reqmd.source-line: 57
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+acquire blocks until the file's share of the budget is free and returns its
+release function. The share comes from a stat, so a file that grows between
+the stat and the read is under-counted.
+shortcut: stat-sized share, upgrade if files grow while being checked.
+
+### IMP-parser-newFactsBudget-e72fc98: newFactsBudget
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts.go
+x-reqmd.source-line: 43
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-parser-newFactsBudgetWithLimit-6638c13: newFactsBudgetWithLimit
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts.go
+x-reqmd.source-line: 47
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-parser-ParseError-9c9509f: ParseError
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts.go
+x-reqmd.source-line: 78
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+ParseError is one file-level read or parse failure: the file, and the message
+that failed on it. It is the parse path's transport form of the report's row
+(reporter.ParseError), which the CLI converts it to at the report boundary.
+It cannot be that type directly: reporter reads the graph, and the graph's own
+tests read the parser.
+
+#### IMP-parser-Error-b239ecb: Error
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts.go
+x-reqmd.source-line: 83
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+### IMP-parser-ParseErrors-1148104: ParseErrors
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts.go
+x-reqmd.source-line: 91
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+ParseErrors is a tree walk's collection of file-level read and parse failures,
+in walk order. Both parse paths return it next to whatever they could still
+read, so a single unreadable or unparsable file is never an aborted run: a
+caller that renders a report records the collection as the report's parse
+errors (and exits 2), and one that cannot work on a partial tree treats it as
+fatal.
+
+#### IMP-parser-Error-ef27708: Error
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts.go
+x-reqmd.source-line: 95
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+Error renders the collection as one line, for the callers that treat it as
+fatal.
+
+#### IMP-parser-sorted-ce842cf: sorted
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts.go
+x-reqmd.source-line: 106
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+sorted puts a walk's collected failures in file order, so the report does not
+depend on which phase or worker found them: a cold run and a resident session
+walk the same tree and print the same rows in the same order.
+
+#### IMP-parser-ExitCode-8b48bfb: ExitCode
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts.go
+x-reqmd.source-line: 113
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+ExitCode is the process status a run carrying these failures reports, the same
+code a report containing them exits with.
+
+### IMP-parser-FileError-227d9c0: FileError
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts.go
+x-reqmd.source-line: 123
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+FileError builds the failure of one file: the verb that failed on it
+("reading", "parsing") and the detail. The path the inner error may already
+carry is dropped, because the row names the file itself.
+
+### IMP-parser-FactsOptions-bf4e143: FactsOptions
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts.go
+x-reqmd.source-line: 130
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+FactsOptions tunes the streamed Pass-1 fact extraction.
+
+### IMP-parser-Facts-fab54d7: Facts
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts.go
+x-reqmd.source-line: 144
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+Facts is the streamed Pass-1 output: per-document facts plus the two
+pipeline-level results only the stream can produce.
+
+### IMP-parser-FilterError-382baf4: FilterError
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts.go
+x-reqmd.source-line: 164
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+FilterError reports a --filter expression that failed inside the stream,
+which is where --filter has to run: a requirement's attribute map is only
+live there. The CLI can no longer tell the compile and evaluation stages
+apart by call site, so the stage travels with the error and the historical
+wording is preserved.
+
+#### IMP-parser-Error-5ccc156: Error
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts.go
+x-reqmd.source-line: 170
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+#### IMP-parser-Unwrap-a55c113: Unwrap
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts.go
+x-reqmd.source-line: 171
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+### IMP-parser-factsResult-6cf860e: factsResult
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts.go
+x-reqmd.source-line: 175
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+factsResult is the streamed output of one file: its facts, or the failure
+that prevented them.
+
+### IMP-parser-docPlan-87e8215: docPlan
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts.go
+x-reqmd.source-line: 190
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+docPlan is one document directory's phase-1 metadata: everything needed to
+parse and validate its files, with the raw schema map already released.
+
+### IMP-parser-StreamFacts-e843697: StreamFacts
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts.go
+x-reqmd.source-line: 211
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+StreamFacts parses every .md file under root and reduces it to per-file
+facts, so the caller can build the graph and the report without ever holding
+a parsed content tree. Each file is read, parsed, filter-matched, validated
+against its document's compiled schema and projected while its attribute maps
+are alive; the tree is then dropped.
+
+A file that cannot be read or parsed does not abort the stream: the facts it
+returns are usable (every file that parsed contributes its requirements), and
+the failures come back as a ParseErrors error next to them, for the
+report to carry. Only an unreadable root, a root with no document, or a
+--filter failure is returned as a bare error.
+
+### IMP-parser-job-4b933f3: job
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts.go
+x-reqmd.source-line: 243
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+One pool for every file, results indexed by (document, file) so assembly
+never depends on completion order. Intra-file chunking is a second,
+nested level of parallelism, so it is only enabled when there are too few
+files to keep the cores busy.
+
+### IMP-parser-planDocs-c62fb8c: planDocs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts.go
+x-reqmd.source-line: 347
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+planDocs loads and compiles every document's schema and lists its .md files.
+It is the serial-if-cheap phase of the stream: one schema read, one schema
+compile and one directory listing per document directory, before any file
+content is read.
+
+A schema or directory entry that cannot be read is not fatal: a schema that
+fails to load leaves its document without a schema (and so reported as a
+parse error, with every requirement unvalidated), and an entry that cannot be
+a regular file is reported and skipped.
+
+### IMP-parser-declaredAttrs-0e94d3a: declaredAttrs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts.go
+x-reqmd.source-line: 402
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+declaredAttrs is the schema-declared attribute set across all documents,
+which is what the --filter typo check validates against.
+
+### IMP-parser-planDocuments-a814c4f: planDocuments
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts.go
+x-reqmd.source-line: 408
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+planDocuments projects the plans onto the document shape the shared
+attribute-set helpers read.
+
+### IMP-parser-compileFactsFilter-83fdc86: compileFactsFilter
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts.go
+x-reqmd.source-line: 426
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+compileFactsFilter compiles the --filter expression against the
+schema-declared attributes and returns it with the set that receives the
+attributes found on requirements. The returned set is nil when no filter is
+active.
+
+The compile deliberately runs against the declared set alone. Strict mode
+needs no more (an undeclared name is an error there anyway), and in relaxed
+mode the "present on a requirement" half of the relaxed rule is only knowable
+after the stream, so the expression compiles first and the warnings are
+re-rendered once the requirements have contributed.
+
+### IMP-parser-collectDisjointAttrs-6ade886: collectDisjointAttrs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts.go
+x-reqmd.source-line: 443
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+collectDisjointAttrs is the stream's view of the shared disjoint-check rule:
+the plans still hold the schema metadata and the parsed documents do not
+exist yet.
+
+### IMP-parser-fileFacts-c32d3fd: fileFacts
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts.go
+x-reqmd.source-line: 449
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+fileFacts streams one file: a bounded read, then the shared file→facts
+projection, whose parsed tree is dropped before it returns.
+
+### IMP-parser-fileSize-a460e97: fileSize
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts.go
+x-reqmd.source-line: 474
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+fileSize returns path's size in bytes, or 0 when it cannot be read — the
+read that follows reports the error.
+
+## internal/parser/facts\_test.go
+### IMP-parser-writeFactsTree-7872292: writeFactsTree
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts_test.go
+x-reqmd.source-line: 16
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+writeFactsTree lays out a two-document tree: sys is a root document with two
+requirements in one file, sw has two files and inherits a document default.
+
+### IMP-parser-writeFactsSpec-93a8709: writeFactsSpec
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts_test.go
+x-reqmd.source-line: 74
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+writeFactsSpec materialises "relative/path: file body" blocks, one per entry,
+where an entry's body is the indented (two-space) lines that follow it.
+
+### IMP-parser-factsIDs-6b105cb: factsIDs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts_test.go
+x-reqmd.source-line: 110
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+factsIDs flattens a fact set back to (document, file, ID) triples so a test
+can assert order without depending on pointer identity.
+
+### IMP-parser-factDoc-9223730: factDoc
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts_test.go
+x-reqmd.source-line: 123
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+factDoc returns the document whose directory has the given base name.
+
+### IMP-parser-firstReq-56e7436: firstReq
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts_test.go
+x-reqmd.source-line: 135
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+firstReq returns a document's first requirement fact.
+
+### IMP-parser-valErrorIDs-62280d3: valErrorIDs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts_test.go
+x-reqmd.source-line: 145
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+valErrorIDs collects the requirement IDs a document's files failed
+validation for.
+
+### IMP-parser-TestStreamFacts\_DocumentAndFileOrder-0d271b0: TestStreamFacts\_DocumentAndFileOrder
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts_test.go
+x-reqmd.source-line: 158
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestStreamFacts_DocumentAndFileOrder pins the ordering the report depends on:
+documents in discovery order, a document's files in name order, requirements
+in document order, with the per-file h1 kept as the file's metadata.
+
+### IMP-parser-TestStreamFacts\_ValidatesWhileAttrsLive-23c525e: TestStreamFacts\_ValidatesWhileAttrsLive
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts_test.go
+x-reqmd.source-line: 194
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestStreamFacts_ValidatesWhileAttrsLive pins that Pass-1 validation runs
+inside the stream: a schema violation becomes a per-requirement finding, and
+a document whose schema does not compile keeps its requirements but is never
+validated.
+
+### IMP-parser-TestStreamFacts\_FilterMarksRequirements-2ee9144: TestStreamFacts\_FilterMarksRequirements
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts_test.go
+x-reqmd.source-line: 255
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestStreamFacts_FilterMarksRequirements pins where --filter runs: inside the
+stream, per requirement, so the facts carry the match and the caller never
+needs the attribute maps again.
+
+### IMP-parser-TestStreamFacts\_RelaxedFilterWarnings-d5d0254: TestStreamFacts\_RelaxedFilterWarnings
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts_test.go
+x-reqmd.source-line: 296
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestStreamFacts_RelaxedFilterWarnings pins the two relaxed-mode warnings and
+that they are decided after the stream: an undeclared attribute that some
+requirement carries is "not declared in any schema.yaml", while one nothing
+carries is "unknown".
+
+### IMP-parser-isFilterCompileErr-1124066: isFilterCompileErr
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts_test.go
+x-reqmd.source-line: 354
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-parser-TestStreamFacts\_ProjectionOptions-7a819d9: TestStreamFacts\_ProjectionOptions
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts_test.go
+x-reqmd.source-line: 362
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestStreamFacts_ProjectionOptions pins what the projection keeps: titles and
+source-form refs are opt-in, and a trace ref is stored pin-stripped with the
+pin split out.
+
+### IMP-parser-TestStreamFacts\_DisjointAttrs-505a6d4: TestStreamFacts\_DisjointAttrs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts_test.go
+x-reqmd.source-line: 396
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestStreamFacts_DisjointAttrs pins that the disjoint-check set the facts are
+projected with merges the caller's flags with the schema declarations, and
+that values are only stored where the requirement declares them.
+
+### IMP-parser-TestStreamFacts\_CollectsParseErrors-6135c5d: TestStreamFacts\_CollectsParseErrors
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts_test.go
+x-reqmd.source-line: 418
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestStreamFacts_CollectsParseErrors pins that a structural parse failure is a
+report row, not an aborted stream: the files that did parse keep their facts
+and the failure comes back as a typed collection next to them, so `check` can
+print its report and exit 2.
+
+### IMP-parser-TestDiscover\_CollectsParseErrors-f365ac5: TestDiscover\_CollectsParseErrors
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts_test.go
+x-reqmd.source-line: 477
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestDiscover_CollectsParseErrors pins the same contract on the content-tree
+path every listing and export reads: a file that does not parse is a collected
+failure and the documents around it still come back.
+
+### IMP-parser-TestFactsBudgetBlocksBeyondCap-3e7688d: TestFactsBudgetBlocksBeyondCap
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts_test.go
+x-reqmd.source-line: 520
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestFactsBudgetBlocksBeyondCap pins the byte bound of the streaming pool: a
+file holding the whole budget must block the next one until it releases, and
+a share larger than the budget must be clamped instead of deadlocking.
+
+### IMP-parser-TestFactsBudgetNoPartialDeadlock-bf92d4f: TestFactsBudgetNoPartialDeadlock
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/facts_test.go
+x-reqmd.source-line: 546
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestFactsBudgetNoPartialDeadlock is the 1M-corpus regression: two workers
+whose shares together exceed the budget must not block each other forever.
+The channel-backed budget took its share token by token, so both held part of
+their share and neither could proceed - `check` hung instead of finishing.
+
+## internal/parser/fastscan.go
+### IMP-parser-ScanOptions-4c6c081: ScanOptions
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 47
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+ScanOptions tunes a scan.
+
+### IMP-parser-ScanResult-54468f8: ScanResult
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 61
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+ScanResult is the content a body-less parse extracts from one file.
+
+Nodes are the document's content tree, exactly as assembleTree builds it: the
+same order, nesting and ParentID a block-parser parse produces. Node.Body and
+Node.Rationale are empty — prose is never retained — and Node.Source is left
+for the caller, which knows the file path.
+
+### IMP-parser-Scan-4964b59: Scan
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 76
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+Scan extracts a file's content tree in a single pass.
+
+ok == false means "this input uses a construct Scan does not reproduce
+exactly, parse it with the block parser": the result is then empty and
+ScanFallbacks has been incremented.
+
+### IMP-parser-ScanStats-95556d8: ScanStats
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 93
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+ScanStats reports how many files Scan parsed itself and how many it handed
+back to the block parser since process start. A caller logs the rate when
+REQMD_SCAN_STATS is set, so a regression on real prose is visible without a
+profile.
+
+### IMP-parser-trimBOM-4223ec6: trimBOM
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 101
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+trimBOM removes a leading UTF-8 byte order mark. Both parse entries call it so
+a file with a BOM produces the tree the same file without one produces. It is
+deliberately not applied inside AttrBlockRanges, whose offsets index the
+caller's original bytes.
+
+### IMP-parser-bom-da7d8d2: bom
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 104
+x-reqmd.symbol-kind: var
+trace: []
+```
+
+bom is the UTF-8 byte order mark, exactly as it appears at the start of a file.
+
+### IMP-parser-errUnclosedFrontmatter-9f87dbe: errUnclosedFrontmatter
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 109
+x-reqmd.symbol-kind: var
+trace: []
+```
+
+errUnclosedFrontmatter mirrors parseMDFile's rejection of a metadata block
+that is opened on the first line and never closed: the metadata extension
+would swallow the rest of the file without a diagnostic.
+
+### IMP-parser-scanner-9a78bc6: scanner
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 112
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+scanner is one in-flight Scan.
+
+#### IMP-parser-frontmatter-b1a3abc: frontmatter
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 173
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+frontmatter consumes a leading YAML metadata block.
+
+It returns false when the frontmatter is valid YAML but not flat scalars: the
+metadata extension decodes with go.yaml.in/yaml/v4 while this package depends
+on gopkg.in/yaml.v3, and nested or block-scalar metadata is not worth a second
+YAML dialect. An unterminated block is an error, not a fallback, because
+parseMDFile rejects that file before any parse happens.
+
+#### IMP-parser-blocks-0e160a8: blocks
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 295
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+blocks scans every line after the frontmatter.
+
+#### IMP-parser-finish-44fbf79: finish
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 311
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+finish decodes a reqmd block left open by EOF and assembles the tree.
+
+#### IMP-parser-line-9e32404: line
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 324
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+line advances the block state by one source line.
+
+#### IMP-parser-quoteLine-68b5820: quoteLine
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 372
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+quoteLine advances an open block quote. handled reports whether the line
+belongs to the quote; when it does not, the quote has been closed and the line
+is scanned at the document level.
+
+#### IMP-parser-itemLine-91720bf: itemLine
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 398
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+itemLine advances an open list item. handled has the same meaning as in
+quoteLine.
+
+#### IMP-parser-containerContent-6f001ba: containerContent
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 448
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+containerContent updates the active container's leaf state from one content
+line: the line with its marker or content-column indent removed.
+
+Only two facts are needed from it. Whether the innermost open block is a
+paragraph decides if a following line is a lazy continuation; whether a nested
+container was opened says the leaf is deeper than this scanner tracks, which
+makes the caller fall back instead of guessing.
+
+decline reports a construct that decides how far the container reaches and that
+this scanner does not reproduce: an item nested with no content of its own keeps
+goldmark's list open (or closes it) through its own empty-item bookkeeping.
+
+#### IMP-parser-closeContainer-4f93a09: closeContainer
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 500
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+closeContainer ends the open block quote or list item.
+
+#### IMP-parser-topLevel-f33cef1: topLevel
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 508
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+topLevel scans one line at the document level.
+
+#### IMP-parser-flushPending-1043a2b: flushPending
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 648
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+flushPending opens the headingless node of a paragraph that did not become a
+setext heading. It is deferred until the paragraph is known to be content —
+the next block (which flushes before opening its own node), a heading, or EOF
+— because the full parser removes the paragraph node when an underline
+converts it. Flushing earlier opened a phantom level-0 section for a
+multi-line setext heading at the start of a file: the heading's second line
+looked like a new paragraph until the underline arrived.
+
+#### IMP-parser-ensureNode-f355e14: ensureNode
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 659
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+ensureNode opens the level-0 headingless node parseMDChunk creates when a
+block appears before any heading is open. A pending paragraph is content from
+that point on, so it is flushed first.
+
+#### IMP-parser-heading-605b020: heading
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 672
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+heading records a heading node. lines holds the heading's text lines, already
+left- and right-trimmed the way the block parser's source segments are; end is
+the byte offset just past the heading, where its reqmd block would start;
+setext says the underline turned a paragraph into this heading.
+
+#### IMP-parser-paragraphTransformable-26454c0: paragraphTransformable
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 831
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+paragraphTransformable reports whether closing the open paragraph would hand it
+to a paragraph transformer: a GFM table delimiter row below its first line, or a
+link reference definition on it.
+
+#### IMP-parser-paragraphLines-2a89b37: paragraphLines
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 866
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+paragraphLines returns the open paragraph's lines, trimmed the way the
+paragraph parser stores its source segments.
+
+#### IMP-parser-appendFenceLine-6bc1041: appendFenceLine
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 882
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+appendFenceLine adds one line of a code fence to the pending reqmd block.
+
+A fence indented by N columns strips up to N of them from every content line;
+a line indented by a tab in that range would need goldmark's partial-tab
+padding, which this scanner does not reproduce.
+
+#### IMP-parser-collectAttr-c08c083: collectAttr
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 965
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+collectAttr decodes the pending reqmd block into its requirement node.
+
+#### IMP-parser-htmlLine-cef76d9: htmlLine
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 991
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+htmlLine advances an open HTML block. It reports whether the line belongs to
+the block (so nothing else may claim it).
+
+### IMP-parser-frontmatterEnd-c0380eb: frontmatterEnd
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 201
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+frontmatterEnd locates a leading YAML metadata block: valueStart and valueEnd
+delimit its YAML, and end is the offset just past its closing line. All three
+are zero when the file does not open with one. ok is false when a block is
+opened on the first line and never closed.
+
+This is the one frontmatter rule: the block parser's entry checks call it for
+the unterminated-block error and the scanner consumes the value range from it,
+so the two cannot disagree about where metadata starts and ends.
+
+### IMP-parser-isFrontmatterOpen-2dbba16: isFrontmatterOpen
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 221
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+isFrontmatterOpen reports whether line opens a YAML metadata block: at most 3
+columns of space/tab indentation, then nothing but dashes. Leading whitespace
+outside that set cannot open one either — the metadata parser is only reached
+through a `-` trigger on the first byte after the indentation, so a line
+starting with a carriage return is a paragraph.
+
+### IMP-parser-isFrontmatterClose-71a71d2: isFrontmatterClose
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 231
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+isFrontmatterClose reports whether line closes a metadata block. The closing
+line has no indentation restriction: the metadata parser only trims it.
+
+### IMP-parser-isDashRun-a8ff901: isDashRun
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 235
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-parser-scanFrontmatterYAML-bdecad2: scanFrontmatterYAML
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 252
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+scanFrontmatterYAML decodes a metadata block whose shape it first checks.
+Only `key: plain value` lines of printable text are accepted; a block scalar, a
+flow collection, an anchor, an indented continuation line or a control byte
+makes the file fall back, so the yaml.v3/yaml.v4 split can never show up as a
+different metadata map.
+
+### IMP-parser-attrFenceAfter-e2c94de: attrFenceAfter
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 725
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+attrFenceAfter reports whether the next non-blank line after byte offset pos
+opens a reqmd block. Adjacency is all that decides requirement-versus-section
+(blank lines between a heading and its fence produce no AST siblings), so only
+blank lines may intervene, which is why this needs no block state. The fence
+is read with the block parser's own rules (openFence, isAttrFenceInfo), so a
+fence this accepts is a fence goldmark parses as a reqmd block.
+
+### IMP-parser-infoBytes-1fda19f: infoBytes
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 749
+x-reqmd.symbol-kind: var
+trace: []
+```
+
+infoBytes are the info strings that open a reqmd block, in the form the line
+scans compare: the per-heading adjacency test runs once per requirement and
+must not build a string. They are attrFenceInfo/attrFenceInfoAlt, which the
+exported string predicate compares.
+
+### IMP-parser-isAttrFenceInfo-8a5a1c0: isAttrFenceInfo
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 755
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+isAttrFenceInfo reports whether a fence's info string, as openFence returns it,
+opens a reqmd block. The block parser trims the stored info string with
+strings.TrimSpace before comparing, which eats a form feed or vertical tab the
+fence parser itself kept.
+
+### IMP-parser-AttrRange-cf1ab78: AttrRange
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 767
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+AttrRange is the byte range of one reqmd block's inner YAML: what lies between
+its opening and its closing fence.
+
+### IMP-parser-AttrBlockRanges-32081d6: AttrBlockRanges
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 775
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+AttrBlockRanges returns the inner-YAML byte range of every reqmd block in src.
+It applies the fence rules the parse applies (openFence, closesFence,
+isAttrFenceInfo), so a block `reqmd check` read as a requirement's attributes
+is the same block a source rewrite sees — including a fence indented by up to
+three columns or opened with `~~~`, which a plain "```" scan would miss. An
+unclosed block extends to EOF, which is where the block parser ends it.
+
+### IMP-parser-isTableDelimLine-38b247d: isTableDelimLine
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 848
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+isTableDelimLine matches a GFM table delimiter row: only `-`, `:`, `|` and
+whitespace, at least one `-`, at most 3 spaces of indentation.
+
+### IMP-parser-closesFence-2818ec6: closesFence
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 909
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+closesFence reports whether text closes a code fence opened with char repeated
+length times.
+
+### IMP-parser-fenceOpenLine-361a287: fenceOpenLine
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 922
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+fenceOpenLine reports a fenced code block opening at the start of p.
+
+### IMP-parser-startsInterruptingBlock-e4f8f01: startsInterruptingBlock
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 940
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+startsInterruptingBlock reports whether a top-level line starts a block that may
+interrupt an open paragraph. An indented code block may not, and neither may an
+HTML block of type 7, which is what the paragraph flag passed to htmlOpenKind
+excludes.
+
+### IMP-parser-htmlBlockTag-1f97e9a: htmlBlockTag
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 978
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+--- HTML blocks ---
+The HTML block kinds of the CommonMark spec; the scanner only needs to know
+how each one ends.
+
+### IMP-parser-htmlCData-9c92222: htmlCData
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 978
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+--- HTML blocks ---
+The HTML block kinds of the CommonMark spec; the scanner only needs to know
+how each one ends.
+
+### IMP-parser-htmlComment-875179e: htmlComment
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 978
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+--- HTML blocks ---
+The HTML block kinds of the CommonMark spec; the scanner only needs to know
+how each one ends.
+
+### IMP-parser-htmlDeclaration-5ef3913: htmlDeclaration
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 978
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+--- HTML blocks ---
+The HTML block kinds of the CommonMark spec; the scanner only needs to know
+how each one ends.
+
+### IMP-parser-htmlInlineTag-31c877c: htmlInlineTag
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 978
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+--- HTML blocks ---
+The HTML block kinds of the CommonMark spec; the scanner only needs to know
+how each one ends.
+
+### IMP-parser-htmlNone-805725b: htmlNone
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 978
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+--- HTML blocks ---
+The HTML block kinds of the CommonMark spec; the scanner only needs to know
+how each one ends.
+
+### IMP-parser-htmlPI-b6671b2: htmlPI
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 978
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+--- HTML blocks ---
+The HTML block kinds of the CommonMark spec; the scanner only needs to know
+how each one ends.
+
+### IMP-parser-htmlRawText-cd85882: htmlRawText
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 978
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+--- HTML blocks ---
+The HTML block kinds of the CommonMark spec; the scanner only needs to know
+how each one ends.
+
+### IMP-parser-htmlAdvance-768cf5d: htmlAdvance
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1002
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+htmlAdvance advances an open HTML block of the given kind over one line: it
+returns the block's kind after the line (htmlNone when the block ends) and
+whether the line belongs to the block. It is the transition behind htmlLine,
+shared with the root-split pre-scan, which must never split a file inside an
+HTML block.
+
+### IMP-parser-htmlClosesOnOpen-d603285: htmlClosesOnOpen
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1040
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+htmlClosesOnOpen reports whether the opening line already terminates its block.
+
+### IMP-parser-htmlOpenKind-add37f7: htmlOpenKind
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1059
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+htmlOpenKind classifies a line at up to 3 spaces of indentation as the start of
+an HTML block, following the order the HTML block parser tries them in.
+
+### IMP-parser-htmlRawTextOpen-c46b7ca: htmlRawTextOpen
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1092
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+htmlRawTextOpen reports a raw-text HTML block start (`<script`, `<style`,
+`<pre`, `<textarea`, each followed by whitespace, `>` or the end of the line).
+
+### IMP-parser-scanHTMLOpenTag-78c0a84: scanHTMLOpenTag
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1109
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+scanHTMLOpenTag scans an open or close tag at the start of p. When complete is
+true the whole line must be the tag (HTML block type 7); otherwise only the tag
+name and the character following it are checked (type 6).
+
+### IMP-parser-scanTagName-907029c: scanTagName
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1158
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-parser-scanHTMLAttributes-6fd978d: scanHTMLAttributes
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1171
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+scanHTMLAttributes mirrors goldmark's attribute scanner: it consumes attribute
+names with optional values and stops at the first thing that is not one.
+
+### IMP-parser-allowedBlockTags-9c705cc: allowedBlockTags
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1222
+x-reqmd.symbol-kind: var
+trace: []
+```
+
+allowedBlockTags is the block-level tag set of HTML block type 6.
+
+### IMP-parser-atxHeading-69b6bc3: atxHeading
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1244
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+--- headings ---
+atxHeading parses an ATX heading line (indentation already removed) into its
+level and content, with the closing `#` sequence stripped the way the ATX
+heading parser records the heading's source.
+
+### IMP-parser-setextBar-30aaadc: setextBar
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1282
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+setextBar reports the heading level a setext underline produces: a non-empty
+run of `=` (level 1) or `-` (level 2) with only trailing whitespace after it.
+
+### IMP-parser-headingTitle-da22298: headingTitle
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1308
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+headingTitle returns the text the block parser extracts from a heading, or
+false when that text needs the inline parser. Reproduced here: backslash
+escapes of ASCII punctuation (generated source proxies escape every `_` in a
+symbol name), code spans (which contribute no text at all to a heading's
+title) and `&` that does not start an entity. Emphasis, links and inline HTML
+change the text in ways three lines of scanning cannot be trusted with, so
+those fall back.
+
+### IMP-parser-codeSpanClose-ecc01ff: codeSpanClose
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1396
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+codeSpanClose returns the offset just past the first run of exactly n backticks
+at or after pos, which is what closes the code span the scanner is skipping.
+
+### IMP-parser-codeSpanText-0679d62: codeSpanText
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1418
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+codeSpanText normalizes a code span's content the way the inline parser's value
+does: one leading and one trailing space are removed when both are there and
+the content is not all blank (util.IsBlank is isSpaceByte). A span over a line
+break is declined, so the content never holds one.
+
+### IMP-parser-entityLen-12eaf9a: entityLen
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1436
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+entityLen reports the length of a character reference at the start of b. The
+inline parser decodes a valid one, so the heading text would no longer be the
+source text; an invalid one stays literal and is safe to copy.
+
+### IMP-parser-fenceHeader-e28f6cc: fenceHeader
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1471
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+--- code fences and lists ---
+
+### IMP-parser-openFence-dd62ea1: openFence
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1481
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+openFence parses an opening code fence at byte offset off in raw, returning its
+delimiter and info string. raw keeps its line ending: the fence parser only
+reads an info string when the fence is followed by at least two bytes, so a
+one-character info at EOF is dropped (a quirk worth reproducing exactly).
+
+### IMP-parser-listMarker-300fca2: listMarker
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1514
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+listMarker parses a list item marker at the start of p, returning the byte
+offset just past it, and the ordered list's start number.
+
+### IMP-parser-listContentOffset-cbc92c2: listContentOffset
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1543
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+listContentOffset returns the column offset of a list item's content within a
+marker line: the width of the whitespace after the marker, or 1 when that
+whitespace is an indented code block's.
+
+### IMP-parser-isSpaceByte-8577ce4: isSpaceByte
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1560
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+--- byte helpers ---
+
+goldmark has two whitespace sets and uses them inconsistently, so both are
+reproduced: IsSpace (space, tab, CR, LF) drives every syntactic test —
+TrimLeftSpaceLength/TrimRightSpaceLength, IsBlank — while util.TrimLeftSpace/
+TrimRightSpace (which also eat vertical tab and form feed) only appear where a
+value is trimmed for text.
+isSpaceByte is goldmark's util.IsSpace.
+
+### IMP-parser-isBlankLine-c48e4d4: isBlankLine
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1564
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-parser-isTextSpaceByte-40c5e09: isTextSpaceByte
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1574
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+isTextSpaceByte is one of util's `spaces` (util.TrimLeftSpace/TrimRightSpace).
+
+### IMP-parser-trimLeftSpace-198483d: trimLeftSpace
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1578
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-parser-trimRightSpace-2cd9420: trimRightSpace
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1586
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-parser-spaceLenLeft-5507648: spaceLenLeft
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1596
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+spaceLenLeft and spaceLenRight are util.TrimLeftSpaceLength and
+util.TrimRightSpaceLength.
+
+### IMP-parser-spaceLenRight-131cabd: spaceLenRight
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1604
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-parser-indentWidth-d021422: indentWidth
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1614
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+indentWidth returns the column width of b's leading whitespace (a tab advances
+to the next multiple of 4) and the byte offset of its first other byte.
+
+### IMP-parser-stripQuoteMarker-3eca220: stripQuoteMarker
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1631
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+stripQuoteMarker consumes a block quote marker at up to 3 spaces of
+indentation, plus the single space or tab that may follow it.
+
+### IMP-parser-isThematicBreak-5b2c7e6: isThematicBreak
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1645
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+isThematicBreakLine reports a thematic break at up to 3 spaces of indentation
+(p already excludes the indentation).
+
+### IMP-parser-generatedMarker-3ef3883: generatedMarker
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1670
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+generatedMarker is the sentinel the renderer writes into every file it owns.
+Its pre-rename spelling is still recognized so trees generated before the
+renderer moved to reqmd-import keep parsing cleanly.
+
+### IMP-parser-legacyGeneratedMarker-640e6be: legacyGeneratedMarker
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1670
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+generatedMarker is the sentinel the renderer writes into every file it owns.
+Its pre-rename spelling is still recognized so trees generated before the
+renderer moved to reqmd-import keep parsing cleanly.
+
+### IMP-parser-isGeneratedMarker-22d244b: isGeneratedMarker
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1679
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+isGeneratedMarker reports whether text — an HTML comment block, or the line
+the scanner read — is one of the renderer's generated-content markers. Such a
+block is tool metadata: keeping it would open a phantom headingless content
+node in every generated document.
+
+### IMP-parser-isAlpha-9e18a4c: isAlpha
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1687
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-parser-isNumeric-63e6e03: isNumeric
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1691
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-parser-isAlphaNumeric-7b0406f: isAlphaNumeric
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1695
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-parser-isHexNumeric-bf831c8: isHexNumeric
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1699
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-parser-isASCIIPunct-39a99a9: isASCIIPunct
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1703
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-parser-isAttrSeparator-7ee6056: isAttrSeparator
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1708
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-parser-isAttrNameStart-e79514c: isAttrNameStart
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1712
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-parser-isAttrNameByte-9d253ca: isAttrNameByte
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1714
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-parser-isUnquotedAttrValueByte-57dd287: isUnquotedAttrValueByte
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1718
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-parser-hasPrefixFold-b789663: hasPrefixFold
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1722
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-parser-containsFold-645974e: containsFold
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1741
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-parser-atoiBytes-9817f74: atoiBytes
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1750
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-parser-lineAt-2a60aaf: lineAt
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1759
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+lineAt returns the line starting at pos, including its newline.
+
+### IMP-parser-lineText-c7a0511: lineText
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1768
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+lineText returns line without its trailing newline, which is the form the
+block parsers see.
+
+## internal/parser/fastscan\_test.go
+### IMP-parser-scanTree-1eb2a71: scanTree
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan_test.go
+x-reqmd.source-line: 17
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+scanTree runs Scan and turns a fallback into a skip reason, so a differential
+case can only fail on a *wrong* answer, never on a missing one.
+
+### IMP-parser-setNodeSource-ce5d7c9: setNodeSource
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan_test.go
+x-reqmd.source-line: 32
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-parser-compareScan-907ad36: compareScan
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan_test.go
+x-reqmd.source-line: 42
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+compareScan parses src both ways and asserts the scanner extracts exactly what
+the block parser extracts: same tree, ids, titles, parents, attributes,
+suppressions, frontmatter, title and error.
+
+### IMP-parser-scanFixtures-d078e47: scanFixtures
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan_test.go
+x-reqmd.source-line: 77
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+scanFixtures are the inputs where a byte scanner can drift from the block
+parser: fences and code that looks structural, containers, line endings,
+frontmatter, and the reqmd block itself.
+
+### IMP-parser-TestScanMatchesBlockParser-83ce544: TestScanMatchesBlockParser
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan_test.go
+x-reqmd.source-line: 141
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestScanMatchesBlockParser is the differential gate: every field a body-less
+parse keeps must come out identical, and every construct the scanner cannot
+reproduce must come back as a fallback instead of a guess.
+
+### IMP-parser-TestScanMatchesFullParserWithHeadinglessRoot-fee3edb: TestScanMatchesFullParserWithHeadinglessRoot
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan_test.go
+x-reqmd.source-line: 153
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestScanMatchesFullParserWithHeadinglessRoot covers the `ls`/`stats` mode
+against the full parser: the level-0 headingless node must appear exactly where
+the full parse creates it, and Body/Rationale are the only fields allowed to
+differ (a body-less scan never retains prose).
+
+### IMP-parser-TestScanHeadinglessRoot-ec6e950: TestScanHeadinglessRoot
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan_test.go
+x-reqmd.source-line: 177
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-parser-TestScanFallbacks-523e788: TestScanFallbacks
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan_test.go
+x-reqmd.source-line: 197
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestScanFallbacks pins the constructs the scanner deliberately declines, so a
+future change to any of them is a decision, not an accident.
+
+### IMP-parser-TestScanSpecTrees-735bb33: TestScanSpecTrees
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan_test.go
+x-reqmd.source-line: 215
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestScanSpecTrees is the differential gate on real prose: every markdown file
+under spec/ and quickstart/ is compared, and the fallback rate is reported.
+
+### IMP-parser-compareDirs-f215d87: compareDirs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan_test.go
+x-reqmd.source-line: 219
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-parser-scanFuzzSeeds-7354b86: scanFuzzSeeds
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan_test.go
+x-reqmd.source-line: 260
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+scanFuzzSeeds is the fuzz seed corpus: the structural edge cases above, in the
+shapes a random mutation is most likely to expose.
+
+### IMP-parser-FuzzScanMatchesBlockParser-6dcecc5: FuzzScanMatchesBlockParser
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan_test.go
+x-reqmd.source-line: 316
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+FuzzScanMatchesBlockParser mutates the seed corpus and asserts the scanner
+either declines the input or extracts exactly what the block parser does.
+
+### IMP-parser-BenchmarkScanVsBlockParser-f965d09: BenchmarkScanVsBlockParser
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan_test.go
+x-reqmd.source-line: 330
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+BenchmarkScanVsBlockParser measures the whole-file path on prose-rich Markdown:
+the scanner should be an order of magnitude cheaper than a goldmark parse of
+the same bytes, and it must not allocate a builder per line.
+
+### IMP-parser-proseDocument-d7c9d72: proseDocument
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan_test.go
+x-reqmd.source-line: 354
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+proseDocument builds roughly n bytes of the Markdown a real spec tree holds:
+requirements with reqmd blocks, prose, lists, tables, fences, block quotes.
+
+### IMP-parser-TestAttrBlockRanges-b2107ca: TestAttrBlockRanges
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan_test.go
+x-reqmd.source-line: 373
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestAttrBlockRanges pins the fence scanner a source rewrite (repin) uses: it
+must return the inner YAML of every block the parse reads as a requirement's
+reqmd block — an indented fence, a `~~~` fence and an unclosed fence that runs
+to EOF included — and nothing else.
+
+## internal/parser/git.go
+### IMP-parser-DiscoverAtTag-3f52562: DiscoverAtTag
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/git.go
+x-reqmd.source-line: 17
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+DiscoverAtTag extracts the repository at the given git tag and returns the
+parsed documents plus the raw schema map per document path.
 
 ### IMP-parser-rewriteNodeSources-3e563ee: rewriteNodeSources
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/git.go
-x-reqmd.source-line: 98
+x-reqmd.source-line: 88
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -533,19 +2892,31 @@ rewriteNodeSources applies fn to the Source of every node in the tree.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/git.go
-x-reqmd.source-line: 106
+x-reqmd.source-line: 96
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 relToTmpDir returns path relative to the temp extraction directory.
 
+### IMP-parser-requireTag-eed3c7d: requireTag
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/git.go
+x-reqmd.source-line: 108
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+requireTag validates that tag names a commit in the repository at root.
+
 ### IMP-parser-ListSubmodulesAtTag-f8e2142: ListSubmodulesAtTag
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/git.go
-x-reqmd.source-line: 122
+x-reqmd.source-line: 121
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -561,7 +2932,7 @@ or the git command fails.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/git.go
-x-reqmd.source-line: 153
+x-reqmd.source-line: 150
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -585,17 +2956,46 @@ Example:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 27
+x-reqmd.source-line: 29
 x-reqmd.symbol-kind: const
 trace: []
 ```
+
+### IMP-parser-attrFenceInfoAlt-b7a6d03: attrFenceInfoAlt
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/parser.go
+x-reqmd.source-line: 34
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+attrFenceInfoAlt is the opt-in fence variant: the leading `yaml` gives the
+block YAML syntax highlighting in editors and on GitHub. Renderers always
+emit attrFenceInfo, so the bare fence stays the master form.
+
+### IMP-parser-IsAttrFenceInfo-83854e0: IsAttrFenceInfo
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/parser.go
+x-reqmd.source-line: 40
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+IsAttrFenceInfo reports whether a code block's info string opens a reqmd
+block. It is the rule for callers that already hold a trimmed Go string (the
+goldmark block's info); the per-line scans read the same two constants through
+isAttrFenceInfo, which compares bytes so a heading check never allocates.
 
 ### IMP-parser-mdParser-069e9b6: mdParser
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 44
+x-reqmd.source-line: 53
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -610,39 +3010,216 @@ metadata on the AST. Purely presentational extensions (emoji, syntax
 highlighting, alerts, diagrams) live on the exporter's renderer instead: the
 body is stored as Markdown, so they apply when that Markdown is rendered.
 
+### IMP-parser-blockParser-2f70ade: blockParser
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/parser.go
+x-reqmd.source-line: 81
+x-reqmd.symbol-kind: var
+trace: []
+```
+
+blockParser is mdParser for a body-less parse: identical block structure, but
+no CommonMark inline parsers. A validation-only run reads headings, reqmd
+fences and node prose verbatim, so inline nodes were only ever consumed to
+spell a heading's text — and inline parsing is about a third of parse CPU and
+most of its allocations. Marked-up headings are still inline-parsed, one
+fragment at a time, by blockHeadingText.
+
+The block parser list and the one paragraph transformer are parser.NewCommonMark's,
+verbatim; that package exports no default list to copy from, only the
+individual constructors. The transformer is kept although body text is
+discarded: it replaces a pure link-reference-definition paragraph with
+ast.LinkReferenceDefinition nodes, and the sibling shape it leaves is what
+`isNextAttrBlock` walks. Dropping it would let the block parse answer a
+structural question (is this heading a requirement?) differently from the full
+parse if goldmark ever changes how definitions replace their paragraph.
+
+### IMP-parser-fileResult-88ef0df: fileResult
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/parser.go
+x-reqmd.source-line: 108
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+fileResult is the parse output for one .md file. Results are indexed by
+(document, file) so the assembled order never depends on goroutine
+completion order.
+
+### IMP-parser-fileJob-48da0d9: fileJob
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/parser.go
+x-reqmd.source-line: 118
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+fileJob is one .md file to read and parse.
+
 ### IMP-parser-Discover-cc87d2f: Discover
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 53
+x-reqmd.source-line: 144
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-Discover walks root recursively, locating schema.yaml files.
-Every directory containing schema.yaml is a document directory.
-Returns one Document per document directory.
-Document directories are loaded in parallel for performance.
+Discover walks root recursively, locating schema.yaml files, and parses every
+document with the given options. Every directory containing schema.yaml is a
+document directory; one Document is returned per document directory.
+
+A file that cannot be read or parsed does not abort the walk: the documents it
+returns are usable (every file that parsed contributes its nodes), and the
+failures come back as a ParseErrors error next to them. A caller that
+renders a report records them as its parse errors and exits 2; a caller that
+cannot work on a partial tree (repin, init, results loading) treats them as
+fatal, which is what the plain error return gives it. The only failures
+returned as a bare error are the ones that make the whole tree unreadable: an
+unreadable root, or a root holding no document at all.
+
+Discovery runs in two phases: a serial metadata walk (one schema read and
+one directory listing per document directory) that builds a flat list of
+file jobs, then a single runtime.NumCPU()-bounded worker pool that reads and
+parses every .md file. One flat pool matters: nesting an errgroup per
+document around a per-document pool around a per-file chunk pool spawned
+thousands of goroutines on large trees, and the resulting scheduler and
+allocator contention dominated the run.
+
+### IMP-parser-mergeFiles-ae2153b: mergeFiles
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/parser.go
+x-reqmd.source-line: 255
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+mergeFiles concatenates per-file parse results into one document in file
+order: nodes in order, the title from the first file's h1 heading, and
+frontmatter merged first-wins per key. A file that failed contributes its
+failure and nothing else.
+
+### IMP-parser-mdFiles-563cbb4: mdFiles
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/parser.go
+x-reqmd.source-line: 285
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+mdFiles returns the .md files of a document directory, sorted by name so
+the assembled tree does not depend on directory iteration order. An entry that
+cannot be a regular file (a dangling link, a FIFO, a vanished entry) is not
+opened at all — a read of it never ends — and comes back as the collected
+ParseErrors error next to the files that are readable.
+
+### IMP-parser-RegularMode-1385baf: RegularMode
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/parser.go
+x-reqmd.source-line: 316
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+RegularMode returns a directory entry's file mode, following a symbolic link
+when the entry is one. Everything the parser reads is checked against it: a
+FIFO or a device entry named *.md blocks its read forever (a symlink to
+/dev/zero never ends), so a non-regular entry is rejected instead of read.
+The entry's own type bits answer that without a stat per file — the listing is
+tuned for a million requirements — and only a symlink needs one, because its
+type says nothing about its target.
 
 ### IMP-parser-findDocDirs-d29d277: findDocDirs
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 78
+x-reqmd.source-line: 332
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 findDocDirs walks root and collects all directories containing schema.yaml.
 
+### IMP-parser-WalkDirs-f5926b9: WalkDirs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/parser.go
+x-reqmd.source-line: 371
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+WalkDirs calls fn for root and every directory below it, depth first in
+lexical order, following symbolic links to directories. Every directory is
+visited at most once: the set of canonical paths already walked is the cycle
+guard, so a link loop terminates and two links to one directory do not count
+its requirements twice. fn returning filepath.SkipDir prunes the directory's
+children.
+
+A plain filepath.Walk does not descend into a symlinked directory, and for a
+spec or results tree that silently hides a whole configured directory: the
+tree validates as empty and exits 0. The per-file reads already follow a
+symlinked document, so following the link is the consistent policy.
+
+### IMP-parser-DocDirs-ddc1502: DocDirs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/parser.go
+x-reqmd.source-line: 416
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+DocDirs returns every directory under root that contains a schema.yaml, in
+walk order. The resident workspace calls it to detect added and removed
+document directories without re-reading file contents.
+
+### IMP-parser-MDFiles-56667f4: MDFiles
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/parser.go
+x-reqmd.source-line: 419
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+MDFiles returns the .md files of a document directory, sorted by name.
+
+### IMP-parser-ParseSchema-bada390: ParseSchema
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/parser.go
+x-reqmd.source-line: 422
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+ParseSchema decodes a schema.yaml document.
+
 ### IMP-parser-LoadSchema-cb5dcb7: LoadSchema
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 100
+x-reqmd.source-line: 432
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -650,49 +3227,12 @@ trace: []
 LoadSchema reads and parses the schema.yaml file from a document directory.
 It returns the raw schema map before any x-reqmd extraction.
 
-### IMP-parser-loadDocument-aad11cd: loadDocument
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 112
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-### IMP-parser-parseFiles-1d993d6: parseFiles
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 153
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-parseFiles parses all .md files in a document directory and returns the
-concatenated content tree roots in mdFiles order (deterministic), the
-document title (the first file's h1 heading, if any), and any per-file
-errors. Files are parsed in parallel;
-results are collected by file index so the returned order never depends
-on goroutine completion order.
-
-### IMP-parser-result-426f339: result
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 158
-x-reqmd.symbol-kind: type
-trace: []
-```
-
 ### IMP-parser-parseParallelThreshold-93b90ab: parseParallelThreshold
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 218
+x-reqmd.source-line: 446
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -702,42 +3242,63 @@ root-split pre-scan + intra-file chunk parallelism is worth it. Below
 this size the file is parsed serially: the pre-scan is an extra full
 line scan, and a small file parses in
 well under a millisecond so chunking cannot help. Cross-file parallelism
-(the worker pool in parseFiles) still applies.
+(the worker pool in Discover) still applies.
 
-### IMP-parser-parseMD-626e5e6: parseMD
+### IMP-parser-ParseOptions-5919dcb: ParseOptions
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 237
+x-reqmd.source-line: 449
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+ParseOptions tunes a parse.
+
+### IMP-parser-ParseSrc-5f2ab43: ParseSrc
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/parser.go
+x-reqmd.source-line: 469
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-parseMD parses a single .md file and returns the assembled content tree
-roots, the file title (the first h1 heading, when present), and any YAML
-frontmatter as a map.
+ParseSrc parses one in-memory .md file into its content tree with the given
+options. Callers that already hold the bytes (the resident workspace hashes
+them to detect no-op events) avoid a second read.
 
-Level-1 headings are document titles, not content: they are never nodes
-and can never be requirements (only h2+ can). The first h1 in the file is
-captured as the file title; the tree assembled from the remaining nodes
-starts at the content heading level.
+### IMP-parser-stampNodeSource-5e7bd12: stampNodeSource
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/parser.go
+x-reqmd.source-line: 475
+x-reqmd.symbol-kind: function
+trace: []
+```
 
-For large files with multiple root-level requirements (parent=nil), the
-file is split at root requirement boundaries and chunks are parsed in
-parallel. Each chunk yields a flat node stream in source order; the
-streams are concatenated and assembled into the tree afterwards so
-nesting across chunk boundaries (e.g. a container in chunk 0 with a
-requirement in chunk 1) is preserved. The pre-scan to find split
-points is a cheap line scan that replicates the stack logic without
-building a goldmark AST.
+stampNodeSource sets the file path on every node of an assembled tree; the
+scanner leaves it to the caller, which knows the path.
+
+### IMP-parser-parseMDFile-b89d2e0: parseMDFile
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/parser.go
+x-reqmd.source-line: 482
+x-reqmd.symbol-kind: function
+trace: []
+```
 
 ### IMP-parser-chunkResult-928de6c: chunkResult
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 279
+x-reqmd.source-line: 544
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -752,7 +3313,7 @@ dropped.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 336
+x-reqmd.source-line: 601
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -770,7 +3331,7 @@ boundaries is preserved.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 507
+x-reqmd.source-line: 797
 x-reqmd.symbol-kind: function
 trace:
   - SW-PAR-002
@@ -789,7 +3350,7 @@ adding a subsection never changes a node's kind.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 535
+x-reqmd.source-line: 825
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -803,7 +3364,7 @@ level L or deeper.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 544
+x-reqmd.source-line: 834
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -816,7 +3377,7 @@ root-split pre-scan.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 550
+x-reqmd.source-line: 840
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -829,7 +3390,7 @@ Used by the root-split pre-scan to replicate requirement nesting.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 567
+x-reqmd.source-line: 866
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -840,46 +3401,39 @@ is empty when the requirement heading is encountered. The scan replicates
 the same stack logic as the assembly step but without building a goldmark
 AST.
 
+Only a heading at column 0 is a candidate. A chunk starts at its split, so a
+split inside a fenced code block or an HTML block would make the chunk parser
+read that block's content as Markdown — a `## ID: title` line inside a ```
+fence then becomes a phantom requirement that `check` never sees (it does not
+chunk) but `export csv` does. Both blocks are therefore tracked exactly as the
+byte scanner tracks them, and a line indented by one or more columns is not a
+candidate either: a column-0 heading always ends any list item or blockquote
+it appears in, while an indented one may be inside one.
+
 Returns the byte offsets of root requirement starts (including the heading
-line) and any YAML frontmatter parsed from the file header.
+line).
 
 If only 0 or 1 roots are found, the caller parses the whole file serially.
 
-### IMP-parser-frontmatterEnd-c0380eb: frontmatterEnd
+### IMP-parser-fenceRunLen-56b309d: fenceRunLen
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 604
+x-reqmd.source-line: 934
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-frontmatterEnd returns the offset just past a leading YAML frontmatter block,
-or 0 when the file does not start with one. ok is false when the block is
-opened on the first line and never closed.
-
-### IMP-parser-isDashLine-05eacd6: isDashLine
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 623
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-isDashLine reports whether line is a non-empty run of dashes, surrounding
-spaces ignored. It mirrors the frontmatter extension's own separator rule so
-the split scan and the parser agree on where a metadata block starts and ends
-(the extension accepts "--", "----", and any longer run, not just "---").
+fenceRunLen returns the length of the backtick or tilde run that opens p, which
+openFence has already accepted.
 
 ### IMP-parser-nextLine-3ad066b: nextLine
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 639
+x-reqmd.source-line: 945
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -888,53 +3442,29 @@ nextLine returns the line at byte offset pos (without the trailing \n)
 and whether there was a newline. The returned slice references src —
 no allocation.
 
-### IMP-parser-headingLevelBytes-c6b847f: headingLevelBytes
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 650
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-headingLevelBytes returns the heading level (1-6) and true if the line
-is a markdown heading (e.g. "## Title"). Returns 0, false otherwise.
-Works on []byte to avoid string allocation.
-
-### IMP-parser-nextNonBlankIsAttrBytes-b179628: nextNonBlankIsAttrBytes
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 666
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-nextNonBlankIsAttrBytes checks if the next non-blank line after byte
-offset pos is a ```reqmd fence. Scans src directly — no allocation.
-
 ### IMP-parser-isNextAttrBlock-2901c53: isNextAttrBlock
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 685
+x-reqmd.source-line: 959
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-isNextAttrBlock returns true if n's next sibling is a ```reqmd fence.
-Blank lines between heading and fence are consumed by goldmark and don't
-create AST nodes, so they don't affect this check.
+isNextAttrBlock reports whether n's next sibling opens a reqmd block. Blank
+lines between a heading and its fence produce no AST nodes, so sibling
+adjacency is the same rule attrFenceAfter scans for; the info-string test is
+the one predicate both paths share. The sibling walk stays because a heading's
+byte extent does not include a setext underline, so an offset-based check
+would misread a setext requirement's fence.
 
 ### IMP-parser-splitHeadingID-bf6d963: splitHeadingID
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 700
+x-reqmd.source-line: 974
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -943,24 +3473,97 @@ splitHeadingID splits a heading like "REQ-001: This is a title"
 into ("REQ-001", "This is a title"). If there's no colon+space,
 returns (heading, "").
 
+### IMP-parser-headingInlineMarkup-5dee943: headingInlineMarkup
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/parser.go
+x-reqmd.source-line: 987
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+--- text extraction helpers ---
+headingInlineMarkup holds the bytes inline parsing would consume in a heading:
+emphasis, link and code-span markers, raw HTML, escapes and entities. A heading
+carrying any of them cannot be read from its raw source, because inline parsing
+drops the markers, resolves the escapes and decodes the entities.
+
+### IMP-parser-blockHeadingText-d69cc9a: blockHeadingText
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/parser.go
+x-reqmd.source-line: 996
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+blockHeadingText returns the text collectInlineText returns for h, without
+inline parsing the file: the block-only parser leaves the heading's source
+unparsed, so a plain heading's text is that source, one line at a time.
+
+Heading text is load-bearing (`ls`, `stats`, `export json`, the `title`
+filter variable), so a marked-up heading is inline-parsed as its own fragment
+through mdParser instead of being read raw.
+
+### IMP-parser-inlineHeadingText-34a2d56: inlineHeadingText
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/parser.go
+x-reqmd.source-line: 1023
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+inlineHeadingText inline-parses a heading's raw text on its own: re-parsing the
+whole file for a few marked-up headings would give the saving back. The
+fragment is wrapped back into a heading of the same *kind* so no block parser
+can claim it — a fragment starting with `<div>` would be an HTML block, `- ` a
+list item — and collectInlineText then reads the wrapper's text, which is the
+same inline parse the real heading got.
+
+The kind matters: an ATX wrapper would strip a trailing ` #` closing sequence
+that a Setext heading keeps as text, so a Setext heading must be underlined,
+not prefixed with `#`s. A multi-line Setext heading needs a wrapper that no
+other block parser can claim *any* of its lines, which is why it is parsed by
+headingFragmentParser: in mdParser a continuation line starting `- `, `#` or
+`<div>` would start its own block and the heading's text would come out
+different from the full parse's.
+
+### IMP-parser-headingFragmentParser-bd38ed9: headingFragmentParser
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/parser.go
+x-reqmd.source-line: 1064
+x-reqmd.symbol-kind: var
+trace: []
+```
+
+headingFragmentParser reads a setext heading's text from a fragment that
+repeats its lines and underlines them. Only the paragraph and setext parsers
+are installed, so no line of the fragment can start a block of its own (a
+list, a heading, an HTML block) and the inline text is the one the real
+heading got. Inline parsers are CommonMark's, so markup is read identically.
+
 ### IMP-parser-collectInlineText-88fd5e8: collectInlineText
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 709
+x-reqmd.source-line: 1079
 x-reqmd.symbol-kind: function
 trace: []
 ```
-
---- text extraction helpers ---
 
 ### IMP-parser-codeInfo-ca47cb5: codeInfo
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 726
+x-reqmd.source-line: 1101
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -974,7 +3577,7 @@ language must survive the round-trip.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 734
+x-reqmd.source-line: 1109
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -989,7 +3592,7 @@ a fence once the body Markdown is rendered again.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 746
+x-reqmd.source-line: 1121
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1002,7 +3605,7 @@ the delimiters the exporter needs to render it again.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 760
+x-reqmd.source-line: 1135
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1012,7 +3615,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 778
+x-reqmd.source-line: 1153
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1023,67 +3626,28 @@ markdown, so the block's original source is the faithful representation —
 concatenating the line segments instead would drop the list markers and the
 line breaks between items, turning a list into one run-on paragraph.
 
-### IMP-parser-ParseSingleFile-250a119: ParseSingleFile
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 815
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-ParseSingleFile is used by `reqmd check <file> --schema <schema>`.
-
-### IMP-parser-generatedMarker-3ef3883: generatedMarker
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 827
-x-reqmd.symbol-kind: const
-trace: []
-```
-
-generatedMarker is the sentinel the renderer writes into every file it owns.
-Its pre-rename spelling is still recognized so trees generated before the
-renderer moved to reqmd-import keep parsing cleanly.
-
-### IMP-parser-legacyGeneratedMarker-640e6be: legacyGeneratedMarker
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 827
-x-reqmd.symbol-kind: const
-trace: []
-```
-
-generatedMarker is the sentinel the renderer writes into every file it owns.
-Its pre-rename spelling is still recognized so trees generated before the
-renderer moved to reqmd-import keep parsing cleanly.
-
-### IMP-parser-isGeneratedMarker-22d244b: isGeneratedMarker
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 835
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-isGeneratedMarker reports whether an HTML block is one of the renderer's
-generated-content markers. Such a block is tool metadata: keeping it would
-open a phantom headingless content node in every generated document.
-
 ## internal/parser/parser\_test.go
+### IMP-parser-parseMD-626e5e6: parseMD
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/parser_test.go
+x-reqmd.source-line: 17
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+parseMD parses one .md file with chunking enabled and returns the assembled
+content tree roots, the file title (the first h1 heading, when present), and
+any YAML frontmatter as a map. It is the test-facing spelling of parseMDFile,
+which Discover calls with the options it derives from the file count.
+
 ### IMP-parser-parseReqTree-07a3a65: parseReqTree
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 15
+x-reqmd.source-line: 23
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1096,7 +3660,7 @@ content tree roots.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 25
+x-reqmd.source-line: 33
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1108,10 +3672,9 @@ reqsOf returns the flat requirement list of an assembled tree.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 31
+x-reqmd.source-line: 39
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_Full verifies a normal requirement with heading, reqmd block,
@@ -1122,10 +3685,9 @@ prose body, and *Rationale: line.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 61
+x-reqmd.source-line: 69
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_NoRationale verifies that a requirement without *Rationale:*
@@ -1136,10 +3698,9 @@ has an empty Rational field.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 74
+x-reqmd.source-line: 82
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_MultipleRequirements verifies that multiple requirements
@@ -1150,24 +3711,36 @@ in one document are each parsed correctly.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 97
+x-reqmd.source-line: 105
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_HeadingWithoutAttrIsInfo verifies that a heading without an
 reqmd block produces an info item instead of a requirement.
+
+### IMP-parser-TestParseMD\_YAMLReqmdFence-0e4813a: TestParseMD\_YAMLReqmdFence
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/parser_test.go
+x-reqmd.source-line: 129
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestParseMD_YAMLReqmdFence verifies that the opt-in ```yaml reqmd variant
+opens a reqmd block just like the bare fence, and that a plain ```yaml fence
+stays body content.
 
 ### IMP-parser-TestParseMD\_BadYAML-b6e68d1: TestParseMD\_BadYAML
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 120
+x-reqmd.source-line: 151
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_BadYAML verifies that invalid YAML inside an ```reqmd``` block
@@ -1178,10 +3751,9 @@ returns an error.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 133
+x-reqmd.source-line: 164
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_NonAttrCodeBlock verifies that a fenced code block with a
@@ -1192,10 +3764,9 @@ non-attr info string (e.g. ```json) inside a requirement body is preserved.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 149
+x-reqmd.source-line: 180
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_EmptyFile verifies that parsing an empty source returns
@@ -1206,10 +3777,9 @@ no nodes and no error.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 161
+x-reqmd.source-line: 192
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_ThematicBreak verifies that thematic breaks (---) inside
@@ -1220,10 +3790,9 @@ a requirement body are preserved and don't disrupt body accumulation.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 175
+x-reqmd.source-line: 206
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_ArrayAttr verifies that an attribute with a YAML array value
@@ -1234,10 +3803,9 @@ is parsed into []interface{} with the correct elements.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 198
+x-reqmd.source-line: 229
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_SubReqUnderParent verifies that a ### heading with a reqmd block
@@ -1248,10 +3816,9 @@ immediately following a ## heading creates a sub-requirement with ParentID set.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 229
+x-reqmd.source-line: 260
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_MultipleSubReqs verifies that multiple ### sub-requirements
@@ -1262,10 +3829,9 @@ under the same ## parent all get the correct ParentID.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 248
+x-reqmd.source-line: 279
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_SubReqDynamicLevel verifies that a ### heading with reqmd block
@@ -1276,10 +3842,9 @@ as the FIRST requirement is a top-level requirement, not an orphan child.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 264
+x-reqmd.source-line: 295
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_SubHeadingBecomesInfo verifies that a ### heading without an
@@ -1290,10 +3855,9 @@ reqmd block under a requirement becomes an info item child, not body text.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 295
+x-reqmd.source-line: 326
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_DynamicReqLevel verifies that requirements chain by heading
@@ -1305,10 +3869,9 @@ document title).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 319
+x-reqmd.source-line: 350
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_H1IsDocumentTitle verifies that a level-1 heading is treated
@@ -1321,10 +3884,9 @@ becomes a content node.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 353
+x-reqmd.source-line: 384
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_SecondH1Rejected verifies that a second level-1 heading is a
@@ -1332,29 +3894,14 @@ parse error. Before this rule the heading text was silently dropped: only
 the first h1 became the title, and the second one's prose was re-attached
 to a fresh headingless node.
 
-### IMP-parser-TestParseSingleFile-541ac55: TestParseSingleFile
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 371
-x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-ParseSingleFile-250a119
-```
-
-TestParseSingleFile verifies ParseSingleFile reads a real file from disk
-and produces the correct results. Uses t.TempDir() for the temp file.
-
 ### IMP-parser-TestParseMD\_Title-adb89a7: TestParseMD\_Title
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 410
+x-reqmd.source-line: 402
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_Title verifies that a heading with "ID: Title" format
@@ -1365,10 +3912,9 @@ splits the ID and Title correctly.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 425
+x-reqmd.source-line: 417
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_NoTitle verifies that a heading without ": " has empty Title.
@@ -1378,10 +3924,9 @@ TestParseMD_NoTitle verifies that a heading without ": " has empty Title.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 441
+x-reqmd.source-line: 433
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_TitleWithColonInTitle verifies that only the first ": " splits
@@ -1392,10 +3937,9 @@ TestParseMD_TitleWithColonInTitle verifies that only the first ": " splits
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 458
+x-reqmd.source-line: 450
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_ContainerHoldsRequirements verifies that a container heading
@@ -1407,10 +3951,9 @@ nested under it, which stay top-level (no requirement parent).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 492
+x-reqmd.source-line: 484
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_UserExample1 reproduces the scenario the user described:
@@ -1422,10 +3965,9 @@ nest under containers and stay top-level.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 536
+x-reqmd.source-line: 528
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_DeepNesting verifies requirements at arbitrary depth
@@ -1436,10 +3978,9 @@ TestParseMD_DeepNesting verifies requirements at arbitrary depth
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 556
+x-reqmd.source-line: 548
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_ContainerDoesNotBreakDeeperChain verifies that a container
@@ -1451,10 +3992,9 @@ requirements after it still link to the nearest shallower requirement.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 602
+x-reqmd.source-line: 594
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_LevelGapNoContainer verifies that a heading gap without a
@@ -1465,10 +4005,9 @@ container still links children to the nearest shallower requirement.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 618
+x-reqmd.source-line: 610
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_SiblingContainersBreakChain verifies that multiple containers
@@ -1479,10 +4018,9 @@ at successive levels produce only top-level requirements.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 635
+x-reqmd.source-line: 627
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_Preamble verifies that leading prose before the first heading
@@ -1494,10 +4032,9 @@ become a wrapping container.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 672
+x-reqmd.source-line: 664
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_RequirementlessFile verifies that a file with no requirement
@@ -1509,10 +4046,9 @@ out of the content tree.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 699
+x-reqmd.source-line: 691
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_ChunkedPreamble verifies that the parallel chunked path
@@ -1523,10 +4059,9 @@ TestParseMD_ChunkedPreamble verifies that the parallel chunked path
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 726
+x-reqmd.source-line: 718
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_LevelGapUnderContainer verifies that a requirement inside a
@@ -1538,10 +4073,9 @@ shallower requirement) and container nesting.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 740
+x-reqmd.source-line: 732
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseLsTreeOutput-ac82723
+trace: []
 ```
 
 ### IMP-parser-TestParseLsTreeOutput\_NoSubmodules-4532e94: TestParseLsTreeOutput\_NoSubmodules
@@ -1549,10 +4083,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 747
+x-reqmd.source-line: 739
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseLsTreeOutput-ac82723
+trace: []
 ```
 
 ### IMP-parser-TestParseLsTreeOutput\_OneSubmodule-b8eea82: TestParseLsTreeOutput\_OneSubmodule
@@ -1560,10 +4093,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 756
+x-reqmd.source-line: 748
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseLsTreeOutput-ac82723
+trace: []
 ```
 
 ### IMP-parser-TestParseLsTreeOutput\_MultipleSubmodules-1076783: TestParseLsTreeOutput\_MultipleSubmodules
@@ -1571,10 +4103,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 769
+x-reqmd.source-line: 761
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseLsTreeOutput-ac82723
+trace: []
 ```
 
 ### IMP-parser-TestParseLsTreeOutput\_Malformed-52b1abd: TestParseLsTreeOutput\_Malformed
@@ -1582,10 +4113,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 789
+x-reqmd.source-line: 781
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseLsTreeOutput-ac82723
+trace: []
 ```
 
 ### IMP-parser-bigDoc-6733460: bigDoc
@@ -1593,7 +4123,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 810
+x-reqmd.source-line: 802
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1608,7 +4138,7 @@ parseParallelThreshold.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 833
+x-reqmd.source-line: 825
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1621,25 +4151,84 @@ be compared with the serial one without walking structs field by field.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 845
+x-reqmd.source-line: 837
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_ChunkedMatchesSerial is the invariant behind the parallel path:
 batching roots into chunks must produce exactly the tree the single-pass
 parser produces, including the preamble (chunk 0 covers [0, first root)).
 
+### IMP-parser-bigDocWithBlockedHeadings-9731a77: bigDocWithBlockedHeadings
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/parser_test.go
+x-reqmd.source-line: 868
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+bigDocWithBlockedHeadings is bigDoc plus content that looks structural but is
+not: a fenced code block and an HTML block each holding a `## ID` line and a
+reqmd fence, and a list item holding an indented requirement heading. None of
+them is a top-level heading, so none may become a requirement — and, because a
+chunk starting at one would parse its block as Markdown, none may become a
+chunk boundary either.
+
+### IMP-parser-TestParseStripsBOM-602173a: TestParseStripsBOM
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/parser_test.go
+x-reqmd.source-line: 899
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestParseStripsBOM pins that a leading byte order mark is not content: the h1
+stays the document title (a BOM before it made the line prose, so the document
+silently lost its title) and every parse mode produces the tree of the same
+file without one.
+
+### IMP-parser-TestAttrBlockRanges\_IndexOriginalBytesWithBOM-be11879: TestAttrBlockRanges\_IndexOriginalBytesWithBOM
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/parser_test.go
+x-reqmd.source-line: 924
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestAttrBlockRanges_IndexOriginalBytesWithBOM pins that the BOM strip stays
+out of AttrBlockRanges: a source rewrite indexes the caller's original bytes,
+so a range must still slice the raw file.
+
+### IMP-parser-TestFindRootSplits\_SkipsBlockContent-fea721f: TestFindRootSplits\_SkipsBlockContent
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/parser_test.go
+x-reqmd.source-line: 940
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestFindRootSplits_SkipsBlockContent pins that a chunk boundary is a real
+top-level heading line: never a line inside a fence or an HTML block (the
+chunk parser would read that block's content as Markdown) and never an
+indented one (which may sit inside a list item or a blockquote).
+
 ### IMP-parser-TestParseMD\_ChunkedKeepsPreambleAndBoundaries-20ab508: TestParseMD\_ChunkedKeepsPreambleAndBoundaries
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 870
+x-reqmd.source-line: 957
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_ChunkedKeepsPreambleAndBoundaries checks the two properties the
@@ -1651,10 +4240,9 @@ dropped, and no requirement may be lost or duplicated at a chunk boundary.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 915
+x-reqmd.source-line: 1002
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_WrappedParagraphKeepsLineBreaks pins that a source-wrapped
@@ -1666,10 +4254,9 @@ last word of one line onto the first word of the next in the HTML export.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 936
+x-reqmd.source-line: 1023
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_ListBodyPreserved pins the body-capture contract for blocks that
@@ -1683,10 +4270,9 @@ run-on paragraph in the HTML export.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 955
+x-reqmd.source-line: 1042
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_TableBodyPreserved covers the other block that used to be
@@ -1697,10 +4283,9 @@ flattened: a GFM table must survive as markdown, rows intact.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 974
+x-reqmd.source-line: 1061
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_MermaidFencePreserved verifies that a mermaid block survives the
@@ -1712,39 +4297,52 @@ into a diagram and renders the diagram source as prose.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 991
+x-reqmd.source-line: 1078
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_FrontmatterParsed verifies that a leading YAML frontmatter block
 is parsed into the document's metadata and contributes no content: no node,
 no body prose.
 
-### IMP-parser-TestParseFiles\_FrontmatterFirstFileWins-dc22cae: TestParseFiles\_FrontmatterFirstFileWins
+### IMP-parser-TestDiscover\_FrontmatterFirstFileWins-0e1b919: TestDiscover\_FrontmatterFirstFileWins
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 1018
+x-reqmd.source-line: 1106
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseFiles-1d993d6
+trace: []
 ```
 
-TestParseFiles_FrontmatterFirstFileWins pins the merge rule across the files
-of one document directory.
+TestDiscover_FrontmatterFirstFileWins pins the merge rule across the files
+of one document directory: the pool parses files concurrently, but the
+assembly step keeps file order, so the first file's value wins.
+
+### IMP-parser-TestDiscover\_MalformedXReqmdIsAnError-a68fc6f: TestDiscover\_MalformedXReqmdIsAnError
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/parser_test.go
+x-reqmd.source-line: 1138
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestDiscover_MalformedXReqmdIsAnError pins the user-visible half of the
+single x-reqmd reader: a malformed block used to be dropped silently, so
+export/ls/stats exported the tree without the block's metadata. Discovery
+must fail instead, naming the schema file and the offending field.
 
 ### IMP-parser-TestParseMD\_ChunkedFrontmatter-46e1b7d: TestParseMD\_ChunkedFrontmatter
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 1046
+x-reqmd.source-line: 1161
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_ChunkedFrontmatter covers the same rule on the parallel path:
@@ -1756,10 +4354,9 @@ metadata, and the block must not reach any node's body.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 1072
+x-reqmd.source-line: 1187
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_FrontmatterUnterminatedIsError pins the one failure shape where
@@ -1772,10 +4369,9 @@ dashes as a separator, so the guard has to as well.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 1093
+x-reqmd.source-line: 1208
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_IndentedCodeBlockBecomesFence verifies the v2 code-block merge:
@@ -1787,10 +4383,9 @@ instead of losing its indentation markers.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 1108
+x-reqmd.source-line: 1223
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_FenceInfoPreserved verifies that everything after the language in
@@ -1801,14 +4396,87 @@ a fence's info string survives the body round-trip, not just the language.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser_test.go
-x-reqmd.source-line: 1125
+x-reqmd.source-line: 1240
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-parser-parseMD-626e5e6
+trace: []
 ```
 
 TestParseMD_ChunkedFrontmatterSeparatorRule keeps the split scan and the
 extension in agreement: the extension opens a metadata block on any run of
 dashes, so the scan must skip the same block. A heading-looking line inside
 the block would otherwise be taken for the document title.
+
+## internal/parser/project.go
+### IMP-parser-FileProjection-09a4703: FileProjection
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/project.go
+x-reqmd.source-line: 13
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+FileProjection is the per-file input of a fact projection: everything the
+projection reads that does not come from the file itself.
+
+### IMP-parser-Projection-0feb12d: Projection
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/project.go
+x-reqmd.source-line: 32
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+Projection is one file's projected fact form.
+
+### IMP-parser-ProjectFile-115ed83: ProjectFile
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/project.go
+x-reqmd.source-line: 46
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+ProjectFile parses one file and reduces it to its fact form: each
+requirement's schema validation and --filter match happen here, while its
+attribute map is still alive, and the tree is released on return.
+
+It is the one file→facts projection in the pipeline. `check` streams it and
+the resident workspace projects each file with it, so the two can differ only
+in where the bytes come from and where the result is stored.
+
+## internal/parser/rules\_test.go
+### IMP-parser-TestStructuralRuleParity-fd7b2f4: TestStructuralRuleParity
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/rules_test.go
+x-reqmd.source-line: 16
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestStructuralRuleParity pins the three structural rules the parser reads on
+both of its paths — the byte scanner (fastscan.go) and the goldmark parse
+(parser.go): ATX headings, reqmd fence adjacency and the frontmatter
+delimiters. Each rule has exactly one implementation, and this table is the
+pin: a reintroduced second copy shows up here as a disagreement instead of as
+a silent change in `check` output.
+
+### IMP-parser-firstNonSpace-589cfb9: firstNonSpace
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/rules_test.go
+x-reqmd.source-line: 189
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+firstNonSpace returns the offset of s's first byte that is not a space.
 

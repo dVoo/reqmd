@@ -3,27 +3,12 @@
 <!-- reqmd: generated -->
 
 ## python/examples/csv\_import.py
-### IMP-csv\_import-REQMD\_ID-40a56fc: REQMD\_ID
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: python/examples/csv_import.py
-x-reqmd.source-line: 37
-x-reqmd.symbol-kind: const
-trace: []
-```
-
-noqa: E402
-A fully-qualified reqmd ID (optionally doc-qualified, optionally version-pinned)
-as written by hand in the spec tree. Anything else in a link column is treated
-as a native id of another item in this import.
-
 ### IMP-csv\_import-parse\_args-36b2a1a: parse\_args
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/examples/csv_import.py
-x-reqmd.source-line: 40
+x-reqmd.source-line: 42
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -33,7 +18,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/examples/csv_import.py
-x-reqmd.source-line: 66
+x-reqmd.source-line: 68
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -43,7 +28,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/examples/csv_import.py
-x-reqmd.source-line: 76
+x-reqmd.source-line: 78
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -53,17 +38,17 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/examples/csv_import.py
-x-reqmd.source-line: 80
+x-reqmd.source-line: 82
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-### IMP-csv\_import-\_walk-0223149: \_walk
+### IMP-csv\_import-column-8a03b55: column
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/examples/csv_import.py
-x-reqmd.source-line: 161
+x-reqmd.source-line: 108
 x-reqmd.symbol-kind: function
 trace: []
 ```

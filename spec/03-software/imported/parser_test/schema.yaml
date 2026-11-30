@@ -36,8 +36,8 @@ properties:
         type: string
 type: object
 x-reqmd:
-    document-id: python
-    id-prefix: IMP-python-
+    document-id: parser_test
+    id-prefix: IMP-parser_test-
     level: imported-requirements
     requires-trace-from: []
     upstream:

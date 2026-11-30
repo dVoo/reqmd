@@ -8,7 +8,7 @@
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter.go
-x-reqmd.source-line: 36
+x-reqmd.source-line: 39
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -20,26 +20,12 @@ disposition, trace, version). They are always accepted by the typo
 check even when no schema in the tree declares them; at evaluation time
 a requirement lacking the attribute sees nil (see AllowUndefinedVariables).
 
-### IMP-filter-exprBuiltins-d2b10a6: exprBuiltins
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/filter/filter.go
-x-reqmd.source-line: 48
-x-reqmd.symbol-kind: var
-trace: []
-```
-
-exprBuiltins is the set of expr built-in function names that are NOT
-variable references. We exclude them from attribute validation so that
-`id startsWith "SYS-"` or `len(variant) > 0` don't trip the typo check.
-
 ### IMP-filter-Filter-fe786ff: Filter
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter.go
-x-reqmd.source-line: 67
+x-reqmd.source-line: 51
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -53,7 +39,7 @@ read-only.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter.go
-x-reqmd.source-line: 175
+x-reqmd.source-line: 159
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -65,7 +51,7 @@ Expr returns the original expression string.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter.go
-x-reqmd.source-line: 179
+x-reqmd.source-line: 163
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -73,26 +59,53 @@ trace: []
 Refs returns the sorted, deduplicated list of variable names
 referenced in the expression (excluding expr built-in functions).
 
+#### IMP-filter-Warnings-c45f78a: Warnings
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/filter/filter.go
+x-reqmd.source-line: 173
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+Warnings renders the --relaxed-filter warnings for this compiled expression:
+declared is the schema-declared attribute set, found the attributes
+requirements actually carry. A referenced name no schema declares warns as
+"not declared in any schema.yaml" when some requirement carries it, and as
+"unknown attribute" otherwise.
+
+The refs were collected at compile time, so rendering the warnings never
+re-parses or re-compiles the expression.
+
 #### IMP-filter-Match-57b6e5c: Match
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter.go
-x-reqmd.source-line: 184
+x-reqmd.source-line: 202
 x-reqmd.symbol-kind: method
 trace: []
 ```
 
 Match evaluates the compiled expression against a single requirement.
 Returns (true, nil) if the requirement matches, (false, nil) if not,
-and (false, err) if evaluation fails (e.g. type mismatch).
+and (false, err) if evaluation fails.
+
+A requirement lacking a referenced attribute sees nil there, and expr
+only fails once that nil reaches an operator or a field access —
+`version > 3` on a requirement without version, `meta.owner == "alice"`
+with no meta. That requirement simply does not match, as documented.
+Every other failure — two concrete types that do not compare, a bad
+regexp, a function applied to the wrong type, a non-bool result — is a
+mistake in the expression itself and stays fatal.
 
 #### IMP-filter-FilterDocs-2f82f12: FilterDocs
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter.go
-x-reqmd.source-line: 203
+x-reqmd.source-line: 236
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -109,36 +122,21 @@ export output.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter.go
-x-reqmd.source-line: 212
+x-reqmd.source-line: 244
 x-reqmd.symbol-kind: method
 trace: []
 ```
 
-FilterDocsAndIDs is the single-pass form of FilterDocs + MatchingIDs: the
-same pruned documents and the same matching-ID set from one evaluation per
-requirement. Used by the exports and serve, which need both views of the
-same filtered tree.
-
-#### IMP-filter-MatchingIDs-7e11246: MatchingIDs
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/filter/filter.go
-x-reqmd.source-line: 230
-x-reqmd.symbol-kind: method
-trace: []
-```
-
-MatchingIDs returns a set of requirement IDs that match the filter.
-Used by check for filter-aware graph checks — the graph is
-built from the full tree, but only matching reqs are checked/reported.
+FilterDocsAndIDs returns the pruned documents plus the set of matching
+requirement IDs from one evaluation per requirement. Used by the exports and
+serve, which need both views of the same filtered tree.
 
 #### IMP-filter-pruneNodes-5c73a8e: pruneNodes
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter.go
-x-reqmd.source-line: 264
+x-reqmd.source-line: 277
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -153,21 +151,21 @@ lost them all is dropped — its prose was an introduction to content the
 filter removed — and a bare heading with no prose at all is dropped. A
 section that never had children and carries prose (a leaf information item,
 or the headingless document preamble) is content and is kept regardless of
-the filter. This rule is presentational: it never affects MatchingIDs, so
-`check` stays requirement-scoped.
+the filter. This rule is presentational: it never affects which requirements
+match, so `check` stays requirement-scoped.
 
 Kept nodes are shallow copies — the input tree is never mutated, so multiple
 filtered views of the same documents stay independent.
 
 Every matching requirement's ID is added to ids, so one walk yields both the
-pruned tree and the MatchingIDs set.
+pruned tree and the matching-ID set.
 
 ### IMP-filter-Compile-a260df6: Compile
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter.go
-x-reqmd.source-line: 86
+x-reqmd.source-line: 71
 x-reqmd.symbol-kind: function
 trace:
   - SW-FIL-001
@@ -184,15 +182,16 @@ references to attributes that no document declares.
 
 The expression is compiled with AllowUndefinedVariables so that a
 requirement whose document does not declare a referenced attribute
-evaluates that variable to nil (the req is excluded unless the
-expression handles absence, e.g. `variant == null`).
+evaluates that variable to nil, and a failure caused by that nil
+operand is a non-match: the req is excluded unless the expression
+handles absence (e.g. `variant == nil`, `status != nil && version > 3`).
 
 ### IMP-filter-CompileRelaxed-1eadd2d: CompileRelaxed
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter.go
-x-reqmd.source-line: 99
+x-reqmd.source-line: 84
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -211,7 +210,7 @@ typos no longer abort the run.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter.go
-x-reqmd.source-line: 107
+x-reqmd.source-line: 92
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -221,12 +220,30 @@ strict=true returns an error for any referenced name outside validAttrs
 (the global typo check). strict=false never errors on unknown names;
 instead every name outside declaredAttrs is collected as a warning.
 
+### IMP-filter-isNilOperand-aa14819: isNilOperand
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/filter/filter.go
+x-reqmd.source-line: 225
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+isNilOperand reports whether an evaluation failure was caused by an absent
+attribute rather than by the expression itself. expr panics on a nil operand
+with the operand's type formatted by %T — "<nil>" for a missing attribute —
+and the VM turns that panic into a *file.Error with no wrapped cause
+("invalid operation: <nil> > int", "cannot fetch owner from <nil>"). A
+wrapped cause means a real Go error was raised inside a function or a type
+assertion, which is a broken expression, not absence.
+
 ### IMP-filter-buildEnv-76a4b5e: buildEnv
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter.go
-x-reqmd.source-line: 304
+x-reqmd.source-line: 317
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -240,7 +257,7 @@ We copy into a new map to avoid mutating the original Attrs.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter.go
-x-reqmd.source-line: 315
+x-reqmd.source-line: 328
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -254,7 +271,7 @@ Compile for strict attribute validation.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter.go
-x-reqmd.source-line: 332
+x-reqmd.source-line: 345
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -269,7 +286,7 @@ undeclared-but-present attributes can be filtered.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter.go
-x-reqmd.source-line: 347
+x-reqmd.source-line: 360
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -283,7 +300,7 @@ so callers can invoke it unconditionally.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter.go
-x-reqmd.source-line: 362
+x-reqmd.source-line: 375
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -303,7 +320,7 @@ a warning instead of an error. Returns (nil, nil, nil) when expr is empty.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter.go
-x-reqmd.source-line: 381
+x-reqmd.source-line: 394
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -317,10 +334,42 @@ validAttrs to catch typos.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter.go
-x-reqmd.source-line: 385
+x-reqmd.source-line: 398
 x-reqmd.symbol-kind: method
 trace: []
 ```
+
+### IMP-filter-InSet-927323e: InSet
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/filter/filter.go
+x-reqmd.source-line: 406
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+InSet reports whether reqID passes the active filter set. A nil set means no
+filter is active, so every ID passes.
+
+### IMP-filter-CompileDeclared-298f90c: CompileDeclared
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/filter/filter.go
+x-reqmd.source-line: 422
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+CompileDeclared compiles expr against the schema-declared attribute set alone.
+It is what a caller that must compile before any requirement is loaded uses:
+the streamed check and the resident workspace both do.
+
+Strict mode needs no more. In relaxed mode an undeclared-but-present name is
+decided after the requirements are read, so this compile reports every
+out-of-schema reference as a warning the caller re-renders once it knows what
+the requirements declare.
 
 ## internal/filter/filter\_test.go
 ### IMP-filter-testReq-328520b: testReq
@@ -360,8 +409,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter_test.go
 x-reqmd.source-line: 63
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-filter-Compile-a260df6
+trace: []
 ```
 
 ### IMP-filter-TestCompileAndMatch\_ArrayIn-1c93a59: TestCompileAndMatch\_ArrayIn
@@ -371,8 +419,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter_test.go
 x-reqmd.source-line: 87
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-filter-Compile-a260df6
+trace: []
 ```
 
 ### IMP-filter-TestCompileAndMatch\_NilAttribute-6d118bc: TestCompileAndMatch\_NilAttribute
@@ -382,8 +429,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter_test.go
 x-reqmd.source-line: 111
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-filter-Compile-a260df6
+trace: []
 ```
 
 ### IMP-filter-TestCompileAndMatch\_NilCoalescing-1f25f20: TestCompileAndMatch\_NilCoalescing
@@ -393,19 +439,49 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter_test.go
 x-reqmd.source-line: 128
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-filter-Compile-a260df6
+trace: []
 ```
+
+### IMP-filter-TestMatch\_MissingAttributeIsNonMatch-7421957: TestMatch\_MissingAttributeIsNonMatch
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/filter/filter_test.go
+x-reqmd.source-line: 170
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestMatch_MissingAttributeIsNonMatch pins the documented absence rule for
+expressions that do not guard it: a requirement lacking a referenced
+attribute evaluates it to nil, and the expression simply does not match
+instead of aborting the whole run. Both evaluation shapes are covered — a
+nil reaching a comparison operator (`version > 3`) and a nil reaching a
+field access (`meta.owner`).
+
+### IMP-filter-TestMatch\_TypeErrorStaysFatal-9558cdf: TestMatch\_TypeErrorStaysFatal
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/filter/filter_test.go
+x-reqmd.source-line: 201
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestMatch_TypeErrorStaysFatal keeps the narrow reading of absence narrow: an
+expression whose two concrete operand types do not compare is a mistake in
+the filter, not a missing attribute, so it still aborts the run. A non-bool
+result keeps failing the same way.
 
 ### IMP-filter-TestCompileAndMatch\_NumericComparison-12893e9: TestCompileAndMatch\_NumericComparison
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter_test.go
-x-reqmd.source-line: 164
+x-reqmd.source-line: 225
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-filter-Compile-a260df6
+trace: []
 ```
 
 ### IMP-filter-TestCompileAndMatch\_BuiltInIDAndTitle-d27bc68: TestCompileAndMatch\_BuiltInIDAndTitle
@@ -413,10 +489,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter_test.go
-x-reqmd.source-line: 188
+x-reqmd.source-line: 249
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-filter-Compile-a260df6
+trace: []
 ```
 
 ### IMP-filter-TestCompileAndMatch\_BooleanComposition-3fe2287: TestCompileAndMatch\_BooleanComposition
@@ -424,10 +499,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter_test.go
-x-reqmd.source-line: 212
+x-reqmd.source-line: 273
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-filter-Compile-a260df6
+trace: []
 ```
 
 ### IMP-filter-TestCompile\_SyntaxError-8019356: TestCompile\_SyntaxError
@@ -435,10 +509,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter_test.go
-x-reqmd.source-line: 236
+x-reqmd.source-line: 297
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-filter-Compile-a260df6
+trace: []
 ```
 
 ### IMP-filter-TestCompile\_UnknownAttribute-407e2d1: TestCompile\_UnknownAttribute
@@ -446,10 +519,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter_test.go
-x-reqmd.source-line: 244
+x-reqmd.source-line: 305
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-filter-Compile-a260df6
+trace: []
 ```
 
 ### IMP-filter-TestCompile\_EmptyExpression-1ae7b0a: TestCompile\_EmptyExpression
@@ -457,10 +529,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter_test.go
-x-reqmd.source-line: 252
+x-reqmd.source-line: 313
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-filter-Compile-a260df6
+trace: []
 ```
 
 ### IMP-filter-TestCompile\_AllowsExprBuiltins-71f36c6: TestCompile\_AllowsExprBuiltins
@@ -468,10 +539,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter_test.go
-x-reqmd.source-line: 259
+x-reqmd.source-line: 320
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-filter-Compile-a260df6
+trace: []
 ```
 
 ### IMP-filter-TestCompile\_AllowsCrossSchemaAttribute-185a5b4: TestCompile\_AllowsCrossSchemaAttribute
@@ -479,10 +549,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter_test.go
-x-reqmd.source-line: 269
+x-reqmd.source-line: 336
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-filter-Compile-a260df6
+trace: []
 ```
 
 ### IMP-filter-TestFilterDocs-d2134a8: TestFilterDocs
@@ -490,10 +559,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter_test.go
-x-reqmd.source-line: 279
+x-reqmd.source-line: 346
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-filter-FilterDocs-2f82f12
+trace: []
 ```
 
 ### IMP-filter-TestFilterDocs\_PreservesDocStructure-0485295: TestFilterDocs\_PreservesDocStructure
@@ -501,10 +569,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter_test.go
-x-reqmd.source-line: 309
+x-reqmd.source-line: 376
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-filter-FilterDocs-2f82f12
+trace: []
 ```
 
 ### IMP-filter-TestFilterDocs\_DoesNotMutateOriginal-6641d5c: TestFilterDocs\_DoesNotMutateOriginal
@@ -512,10 +579,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter_test.go
-x-reqmd.source-line: 335
+x-reqmd.source-line: 402
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-filter-FilterDocs-2f82f12
+trace: []
 ```
 
 ### IMP-filter-TestFilterDocs\_KeepsSectionsThatStillLeadSomewhere-295da3b: TestFilterDocs\_KeepsSectionsThatStillLeadSomewhere
@@ -523,10 +589,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter_test.go
-x-reqmd.source-line: 354
+x-reqmd.source-line: 421
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-filter-FilterDocs-2f82f12
+trace: []
 ```
 
 ### IMP-filter-TestFilterDocs\_DropsSectionThatLostAllChildren-5424ce1: TestFilterDocs\_DropsSectionThatLostAllChildren
@@ -534,10 +599,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter_test.go
-x-reqmd.source-line: 395
+x-reqmd.source-line: 462
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-filter-FilterDocs-2f82f12
+trace: []
 ```
 
 A section that had children but lost them all to the filter is context for
@@ -548,10 +612,9 @@ content that is gone: it is dropped even when it carries prose.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter_test.go
-x-reqmd.source-line: 421
+x-reqmd.source-line: 488
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-filter-FilterDocs-2f82f12
+trace: []
 ```
 
 A leaf section is content: it survives a filter even with no requirements in
@@ -562,7 +625,7 @@ sight. A rationale-only section counts as content too.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter_test.go
-x-reqmd.source-line: 451
+x-reqmd.source-line: 518
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -574,10 +637,9 @@ titles is a debug helper for prune assertions.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter_test.go
-x-reqmd.source-line: 459
+x-reqmd.source-line: 526
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-filter-FilterDocs-2f82f12
+trace: []
 ```
 
 ### IMP-filter-TestFilterDocsAndIDs\_MatchesSeparateCalls-5a8d517: TestFilterDocsAndIDs\_MatchesSeparateCalls
@@ -585,37 +647,24 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter_test.go
-x-reqmd.source-line: 485
+x-reqmd.source-line: 552
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-filter-FilterDocsAndIDs-97e9fb7
+trace: []
 ```
 
-FilterDocsAndIDs must return exactly what FilterDocs and MatchingIDs return
-separately: the same pruned tree (nested sections, a container that only
-partly matches, a pruned requirement whose child survives) and the same ID
-set, from a single evaluation pass.
-
-### IMP-filter-TestMatchingIDs-1de58f4: TestMatchingIDs
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/filter/filter_test.go
-x-reqmd.source-line: 551
-x-reqmd.symbol-kind: function
-trace:
-  - IMP-filter-MatchingIDs-7e11246
-```
+FilterDocsAndIDs must return exactly what FilterDocs returns: the same
+pruned tree (nested sections, a container that only partly matches, a pruned
+requirement whose child survives) and the matching-ID set, from a single
+evaluation pass.
 
 ### IMP-filter-TestExprAndRefs-3707609: TestExprAndRefs
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter_test.go
-x-reqmd.source-line: 578
+x-reqmd.source-line: 609
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-filter-Expr-2023150
+trace: []
 ```
 
 ### IMP-filter-TestBuildValidAttrs-d411a09: TestBuildValidAttrs
@@ -623,10 +672,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter_test.go
-x-reqmd.source-line: 599
+x-reqmd.source-line: 630
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-filter-BuildValidAttrs-4f190c9
+trace: []
 ```
 
 ### IMP-filter-undeclaredDocs-e3bdc27: undeclaredDocs
@@ -634,7 +682,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter_test.go
-x-reqmd.source-line: 619
+x-reqmd.source-line: 650
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -647,10 +695,9 @@ no schema declares (`owner`), the relaxed-filtering scenario.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter_test.go
-x-reqmd.source-line: 628
+x-reqmd.source-line: 659
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-filter-BuildFoundAttrs-157302b
+trace: []
 ```
 
 ### IMP-filter-TestCompileForDocs\_StrictRejectsUndeclared-ae86a23: TestCompileForDocs\_StrictRejectsUndeclared
@@ -658,10 +705,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter_test.go
-x-reqmd.source-line: 640
+x-reqmd.source-line: 671
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-filter-CompileForDocs-787afca
+trace: []
 ```
 
 TestCompileForDocs_StrictRejectsUndeclared pins the default behavior: the
@@ -672,10 +718,9 @@ global typo check rejects attributes that no schema declares.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter_test.go
-x-reqmd.source-line: 650
+x-reqmd.source-line: 681
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-filter-CompileForDocs-787afca
+trace: []
 ```
 
 TestCompileForDocs_RelaxedAllowsFoundAttr is the relaxed-filter contract:
@@ -687,10 +732,9 @@ schema.yaml declares it, and the deviation is reported as a warning.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter_test.go
-x-reqmd.source-line: 677
+x-reqmd.source-line: 708
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-filter-CompileForDocs-787afca
+trace: []
 ```
 
 TestCompileForDocs_RelaxedWarnsOnTrulyUnknown verifies relaxed mode turns
@@ -701,10 +745,9 @@ a genuine typo into a warning instead of aborting the run.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter_test.go
-x-reqmd.source-line: 698
+x-reqmd.source-line: 729
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-filter-CompileForDocs-787afca
+trace: []
 ```
 
 TestCompileForDocs_RelaxedDeclaredAttrNoWarning keeps relaxed mode quiet
@@ -715,11 +758,23 @@ for expressions that only use declared attributes.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter_test.go
-x-reqmd.source-line: 709
+x-reqmd.source-line: 740
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-filter-CompileForDocs-787afca
+trace: []
 ```
 
 TestCompileForDocs_EmptyExpression asserts the no-filter fast path.
+
+### IMP-filter-TestInSet-606e87e: TestInSet
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/filter/filter_test.go
+x-reqmd.source-line: 749
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestInSet pins the filter membership rule: a nil set means no filter is
+active, so every ID passes.
 

@@ -116,7 +116,7 @@ func TestListingParseMatchesFullParser(t *testing.T) {
 			t.Fatalf("walking %s: %v", root, err)
 		}
 	}
-	if files < 60 {
+	if files < 50 {
 		t.Fatalf("compared only %d files; the spec trees are the point of this test", files)
 	}
 }
@@ -185,7 +185,7 @@ func TestBlockParserMatchesFullParser(t *testing.T) {
 			t.Fatalf("walking %s: %v", root, err)
 		}
 	}
-	if files < 60 {
+	if files < 50 {
 		t.Fatalf("compared only %d files; the spec trees are the point of this test", files)
 	}
 }

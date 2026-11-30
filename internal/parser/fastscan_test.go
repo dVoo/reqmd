@@ -245,7 +245,11 @@ func compareDirs(t *testing.T, roots []string) {
 		}
 	}
 	total := claimed + fellBack
-	if total < 60 {
+	// A floor, not an exact count: the spec tree legitimately shrinks when
+	// generated proxies are regenerated (several packages merging into one
+	// removes whole directories). The guard is here to catch a walk that
+	// silently found nothing.
+	if total < 50 {
 		t.Fatalf("compared only %d files; the spec trees are the point of this test", total)
 	}
 	rate := float64(fellBack) / float64(total) * 100

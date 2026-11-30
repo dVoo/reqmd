@@ -23,84 +23,97 @@ x-reqmd.symbol-kind: function
 trace: []
 ```
 
+### IMP-cli-baselineDiffOptions-4a003c7: baselineDiffOptions
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/baseline.go
+x-reqmd.source-line: 64
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+baselineDiffOptions are the flags of `baseline diff`.
+
 ### IMP-cli-runBaselineDiff-79607c8: runBaselineDiff
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline.go
-x-reqmd.source-line: 74
+x-reqmd.source-line: 70
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-### IMP-cli-runBaselineDiffFilteredViews-a6edaf7: runBaselineDiffFilteredViews
+### IMP-cli-writeDiff-ad8aba5: writeDiff
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline.go
-x-reqmd.source-line: 154
+x-reqmd.source-line: 133
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-runBaselineDiffFilteredViews loads a single snapshot and compares two
-filtered views of it (RFC §3.4 — "what does Premium add over Base" from
-a single commit).
-
-### IMP-cli-applyFilter-b409837: applyFilter
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/cli/baseline.go
-x-reqmd.source-line: 194
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-applyFilter compiles and applies a filter expression to a doc slice,
-returning the filtered docs. Shared by both baseline diff modes.
+writeDiff renders the diff in the requested format to w.
 
 ## internal/cli/baseline\_test.go
-### IMP-cli-TestBaselineDiff\_FlagGroupValidation-57599da: TestBaselineDiff\_FlagGroupValidation
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 12
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-TestBaselineDiff_FlagGroupValidation verifies cobra flag-group rules:
---filter-a/--filter-b are required together (RFC §3.4) and --filter is
-mutually exclusive with the two-view mode. These are validated before
-RunE, so no git repo is required.
-
 ### IMP-cli-TestBaselineDiff\_TwoTagFilter-333109c: TestBaselineDiff\_TwoTagFilter
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 38
+x-reqmd.source-line: 11
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestBaselineDiff_TwoTagFilter compares two tags and verifies --filter
-scopes both snapshots (RFC §3.3).
+TestBaselineDiff_TwoTagFilter compares two tags of the repository named on
+the command line and verifies --filter scopes both snapshots (RFC §3.3). A
+missing second ref diffs against HEAD.
 
-### IMP-cli-TestBaselineDiff\_FilteredViews-f36004f: TestBaselineDiff\_FilteredViews
+### IMP-cli-baseSchema-148db59: baseSchema
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 82
+x-reqmd.source-line: 62
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+baseSchema is the v1 schema of the tests below: it declares no `variant`
+attribute, so a filter on `variant` is undeclared for that snapshot.
+
+### IMP-cli-TestBaselineDiff\_FilterAttributeIntroducedInSecondTag-d014ade: TestBaselineDiff\_FilterAttributeIntroducedInSecondTag
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/baseline_test.go
+x-reqmd.source-line: 73
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestBaselineDiff_FilteredViews verifies the same-commit two-view mode
-(RFC §3.4): "what Premium adds over Base" from a single commit.
+TestBaselineDiff_FilterAttributeIntroducedInSecondTag pins that the filter
+is compiled against the union of both snapshots: filtering on an attribute
+that only the newer tag declares is the canonical use of the flag and must
+diff instead of aborting. Filtering stays before diffing, so the requirement
+carrying the new attribute appears as added, and the reversed diff mirrors it.
+
+### IMP-cli-TestBaselineDiff\_RelaxedFilterWarnsOnce-9f1d4cf: TestBaselineDiff\_RelaxedFilterWarnsOnce
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/baseline_test.go
+x-reqmd.source-line: 115
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestBaselineDiff_RelaxedFilterWarnsOnce pins that --relaxed-filter renders
+the compile-time warning a single time: the expression is compiled once, not
+once per snapshot.
 
 ## internal/cli/check.go
 ### IMP-cli-newCheckCmd-22608ab: newCheckCmd
@@ -108,152 +121,71 @@ TestBaselineDiff_FilteredViews verifies the same-commit two-view mode
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check.go
-x-reqmd.source-line: 24
+x-reqmd.source-line: 22
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-### IMP-cli-runValidationPipeline-6e88051: runValidationPipeline
+### IMP-cli-checkOptions-8155555: checkOptions
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check.go
-x-reqmd.source-line: 100
+x-reqmd.source-line: 81
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+checkOptions carries every knob of the validation pipeline. Grouped so the
+pipeline signature stays readable as flags are added.
+
+### IMP-cli-runFactsPipeline-0f355ed: runFactsPipeline
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/check.go
+x-reqmd.source-line: 107
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-runValidationPipeline runs the common validation pipeline for a set of documents.
-It builds doc headers, runs Pass 1 JSON Schema validation, and (when docs are from
-a discovery walk) runs Pass 2 graph trace checks.
+runFactsPipeline turns streamed Pass-1 facts into the validation report: the
+document headers and per-requirement validation findings come from the facts,
+and the trace checks run on a graph built from them.
 
-relaxedVersions, when true, demotes "outdated" version-pin findings from
-ERROR to WARNING. Predated findings (pin ahead of upstream) stay ERROR
-because they are a data integrity issue, not a process issue.
+fileParseErrors are the tree's file-level read and parse failures. They are
+report rows and the run exits 2, so one unreadable or unparsable file never
+swallows the whole report.
 
-relaxedFilter, when true, lets the --filter expression reference
-attributes that no schema.yaml declares. Attributes actually present on a
-requirement are always allowed; anything else outside the declared set is
-reported as a warning instead of aborting the run.
+opts.ignoreCodes drops findings by their graph check code before the report
+and the exit code are computed.
 
-### IMP-cli-graphResult-18ba9d0: graphResult
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/cli/check.go
-x-reqmd.source-line: 172
-x-reqmd.symbol-kind: type
-trace: []
-```
+opts.strict, when true, makes any WARNING-level finding fail the run.
 
-Pass 2: the trace graph only reads docs, so it is built concurrently
-with Pass 1 below — its cost hides behind schema validation. The result
-is consumed after Pass 1 so report entries keep their order (compile
-errors before graph errors). root is non-empty only for dir mode;
-single-file mode has no graph.
-
-### IMP-cli-compileResult-866a429: compileResult
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/cli/check.go
-x-reqmd.source-line: 195
-x-reqmd.symbol-kind: type
-trace: []
-```
-
-Pass 1: JSON Schema validation (spec docs only; result doc has no schema)
-Schema compilation and per-requirement validation are both parallelized.
-Compile is per-doc-dir (independent schemas), validate is per-requirement
-(the compiled schema is read-only after construction).
-Phase A: compile all schemas in parallel.
-
-### IMP-cli-valResult-35dc3fb: valResult
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/cli/check.go
-x-reqmd.source-line: 232
-x-reqmd.symbol-kind: type
-trace: []
-```
-
-Phase B: validate all requirements in parallel across all docs
-that compiled successfully. Each Validate call is independent —
-the Compiled struct is read-only and each req's attrs map is separate.
-
-### IMP-cli-valJob-fd6fb35: valJob
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/cli/check.go
-x-reqmd.source-line: 239
-x-reqmd.symbol-kind: type
-trace: []
-```
-
-Flatten the work list: (jobIdx, docIdx, reqIdx) triples for docs
-with valid schemas.
-
-### IMP-cli-demoteOutdatedVersionPins-1f86521: demoteOutdatedVersionPins
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/cli/check.go
-x-reqmd.source-line: 343
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-demoteOutdatedVersionPins demotes Code=="version-pin" + Direction=="outdated"
-findings from ERROR to WARNING. Predated findings (Direction=="predated")
-are left at ERROR — they indicate a downstream pinning a version that
-does not exist on the upstream and are a data integrity issue.
+The report is streamed to w as soon as it is complete, so the whole rendered
+report never sits in memory next to the graph.
 
 ### IMP-cli-validateDir-140fe1c: validateDir
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check.go
-x-reqmd.source-line: 352
+x-reqmd.source-line: 195
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-### IMP-cli-validateSingleFile-de6bca7: validateSingleFile
+### IMP-cli-writeReport-5977784: writeReport
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check.go
-x-reqmd.source-line: 360
+x-reqmd.source-line: 238
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-### IMP-cli-filterID-fd064a8: filterID
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/cli/check.go
-x-reqmd.source-line: 387
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-filterID reports whether reqID passes the active filter set. A nil set
-means no filter is active — every requirement passes.
-
-### IMP-cli-formatReport-022f80e: formatReport
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/cli/check.go
-x-reqmd.source-line: 396
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-formatReport conditionally returns the report in text or JSON format.
+writeReport streams the report to w in text or JSON form.
 
 ## internal/cli/check\_test.go
 ### IMP-cli-jsonCheckSummary-95c047d: jsonCheckSummary
@@ -261,7 +193,7 @@ formatReport conditionally returns the report in text or JSON format.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check_test.go
-x-reqmd.source-line: 14
+x-reqmd.source-line: 19
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -274,7 +206,7 @@ filter/disjoint tests assert on.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check_test.go
-x-reqmd.source-line: 24
+x-reqmd.source-line: 29
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -284,7 +216,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check_test.go
-x-reqmd.source-line: 64
+x-reqmd.source-line: 69
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -294,7 +226,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check_test.go
-x-reqmd.source-line: 75
+x-reqmd.source-line: 80
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -304,7 +236,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check_test.go
-x-reqmd.source-line: 86
+x-reqmd.source-line: 91
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -318,7 +250,7 @@ declared in the fixture schema.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check_test.go
-x-reqmd.source-line: 101
+x-reqmd.source-line: 106
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -328,7 +260,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check_test.go
-x-reqmd.source-line: 116
+x-reqmd.source-line: 121
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -341,7 +273,7 @@ default and passes when variants overlap.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check_test.go
-x-reqmd.source-line: 130
+x-reqmd.source-line: 135
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -354,7 +286,7 @@ x-reqmd.disjoint-check in schema.yaml (RFC §3.5).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check_test.go
-x-reqmd.source-line: 151
+x-reqmd.source-line: 156
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -369,7 +301,7 @@ measure excluded by the filter is not reported.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check_test.go
-x-reqmd.source-line: 182
+x-reqmd.source-line: 187
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -383,7 +315,7 @@ a requirement without its own attribute inherits the default.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check_test.go
-x-reqmd.source-line: 220
+x-reqmd.source-line: 225
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -392,25 +324,25 @@ writeUnboundResultsDir creates a results dir containing one CTRF report
 whose test declares x-reqmd but binds to nothing (case only). Returns the
 results dir path.
 
-### IMP-cli-TestCheckCmd\_IgnoreUnboundResults-7e63da7: TestCheckCmd\_IgnoreUnboundResults
+### IMP-cli-TestCheckCmd\_IgnoreCode-7fb5e17: TestCheckCmd\_IgnoreCode
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check_test.go
-x-reqmd.source-line: 238
+x-reqmd.source-line: 243
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestCheckCmd_IgnoreUnboundResults verifies unbound-result warnings surface
-by default and are suppressed by --ignore-unbound-results.
+TestCheckCmd_IgnoreCode verifies unbound-result warnings surface by default
+and are dropped by --ignore unbound-result.
 
 ### IMP-cli-TestCheckCmd\_RelaxedFilterAllowsUndeclared-b2dc1a6: TestCheckCmd\_RelaxedFilterAllowsUndeclared
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check_test.go
-x-reqmd.source-line: 267
+x-reqmd.source-line: 281
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -419,6 +351,192 @@ TestCheckCmd_RelaxedFilterAllowsUndeclared pins the --relaxed-filter
 contract: an attribute present on requirements but declared in no
 schema.yaml is rejected by the default typo check and accepted — with a
 warning instead of an error — when the flag is set.
+
+### IMP-cli-writeWarningOnlySpec-0800fef: writeWarningOnlySpec
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/check_test.go
+x-reqmd.source-line: 320
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+writeWarningOnlySpec creates a two-document tree whose only finding is a
+WARNING: a mid-layer requirement with a broken reference. Without --strict
+this is a false green in CI.
+
+### IMP-cli-TestCheckCmd\_ReportStreamsBeforeExitError-5a344d2: TestCheckCmd\_ReportStreamsBeforeExitError
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/check_test.go
+x-reqmd.source-line: 335
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCheckCmd_ReportStreamsBeforeExitError pins the streaming contract of the
+check pipeline: the report is written to the command's writer during the run,
+and the exit-code error is returned afterwards, so no caller ever buffers a
+report string just to print it. The finding must be on the writer even though
+the run reports failure.
+
+### IMP-cli-TestCheckCmd\_StrictGate-d516c6a: TestCheckCmd\_StrictGate
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/check_test.go
+x-reqmd.source-line: 365
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCheckCmd_StrictGate verifies --strict turns WARNING-only findings into a
+failing exit code while the default run stays green, and that the JSON
+summary advertises the gate.
+
+### IMP-cli-TestCheckCmd\_MultiFileDocumentOrder-cd58846: TestCheckCmd\_MultiFileDocumentOrder
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/check_test.go
+x-reqmd.source-line: 409
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCheckCmd_MultiFileDocumentOrder pins the order a streamed Pass 1 has to
+preserve for the report: a document's files contribute their requirements in
+file order, and --filter narrows the view without reordering it.
+
+### IMP-cli-writeBrokenSpecTree-3661470: writeBrokenSpecTree
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/check_test.go
+x-reqmd.source-line: 462
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+writeBrokenSpecTree writes one document with a file that parses and a file
+whose reqmd block is not valid YAML: the tree every tree-reading command must
+report on rather than abort.
+
+### IMP-cli-requireExitCode-94d4f7b: requireExitCode
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/check_test.go
+x-reqmd.source-line: 474
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+requireExitCode asserts the process status a command returned.
+
+### IMP-cli-TestCheckCmd\_ParseErrorReportsInsteadOfAborting-2884617: TestCheckCmd\_ParseErrorReportsInsteadOfAborting
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/check_test.go
+x-reqmd.source-line: 489
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCheckCmd_ParseErrorReportsInsteadOfAborting pins the documented contract on
+check: a file that cannot be read or parsed is a parse error (exit 2), the
+report still exists, and --json still emits one object — the same path a
+schema that fails to compile already took.
+
+### IMP-cli-TestListStatsExportCmd\_ParseErrorExitsTwo-3c4c2eb: TestListStatsExportCmd\_ParseErrorExitsTwo
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/check_test.go
+x-reqmd.source-line: 540
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestListStatsExportCmd_ParseErrorExitsTwo pins that the commands that print
+their own output format collect the same failure: they still write their
+documented output, and the run reports exit 2.
+
+### IMP-cli-TestRepinCmd\_ParseErrorEmitsEnvelope-643f969: TestRepinCmd\_ParseErrorEmitsEnvelope
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/check_test.go
+x-reqmd.source-line: 588
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestRepinCmd_ParseErrorEmitsEnvelope pins that repin reports the same failure
+the same way: its documented envelope is written (every list empty, --json
+still one object) and the run exits 2.
+
+### IMP-cli-writeDuplicateUnderFilterSpec-b69e576: writeDuplicateUnderFilterSpec
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/check_test.go
+x-reqmd.source-line: 617
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+writeDuplicateUnderFilterSpec creates three documents in which DUP-001 is
+declared twice: doc a holds the first (low priority) declaration with a trace
+to a missing requirement, doc b the second (high priority) one, and doc sys
+the trace target the second declaration resolves against.
+
+### IMP-cli-dupPrioritySchema-3cf8a63: dupPrioritySchema
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/check_test.go
+x-reqmd.source-line: 634
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+dupPrioritySchema is the schema shared by the duplicate-ID fixture's two
+documents; the caller appends the document's own x-reqmd tail.
+
+### IMP-cli-TestCheckCmd\_FilterScopesDuplicateIDDeclarations-344c450: TestCheckCmd\_FilterScopesDuplicateIDDeclarations
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/check_test.go
+x-reqmd.source-line: 653
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCheckCmd_FilterScopesDuplicateIDDeclarations pins the check/ls agreement
+for a duplicated ID under --filter. The graph keeps the first declaration and
+drops the rest, so a filter that only matches the *dropped* declaration must
+not make the checks analyse the surviving declaration it excluded: doc a's
+declaration is low priority (filtered out) and carries a broken reference,
+doc b's is the high-priority declaration the filter selects. The view is
+therefore doc b's single requirement, exactly what ls lists, and the run is
+clean. Analysing doc a instead used to report its broken reference under the
+filtered ID and count it in summary.invalid.
+
+## internal/cli/csv.go
+### IMP-cli-newCsvCmd-b987cb3: newCsvCmd
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/csv.go
+x-reqmd.source-line: 14
+x-reqmd.symbol-kind: function
+trace: []
+```
 
 ## internal/cli/e2e\_test.go
 ### IMP-cli-bundleFixture-721d374: bundleFixture
@@ -434,12 +552,25 @@ trace: []
 bundleFixture is a real exchange bundle: sections grouping requirements, an
 internal link, an external ref, a declared schema and x-reqmd metadata.
 
-### IMP-cli-renderBundle-16e747f: renderBundle
+### IMP-cli-bundleFixtureDir-4a1616b: bundleFixtureDir
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/e2e_test.go
 x-reqmd.source-line: 22
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+bundleFixtures are every bundle the shared corpus calls valid, plus the one
+the structural test below uses.
+
+### IMP-cli-renderBundle-16e747f: renderBundle
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/e2e_test.go
+x-reqmd.source-line: 26
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -447,12 +578,27 @@ trace: []
 renderBundle runs a bundle through the renderer and writes the files it
 produces into dir, exactly as `reqmd-import` does.
 
+### IMP-cli-TestE2E\_ValidBundlesRenderAValidTree-b65ed18: TestE2E\_ValidBundlesRenderAValidTree
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/e2e_test.go
+x-reqmd.source-line: 49
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestE2E_ValidBundlesRenderAValidTree is the invariant the format promises and
+the reason the renderer validates in the first place: a bundle the renderer
+accepts must produce a tree `reqmd check` accepts. It runs the whole shared
+corpus, so a fixture that only satisfies the JSON Schema cannot slip through.
+
 ### IMP-cli-TestE2E\_ExchangeBundleToCheckAndExports-f638a3c: TestE2E\_ExchangeBundleToCheckAndExports
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/e2e_test.go
-x-reqmd.source-line: 46
+x-reqmd.source-line: 78
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -468,7 +614,7 @@ single package, which is where the pipeline actually breaks.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/e2e_test.go
-x-reqmd.source-line: 140
+x-reqmd.source-line: 172
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -482,7 +628,7 @@ a folder whose requirements were all pruned while keeping leaf sections.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/e2e_test.go
-x-reqmd.source-line: 242
+x-reqmd.source-line: 274
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -497,7 +643,7 @@ the client-side JS tests skip without node.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/e2e_test.go
-x-reqmd.source-line: 296
+x-reqmd.source-line: 328
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -512,7 +658,7 @@ byte-identical.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/e2e_test.go
-x-reqmd.source-line: 362
+x-reqmd.source-line: 394
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -527,7 +673,7 @@ graph, so that table is written regardless.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/e2e_test.go
-x-reqmd.source-line: 412
+x-reqmd.source-line: 444
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -541,20 +687,20 @@ tables keep the authored tree only.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/e2e_test.go
-x-reqmd.source-line: 451
+x-reqmd.source-line: 483
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestE2E_ExportJSONDisjointFinding covers --disjoint-check: a trace pair with
-no overlapping attribute value surfaces as an ERROR in findings.ndjson.
+TestE2E_ExportJSONDisjointFinding covers x-reqmd.disjoint-check: a trace pair
+with no overlapping attribute value surfaces as an ERROR in findings.ndjson.
 
 ### IMP-cli-ndjsonRows-818dc52: ndjsonRows
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/e2e_test.go
-x-reqmd.source-line: 479
+x-reqmd.source-line: 513
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -566,7 +712,7 @@ ndjsonRows reads a JSON-lines table.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/e2e_test.go
-x-reqmd.source-line: 500
+x-reqmd.source-line: 534
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -578,7 +724,7 @@ keysOf lists map keys for failure messages.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/e2e_test.go
-x-reqmd.source-line: 511
+x-reqmd.source-line: 545
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -587,13 +733,39 @@ TestE2E_ExportHTMLConcurrentPagesDeterministic pins the concurrent page
 render: a multi-document export runs on a worker pool, so the bytes must not
 depend on which worker finished first.
 
+## internal/cli/export.go
+### IMP-cli-outputDirPerm-c7f598b: outputDirPerm
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/export.go
+x-reqmd.source-line: 9
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+outputDirPerm keeps output directories readable by the exporting user's
+group, following the CLI's 0750 convention.
+
+### IMP-cli-newExportCmd-a4267a7: newExportCmd
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/export.go
+x-reqmd.source-line: 12
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+newExportCmd builds the `reqmd export` command with its subcommands.
+
 ## internal/cli/export\_test.go
 ### IMP-cli-TestExportCSV\_Filter-7a4ad02: TestExportCSV\_Filter
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/export_test.go
-x-reqmd.source-line: 10
+x-reqmd.source-line: 14
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -603,7 +775,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/export_test.go
-x-reqmd.source-line: 31
+x-reqmd.source-line: 35
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -613,7 +785,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/export_test.go
-x-reqmd.source-line: 54
+x-reqmd.source-line: 58
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -626,13 +798,139 @@ alongside the document pages.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/export_test.go
-x-reqmd.source-line: 75
+x-reqmd.source-line: 79
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 TestExportHTML_NestedTraceLinks verifies that, without -o, cross-document
 trace links are relative to each document's own directory.
+
+### IMP-cli-writeBigSpec-ef68a83: writeBigSpec
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/export_test.go
+x-reqmd.source-line: 102
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+writeBigSpec writes a single-document spec with n requirements.
+
+### IMP-cli-TestExportHTML\_PaginatesAboveThreshold-b47649d: TestExportHTML\_PaginatesAboveThreshold
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/export_test.go
+x-reqmd.source-line: 119
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestExportHTML_PaginatesAboveThreshold covers the frozen carve-out: above
+25,000 requirements a document exports as 1,000-requirement pages with
+document navigation, and the project home stops embedding the global search
+index.
+
+### IMP-cli-TestExportHTML\_CollidingLeafNames-3dd5706: TestExportHTML\_CollidingLeafNames
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/export_test.go
+x-reqmd.source-line: 177
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestExportHTML_CollidingLeafNames covers collision-triggered output paths:
+documents sharing a leaf directory name disambiguate with parent segments,
+while unique leaf names keep the plain name.
+
+### IMP-cli-TestExportCSV\_OutputDirCollidingLeafNames-adf36d7: TestExportCSV\_OutputDirCollidingLeafNames
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/export_test.go
+x-reqmd.source-line: 217
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestExportCSV_OutputDirCollidingLeafNames pins that a flat output directory
+writes one CSV per document. Two documents whose directory leaf names match
+used to resolve to the same file, so one document's rows were lost at exit 0.
+
+### IMP-cli-TestExportHTML\_BrandHref-2dd5b8b: TestExportHTML\_BrandHref
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/export_test.go
+x-reqmd.source-line: 258
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestExportHTML_BrandHref pins that every document page links back to the
+project home the export actually wrote. Without -o the pages live in
+per-document directories, so the brand href has to climb one level.
+
+### IMP-cli-TestExportHTML\_FilterHasNoDeadAnchors-d410e5e: TestExportHTML\_FilterHasNoDeadAnchors
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/export_test.go
+x-reqmd.source-line: 289
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestExportHTML_FilterHasNoDeadAnchors pins L5-03: a filtered export must not
+emit a fragment link into a requirement the filter excluded. The page exists
+but the anchor does not, so the target is shown as excluded, not linked, and
+a genuinely unresolved ref stays broken.
+
+### IMP-cli-deadAnchors-0cfb1c5: deadAnchors
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/export_test.go
+x-reqmd.source-line: 319
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+deadAnchors returns every internal fragment link in the HTML files below dir
+whose target page or anchor does not exist.
+
+### IMP-cli-TestExportHTML\_FilterPaginatedLinksTargetWrittenPages-83d94fb: TestExportHTML\_FilterPaginatedLinksTargetWrittenPages
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/export_test.go
+x-reqmd.source-line: 391
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestExportHTML_FilterPaginatedLinksTargetWrittenPages pins the pagination half
+of L5-03: page files are sliced from the pruned document, so the
+requirement-to-page map must be built from the exported set too. Built from
+the full tree it sends a filtered export to "-p3.html" pages the filtered
+tree never writes.
+
+### IMP-cli-writeChainedSpec-d7a8fd5: writeChainedSpec
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/export_test.go
+x-reqmd.source-line: 410
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+writeChainedSpec writes one document of n requirements, each of the last 499
+tracing its predecessor, so a filtered slice still renders cross-page links.
 
 ## internal/cli/filters.go
 ### IMP-cli-relaxedFilterUsage-25ec00b: relaxedFilterUsage
@@ -648,12 +946,76 @@ trace: []
 relaxedFilterUsage is the shared help text for --relaxed-filter, kept in
 one place so every command that accepts --filter documents it identically.
 
-### IMP-cli-addRelaxedFilterFlag-119dae1: addRelaxedFilterFlag
+### IMP-cli-disjointCheckUsage-4e8f84c: disjointCheckUsage
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/filters.go
 x-reqmd.source-line: 11
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+disjointCheckUsage is the shared help text for --disjoint-check, which
+`check` and `watch` both accept with the same effect.
+
+### IMP-cli-resultsUsage-c119d3a: resultsUsage
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/filters.go
+x-reqmd.source-line: 16
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+resultsUsage is the shared help text for --results. Every command that
+accepts it loads the same ephemeral verification results; each appends its
+own sentence for what those results change in its output.
+
+### IMP-cli-outcomeChecksUsage-50ae1d7: outcomeChecksUsage
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/filters.go
+x-reqmd.source-line: 19
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+outcomeChecksUsage is what --results adds on the checking commands.
+
+### IMP-cli-debounceUsage-23f8a1f: debounceUsage
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/filters.go
+x-reqmd.source-line: 23
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+debounceUsage is the shared help text for --debounce, which `watch` and
+`serve` both accept with the same meaning.
+
+### IMP-cli-withConsequence-0e5cc7c: withConsequence
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/filters.go
+x-reqmd.source-line: 26
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+withConsequence appends one command's own sentence to a shared flag text.
+
+### IMP-cli-addRelaxedFilterFlag-119dae1: addRelaxedFilterFlag
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/filters.go
+x-reqmd.source-line: 35
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -661,13 +1023,334 @@ trace: []
 addRelaxedFilterFlag registers --relaxed-filter on cmd, storing the value in
 target. Commands pair it with their --filter flag; see filter.CompileForDocs.
 
+### IMP-cli-addDisjointCheckFlag-41e3d78: addDisjointCheckFlag
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/filters.go
+x-reqmd.source-line: 41
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+addDisjointCheckFlag registers --disjoint-check on cmd, storing the values
+in target.
+
+### IMP-cli-addResultsFlag-f83255e: addResultsFlag
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/filters.go
+x-reqmd.source-line: 47
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+addResultsFlag registers --results on cmd, storing the paths in target.
+consequence is the command's own sentence, appended to the shared text.
+
+### IMP-cli-specFlags-c1bc897: specFlags
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/filters.go
+x-reqmd.source-line: 53
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+specFlags are the flags every command that loads a tree through spec.Load
+accepts.
+
+#### IMP-cli-register-d833af6: register
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/filters.go
+x-reqmd.source-line: 63
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+register adds --filter, --relaxed-filter, and (when resultsConsequence is not
+empty) --results. The per-command filter text stays where it is written; the
+relaxed-filter, disjoint-check and results texts are shared, because
+hand-written copies of each had drifted.
+
+## internal/cli/golden\_test.go
+### IMP-cli-updateGolden-52747c3: updateGolden
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/golden_test.go
+x-reqmd.source-line: 16
+x-reqmd.symbol-kind: var
+trace: []
+```
+
+updateGolden regenerates testdata/golden.txt instead of comparing.
+
+### IMP-cli-goldenFile-d1cff20: goldenFile
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/golden_test.go
+x-reqmd.source-line: 18
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+### IMP-cli-goldenResults-32e5434: goldenResults
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/golden_test.go
+x-reqmd.source-line: 18
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+### IMP-cli-goldenSpec-7da80a1: goldenSpec
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/golden_test.go
+x-reqmd.source-line: 18
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+### IMP-cli-goldenCase-4f2a44a: goldenCase
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/golden_test.go
+x-reqmd.source-line: 27
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+goldenCase is one command invocation whose stdout and exit code are pinned.
+When outFiles is true the command writes into a temp directory and the
+written tree is pinned instead of stdout.
+
+### IMP-cli-goldenCases-84d0cdb: goldenCases
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/golden_test.go
+x-reqmd.source-line: 33
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-cli-TestGolden-77d6a2a: TestGolden
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/golden_test.go
+x-reqmd.source-line: 54
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestGolden pins the observable output of every read-only command. It is the
+regression gate for refactors: a byte difference here is a behaviour change
+that has to be intended. Regenerate with `go test ./internal/cli -update`.
+
+### IMP-cli-runGoldenCase-6605f3d: runGoldenCase
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/golden_test.go
+x-reqmd.source-line: 78
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-cli-writtenTree-a0cfa82: writtenTree
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/golden_test.go
+x-reqmd.source-line: 106
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+writtenTree renders every file a command wrote, so a size or content change
+shows up as a readable diff. HTML pages are pinned by digest: they are large
+and their exact markup is covered by the exporter tests.
+
+### IMP-cli-firstDiff-a8aaaac: firstDiff
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/golden_test.go
+x-reqmd.source-line: 139
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+firstDiff reports the first differing line so a failure is readable.
+
+## internal/cli/html.go
+### IMP-cli-newHTMLCmd-d9453fe: newHTMLCmd
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/html.go
+x-reqmd.source-line: 20
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-cli-runExportHTML-4be5b5f: runExportHTML
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/html.go
+x-reqmd.source-line: 48
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+runExportHTML writes one page per document plus the project home.
+
+### IMP-cli-htmlOutput-bdefcf7: htmlOutput
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/html.go
+x-reqmd.source-line: 71
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+htmlOutput resolves output paths once for a document set and writes the
+document pages and the project home.
+
+#### IMP-cli-resolveFor-b4fdc58: resolveFor
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/html.go
+x-reqmd.source-line: 144
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+resolveFor maps a requirement ID to an href relative to current's
+directory, so trace links work in both output layouts.
+
+#### IMP-cli-writeDocumentPages-ee67a29: writeDocumentPages
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/html.go
+x-reqmd.source-line: 163
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+writeDocumentPages renders every exported document page, one worker per CPU
+when there is more than one document. All of the expensive work (render data,
+page model, body Markdown, the embedded view model JSON) is per document,
+while the graph, render context, boundaries and output maps are read-only
+after construction, so they are shared.
+
+#### IMP-cli-writeDocumentPage-83c8ec0: writeDocumentPage
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/html.go
+x-reqmd.source-line: 216
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+writeDocumentPage renders one document, one file per page, wiring its
+boundary badge, document chain, and per-page trace link resolver. It returns
+the output paths in page order so the caller can report them in document
+order.
+
+#### IMP-cli-writeProjectIndex-a0d5fcd: writeProjectIndex
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/html.go
+x-reqmd.source-line: 253
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+writeProjectIndex writes the project home page.
+
+### IMP-cli-newHTMLOutput-a5ed987: newHTMLOutput
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/html.go
+x-reqmd.source-line: 89
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+newHTMLOutput computes the output layout: flat files in outputDir when set,
+otherwise one page inside each document directory. Page names come from
+exporter.OutputPaths, which keeps the plain leaf-based name unless leaf names
+collide, and from exporter.DocumentPages, which maps each requirement to the
+page file that holds it. Both the names and the requirement map are built from
+the exported document set, so a page that is not written never gets an href.
+
+### IMP-cli-pagePath-e9ba77f: pagePath
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/html.go
+x-reqmd.source-line: 135
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+pagePath is the output path of page p (1-based) of a document whose first
+page is page1. Page 1 keeps the document's own file name, so a document
+below the pagination threshold is written to exactly the path it always was.
+
+### IMP-cli-indexHrefFor-6ddff83: indexHrefFor
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/html.go
+x-reqmd.source-line: 272
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+indexHrefFor is a page's relative link to the project home. The default
+per-document-directory layout writes the page into a subdirectory, where the
+literal "index.html" names a file the export never writes.
+
+### IMP-cli-writeHTMLFile-d625855: writeHTMLFile
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/html.go
+x-reqmd.source-line: 282
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+writeHTMLFile creates path, runs write, and reports both the write and close
+error so a truncated export is never reported as written.
+
 ## internal/cli/init.go
 ### IMP-cli-genericSchemaTmpl-1ab7498: genericSchemaTmpl
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/init.go
-x-reqmd.source-line: 15
+x-reqmd.source-line: 19
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -679,7 +1362,7 @@ go:embed init_templates/generic_schema.yaml
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/init.go
-x-reqmd.source-line: 18
+x-reqmd.source-line: 22
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -691,7 +1374,7 @@ go:embed init_templates/generic_example.md
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/init.go
-x-reqmd.source-line: 21
+x-reqmd.source-line: 25
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -703,7 +1386,7 @@ go:embed init_templates/aspice_schema.yaml
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/init.go
-x-reqmd.source-line: 24
+x-reqmd.source-line: 28
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -715,7 +1398,7 @@ go:embed init_templates/aspice_example.md
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/init.go
-x-reqmd.source-line: 27
+x-reqmd.source-line: 31
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -727,7 +1410,7 @@ go:embed init_templates/results_schema.yaml
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/init.go
-x-reqmd.source-line: 30
+x-reqmd.source-line: 34
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -739,7 +1422,7 @@ go:embed init_templates/results_example.md
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/init.go
-x-reqmd.source-line: 32
+x-reqmd.source-line: 36
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -749,27 +1432,66 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/init.go
-x-reqmd.source-line: 42
+x-reqmd.source-line: 43
 x-reqmd.symbol-kind: function
 trace: []
 ```
+
+### IMP-cli-initPreset-df6cfa6: initPreset
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/init.go
+x-reqmd.source-line: 79
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+initPreset is a resolved preset: its template sources, the example's
+output filename, and whether each source is template text or verbatim.
 
 ### IMP-cli-runInit-6cefd16: runInit
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/init.go
-x-reqmd.source-line: 79
+x-reqmd.source-line: 87
 x-reqmd.symbol-kind: function
 trace: []
 ```
+
+### IMP-cli-resolveInitPreset-dfa657c: resolveInitPreset
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/init.go
+x-reqmd.source-line: 191
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+resolveInitPreset maps a preset name to its templates. Built-in names win
+over same-named directories in the working directory, because the flag's
+default value names a built-in.
+
+### IMP-cli-countRequirements-fa7b952: countRequirements
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/init.go
+x-reqmd.source-line: 211
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+countRequirements counts the requirement nodes in a parsed tree.
 
 ### IMP-cli-isDirPath-b958bad: isDirPath
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/init.go
-x-reqmd.source-line: 183
+x-reqmd.source-line: 231
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -783,28 +1505,83 @@ named preset like "generic", "aspice", or "results".
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/init.go
-x-reqmd.source-line: 200
+x-reqmd.source-line: 248
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-loadCustomPreset reads schema and example templates from a directory.
-It looks for files in this order of preference:
-   - schema.yaml.tmpl + example.md.tmpl  (Go template files)
-   - schema.yaml       + example.md      (plain files, used verbatim)
+loadCustomPreset reads a schema and an example from a directory. Only the
+*.tmpl variants are Go templates; plain schema.yaml and *.md files are used
+verbatim, so a preset may contain arbitrary prose without template syntax.
 
-The example filename (without .tmpl) is used as the output filename.
-If multiple .md files exist, the first one found is used as the example.
+The example is chosen by preference (see exampleRank): example.md, then the
+file named after the preset, then any other .md, with README.md last — a
+README in a shared preset directory is not the requirements document.
 
-### IMP-cli-writeTemplate-7bb9c58: writeTemplate
+### IMP-cli-exampleRank-00bffd9: exampleRank
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/init.go
-x-reqmd.source-line: 247
+x-reqmd.source-line: 294
 x-reqmd.symbol-kind: function
 trace: []
 ```
+
+exampleRank orders a preset directory's Markdown files; lower is preferred.
+
+### IMP-cli-initTemplateFuncs-cd0635e: initTemplateFuncs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/init.go
+x-reqmd.source-line: 308
+x-reqmd.symbol-kind: var
+trace: []
+```
+
+### IMP-cli-prefixID-daccbea: prefixID
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/init.go
+x-reqmd.source-line: 313
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+prefixID joins an id-prefix and a number, adding the separator hyphen only
+when the prefix does not already end with one: REQ -> REQ-001, REQ- -> REQ-001.
+The number is zero-padded to three digits, matching the scaffolded examples.
+
+### IMP-cli-render-d8a04f7: render
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/init.go
+x-reqmd.source-line: 325
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+render returns the bytes of a preset source, treating it as a Go template
+only when the source came from a .tmpl file. Template values are user data,
+so the built-in templates quote them with `q`; a raw value breaks the YAML
+around it.
+
+### IMP-cli-validateScaffold-76943c7: validateScaffold
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/init.go
+x-reqmd.source-line: 343
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+validateScaffold parses the rendered pair in a throwaway directory, so a
+preset whose example yields no requirement fails loudly instead of silently
+scaffolding an empty document. Error paths name the target, not the copy.
 
 ## internal/cli/init\_test.go
 ### IMP-cli-TestInit\_GenericPreset-0811774: TestInit\_GenericPreset
@@ -838,20 +1615,21 @@ so the scaffolded directory is a valid manual-results document.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/init_test.go
-x-reqmd.source-line: 53
+x-reqmd.source-line: 54
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 TestInit_CustomPresetDir checks a preset directory renders both templates
-with the schema variables.
+with the schema variables. The preset owns the level, so a custom preset
+renders the default level rather than one supplied on the command line.
 
 ### IMP-cli-TestInit\_ExistingFilesNeedForce-cd66359: TestInit\_ExistingFilesNeedForce
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/init_test.go
-x-reqmd.source-line: 76
+x-reqmd.source-line: 77
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -864,7 +1642,183 @@ unless --force is given.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/init_test.go
-x-reqmd.source-line: 91
+x-reqmd.source-line: 92
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-cli-minimalPresetSchema-b4ad236: minimalPresetSchema
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/init_test.go
+x-reqmd.source-line: 102
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+minimalPresetSchema is a valid schema for custom-preset fixtures.
+
+### IMP-cli-TestInit\_EveryPresetPassesCheck-dd82bdd: TestInit\_EveryPresetPassesCheck
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/init_test.go
+x-reqmd.source-line: 114
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestInit_EveryPresetPassesCheck is the init contract: a fresh scaffold from
+any built-in preset, with or without an --id-prefix override, checks clean.
+
+### IMP-cli-TestInit\_HostileIDPrefixNeverWritesBrokenTree-a1076cc: TestInit\_HostileIDPrefixNeverWritesBrokenTree
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/init_test.go
+x-reqmd.source-line: 139
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestInit_HostileIDPrefixNeverWritesBrokenTree pins the invariant behind
+L9-03: a prefix is user data, so init either rejects it loudly or writes a
+tree that passes check — never a tree that fails its own scaffold.
+
+### IMP-cli-TestInit\_QuotesInterpolatedSchemaValues-0b54803: TestInit\_QuotesInterpolatedSchemaValues
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/init_test.go
+x-reqmd.source-line: 156
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestInit_QuotesInterpolatedSchemaValues checks user data is YAML-quoted, so
+a target directory containing a double quote still yields a loadable schema.
+
+### IMP-cli-TestInit\_CustomPresetPrefersExampleOverReadme-84e8769: TestInit\_CustomPresetPrefersExampleOverReadme
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/init_test.go
+x-reqmd.source-line: 175
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestInit_CustomPresetPrefersExampleOverReadme checks a README.md in a shared
+preset directory is not scaffolded as the requirements document.
+
+### IMP-cli-TestInit\_CustomPresetWithoutRequirementsFails-130cbc3: TestInit\_CustomPresetWithoutRequirementsFails
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/init_test.go
+x-reqmd.source-line: 198
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestInit_CustomPresetWithoutRequirementsFails checks a preset whose example
+carries no requirement block fails loudly instead of scaffolding an empty doc.
+
+### IMP-cli-TestInit\_FailedTemplateWritesNothing-d9ce80e: TestInit\_FailedTemplateWritesNothing
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/init_test.go
+x-reqmd.source-line: 211
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestInit_FailedTemplateWritesNothing checks a render failure is atomic: no
+partial schema.yaml is left behind, so a retry works without --force.
+
+### IMP-cli-TestInit\_CustomPresetPlainFilesVerbatim-733a7af: TestInit\_CustomPresetPlainFilesVerbatim
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/init_test.go
+x-reqmd.source-line: 236
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestInit_CustomPresetPlainFilesVerbatim checks plain preset files are not
+parsed as Go templates, so prose containing {{ }} scaffolds unchanged.
+
+### IMP-cli-TestInit\_BuiltinPresetBeatsLocalDirectory-17d77dd: TestInit\_BuiltinPresetBeatsLocalDirectory
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/init_test.go
+x-reqmd.source-line: 252
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestInit_BuiltinPresetBeatsLocalDirectory checks a directory named like a
+built-in preset in the working directory cannot shadow it.
+
+## internal/cli/json.go
+### IMP-cli-tableFindings-34ad75f: tableFindings
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/json.go
+x-reqmd.source-line: 16
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+jsonTable names the four NDJSON files written by `export json`.
+
+### IMP-cli-tableRequirements-861deb1: tableRequirements
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/json.go
+x-reqmd.source-line: 16
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+jsonTable names the four NDJSON files written by `export json`.
+
+### IMP-cli-tableResults-de8ab45: tableResults
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/json.go
+x-reqmd.source-line: 16
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+jsonTable names the four NDJSON files written by `export json`.
+
+### IMP-cli-tableTraces-7d3d437: tableTraces
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/json.go
+x-reqmd.source-line: 16
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+jsonTable names the four NDJSON files written by `export json`.
+
+### IMP-cli-newJSONCmd-b32a55f: newJSONCmd
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/json.go
+x-reqmd.source-line: 23
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -875,18 +1829,61 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/list.go
-x-reqmd.source-line: 14
+x-reqmd.source-line: 11
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 ## internal/cli/list\_stats\_test.go
+### IMP-cli-listText-9d4a0ec: listText
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/list_stats_test.go
+x-reqmd.source-line: 14
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+listText, listJSON, statsText and statsJSON render through the streaming
+writers the ls and stats commands use.
+
+### IMP-cli-listJSON-cb83079: listJSON
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/list_stats_test.go
+x-reqmd.source-line: 23
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-cli-statsText-790d64d: statsText
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/list_stats_test.go
+x-reqmd.source-line: 32
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-cli-statsJSON-ac2a818: statsJSON
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/list_stats_test.go
+x-reqmd.source-line: 41
+x-reqmd.symbol-kind: function
+trace: []
+```
+
 ### IMP-cli-TestListCmd\_Filter-56e0080: TestListCmd\_Filter
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/list_stats_test.go
-x-reqmd.source-line: 8
+x-reqmd.source-line: 50
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -896,7 +1893,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/list_stats_test.go
-x-reqmd.source-line: 31
+x-reqmd.source-line: 73
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -906,7 +1903,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/list_stats_test.go
-x-reqmd.source-line: 46
+x-reqmd.source-line: 88
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -916,7 +1913,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/list_stats_test.go
-x-reqmd.source-line: 66
+x-reqmd.source-line: 108
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -926,7 +1923,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/list_stats_test.go
-x-reqmd.source-line: 104
+x-reqmd.source-line: 146
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -936,10 +1933,53 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/list_stats_test.go
-x-reqmd.source-line: 121
+x-reqmd.source-line: 163
 x-reqmd.symbol-kind: function
 trace: []
 ```
+
+### IMP-cli-listingSchema-6234eae: listingSchema
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/list_stats_test.go
+x-reqmd.source-line: 181
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+listingSchema declares the `note` attribute used for multi-line values.
+
+### IMP-cli-writeListingSpec-458efc9: writeListingSpec
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/list_stats_test.go
+x-reqmd.source-line: 195
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+writeListingSpec writes a document whose listing exercises every shape the
+body-less parse has to reproduce: a prose preamble (the level-0 node), a
+folder section, a save prose-only leaf section, a multi-line attribute value,
+and a file the fast scanner declines (inline markup in a heading) so the
+block-parser fallback is on the path too.
+
+### IMP-cli-TestListStats\_ListingParseParity-04dcec5: TestListStats\_ListingParseParity
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/list_stats_test.go
+x-reqmd.source-line: 226
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestListStats_ListingParseParity pins that the prose-dropping parse renders
+exactly what a full parse renders: ls (text and JSON) and stats must stay
+byte-identical, including the level-0 preamble row, section rows, multi-line
+attribute values and document order.
 
 ## internal/cli/repin.go
 ### IMP-cli-newRepinCmd-9e593b7: newRepinCmd
@@ -947,7 +1987,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/repin.go
-x-reqmd.source-line: 17
+x-reqmd.source-line: 20
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -957,7 +1997,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/repin.go
-x-reqmd.source-line: 69
+x-reqmd.source-line: 88
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -967,17 +2007,44 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/repin.go
-x-reqmd.source-line: 75
+x-reqmd.source-line: 94
 x-reqmd.symbol-kind: function
 trace: []
 ```
+
+### IMP-cli-repinJSON-f807da7: repinJSON
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/repin.go
+x-reqmd.source-line: 172
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+repinJSON is the envelope `repin --json` always emits. Apply is null when
+nothing was written, so a dry run and an apply differ in one field's value
+and never in the document's shape.
+
+### IMP-cli-writeRepinJSON-32984ac: writeRepinJSON
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/repin.go
+x-reqmd.source-line: 179
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+writeRepinJSON emits the shared envelope; applied is nil unless files were
+written.
 
 ### IMP-cli-applyRepin-8795bdf: applyRepin
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/repin.go
-x-reqmd.source-line: 132
+x-reqmd.source-line: 183
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -987,7 +2054,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/repin.go
-x-reqmd.source-line: 159
+x-reqmd.source-line: 202
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -997,7 +2064,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/repin.go
-x-reqmd.source-line: 168
+x-reqmd.source-line: 211
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1007,10 +2074,77 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/repin.go
-x-reqmd.source-line: 170
+x-reqmd.source-line: 213
 x-reqmd.symbol-kind: function
 trace: []
 ```
+
+## internal/cli/repin\_test.go
+### IMP-cli-repinJSONReport-7bebdf9: repinJSONReport
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/repin_test.go
+x-reqmd.source-line: 12
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+repinJSONReport mirrors the `repin --json` envelope for the assertions below.
+
+### IMP-cli-writePinnedSpec-79293cb: writePinnedSpec
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/repin_test.go
+x-reqmd.source-line: 26
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+writePinnedSpec builds a two-doc tree whose downstream pins an upstream at a
+stale version (UP-001~1 against version 3), so repin proposes one change.
+
+### IMP-cli-TestRepinJSON\_DryRunEmitsEnvelope-b55b1d2: TestRepinJSON\_DryRunEmitsEnvelope
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/repin_test.go
+x-reqmd.source-line: 39
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestRepinJSON_DryRunEmitsEnvelope pins the shared --json shape for the path
+that writes nothing: the apply object is present and null.
+
+### IMP-cli-TestRepinJSON\_YesAppliesWithSameEnvelope-c8cfaeb: TestRepinJSON\_YesAppliesWithSameEnvelope
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/repin_test.go
+x-reqmd.source-line: 74
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestRepinJSON_YesAppliesWithSameEnvelope covers the applying path: the same
+envelope carries a populated apply object and the file is rewritten.
+
+### IMP-cli-TestRepinPredatedOnlyNeverPromisesAWrite-fd1f64a: TestRepinPredatedOnlyNeverPromisesAWrite
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/repin_test.go
+x-reqmd.source-line: 108
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestRepinPredatedOnlyNeverPromisesAWrite covers a tree whose only finding is a
+predated pin: repin surfaces it, counts it as nothing to apply, and writes
+nothing even with --yes. Counting predated deltas in the prompt promised
+changes the run silently refused to make.
 
 ## internal/cli/root.go
 ### IMP-cli-NewRootCmd-c85094d: NewRootCmd
@@ -1026,25 +2160,54 @@ trace: []
 NewRootCmd builds the root cobra command. version is injected at build time
 via -ldflags "-X main.version=..."; when empty, --version is omitted.
 
+### IMP-cli-usageOnArgError-ef08c9d: usageOnArgError
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/root.go
+x-reqmd.source-line: 49
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+usageOnArgError makes every command's argument-count failure print its usage
+line. Root sets SilenceUsage, so cobra's bare "accepts 1 arg(s), received 0"
+would otherwise leave the caller without the command's syntax.
+
 ## internal/cli/serve.go
-### IMP-cli-pollInterval-2c853d7: pollInterval
+### IMP-cli-defaultPageCacheBytes-7fc6fc6: defaultPageCacheBytes
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 29
+x-reqmd.source-line: 33
 x-reqmd.symbol-kind: const
 trace: []
 ```
 
-pollInterval is the file polling interval used when fsnotify is unavailable.
+defaultPageCacheBytes bounds the rendered-page cache. A paginated page is a
+few hundred kilobytes, so this holds a working set of pages without ever
+competing with the graph for memory.
+
+### IMP-cli-staleBodyWait-d6c1f69: staleBodyWait
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve.go
+x-reqmd.source-line: 37
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+staleBodyWait is the §3.6 torn-read budget: how long a request waits for the
+in-flight snapshot publish before giving up on a document's prose.
 
 ### IMP-cli-newServeCmd-92943ea: newServeCmd
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 31
+x-reqmd.source-line: 39
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1054,79 +2217,175 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 82
+x-reqmd.source-line: 96
 x-reqmd.symbol-kind: function
 trace: []
 ```
+
+### IMP-cli-serveSnapshot-2e2682e: serveSnapshot
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve.go
+x-reqmd.source-line: 145
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+serveSnapshot is the immutable view a request renders from. It is replaced
+wholesale after every re-check, so a request never observes a half-patched
+graph, and it holds no per-requirement derived state: pages read the graph,
+and a document's prose is loaded (and hash-checked) on demand.
+
+#### IMP-cli-resolveLink-f5d0814: resolveLink
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve.go
+x-reqmd.source-line: 566
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+resolveLink maps a requirement ID to an href relative to the page being
+rendered, carrying the page a paginated document puts the requirement on.
+
+#### IMP-cli-docHref-f4afbd3: docHref
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve.go
+x-reqmd.source-line: 582
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+docHref is a document's page-1 URL, or the given page's URL.
 
 ### IMP-cli-serveData-5584b92: serveData
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 167
+x-reqmd.source-line: 165
 x-reqmd.symbol-kind: type
 trace: []
 ```
 
 serveData holds shared state for the serve command.
 
-#### IMP-cli-rebuild-231437b: rebuild
+#### IMP-cli-buildSnapshot-125b1e8: buildSnapshot
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 179
+x-reqmd.source-line: 222
 x-reqmd.symbol-kind: method
 trace: []
 ```
 
-#### IMP-cli-watchLoop-d8934f5: watchLoop
+buildSnapshot derives every rendering input from the workspace. It runs
+after the workspace's own re-check, so it never races a mutation.
+
+The graph's dense query state is filled on demand: its fill is a sync.Once and
+runs the verdict roll-ups inside it, so the first request pays it once and no
+concurrent reader can race it. Prewarming here would repeat a whole-node pass
+on every edit for a page nobody may be looking at.
+
+#### IMP-cli-snapshot-4599bc8: snapshot
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 316
+x-reqmd.source-line: 258
 x-reqmd.symbol-kind: method
 trace: []
 ```
 
-#### IMP-cli-watchFsnotify-dd68ce1: watchFsnotify
+snapshot returns the current immutable view.
+
+#### IMP-cli-publish-fbb2f2f: publish
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 331
+x-reqmd.source-line: 266
 x-reqmd.symbol-kind: method
 trace: []
 ```
 
-#### IMP-cli-watchPolling-2c0006a: watchPolling
+publish installs a new snapshot and drops every rendered page, which was
+rendered from the graph the new snapshot replaces.
+
+#### IMP-cli-logStatus-414a2f0: logStatus
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 420
+x-reqmd.source-line: 274
 x-reqmd.symbol-kind: method
 trace: []
 ```
 
-#### IMP-cli-makeRebuildAndNotify-a8e55a7: makeRebuildAndNotify
+logStatus prints one cycle's check status.
+
+#### IMP-cli-startHTTP-7ce1200: startHTTP
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 512
+x-reqmd.source-line: 287
 x-reqmd.symbol-kind: method
 trace: []
 ```
+
+startHTTP starts the preview server.
+
+#### IMP-cli-watch-7906aff: watch
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve.go
+x-reqmd.source-line: 318
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+watch applies change batches until Ctrl-C, notifying the browser after every
+successful re-check.
+
+#### IMP-cli-apply-d67b3a0: apply
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve.go
+x-reqmd.source-line: 329
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+apply folds a change set into the workspace, publishes the snapshot behind it
+and tells the browser to reload. Rendering happens later, per request, so an
+edit never re-renders a page nobody is looking at.
+
+#### IMP-cli-notifyClients-ce9f177: notifyClients
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve.go
+x-reqmd.source-line: 349
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+notifyClients signals every connected browser to reload.
 
 #### IMP-cli-sseHandler-ebdb35b: sseHandler
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 587
+x-reqmd.source-line: 390
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1138,140 +2397,376 @@ sseHandler implements Server-Sent Events for live-reload.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 628
+x-reqmd.source-line: 431
 x-reqmd.symbol-kind: method
 trace: []
 ```
 
-fileHandler serves the in-memory rendered HTML pages.
+fileHandler serves rendered pages, rendering the requested one on demand.
 
-### IMP-cli-discoverAndBuildGraph-bd79c15: discoverAndBuildGraph
+#### IMP-cli-page-6fac967: page
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 232
+x-reqmd.source-line: 472
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+page returns a page's bytes, rendering it at most once at a time.
+
+A hash mismatch means a re-check is in flight: the request waits for the new
+snapshot (up to staleWait), retries once against it, and reports 503 rather
+than render prose the graph does not describe.
+
+#### IMP-cli-waitForSnapshot-d5174dc: waitForSnapshot
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve.go
+x-reqmd.source-line: 495
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+waitForSnapshot waits up to staleWait for a newer snapshot to be published.
+
+#### IMP-cli-render-e06615c: render
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve.go
+x-reqmd.source-line: 509
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+render renders one page of the current snapshot.
+
+#### IMP-cli-renderDoc-ee12e12: renderDoc
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve.go
+x-reqmd.source-line: 521
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+renderDoc renders one page of one document through the shared renderer.
+
+#### IMP-cli-renderIndex-4937578: renderIndex
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve.go
+x-reqmd.source-line: 553
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+renderIndex renders the project home from the graph.
+
+#### IMP-cli-queueHref-4ef3cd6: queueHref
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve.go
+x-reqmd.source-line: 595
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+queueHref is the deep link a project-home queue item points at: the page that
+holds the requirement, keeping the queue's URL state.
+
+#### IMP-cli-loadDocBodies-a600ac2: loadDocBodies
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve.go
+x-reqmd.source-line: 619
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+loadDocBodies reads one document's Markdown and assembles its content tree.
+Every file is hashed first: a mismatch means the tree on disk is newer than
+the graph, so the caller must wait for the next snapshot instead of rendering
+mismatched content.
+
+#### IMP-cli-searchHandler-fd65cec: searchHandler
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve.go
+x-reqmd.source-line: 672
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+searchHandler answers the cross-document search above the pagination
+threshold, where the project home no longer embeds the requirement index.
+
+### IMP-cli-newServeData-d7ab6e2: newServeData
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve.go
+x-reqmd.source-line: 180
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-discoverAndBuildGraph runs Pass 0 document discovery, loads ephemeral
-verification results (if any), synthesizes them into pseudo-requirements,
-and builds the requirement graph from the combined document set.
-Returns the original docs (without synthesized results), the verdicts
-map for badge rendering, and the graph.
+newServeData opens the resident workspace and builds the render snapshot.
 
-### IMP-cli-exportServePages-7761740: exportServePages
+### IMP-cli-browserURL-71cd2aa: browserURL
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 258
+x-reqmd.source-line: 363
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-exportServePages renders every document to HTML and counts graph checks.
-It returns the rendered pages, the total requirement count, and the graph
-check results so the caller can report status.
-
-### IMP-cli-publishPages-f2a6b3e: publishPages
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 310
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-publishPages atomically swaps the in-memory rendered pages.
-
-### IMP-cli-errFsnotifyUnavailable-6a13a1a: errFsnotifyUnavailable
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 329
-x-reqmd.symbol-kind: var
-trace: []
-```
-
-errFsnotifyUnavailable is returned when fsnotify cannot be used.
-
-### IMP-cli-docState-e9b9e58: docState
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 424
-x-reqmd.symbol-kind: type
-trace: []
-```
-
-Track last modification time per doc dir
+browserURL is the URL --open hands to the browser. A listen address may omit
+its host (":9090", as the serve examples use), which is not a valid URL host,
+so such an address opens on localhost.
 
 ### IMP-cli-openBrowser-c535b25: openBrowser
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 532
+x-reqmd.source-line: 371
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 openBrowser opens the given URL in the default system browser.
 
-### IMP-cli-findDocDirsFlat-854fd15: findDocDirsFlat
+### IMP-cli-pageNumber-71d6bf9: pageNumber
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 553
+x-reqmd.source-line: 452
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-findDocDirsFlat finds all directories under root that contain a schema.yaml.
-Entry-level walk errors are skipped: a watcher that sees the readable part
-of the tree is more useful than none.
+pageNumber parses the ?page=N query. Anything unparsable is page 1, which is
+also what the renderer clamps.
 
-### IMP-cli-findResultWatchDirs-c52a3f8: findResultWatchDirs
+### IMP-cli-errStaleBodies-458a97b: errStaleBodies
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 573
+x-reqmd.source-line: 465
+x-reqmd.symbol-kind: var
+trace: []
+```
+
+errStaleBodies reports that a document's Markdown no longer matches the
+snapshot's hashes, so rendering it would show prose newer than the graph.
+
+### IMP-cli-searchHit-492d96c: searchHit
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve.go
+x-reqmd.source-line: 658
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+searchHit is one /api/search row. The project home's client renders doc, id
+and title and follows href.
+
+### IMP-cli-searchLimit-5945636: searchLimit
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve.go
+x-reqmd.source-line: 668
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+searchLimit caps one /api/search response, so a one-letter query cannot
+return a million rows.
+
+### IMP-cli-mustIndex-ca67bce: mustIndex
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve.go
+x-reqmd.source-line: 697
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-findResultWatchDirs returns the directories that should be watched to
-detect changes in the given results path. For a file path, the parent
-directory is watched. For a directory path, the directory itself is
-watched (for CTRF files) plus any subdirectories containing a schema.yaml
-(manual-results dirs).
+mustIndex resolves a search hit's ID back to its node slot. The ID comes from
+the same graph, so a miss cannot happen; -1 makes PageOf answer page 1.
+
+### IMP-cli-docName-0fd4154: docName
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve.go
+x-reqmd.source-line: 706
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+docName is a document's display name: its heading title, else its directory
+name.
+
+### IMP-cli-pageCache-fcb1482: pageCache
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve.go
+x-reqmd.source-line: 715
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+pageCache is a byte-bounded LRU of rendered pages with per-key single-flight:
+two concurrent requests for the same page render it once.
+
+#### IMP-cli-reset-141a21b: reset
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve.go
+x-reqmd.source-line: 753
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+reset drops every cached page and invalidates in-flight results.
+
+#### IMP-cli-load-61d8a90: load
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve.go
+x-reqmd.source-line: 766
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+load returns a cached page for the current generation.
+
+#### IMP-cli-store-933b73d: store
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve.go
+x-reqmd.source-line: 783
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+store caches one page, evicting the least recently used pages until the cache
+fits its byte budget.
+
+#### IMP-cli-removeLocked-430ef72: removeLocked
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve.go
+x-reqmd.source-line: 800
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+removeLocked drops one entry and its bytes.
+
+#### IMP-cli-render-a511e5c: render
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve.go
+x-reqmd.source-line: 809
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+render returns the page for key, rendering it through fn at most once at a
+time. Concurrent requests for the same key share that one render.
+
+### IMP-cli-pageEntry-041696c: pageEntry
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve.go
+x-reqmd.source-line: 728
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+pageEntry is one cached page body.
+
+### IMP-cli-pageCall-c896e68: pageCall
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve.go
+x-reqmd.source-line: 735
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+pageCall is one in-flight render other requests for the same key wait on.
+
+### IMP-cli-newPageCache-65e8a72: newPageCache
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve.go
+x-reqmd.source-line: 743
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+newPageCache returns a cache holding at most maxSize bytes of pages.
 
 ## internal/cli/serve\_test.go
-### IMP-cli-findResult-d74f389: findResult
+### IMP-cli-serveGet-b4a9bce: serveGet
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 15
+x-reqmd.source-line: 25
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-findResult reports whether any check result for reqID mentions substr.
+serveGet serves one request from the handler and returns the recorder.
+
+### IMP-cli-servedIDs-a80eea4: servedIDs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve_test.go
+x-reqmd.source-line: 33
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+servedIDs lists the requirement IDs the snapshot's graph holds.
 
 ### IMP-cli-TestServeDiscover\_WholeTree-62ae3f1: TestServeDiscover\_WholeTree
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 27
+x-reqmd.source-line: 51
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1285,7 +2780,7 @@ resolves across documents.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 54
+x-reqmd.source-line: 73
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1293,24 +2788,490 @@ trace: []
 TestServeProjectHome verifies `/` serves the project home page instead of
 redirecting to the first document.
 
+### IMP-cli-TestServeBodiesWaitForSnapshot-1194fb6: TestServeBodiesWaitForSnapshot
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve_test.go
+x-reqmd.source-line: 98
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestServeBodiesWaitForSnapshot covers the torn-read contract: a stale
+document hash waits for the in-flight re-check, then renders the new prose.
+
+### IMP-cli-TestServeBodiesStale503-52c4c03: TestServeBodiesStale503
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve_test.go
+x-reqmd.source-line: 125
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestServeBodiesStale503 pins the persistent-mismatch answer: no snapshot ever
+catches up, so the request refuses to render mismatched prose.
+
+### IMP-cli-TestPageCacheEvictsByBytes-76a7154: TestPageCacheEvictsByBytes
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve_test.go
+x-reqmd.source-line: 144
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestPageCacheEvictsByBytes keeps the cache inside its byte budget.
+
+### IMP-cli-TestPageCacheDropsSupersededRender-a66efe8: TestPageCacheDropsSupersededRender
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve_test.go
+x-reqmd.source-line: 165
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestPageCacheDropsSupersededRender is the reload regression: a page rendered
+for snapshot N must neither be cached nor handed to a request after snapshot
+N+1 is published, or a reload keeps showing pre-edit content until the next
+edit.
+
+### IMP-cli-TestPageCacheSingleFlight-a5970ac: TestPageCacheSingleFlight
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve_test.go
+x-reqmd.source-line: 196
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestPageCacheSingleFlight renders one page once for two concurrent requests.
+
+### IMP-cli-result-e3caf9a: result
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve_test.go
+x-reqmd.source-line: 200
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+### IMP-cli-TestServeSearchHandler-6bc7836: TestServeSearchHandler
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve_test.go
+x-reqmd.source-line: 237
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestServeSearchHandler covers /api/search hits and misses.
+
+### IMP-cli-writePaginatedSpec-17ee12a: writePaginatedSpec
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve_test.go
+x-reqmd.source-line: 277
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+writePaginatedSpec builds a tree above the pagination threshold: one document
+with 25,001 requirements (so page 2 exists) whose first requirement links to a
+page-2 requirement that is itself in the broken-trace queue.
+
+### IMP-cli-TestServePagination-ccc5a4e: TestServePagination
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve_test.go
+x-reqmd.source-line: 302
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestServePagination covers the on-demand page routes: page 1 links to page 2,
+page 2 is a real page with its own requirements, a cross-page trace link and a
+project-home queue link both address the page that holds the requirement.
+
+### IMP-cli-TestServePageMatchesExport-b42484c: TestServePageMatchesExport
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve_test.go
+x-reqmd.source-line: 373
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestServePageMatchesExport below the pagination threshold: the served page and
+the served project home are byte-identical to the exported ones.
+
+### IMP-cli-TestServeSnapshotHoldsNoWholeTreeModel-421cf3b: TestServeSnapshotHoldsNoWholeTreeModel
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve_test.go
+x-reqmd.source-line: 455
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestServeSnapshotHoldsNoWholeTreeModel keeps the M3 decoupling honest: the
+snapshot carries the graph and metadata only, never per-requirement state,
+a title map or a link map.
+
+### IMP-cli-TestBrowserURL-1c71586: TestBrowserURL
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve_test.go
+x-reqmd.source-line: 476
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestBrowserURL covers the --open URL: a host-less listen address (":9090",
+which serve's own example uses) must still yield a URL the browser accepts.
+
+### IMP-cli-TestServeApply\_ResultsOnlyCycleRepublishes-21f643f: TestServeApply\_ResultsOnlyCycleRepublishes
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve_test.go
+x-reqmd.source-line: 496
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestServeApply_ResultsOnlyCycleRepublishes pins serve's republish gate: a
+results-file edit moves no document file, so a gate on Changed alone left the
+served verdicts and the home-page fail count at their old values while the
+tree's check had already failed.
+
+### IMP-cli-writeCTRFStatus-c4ed397: writeCTRFStatus
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve_test.go
+x-reqmd.source-line: 524
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+writeCTRFStatus writes a one-test CTRF report bound to SW-001.
+
+## internal/cli/session.go
+### IMP-cli-defaultDebounce-b48b2f7: defaultDebounce
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/session.go
+x-reqmd.source-line: 25
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+defaultDebounce is the file-event debounce both resident commands use.
+
+### IMP-cli-session-a3e10dd: session
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/session.go
+x-reqmd.source-line: 31
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+session is the load-then-run step every tree-reading command shares. It owns
+the output stream the command writes to, so report formatting and its error
+wording are not re-implemented per command, and it owns the exit status of the
+failures the command still writes its output for.
+
+#### IMP-cli-load-dcc9ca5: load
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/session.go
+x-reqmd.source-line: 57
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+load runs spec.Load with the flags the user set, reports the filter warnings
+and the tree's file-level failures, and records the failure exit code.
+
+#### IMP-cli-writeOutput-d4265fd: writeOutput
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/session.go
+x-reqmd.source-line: 85
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+writeOutput writes the report in the format the flags selected, so a command
+only says what to write, not how a write failure is worded.
+
+### IMP-cli-newSession-b04270d: newSession
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/session.go
+x-reqmd.source-line: 47
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+newSession binds a command's output stream and report format.
+
+A tree-level parse failure is carried by the exit code, not by an error return:
+the command has already written its documented object (a listing, a stats
+table, the exported files) and only the run's status is left to report. The
+post-run hook is where that status is applied, so every command that loads a
+tree reports the same code without a line of its own.
+
+### IMP-cli-writeParseErrors-48a626a: writeParseErrors
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/session.go
+x-reqmd.source-line: 77
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+writeParseErrors writes the tree's file-level read and parse failures one per
+line, for the commands whose own output format has no parse-error section.
+
+### IMP-cli-watchChanges-e5e1a4f: watchChanges
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/session.go
+x-reqmd.source-line: 100
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+watchChanges runs the resident loop every watch-mode command shares: it opens
+the file watch and hands each change batch to apply until ctx is canceled. A
+failed apply is reported and the loop keeps watching, because the developer is
+about to fix it.
+
+### IMP-cli-logStamp-1e6512a: logStamp
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/session.go
+x-reqmd.source-line: 122
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+logStamp writes one timestamped progress line to stderr.
+
+### IMP-cli-signalContext-3da251a: signalContext
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/session.go
+x-reqmd.source-line: 128
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+signalContext returns a context cancelled on Ctrl-C or a termination request,
+so a resident command stops on `kill` as well as on ^C.
+
+### IMP-cli-formatMS-0c614d0: formatMS
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/session.go
+x-reqmd.source-line: 133
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+formatMS renders a duration as whole milliseconds.
+
+### IMP-cli-changeLabel-3782dcf: changeLabel
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/session.go
+x-reqmd.source-line: 140
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+changeLabel names what one cycle moved. A results-only cycle re-reads no
+document file but does change verdicts and counts, so it must not be
+reported as "0 files changed".
+
+### IMP-cli-exitOnFindings-1df4cfc: exitOnFindings
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/session.go
+x-reqmd.source-line: 157
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+exitOnFindings maps a report exit code to the process status: a clean run is
+no error, findings are carried by reporter.ExitCodeError which main translates.
+
+### IMP-cli-verdictsFromGraph-d3587d7: verdictsFromGraph
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/session.go
+x-reqmd.source-line: 165
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+verdictsFromGraph adapts the graph's measure verdicts for the exporters.
+
+## internal/cli/sharedview\_test.go
+### IMP-cli-TestFilterView\_CommandsAgreeOnDuplicateIDDeclarations-f98e4ad: TestFilterView\_CommandsAgreeOnDuplicateIDDeclarations
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/sharedview_test.go
+x-reqmd.source-line: 31
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestFilterView_CommandsAgreeOnDuplicateIDDeclarations pins the one filtered
+view every tree-reading command reports from. DUP-001 is declared twice — doc
+a's low-priority declaration comes first, doc b's high-priority one second —
+and the graph analyses the surviving (first) declaration only, so what a
+command shows and what it reports have to come from the same rule:
+
+	matches `priority == "low"`  → the surviving declaration is in view: doc a's
+	                               row plus its broken-ref and duplicate-id
+	                               findings.
+	matches `priority == "high"` → only a dropped declaration matched: doc b's
+	                               row, and no finding at all, because analysing
+	                               doc a would report a declaration the filter
+	                               excluded.
+
+check, ls, stats and export json must agree on both, per requirement row and
+per finding. They used to disagree: check applied the two-set rule while the
+spec pipeline (ls, stats, export) filtered the graph by the union of matched
+IDs, so export json wrote doc b's row next to doc a's findings.
+
+### IMP-cli-runCheckView-beb1065: runCheckView
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/sharedview_test.go
+x-reqmd.source-line: 78
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+runCheckView returns check's requirement rows (doc basename + ID) and its
+findings as (req_id, code) pairs. A filtered run that reports findings also
+returns an exit-code error, which is the report being right, not the call
+failing.
+
+### IMP-cli-runListRows-b35e011: runListRows
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/sharedview_test.go
+x-reqmd.source-line: 109
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+runListRows returns ls's requirement rows (doc basename + ID).
+
+### IMP-cli-runStatsTotal-45574a7: runStatsTotal
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/sharedview_test.go
+x-reqmd.source-line: 140
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+runStatsTotal returns stats's filtered requirement count.
+
+### IMP-cli-runExportJSON-97e8cdc: runExportJSON
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/sharedview_test.go
+x-reqmd.source-line: 157
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+runExportJSON exports the NDJSON tables and returns the requirement rows (doc
+basename + ID) and the findings as (req_id, code) pairs.
+
+### IMP-cli-ndjsonLines-d29ccd2: ndjsonLines
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/sharedview_test.go
+x-reqmd.source-line: 189
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+ndjsonLines returns the non-empty lines of an NDJSON table.
+
 ## internal/cli/stats.go
 ### IMP-cli-newStatsCmd-a1a9c0e: newStatsCmd
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/stats.go
-x-reqmd.source-line: 14
+x-reqmd.source-line: 11
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 ## internal/cli/summaries.go
+### IMP-cli-listingParseOptions-fda27ca: listingParseOptions
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/summaries.go
+x-reqmd.source-line: 12
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+listingParseOptions selects what a listing parses. Only the unfiltered
+listing may drop prose: filter pruning reads it to decide whether a leaf
+section has content and survives, so a filtered run keeps the bodies.
+
 ### IMP-cli-buildDocSummaries-91fc2d7: buildDocSummaries
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/summaries.go
-x-reqmd.source-line: 11
+x-reqmd.source-line: 22
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1337,19 +3298,21 @@ writeFile writes content to rel under dir, creating parent directories.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/testutil_test.go
-x-reqmd.source-line: 28
+x-reqmd.source-line: 30
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-runCmd executes a cobra command with args, capturing stdout+stderr.
+runCmd executes a cobra command with args, capturing stdout+stderr. Errors and
+usage are silenced the way the root command silences them, so what a test sees
+is what main prints, not cobra's own "Error:" line.
 
 ### IMP-cli-mdReq-02dc542: mdReq
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/testutil_test.go
-x-reqmd.source-line: 39
+x-reqmd.source-line: 43
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1361,7 +3324,7 @@ mdReq renders a requirement heading plus its ```reqmd YAML block.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/testutil_test.go
-x-reqmd.source-line: 46
+x-reqmd.source-line: 50
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -1375,7 +3338,7 @@ built-ins injected automatically, so they need no declaration.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/testutil_test.go
-x-reqmd.source-line: 60
+x-reqmd.source-line: 64
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -1388,7 +3351,7 @@ verifySchema adds the custom `verify` attribute used by measures in the
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/testutil_test.go
-x-reqmd.source-line: 77
+x-reqmd.source-line: 81
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1401,7 +3364,7 @@ SW-002 (Premium). Returns the spec root.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/testutil_test.go
-x-reqmd.source-line: 89
+x-reqmd.source-line: 93
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1414,7 +3377,7 @@ writeDisjointSpec creates a two-doc spec whose only trace link (SW-001
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/testutil_test.go
-x-reqmd.source-line: 102
+x-reqmd.source-line: 106
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1428,7 +3391,7 @@ schema declares `x-reqmd.disjoint-check: variant`.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/testutil_test.go
-x-reqmd.source-line: 115
+x-reqmd.source-line: 119
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1442,7 +3405,7 @@ traces to it. Returns the root.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/testutil_test.go
-x-reqmd.source-line: 127
+x-reqmd.source-line: 131
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1455,7 +3418,7 @@ writeMeasureSpec creates a single-doc spec with one Base measure
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/testutil_test.go
-x-reqmd.source-line: 137
+x-reqmd.source-line: 141
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1468,7 +3431,7 @@ the given outcome tracing to measureID. Returns the results dir.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/testutil_test.go
-x-reqmd.source-line: 157
+x-reqmd.source-line: 161
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1476,13 +3439,132 @@ trace: []
 gitHelper returns a closure that runs git commands in dir with a
 hermetic identity, failing the test on any error.
 
+## internal/cli/watch.go
+### IMP-cli-watchEvent-d5da98e: watchEvent
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/watch.go
+x-reqmd.source-line: 21
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+watchEvent is one NDJSON line of `watch --json`: one line per check cycle, so
+an editor or IDE can drive a status bar without parsing the full report. The
+findings themselves are one `check --json` away.
+
+### IMP-cli-newWatchCmd-8b1f6da: newWatchCmd
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/watch.go
+x-reqmd.source-line: 35
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-cli-runWatch-d0d2747: runWatch
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/watch.go
+x-reqmd.source-line: 90
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+runWatch keeps the tree resident and re-checks incrementally until Ctrl-C.
+It never returns a failure exit code: a watch session reports what is wrong
+and keeps watching, because the developer is about to fix it.
+
+### IMP-cli-printWatchUpdate-65e3bf8: printWatchUpdate
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/watch.go
+x-reqmd.source-line: 148
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+printWatchUpdate prints one incremental cycle: a one-line summary followed by
+the findings that are active now. The full per-requirement report is
+deliberately not reprinted — on a large tree it would drown the terminal.
+
+### IMP-cli-writeWatchEvent-addb99f: writeWatchEvent
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/watch.go
+x-reqmd.source-line: 178
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+writeWatchEvent emits one compact NDJSON line for the cycle.
+
+### IMP-cli-writeWatchError-702a231: writeWatchError
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/watch.go
+x-reqmd.source-line: 194
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+writeWatchError emits the event for a cycle that could not be applied.
+
+### IMP-cli-writeWatchLine-a903007: writeWatchLine
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/watch.go
+x-reqmd.source-line: 199
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+writeWatchLine writes one marshalled NDJSON line.
+
+## internal/cli/watch\_test.go
+### IMP-cli-TestWriteWatchEventCountsErrorsOnce-851eec1: TestWriteWatchEventCountsErrorsOnce
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/watch_test.go
+x-reqmd.source-line: 18
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestWriteWatchEventCountsErrorsOnce pins the NDJSON contract: a cycle's
+"errors" is the one number the workspace already composed from graph
+findings, Pass 1 validation errors and parse errors. Adding the report's
+counts on top would report two errors for one bad attribute.
+
+### IMP-cli-TestWriteWatchErrorEmitsEvent-e070439: TestWriteWatchErrorEmitsEvent
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/watch_test.go
+x-reqmd.source-line: 50
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestWriteWatchErrorEmitsEvent pins the failure channel: when a cycle cannot be
+applied, an NDJSON consumer must learn it, or it keeps the last good counts
+while the tree stopped being checkable.
+
 ## reqmd-code/internal/cli/extract.go
 ### IMP-cli-extractFlags-e5f6c43: extractFlags
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract.go
-x-reqmd.source-line: 27
+x-reqmd.source-line: 16
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -1491,425 +3573,35 @@ extractFlags carries the CLI flags for extraction. Using a struct
 (rather than free-floating variables) keeps the flag state
 self-contained and easy to pass to runExtract.
 
+### IMP-cli-usageError-1c33494: usageError
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-code/internal/cli/extract.go
+x-reqmd.source-line: 102
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+usageError marks an invocation the command cannot act on — a wrong argument
+count, an unparsable flag — as exit code 2 and appends the usage line
+SilenceUsage suppressed. A data error never takes this path: its message stays
+one line.
+
 ### IMP-cli-runExtract-7eb6f35: runExtract
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract.go
-x-reqmd.source-line: 83
+x-reqmd.source-line: 109
 x-reqmd.symbol-kind: function
 trace:
   - SW-IMP-001
 ```
 
 reqmd:trace SW-IMP-001
-runExtract is the cobra RunE body. Splitting it out of the constructor
-keeps the flag wiring in NewRootCmd and the actual work here, so
-this function is straightforward to call from a test if we ever want
-to exercise the pipeline without going through cobra.
-
-### IMP-cli-job-b70727a: job
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract.go
-x-reqmd.source-line: 135
-x-reqmd.symbol-kind: type
-trace: []
-```
-
-Walk the source tree. We collect (file, plugin) pairs first, then
-parse in a second pass; this decouples filesystem I/O from tree-
-sitter parsing and keeps the loop body small.
-
-### IMP-cli-parseResult-520e9af: parseResult
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract.go
-x-reqmd.source-line: 185
-x-reqmd.symbol-kind: type
-trace: []
-```
-
-Parse every file in parallel, one result slot per job: no channel to
-drain and no nil sentinel — a failed job just carries its error. Per-file
-failures are non-fatal so one bad file doesn't lose the rest of the run.
-
-Jobs are pre-sorted by path, and symbols are bucketed by package and
-re-sorted by (file, line) below, so worker completion order never reaches
-the output.
-
-### IMP-cli-extSet-56e3a56: extSet
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract.go
-x-reqmd.source-line: 467
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-extSet is a tiny helper for the --lang filter: build a set of the
-plugin's claimed extensions once, then look up by extension in O(1).
-Keeping it local to this file avoids a public utility for one caller.
-
-### IMP-cli-packagedSymbol-e464227: packagedSymbol
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract.go
-x-reqmd.source-line: 477
-x-reqmd.symbol-kind: type
-trace: []
-```
-
-packagedSymbol is a symbol that survived per-package deduplication, with
-its stable native ID.
-
-### IMP-cli-traceRefError-29ddef1: traceRefError
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract.go
-x-reqmd.source-line: 484
-x-reqmd.symbol-kind: type
-trace: []
-```
-
-traceRefError is one explicit `reqmd:trace` failure, addressed to the
-declaring symbol.
-
-### IMP-cli-formatTraceRefErrors-dde83ed: formatTraceRefErrors
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract.go
-x-reqmd.source-line: 492
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-formatTraceRefErrors renders the batched failures deterministically.
-
-### IMP-cli-sortSymbols-a49eb78: sortSymbols
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract.go
-x-reqmd.source-line: 517
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-sortSymbols orders a package's symbols deterministically: by file, then
-start line, then name. Methods therefore follow their parent type.
-
-### IMP-cli-nativeIDMap-7b60f59: nativeIDMap
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract.go
-x-reqmd.source-line: 532
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-nativeIDMap maps every symbol's native key to its stable item key. The key
-is `<Name>-<hash(pkg, nameOrReceiver.Name)>`: line-free, so edits above the
-symbol do not churn IDs.
-
-### IMP-cli-symbolTarget-59d7a46: symbolTarget
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract.go
-x-reqmd.source-line: 542
-x-reqmd.symbol-kind: type
-trace: []
-```
-
-symbolTarget is a resolved explicit reference.
-
-### IMP-cli-symbolIndex-0917079: symbolIndex
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract.go
-x-reqmd.source-line: 550
-x-reqmd.symbol-kind: type
-trace: []
-```
-
-symbolIndex indexes deduplicated symbols by package and by the exact name
-a `reqmd:trace` target can use: the bare name for non-methods, and
-"Type.Name" for methods.
-
-#### IMP-cli-resolve-f30272b: resolve
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract.go
-x-reqmd.source-line: 575
-x-reqmd.symbol-kind: method
-trace: []
-```
-
-resolve matches an explicit symbol trace exactly: case-sensitive, no prefix
-matching. `pkg/Name` and `pkg/Type.Name` search only that package; an
-unqualified reference tries the same package, the base package of a test
-package (`foo_test` -> `foo`, `test_foo` -> `foo`), then a globally unique
-match. On ambiguity it returns the candidate names.
-
-### IMP-cli-newSymbolIndex-3bda229: newSymbolIndex
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract.go
-x-reqmd.source-line: 554
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-### IMP-cli-basePackage-a2dd8be: basePackage
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract.go
-x-reqmd.source-line: 635
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-basePackage returns the non-test package a test package belongs to, or ""
-when the name is not a test package.
-
-### IMP-cli-conventionTarget-77ece95: conventionTarget
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract.go
-x-reqmd.source-line: 646
-x-reqmd.symbol-kind: type
-trace: []
-```
-
-conventionTarget is a symbol a test name may refer to by convention.
-
-### IMP-cli-buildConventionPool-8b1796c: buildConventionPool
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract.go
-x-reqmd.source-line: 663
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-buildConventionPool collects the symbols convention matching may link to:
-production functions, methods, and types. Constants, variables, and tests
-(including symbols in test files and inline `#[test]` items) are excluded so
-a test can never link to another test or to a constant.
-
-### IMP-cli-hasExplicitDirective-39ca6ca: hasExplicitDirective
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract.go
-x-reqmd.source-line: 692
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-hasExplicitDirective reports whether an item already carries an explicit
-trace directive. Convention linking only fills the gap when nothing was
-written by hand.
-
-### IMP-cli-conventionLink-bdbe21c: conventionLink
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract.go
-x-reqmd.source-line: 699
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-conventionLink resolves a test symbol to the production symbol its name
-refers to. Lookup is scoped to the same package, then the base package of a
-test package — never globally, so unrelated packages cannot produce a link.
-
-### IMP-cli-testStem-a7b827e: testStem
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract.go
-x-reqmd.source-line: 730
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-testStem returns the part of a test name that names its target, and whether
-the language uses CamelCase (`TestParse`) or snake_case (`test_parse`).
-Symbol kinds other than functions/methods never yield a stem.
-
-### IMP-cli-matchConvention-cd50deb: matchConvention
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract.go
-x-reqmd.source-line: 754
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-matchConvention finds the longest candidate key that the test stem starts
-with at a valid boundary. A tie across distinct targets is ambiguous and
-returns the candidate names.
-
-### IMP-cli-boundaryOK-1e734cf: boundaryOK
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract.go
-x-reqmd.source-line: 810
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-boundaryOK reports whether the text after a matched candidate is a valid
-word boundary: end of name or an underscore for both styles, and a
-CamelCase boundary for CamelCase names.
-
-### IMP-cli-isUpperByte-dc15d2b: isUpperByte
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract.go
-x-reqmd.source-line: 830
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-### IMP-cli-isLowerByte-353f0c6: isLowerByte
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract.go
-x-reqmd.source-line: 831
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-### IMP-cli-nativeKey-89f17af: nativeKey
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract.go
-x-reqmd.source-line: 836
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-nativeKey is a symbol's disambiguation key inside its package. Methods are
-keyed "Receiver.Name" so a method and a same-named top-level function don't
-collapse into one requirement ID; everything else is keyed by name.
-
-### IMP-cli-countRequirements-fa7b952: countRequirements
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract.go
-x-reqmd.source-line: 844
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-countRequirements counts requirement-kind items in a document tree.
-
-### IMP-cli-withXReqmd-224aa1e: withXReqmd
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract.go
-x-reqmd.source-line: 857
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-withXReqmd returns a copy of doc whose x-reqmd block can be mutated without
-affecting the other documents built from the same template.
-
-### IMP-cli-nestMethods-5b30e95: nestMethods
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract.go
-x-reqmd.source-line: 874
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-nestMethods attaches collected methods to their type, preserving source order.
-A method whose type lives in another file stays at its own file's level: the
-file section is the authoritative grouping.
-
-### IMP-cli-relPath-0b117f9: relPath
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract.go
-x-reqmd.source-line: 911
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-relPath renders a source file relative to the scanned root, so a per-file
-section title is "parser.go" rather than an absolute build path. A file
-outside the root keeps its full path.
-
-### IMP-cli-docSections-43bde33: docSections
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract.go
-x-reqmd.source-line: 926
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-docSections turns a doc comment into section items: the prose before the
-first heading becomes an untitled section (rendered as a plain prose block),
-and every heading becomes a child section carrying the prose beneath it.
-Headings are consumed here so no body ever contains one — the renderer's
-contract is that structure lives in items, never in prose. Fenced code
-blocks are skipped so a commented-out "#include" or a Markdown example is not
-mistaken for a heading.
-
-### IMP-cli-atxHeading-2b06ea4: atxHeading
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract.go
-x-reqmd.source-line: 985
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-atxHeading parses "## Title" into its level and text.
-
-### IMP-cli-isRuleLine-1b1c203: isRuleLine
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract.go
-x-reqmd.source-line: 998
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-isRuleLine reports whether a line is a decorative rule: three or more of the
-same Markdown rule character, nothing else.
+runExtract is the cobra RunE body: run the pipeline, encode the bundle,
+write it, and report the summary on stderr.
 
 ## reqmd-code/internal/cli/extract\_test.go
 ### IMP-cli-runTestExtract-4e9ac61: runTestExtract
@@ -1917,7 +3609,7 @@ same Markdown rule character, nothing else.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 24
+x-reqmd.source-line: 19
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1930,7 +3622,7 @@ captured stdout/stderr text.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 44
+x-reqmd.source-line: 39
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1944,7 +3636,7 @@ rendered files keyed by slash-separated path.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 69
+x-reqmd.source-line: 64
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1956,7 +3648,7 @@ docByDir returns the bundle document that renders into the given directory.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 81
+x-reqmd.source-line: 76
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1968,10 +3660,9 @@ allItems flattens a document's item tree in render order.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 90
+x-reqmd.source-line: 85
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
 ### IMP-cli-TestRunExtract\_RejectsMissingSource-d630987: TestRunExtract\_RejectsMissingSource
@@ -1979,10 +3670,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 175
+x-reqmd.source-line: 170
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
 ### IMP-cli-TestRunExtract\_RejectsFileAsSource-72cc925: TestRunExtract\_RejectsFileAsSource
@@ -1990,10 +3680,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 186
+x-reqmd.source-line: 181
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
 ### IMP-cli-TestRunExtract\_RejectsUnknownLang-8dbede0: TestRunExtract\_RejectsUnknownLang
@@ -2001,10 +3690,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 199
+x-reqmd.source-line: 194
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
 ### IMP-cli-TestRunExtract\_SkipsNoiseDirs-918e8cc: TestRunExtract\_SkipsNoiseDirs
@@ -2012,10 +3700,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 212
+x-reqmd.source-line: 207
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
 ### IMP-cli-TestRunExtract\_LangFilter-d332500: TestRunExtract\_LangFilter
@@ -2023,10 +3710,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 232
+x-reqmd.source-line: 227
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
 ### IMP-cli-TestRunExtract\_Deterministic-9e7d9d0: TestRunExtract\_Deterministic
@@ -2034,21 +3720,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 245
+x-reqmd.source-line: 240
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
-```
-
-### IMP-cli-TestExtSet-acc052a: TestExtSet
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 257
-x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-extSet-56e3a56
+trace: []
 ```
 
 ### IMP-cli-TestRunExtract\_NoSymbolsNotParseFailure-3044ec8: TestRunExtract\_NoSymbolsNotParseFailure
@@ -2056,10 +3730,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 267
+x-reqmd.source-line: 255
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
 TestRunExtract_NoSymbolsNotParseFailure verifies that a file with no
@@ -2071,10 +3744,9 @@ as a parse failure in the summary.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 280
+x-reqmd.source-line: 268
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
 TestRunExtract_MultiLanguage walks a source tree containing one file per
@@ -2086,10 +3758,9 @@ and claims its extension.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 324
+x-reqmd.source-line: 312
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
 TestRunExtract_OutputFile verifies -o writes the bundle to a file and keeps
@@ -2100,74 +3771,45 @@ stdout clean.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 351
+x-reqmd.source-line: 339
 x-reqmd.symbol-kind: function
 trace: []
 ```
-
-### IMP-cli-TestDocSections-235bd2f: TestDocSections
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 362
-x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-docSections-43bde33
-```
-
-TestDocSections covers moving doc comments out of requirement bodies: the
-intro becomes an untitled section, every heading becomes a section, and a
-heading inside a fenced block is left alone as prose.
 
 ### IMP-cli-TestRunExtract\_DocCommentBecomesSection-a750dec: TestRunExtract\_DocCommentBecomesSection
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 400
+x-reqmd.source-line: 350
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
-TestRunExtract_DocCommentBecomesSection verifies the wiring end to end: the
-symbol keeps the reqmd block and its doc prose moves into a child section, and
-a Markdown heading in the doc does not break the rendered nesting.
-
-### IMP-cli-TestDocSections\_GodocSeparator-f91f647: TestDocSections\_GodocSeparator
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 442
-x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-docSections-43bde33
-```
-
-TestDocSections_GodocSeparator guards against a decorative rule becoming a
-setext heading: "-----" under a text line renders as an h2, which would turn
-a Godoc separator into a section that swallows the symbols after it.
+TestDocSections covers moving doc comments out of requirement bodies: the
+intro becomes an untitled section, every heading becomes a section, and a
+heading inside a fenced block is left alone as prose.
 
 ### IMP-cli-runTestExtractErr-5ee29d8: runTestExtractErr
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 467
+x-reqmd.source-line: 392
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-runTestExtractErr runs an extraction that is expected to fail.
+TestDocSections_GodocSeparator guards against a decorative rule becoming a
+setext heading: "-----" under a text line renders as an h2, which would turn
+a Godoc separator into a section that swallows the symbols after it.
 
 ### IMP-cli-itemByTitle-26f19cd: itemByTitle
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 478
+x-reqmd.source-line: 403
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2179,10 +3821,9 @@ itemByTitle finds one item in a document tree by its title.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 491
+x-reqmd.source-line: 416
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
 TestRunExtract_ExplicitSymbolLink covers the explicit marker path: a test
@@ -2193,10 +3834,9 @@ traces to a same-package function by name, and the link survives rendering.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 519
+x-reqmd.source-line: 444
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
 TestRunExtract_MethodScopes covers receiver-qualified references and the
@@ -2207,10 +3847,9 @@ C++ `::` spelling.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 549
+x-reqmd.source-line: 474
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
 TestRunExtract_BasePackageResolution covers external test packages, where
@@ -2221,10 +3860,9 @@ the test lives in a different document from the symbol it tests.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 574
+x-reqmd.source-line: 499
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
 TestRunExtract_UnresolvedSymbolIsFatal pins the hard-error contract: no
@@ -2235,10 +3873,9 @@ bundle, no stdout, and an existing -o file is left untouched.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 614
+x-reqmd.source-line: 539
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
 TestRunExtract_AmbiguousSymbolIsFatal covers a reference that matches the
@@ -2249,10 +3886,9 @@ same name in two packages.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 641
+x-reqmd.source-line: 566
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
 TestRunExtract_MalformedMarkerIsFatal covers prose left on the directive.
@@ -2262,10 +3898,9 @@ TestRunExtract_MalformedMarkerIsFatal covers prose left on the directive.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 659
+x-reqmd.source-line: 584
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
 TestRunExtract_QualifiedAndOptOut covers an explicit package qualifier and
@@ -2276,10 +3911,9 @@ the `none` opt-out, which must not create a link or an error.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 689
+x-reqmd.source-line: 614
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
 TestRunExtract_PythonTestLinksToModule covers a test file in its own
@@ -2290,10 +3924,9 @@ document reaching back to the module it tests.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 711
+x-reqmd.source-line: 636
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
 TestRunExtract_RequirementIDRefsPassThrough keeps the ID path intact: an
@@ -2304,10 +3937,9 @@ ID-shaped marker becomes a ref, not a symbol lookup, and renders into trace.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 734
+x-reqmd.source-line: 659
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
 TestRunExtract_CaseMismatchIsFatal pins that explicit matching is
@@ -2318,10 +3950,9 @@ case-sensitive: a near-miss is an error, not a silent skip.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 753
+x-reqmd.source-line: 678
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
 TestRunExtract_BuildTagDuplicateNotAmbiguous pins that build-tag twins are
@@ -2332,49 +3963,34 @@ deduplicated before indexing, so a reference to them resolves once.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 783
+x-reqmd.source-line: 708
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
 TestRunExtract_DuplicateLinksDeduped pins that two spellings of the same
 target produce one link.
-
-### IMP-cli-TestFormatTraceRefErrors-a3aaa11: TestFormatTraceRefErrors
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 804
-x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-formatTraceRefErrors-dde83ed
-```
-
-TestFormatTraceRefErrors pins deterministic sort order and the cap.
 
 ### IMP-cli-testLinks-90933f8: testLinks
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 834
+x-reqmd.source-line: 729
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-testLinks returns an item's links for assertions.
+TestFormatTraceRefErrors pins deterministic sort order and the cap.
 
 ### IMP-cli-TestRunExtract\_LinkTestsOffByDefault-b997766: TestRunExtract\_LinkTestsOffByDefault
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 840
+x-reqmd.source-line: 735
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
 TestRunExtract_LinkTestsOffByDefault pins that conventions are opt-in.
@@ -2384,10 +4000,9 @@ TestRunExtract_LinkTestsOffByDefault pins that conventions are opt-in.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 860
+x-reqmd.source-line: 755
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
 TestRunExtract_ConventionGo covers CamelCase matching: longest candidate,
@@ -2399,10 +4014,9 @@ pool exclusions.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 922
+x-reqmd.source-line: 817
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
 TestRunExtract_ConventionGoExternalTestPackage covers the `_test` half of
@@ -2413,10 +4027,9 @@ basePackage: a test in package alpha_test links to package alpha.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 942
+x-reqmd.source-line: 837
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
 TestRunExtract_ConventionPython covers snake_case across test documents.
@@ -2426,10 +4039,9 @@ TestRunExtract_ConventionPython covers snake_case across test documents.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 960
+x-reqmd.source-line: 855
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
 TestRunExtract_ConventionRustInline covers an inline #[test] module.
@@ -2439,10 +4051,9 @@ TestRunExtract_ConventionRustInline covers an inline #[test] module.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 979
+x-reqmd.source-line: 874
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
 TestRunExtract_ConventionExplicitWins pins that any explicit directive
@@ -2453,10 +4064,9 @@ TestRunExtract_ConventionExplicitWins pins that any explicit directive
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 1007
+x-reqmd.source-line: 902
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
 TestRunExtract_ConventionAmbiguousWarns pins non-fatal tie handling.
@@ -2466,10 +4076,9 @@ TestRunExtract_ConventionAmbiguousWarns pins non-fatal tie handling.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 1033
+x-reqmd.source-line: 928
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
 TestRunExtract_ConventionNoGlobalFallback pins that a test in one package
@@ -2480,10 +4089,9 @@ cannot link to a same-named symbol in an unrelated package.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 1052
+x-reqmd.source-line: 947
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
 TestRunExtract_ConventionMethodBareName pins the fallback that links a test
@@ -2494,10 +4102,9 @@ to a method when the test names the method without its receiver.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 1077
+x-reqmd.source-line: 972
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
 TestRunExtract_ConventionFunctionBeatsBareMethod pins the ranking: a real
@@ -2508,10 +4115,9 @@ function wins over a bare method name at the same match length.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 1104
+x-reqmd.source-line: 999
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
 TestRunExtract_ConventionTwoBareMethodsAmbiguous pins the tie: two methods
@@ -2522,50 +4128,134 @@ with the same bare name cannot be chosen between.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 1131
+x-reqmd.source-line: 1026
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-runExtract-7eb6f35
+trace: []
 ```
 
 TestRunExtract_MethodInOtherFileKeepsOwnLevel pins that a method whose type
 is declared in another file is still emitted (at its own file's level)
 instead of being dropped during nesting.
 
+### IMP-cli-TestRunExtract\_NonASCIISymbolsAreTraceable-bfa860a: TestRunExtract\_NonASCIISymbolsAreTraceable
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
+x-reqmd.source-line: 1062
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestRunExtract_NonASCIISymbolsAreTraceable pins the producer's half of the ID
+grammar: a name that is a legal identifier in Python, Rust or C but is not
+ASCII (`función`) must still produce keys whose derived refs match reqmd's
+trace-ref grammar, otherwise reqmd-import rejects the whole bundle and the
+documented `reqmd-code | reqmd-import` pipeline fails on ordinary source.
+
+### IMP-cli-TestRunExtract\_RootDocumentHasNoUpstream-1675d8b: TestRunExtract\_RootDocumentHasNoUpstream
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
+x-reqmd.source-line: 1098
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestRunExtract_RootDocumentHasNoUpstream pins the tree's upstream wiring: the
+root document sits above every package document, so the package default ("..")
+could never resolve there and every imported tree would carry a permanent
+dangling-upstream warning (and fail `reqmd check --strict`).
+
+### IMP-cli-TestRootCmdArgCountIsInvocationError-f0ee582: TestRootCmdArgCountIsInvocationError
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
+x-reqmd.source-line: 1123
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestRootCmdArgCountIsInvocationError pins the exit-code contract for a wrong
+invocation: the usage line comes with it, so SilenceUsage cannot hide the
+command's syntax, and it is not a verdict about the data (2, not 1).
+
+### IMP-cli-TestRootCmdReportsVersion-0dbb198: TestRootCmdReportsVersion
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
+x-reqmd.source-line: 1143
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestRootCmdReportsVersion pins the dev-build fallback: with no ldflags there
+is no version string, and cobra would otherwise omit --version entirely.
+
 ## reqmd-import/internal/cli/root.go
-### IMP-cli-runOptions-7da2fca: runOptions
+### IMP-cli-envError-52d2f40: envError
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/internal/cli/root.go
-x-reqmd.source-line: 62
+x-reqmd.source-line: 112
 x-reqmd.symbol-kind: type
 trace: []
 ```
 
-runOptions carries the flags of one invocation.
+envError marks a failure that is not a verdict about the bundle: we could not
+get or put the bytes, or the invocation itself was wrong. main exits 2 for
+it, keeping "your bundle is wrong" (1) apart from "this run could not
+happen" (2).
+
+#### IMP-cli-ExitCode-c47ea4f: ExitCode
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-import/internal/cli/root.go
+x-reqmd.source-line: 114
+x-reqmd.symbol-kind: method
+trace: []
+```
 
 ### IMP-cli-parseStatusMap-306167e: parseStatusMap
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/internal/cli/root.go
-x-reqmd.source-line: 71
+x-reqmd.source-line: 117
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-parseStatusMap turns "Source=reqmd" pairs into a lookup table.
+parseStatusMap turns repeated "Source=reqmd" flags into a lookup table.
 
 ### IMP-cli-run-710e194: run
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/internal/cli/root.go
-x-reqmd.source-line: 86
+x-reqmd.source-line: 132
 x-reqmd.symbol-kind: function
 trace: []
 ```
+
+### IMP-cli-write-f11cd86: write
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-import/internal/cli/root.go
+x-reqmd.source-line: 173
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+write applies the rendered files and reports what changed. The count is the
+files this run actually wrote: an unchanged rerun or a skipped hand-authored
+file is not a write.
 
 ## reqmd-import/internal/cli/root\_test.go
 ### IMP-cli-schemaURL-339429d: schemaURL
@@ -2573,7 +4263,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/internal/cli/root_test.go
-x-reqmd.source-line: 11
+x-reqmd.source-line: 12
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -2583,20 +4273,32 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/internal/cli/root_test.go
-x-reqmd.source-line: 13
+x-reqmd.source-line: 14
 x-reqmd.symbol-kind: const
 trace: []
 ```
+
+### IMP-cli-exitCodeOf-49269ab: exitCodeOf
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-import/internal/cli/root_test.go
+x-reqmd.source-line: 28
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+exitCodeOf reports the process exit code the command's error carries: a
+failure that does not classify itself is a verdict about the bundle.
 
 ### IMP-cli-TestRunFromFile-0822526: TestRunFromFile
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/internal/cli/root_test.go
-x-reqmd.source-line: 24
+x-reqmd.source-line: 40
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-run-710e194
+trace: []
 ```
 
 ### IMP-cli-TestRunFromStdin-1dd082a: TestRunFromStdin
@@ -2604,47 +4306,312 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/internal/cli/root_test.go
-x-reqmd.source-line: 51
+x-reqmd.source-line: 67
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-run-710e194
+trace: []
 ```
+
+### IMP-cli-TestRunFromStdinWithoutArgument-89157b5: TestRunFromStdinWithoutArgument
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-import/internal/cli/root_test.go
+x-reqmd.source-line: 86
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestRunFromStdinWithoutArgument pins the pipe-friendly default: no positional
+argument means stdin, so `reqmd-code ./src | reqmd-import -o spec/x` works.
 
 ### IMP-cli-TestRunValidateOnly-63cc920: TestRunValidateOnly
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/internal/cli/root_test.go
-x-reqmd.source-line: 70
+x-reqmd.source-line: 105
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-run-710e194
+trace: []
 ```
 
 TestRunValidateOnly covers the conformance path for third-party producers:
-report every violation, write nothing.
+report every violation, need no -o, and touch no file.
+
+### IMP-cli-TestRunOutputIsRequired-4dbc458: TestRunOutputIsRequired
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-import/internal/cli/root_test.go
+x-reqmd.source-line: 163
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestRunOutputIsRequired pins the required-flag contract: rendering without -o
+is an invocation error (exit 2, usage line), and "-" is not a directory.
+
+### IMP-cli-TestRunRejectsTooManyArgs-6abf39c: TestRunRejectsTooManyArgs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-import/internal/cli/root_test.go
+x-reqmd.source-line: 195
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestRunRejectsTooManyArgs pins the argument-count failure: usage line, exit 2.
 
 ### IMP-cli-TestRunStatusMap-4f860ec: TestRunStatusMap
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/internal/cli/root_test.go
-x-reqmd.source-line: 109
+x-reqmd.source-line: 212
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-run-710e194
+trace: []
 ```
 
-TestRunStatusMap covers the renderer-side status mapping flag.
+TestRunStatusMap covers the renderer-side status mapping flag: the flag is
+repeatable, every mapping it carries is applied, and an unmapped value falls
+back with a warning on stderr.
 
 ### IMP-cli-TestRunRejectsBadBundle-0628673: TestRunRejectsBadBundle
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/internal/cli/root_test.go
-x-reqmd.source-line: 132
+x-reqmd.source-line: 245
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-cli-run-710e194
+trace: []
+```
+
+### IMP-cli-TestRunRejectsMissingBundle-7a183b8: TestRunRejectsMissingBundle
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-import/internal/cli/root_test.go
+x-reqmd.source-line: 260
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestRunRejectsMissingBundle pins the other half of the exit-code contract: a
+bundle that could not be opened is 2, not a verdict about its content.
+
+### IMP-cli-TestRunRejectsMalformedStatusMap-2e856b7: TestRunRejectsMalformedStatusMap
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-import/internal/cli/root_test.go
+x-reqmd.source-line: 276
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestRunRejectsMalformedStatusMap pins that a flag value the command cannot
+use is the invocation being wrong (2), not a verdict about the bundle.
+
+### IMP-cli-TestRunRejectsUnknownFlag-c01db64: TestRunRejectsUnknownFlag
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-import/internal/cli/root_test.go
+x-reqmd.source-line: 293
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestRunRejectsUnknownFlag pins the other invocation failure: an unparsable
+flag is exit 2 with the usage line, not a data verdict.
+
+### IMP-cli-TestRootReportsVersion-10ba1de: TestRootReportsVersion
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-import/internal/cli/root_test.go
+x-reqmd.source-line: 309
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestRootReportsVersion pins the dev-build fallback: with no ldflags there is
+no version string, and cobra would otherwise omit --version entirely.
+
+## reqmd-import/internal/cli/write.go
+### IMP-cli-legacyMarker-545945e: legacyMarker
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-import/internal/cli/write.go
+x-reqmd.source-line: 17
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+legacyMarker is the pre-rename marker emitted by reqmd-code before the
+renderer moved to reqmd-import. It is still recognized so a re-run
+overwrites an existing generated tree instead of mistaking it for
+hand-authored content.
+
+### IMP-cli-Status-b017a45: Status
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-import/internal/cli/write.go
+x-reqmd.source-line: 20
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+Status is what the write policy did with one rendered file.
+
+### IMP-cli-StatusNew-d659771: StatusNew
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-import/internal/cli/write.go
+x-reqmd.source-line: 22
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+### IMP-cli-StatusSkipped-8cbccf7: StatusSkipped
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-import/internal/cli/write.go
+x-reqmd.source-line: 22
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+### IMP-cli-StatusUnchanged-f218f7e: StatusUnchanged
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-import/internal/cli/write.go
+x-reqmd.source-line: 22
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+### IMP-cli-StatusUpdated-2c2f6d0: StatusUpdated
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-import/internal/cli/write.go
+x-reqmd.source-line: 22
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+### IMP-cli-Outcome-f942141: Outcome
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-import/internal/cli/write.go
+x-reqmd.source-line: 30
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+Outcome is one rendered file and the write policy's decision for it.
+
+#### IMP-cli-Wrote-25b9a2e: Wrote
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-import/internal/cli/write.go
+x-reqmd.source-line: 36
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+Wrote reports whether the file was created or overwritten.
+
+### IMP-cli-Write-1256ce6: Write
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-import/internal/cli/write.go
+x-reqmd.source-line: 42
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+Write applies every rendered file under outDir, creating directories as
+needed. A file is only rewritten when its content changed; existing content
+without the generated marker is reported as skipped and left untouched, so
+hand-authored files are never clobbered.
+
+### IMP-cli-writeIfChanged-40266ff: writeIfChanged
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-import/internal/cli/write.go
+x-reqmd.source-line: 54
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-cli-isGenerated-06eadec: isGenerated
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-import/internal/cli/write.go
+x-reqmd.source-line: 75
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+isGenerated reports whether content carries the generated marker.
+
+## reqmd-import/internal/cli/write\_test.go
+### IMP-cli-TestIsGenerated-eed2d30: TestIsGenerated
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-import/internal/cli/write_test.go
+x-reqmd.source-line: 14
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-cli-TestWriteOutcomes-6723e97: TestWriteOutcomes
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-import/internal/cli/write_test.go
+x-reqmd.source-line: 35
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestWriteOutcomes pins the four decisions of the write policy: a missing file
+is new, changed generated content is updated, identical content is unchanged
+(mtime untouched), and hand-authored content is skipped.
+
+### IMP-cli-TestWriteUpdatesGenerated-03c2131: TestWriteUpdatesGenerated
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-import/internal/cli/write_test.go
+x-reqmd.source-line: 90
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestWriteUpdatesGenerated pins that a generated file whose content changed is
+overwritten rather than skipped.
+
+### IMP-cli-readAll-7e05c42: readAll
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-import/internal/cli/write_test.go
+x-reqmd.source-line: 111
+x-reqmd.symbol-kind: function
+trace: []
 ```
 

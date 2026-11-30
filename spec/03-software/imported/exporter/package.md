@@ -2,275 +2,26 @@
 
 <!-- reqmd: generated -->
 
-## internal/exporter/analysis.go
-### IMP-exporter-LinkState-3d8ba67: LinkState
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/analysis.go
-x-reqmd.source-line: 14
-x-reqmd.symbol-kind: type
-trace: []
-```
-
-LinkState is one trace link as the views present it. Title is the target's
-human-readable title; Pin/Direction describe the authored version pin and
-its health against the target's current Version.
-
-### IMP-exporter-NodeState-d58911b: NodeState
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/analysis.go
-x-reqmd.source-line: 28
-x-reqmd.symbol-kind: type
-trace: []
-```
-
-NodeState is the presentation state of one requirement, adapted from graph
-analysis. Views render these states instead of inferring coverage or
-verification from link presence.
-
-### IMP-exporter-Analysis-8356668: Analysis
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/analysis.go
-x-reqmd.source-line: 44
-x-reqmd.symbol-kind: type
-trace: []
-```
-
-Analysis is the semantic layer shared by every HTML view: coverage,
-verification, and trace link health adapted from the graph so the export
-cannot disagree with reqmd check.
-
-#### IMP-exporter-mirrorDownstream-813dfdb: mirrorDownstream
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/analysis.go
-x-reqmd.source-line: 157
-x-reqmd.symbol-kind: method
-trace: []
-```
-
-mirrorDownstream copies every resolved outbound link into its target's
-downstream list, keeping the authored pin and its health, then sorts each
-downstream list for deterministic output.
-
-#### IMP-exporter-CoverageOf-79c00d7: CoverageOf
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/analysis.go
-x-reqmd.source-line: 199
-x-reqmd.symbol-kind: method
-trace: []
-```
-
-CoverageOf summarizes the given requirement states.
-
-#### IMP-exporter-VerdictsOf-41a2273: VerdictsOf
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/analysis.go
-x-reqmd.source-line: 238
-x-reqmd.symbol-kind: method
-trace: []
-```
-
-VerdictsOf summarizes the verification states of the given requirements.
-
-#### IMP-exporter-LinksOf-ec77cd8: LinksOf
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/analysis.go
-x-reqmd.source-line: 272
-x-reqmd.symbol-kind: method
-trace: []
-```
-
-LinksOf summarizes the declared outbound trace links of the given
-requirements.
-
-### IMP-exporter-NewAnalysis-a7d8896: NewAnalysis
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/analysis.go
-x-reqmd.source-line: 51
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-NewAnalysis adapts graph results into presentation state. titleMap supplies
-link titles; missing entries fall back to the bare ID.
-
-### IMP-exporter-realRequirementIDs-85a8a31: realRequirementIDs
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/analysis.go
-x-reqmd.source-line: 78
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-realRequirementIDs returns the IDs of authored requirements. Synthetic nodes
-(RESULT: pseudo-requirements and synthesized test cases) are evidence, not
-requirements: they have no page and must not appear as trace links.
-
-### IMP-exporter-nodeState-abdcb3b: nodeState
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/analysis.go
-x-reqmd.source-line: 95
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-nodeState assembles one requirement's presentation state.
-
-### IMP-exporter-evidenceItems-1adbdcd: evidenceItems
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/analysis.go
-x-reqmd.source-line: 116
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-evidenceItems converts graph evidence into the exporter's render type.
-
-### IMP-exporter-upLinks-e625598: upLinks
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/analysis.go
-x-reqmd.source-line: 134
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-upLinks keeps the authored trace refs that point at a real requirement (or
-are unresolved, so broken links stay visible).
-
-### IMP-exporter-CoverageSummary-b108d40: CoverageSummary
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/analysis.go
-x-reqmd.source-line: 188
-x-reqmd.symbol-kind: type
-trace: []
-```
-
-CoverageSummary counts the coverage states of the given requirements.
-
-### IMP-exporter-VerdictSummary-3236c9d: VerdictSummary
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/analysis.go
-x-reqmd.source-line: 228
-x-reqmd.symbol-kind: type
-trace: []
-```
-
-VerdictSummary counts verification states over the eligible measures of the
-given requirements. Unverified eligible measures are counted as NoVerdict,
-so percentages always divide by the eligible total.
-
-### IMP-exporter-LinkSummary-6938ace: LinkSummary
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/analysis.go
-x-reqmd.source-line: 263
-x-reqmd.symbol-kind: type
-trace: []
-```
-
-LinkSummary counts trace link health across the given requirements.
-
-### IMP-exporter-isSyntheticID-c152164: isSyntheticID
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/analysis.go
-x-reqmd.source-line: 293
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-isSyntheticID reports whether an ID belongs to a synthesized node (result
-pseudo-requirement or test case) rather than an authored requirement.
-
-### IMP-exporter-idsOf-ae4c59d: idsOf
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/analysis.go
-x-reqmd.source-line: 298
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-idsOf returns the given document's requirement IDs in document order.
-
-## internal/exporter/boundary.go
-### IMP-exporter-DocBoundary-38d6d1a: DocBoundary
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/boundary.go
-x-reqmd.source-line: 15
-x-reqmd.symbol-kind: type
-trace: []
-```
-
-DocBoundary describes a document directory's position in the V-model chain.
-IsRoot is true when the document has no upstream sources (or is
-declared external). IsLeaf is true when no other document references
-it as an upstream source.
-
-### IMP-exporter-ComputeDocBoundaries-625fcd1: ComputeDocBoundaries
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/boundary.go
-x-reqmd.source-line: 24
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-ComputeDocBoundaries returns the boundary for each document directory path.
-A document is a root boundary when it has no upstream sources, or is
-declared external. A document is a leaf boundary when it is not
-referenced as an upstream source by any other document.
-
 ## internal/exporter/boundary\_test.go
 ### IMP-exporter-TestComputeBoundaries\_MixedTopology-c690610: TestComputeBoundaries\_MixedTopology
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/boundary_test.go
-x-reqmd.source-line: 9
+x-reqmd.source-line: 12
 x-reqmd.symbol-kind: function
 trace: []
 ```
+
+The boundary computation lives in internal/model; these cases pin its
+topology rules where the HTML export reads them.
 
 ### IMP-exporter-TestComputeBoundaries\_ExternalOverridesSources-d8fb15c: TestComputeBoundaries\_ExternalOverridesSources
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/boundary_test.go
-x-reqmd.source-line: 55
+x-reqmd.source-line: 58
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -280,7 +31,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/boundary_test.go
-x-reqmd.source-line: 69
+x-reqmd.source-line: 72
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -290,7 +41,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/boundary_test.go
-x-reqmd.source-line: 81
+x-reqmd.source-line: 84
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -301,12 +52,12 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/browser_test.go
-x-reqmd.source-line: 19
+x-reqmd.source-line: 20
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-browserFixture builds a document whose analysis exercises every state:
+browserFixture builds a document whose requirements exercise every state:
 covered, missing coverage, a failing verdict, and a draft requirement that
 the default status filter hides.
 
@@ -315,7 +66,7 @@ the default status filter hides.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/browser_test.go
-x-reqmd.source-line: 62
+x-reqmd.source-line: 63
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -327,7 +78,7 @@ exportBrowserFixture writes the fixture page and returns its path.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/browser_test.go
-x-reqmd.source-line: 83
+x-reqmd.source-line: 82
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -340,7 +91,7 @@ document title, which --dump-dom prints.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/browser_test.go
-x-reqmd.source-line: 164
+x-reqmd.source-line: 163
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -350,7 +101,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/browser_test.go
-x-reqmd.source-line: 179
+x-reqmd.source-line: 178
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -360,7 +111,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/browser_test.go
-x-reqmd.source-line: 197
+x-reqmd.source-line: 196
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -372,7 +123,7 @@ findChrome returns the first usable headless-capable browser.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/browser_test.go
-x-reqmd.source-line: 210
+x-reqmd.source-line: 209
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -385,7 +136,7 @@ appended and returns the decoded RESULT payload.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/browser_test.go
-x-reqmd.source-line: 252
+x-reqmd.source-line: 251
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -397,7 +148,7 @@ stringSet converts a decoded JSON array of strings into a set.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/browser_test.go
-x-reqmd.source-line: 267
+x-reqmd.source-line: 266
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -407,10 +158,9 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/browser_test.go
-x-reqmd.source-line: 277
+x-reqmd.source-line: 276
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExportBrowserSmoke is the end-to-end guard for workflows that only
@@ -422,10 +172,9 @@ the bounded matrix, and keyboard operation.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/browser_test.go
-x-reqmd.source-line: 337
+x-reqmd.source-line: 336
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExportBrowserDeepLink verifies a #REQ-ID deep link opens Document
@@ -436,10 +185,9 @@ mode and reveals the target.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/browser_test.go
-x-reqmd.source-line: 356
+x-reqmd.source-line: 355
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExportBrowserRestoresURLState verifies a shared URL reproduces the
@@ -450,10 +198,9 @@ exact filtered view, including values with commas and colons.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/browser_test.go
-x-reqmd.source-line: 376
+x-reqmd.source-line: 375
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExportBrowserExplicitEmptyFilters verifies `?f=` keeps the document
@@ -464,10 +211,9 @@ default status filter cleared after reload.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/browser_test.go
-x-reqmd.source-line: 393
+x-reqmd.source-line: 392
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExportBrowserOutlineResize verifies the outline width handle: arrow
@@ -479,10 +225,9 @@ restores the default.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/browser_test.go
-x-reqmd.source-line: 442
+x-reqmd.source-line: 441
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExportBrowserMobileOutline verifies the outline becomes a drawer at
@@ -493,7 +238,7 @@ mobile width and the toolbar stops sticking when vertical space is tight.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/browser_test.go
-x-reqmd.source-line: 473
+x-reqmd.source-line: 472
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -507,10 +252,9 @@ parent but not the child.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/browser_test.go
-x-reqmd.source-line: 509
+x-reqmd.source-line: 506
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExportBrowserFilteredParentKeepsVisibleChild verifies that hiding a
@@ -522,10 +266,9 @@ jump reopens a collapsed section folder.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/browser_test.go
-x-reqmd.source-line: 547
+x-reqmd.source-line: 544
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExportBrowserPopoverAndDetail covers the two interaction fixes that
@@ -537,10 +280,9 @@ Escape), and an expanded table row shows its detail block already open.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/browser_test.go
-x-reqmd.source-line: 582
+x-reqmd.source-line: 579
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExportBrowserMatrixBound verifies the full matrix refuses to draw
@@ -551,10 +293,9 @@ beyond its cell limit and points the reviewer at the trace neighbourhood.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/browser_test.go
-x-reqmd.source-line: 657
+x-reqmd.source-line: 651
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExportBrowserLinkSemantics covers the navigation fixes: external
@@ -566,10 +307,9 @@ the Document view, and the shortcuts dialog receives focus.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/browser_test.go
-x-reqmd.source-line: 719
+x-reqmd.source-line: 713
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExportBrowserContextJumps verifies that jumping from a coverage
@@ -581,10 +321,9 @@ reason requirements are hidden.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/browser_test.go
-x-reqmd.source-line: 760
+x-reqmd.source-line: 754
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExportBrowserOutlineSelectsRequirement verifies the trace explorer is
@@ -596,10 +335,9 @@ of a separate picker, and that an outline click keeps filters and state.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/browser_test.go
-x-reqmd.source-line: 820
+x-reqmd.source-line: 814
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExportBrowserSelectionPersistence covers the outline selection rules:
@@ -612,10 +350,9 @@ table instead of reopening the reading view.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/browser_test.go
-x-reqmd.source-line: 914
+x-reqmd.source-line: 908
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExportBrowserDocumentJumpScrollsToSelection verifies that entering the
@@ -627,10 +364,9 @@ document), and that the outline's position highlight agrees with it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/browser_test.go
-x-reqmd.source-line: 973
+x-reqmd.source-line: 967
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExportBrowserJumpClearsStickyChrome verifies that a jump (palette,
@@ -642,10 +378,9 @@ app bar and toolbar instead of hidden underneath them.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/browser_test.go
-x-reqmd.source-line: 1023
+x-reqmd.source-line: 1017
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExportBrowserSparseColumnsHidden verifies that table columns which
@@ -657,10 +392,9 @@ as a bug) while the column chooser still offers them.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/browser_test.go
-x-reqmd.source-line: 1084
+x-reqmd.source-line: 1078
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExportModHintIsPlatformCorrect verifies the palette shortcut is
@@ -671,10 +405,9 @@ spelled for the reader's platform instead of always claiming ⌘K.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/browser_test.go
-x-reqmd.source-line: 1130
+x-reqmd.source-line: 1124
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExportBrowserPaletteNavigation covers the command palette with a
@@ -687,10 +420,9 @@ highlighted row.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/browser_test.go
-x-reqmd.source-line: 1201
+x-reqmd.source-line: 1195
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExportBrowserPaletteFuzzy covers abbreviation matching in the
@@ -737,25 +469,12 @@ trace: []
 ```
 
 ## internal/exporter/docchain.go
-### IMP-exporter-BuildTitleMap-9c92b3a: BuildTitleMap
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/docchain.go
-x-reqmd.source-line: 12
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-BuildTitleMap builds a reqID → title map across all documents, for use as
-trace-link labels. Requirements with an empty title are omitted.
-
 ### IMP-exporter-RenderContext-58b5069: RenderContext
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/docchain.go
-x-reqmd.source-line: 26
+x-reqmd.source-line: 12
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -763,29 +482,12 @@ trace: []
 RenderContext holds precomputed document chain and link resolution data
 for cross-document HTML traceability. It is shared by the export and serve commands.
 
-#### IMP-exporter-ResolveLink-6286435: ResolveLink
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/docchain.go
-x-reqmd.source-line: 103
-x-reqmd.symbol-kind: method
-trace: []
-```
-
-ResolveLink returns a function that maps a requirement ID to an HTML
-anchor link relative to the given output path. Since all HTML files
-are written as flat siblings in the output directory, the relative
-path between any two files is just the target filename. The current
-file is detected by comparing basenames so absolute vs relative path
-mismatches don't cause false negatives.
-
 #### IMP-exporter-BuildChainGraph-f460196: BuildChainGraph
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/docchain.go
-x-reqmd.source-line: 156
+x-reqmd.source-line: 122
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -809,7 +511,7 @@ Self-references and visited nodes are tracked globally to terminate cycles.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/docchain.go
-x-reqmd.source-line: 36
+x-reqmd.source-line: 21
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -819,7 +521,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/docchain.go
-x-reqmd.source-line: 42
+x-reqmd.source-line: 27
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -829,19 +531,21 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/docchain.go
-x-reqmd.source-line: 48
+x-reqmd.source-line: 35
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-NewRenderContext precomputes the cross-document link map and trace chain data.
+NewRenderContext precomputes the cross-document chain data. Page names come
+from OutputPaths, so the chain and the written files always agree about
+collision-triggered disambiguation.
 
 ### IMP-exporter-ChainCard-7c51781: ChainCard
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/docchain.go
-x-reqmd.source-line: 115
+x-reqmd.source-line: 81
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -853,7 +557,7 @@ ChainCard represents a single document in the chain graph visualization.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/docchain.go
-x-reqmd.source-line: 124
+x-reqmd.source-line: 90
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -865,7 +569,7 @@ ChainTier is a horizontal row of docs at the same trace distance.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/docchain.go
-x-reqmd.source-line: 132
+x-reqmd.source-line: 98
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -878,7 +582,7 @@ It is the source of truth for the Confluence-Flow visualization.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/docchain.go
-x-reqmd.source-line: 139
+x-reqmd.source-line: 105
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -890,7 +594,7 @@ HasContent reports whether the graph has any tier that should be rendered.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/docchain.go
-x-reqmd.source-line: 269
+x-reqmd.source-line: 235
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -900,7 +604,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/docchain.go
-x-reqmd.source-line: 273
+x-reqmd.source-line: 239
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -910,7 +614,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/docchain.go
-x-reqmd.source-line: 279
+x-reqmd.source-line: 245
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -923,7 +627,7 @@ distance, otherwise "<noun> · N levels <direction>".
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/docchain.go
-x-reqmd.source-line: 289
+x-reqmd.source-line: 255
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -937,7 +641,7 @@ path-rewriting functions below.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/docchain.go
-x-reqmd.source-line: 309
+x-reqmd.source-line: 275
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -955,7 +659,7 @@ by RelativizeChainGraph.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/docchain.go
-x-reqmd.source-line: 325
+x-reqmd.source-line: 291
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -970,7 +674,7 @@ of DocChainGraph.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/docchain.go
-x-reqmd.source-line: 339
+x-reqmd.source-line: 305
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1013,8 +717,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/docchain_test.go
 x-reqmd.source-line: 29
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-BuildChainGraph-f460196
+trace: []
 ```
 
 ### IMP-exporter-TestBuildChainGraphParallelBranches-fec9442: TestBuildChainGraphParallelBranches
@@ -1024,8 +727,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/docchain_test.go
 x-reqmd.source-line: 64
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-BuildChainGraph-f460196
+trace: []
 ```
 
 ### IMP-exporter-TestBuildChainGraphExternalFlag-b8a454c: TestBuildChainGraphExternalFlag
@@ -1035,8 +737,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/docchain_test.go
 x-reqmd.source-line: 93
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-BuildChainGraph-f460196
+trace: []
 ```
 
 ### IMP-exporter-TestBuildChainGraphCycle-0f31159: TestBuildChainGraphCycle
@@ -1046,8 +747,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/docchain_test.go
 x-reqmd.source-line: 112
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-BuildChainGraph-f460196
+trace: []
 ```
 
 ### IMP-exporter-TestBuildChainGraphDeeperLevels-ca5d1c3: TestBuildChainGraphDeeperLevels
@@ -1057,8 +757,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/docchain_test.go
 x-reqmd.source-line: 134
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-BuildChainGraph-f460196
+trace: []
 ```
 
 ### IMP-exporter-TestBuildChainGraphNoUpstream-8342a2f: TestBuildChainGraphNoUpstream
@@ -1068,8 +767,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/docchain_test.go
 x-reqmd.source-line: 165
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-BuildChainGraph-f460196
+trace: []
 ```
 
 ### IMP-exporter-TestResolveAndRelativizeChainOutputs-012d207: TestResolveAndRelativizeChainOutputs
@@ -1081,6 +779,21 @@ x-reqmd.source-line: 181
 x-reqmd.symbol-kind: function
 trace: []
 ```
+
+### IMP-exporter-TestBuildChainGraphAbsoluteSource-efb3731: TestBuildChainGraphAbsoluteSource
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/docchain_test.go
+x-reqmd.source-line: 218
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestBuildChainGraphAbsoluteSource pins that an absolute upstream source names
+the document directory directly: the chain then agrees with the boundary view
+(model.ComputeDocBoundaries) instead of nesting the path under the declaring
+document.
 
 ## internal/exporter/exporter\_test.go
 ### IMP-exporter-schemaWithTitle-be55a35: schemaWithTitle
@@ -1100,8 +813,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/exporter_test.go
 x-reqmd.source-line: 25
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-CSV-4877f3a
+trace: []
 ```
 
 ### IMP-exporter-TestCSVExportSpecialTypes-8b79af8: TestCSVExportSpecialTypes
@@ -1111,8 +823,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/exporter_test.go
 x-reqmd.source-line: 87
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-CSV-4877f3a
+trace: []
 ```
 
 ### IMP-exporter-TestHTMLExportDocChain-b22f386: TestHTMLExportDocChain
@@ -1122,8 +833,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/exporter_test.go
 x-reqmd.source-line: 136
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 ### IMP-exporter-TestHTMLExportDocChainExternal-6ed6705: TestHTMLExportDocChainExternal
@@ -1131,10 +841,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/exporter_test.go
-x-reqmd.source-line: 249
+x-reqmd.source-line: 248
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 ### IMP-exporter-TestHTMLExportDocChainDeep-aebe84c: TestHTMLExportDocChainDeep
@@ -1142,10 +851,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/exporter_test.go
-x-reqmd.source-line: 302
+x-reqmd.source-line: 299
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 ### IMP-exporter-TestHTMLExportDocChainCrowded-470a28a: TestHTMLExportDocChainCrowded
@@ -1153,10 +861,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/exporter_test.go
-x-reqmd.source-line: 366
+x-reqmd.source-line: 362
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 ### IMP-exporter-TestHTMLExportNoDocLinks-dbc8d25: TestHTMLExportNoDocLinks
@@ -1164,10 +871,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/exporter_test.go
-x-reqmd.source-line: 405
+x-reqmd.source-line: 400
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 ### IMP-exporter-TestCSVExportItems-db45cdc: TestCSVExportItems
@@ -1175,10 +881,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/exporter_test.go
-x-reqmd.source-line: 433
+x-reqmd.source-line: 427
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-CSV-4877f3a
+trace: []
 ```
 
 ### IMP-exporter-TestCSVExportVerdicts-e321c76: TestCSVExportVerdicts
@@ -1186,42 +891,10 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/exporter_test.go
-x-reqmd.source-line: 466
-x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-CSV-4877f3a
-```
-
-## internal/exporter/graph.go
-### IMP-exporter-ExportGraph-394530c: ExportGraph
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/graph.go
-x-reqmd.source-line: 25
+x-reqmd.source-line: 460
 x-reqmd.symbol-kind: function
 trace: []
 ```
-
-ExportGraph writes all parsed requirements as a ladybugdb database at outDir.
-Each requirement becomes a node with id and file properties. Every trace
-link becomes a TracesTo edge between Requirement nodes.
-
-The resulting database is at <outDir>/reqmd-graph.lbug/ and can be queried
-with the ladybug CLI or SQL ODBC driver.
-
-### IMP-exporter-escapeCypherString-a245d4b: escapeCypherString
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/graph.go
-x-reqmd.source-line: 122
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-escapeCypherString escapes single quotes by doubling them for safe inline
-Cypher string literals.
 
 ## internal/exporter/html.go
 ### IMP-exporter-staticFS-5a7bdab: staticFS
@@ -1229,7 +902,7 @@ Cypher string literals.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 27
+x-reqmd.source-line: 28
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -1241,30 +914,17 @@ go:embed static
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 38
+x-reqmd.source-line: 39
 x-reqmd.symbol-kind: function
 trace: []
 ```
-
-### IMP-exporter-EvidenceItem-24b28ec: EvidenceItem
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 48
-x-reqmd.symbol-kind: type
-trace: []
-```
-
-EvidenceItem is one verification result contributing to a measure's
-rolled-up evidence set, ready for rendering in exports.
 
 ### IMP-exporter-VerdictInfo-3d839d7: VerdictInfo
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 58
+x-reqmd.source-line: 50
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -1273,92 +933,12 @@ VerdictInfo carries the rolled-up verification verdict for a single
 measure: the outcome, a representative source file, the case keys that
 contributed (for CSV), and the full evidence list (for HTML).
 
-### IMP-exporter-HTML-1ac7457: HTML
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 67
-x-reqmd.symbol-kind: type
-trace: []
-```
-
-HTML exports requirements as standalone HTML: a server-rendered Document
-view plus on-demand analytical views driven by one shared view model.
-
-#### IMP-exporter-SetAnalysis-5f0cad9: SetAnalysis
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 77
-x-reqmd.symbol-kind: method
-trace: []
-```
-
-SetAnalysis supplies the graph-derived coverage, verification, and link
-state every view renders. A nil analysis renders requirements without
-semantic status (still valid output, just less information).
-
-#### IMP-exporter-SetResolveLink-abfe895: SetResolveLink
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 83
-x-reqmd.symbol-kind: method
-trace: []
-```
-
-SetResolveLink supplies the cross-document href resolver. A nil resolver
-produces same-page fragments.
-
-#### IMP-exporter-SetDocChainGraph-b72256c: SetDocChainGraph
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 206
-x-reqmd.symbol-kind: method
-trace: []
-```
-
-SetDocChainGraph configures the tiered document graph used by the
-document-chain navigation. Pass a zero-value graph to disable the chain.
-
-#### IMP-exporter-SetBoundary-be634e9: SetBoundary
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 212
-x-reqmd.symbol-kind: method
-trace: []
-```
-
-SetBoundary configures the document-level boundary flags (root/leaf
-position in the V-model chain) used by the header badges.
-
-#### IMP-exporter-Export-9012d07: Export
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 222
-x-reqmd.symbol-kind: method
-trace: []
-```
-
-Export writes requirements as a standalone HTML page. The Document view is
-server-rendered and fully visible without JavaScript; Table, Trace, and
-Coverage render on demand from the embedded view model.
-
 ### IMP-exporter-schemaTitle-9cb6a59: schemaTitle
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 89
+x-reqmd.source-line: 59
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1371,7 +951,7 @@ schema. Returns "" when Schema is nil, not a map, or has no string title.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 100
+x-reqmd.source-line: 70
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1384,7 +964,7 @@ the parsed file h1 (document title), falling back to the schema title.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 110
+x-reqmd.source-line: 80
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -1398,7 +978,7 @@ media query keeps it legible on dark tab bars.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 113
+x-reqmd.source-line: 83
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -1410,7 +990,7 @@ favicon is the data URI written into every exported page's <head>.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 120
+x-reqmd.source-line: 90
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -1426,7 +1006,7 @@ with the documentation site's pin.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 126
+x-reqmd.source-line: 96
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -1441,7 +1021,7 @@ chroma highlighting, and client-side Mermaid diagrams.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 133
+x-reqmd.source-line: 103
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -1451,7 +1031,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 158
+x-reqmd.source-line: 128
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -1472,7 +1052,7 @@ TestHTMLExportMermaidDiagram guards against.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 158
+x-reqmd.source-line: 128
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -1493,7 +1073,7 @@ TestHTMLExportMermaidDiagram guards against.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 158
+x-reqmd.source-line: 128
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -1514,7 +1094,7 @@ TestHTMLExportMermaidDiagram guards against.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 158
+x-reqmd.source-line: 128
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -1535,42 +1115,38 @@ TestHTMLExportMermaidDiagram guards against.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 167
+x-reqmd.source-line: 142
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-renderMarkdown renders markdown content to safe HTML.
+renderMarkdown renders markdown content to safe HTML and reports through
+diagram whether it emitted a real Mermaid diagram: the only thing that makes
+a page load the pinned runtime (SW-EXP-004). The test is the node the client
+renderer draws, a fenced code block whose language is mermaid, so a
+```mermaid fence quoted in inline code or nested inside another example is no
+diagram and pulls in no external request.
 
-### IMP-exporter-hasDiagram-68b1023: hasDiagram
+### IMP-exporter-hasMermaidFence-684e246: hasMermaidFence
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 182
+x-reqmd.source-line: 161
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-hasDiagram reports whether a document body carries a mermaid fence, which is
-what makes the page load the pinned runtime.
-
-### IMP-exporter-nodesHaveDiagram-1832692: nodesHaveDiagram
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 191
-x-reqmd.symbol-kind: function
-trace: []
-```
+hasMermaidFence reports whether the parse tree holds a fenced code block the
+Mermaid client renderer draws. It reads the parsed nodes, never the raw body
+text: the same language lookup the renderer does, on the same node kind.
 
 ### IMP-exporter-pageBufferSize-7c8ec5e: pageBufferSize
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 217
+x-reqmd.source-line: 176
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -1582,7 +1158,7 @@ pageBufferSize is the buffered-writer size for one exported page.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 265
+x-reqmd.source-line: 179
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1594,7 +1170,7 @@ renderModelJSON writes the shared view model the client renders from.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 270
+x-reqmd.source-line: 184
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1604,7 +1180,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 278
+x-reqmd.source-line: 192
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1617,7 +1193,7 @@ a human-readable title-case label (e.g. "disposition-reason" → "Disposition Re
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 291
+x-reqmd.source-line: 205
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1626,12 +1202,24 @@ formatAttrHTML renders an attribute value as rich HTML for the card grid.
 Arrays become inline pill tags. Nested maps become a compact <pre> JSON block.
 All output is already HTML-escaped where needed by the caller.
 
+### IMP-exporter-attrPillsHTML-5f89fa2: attrPillsHTML
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/html.go
+x-reqmd.source-line: 234
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+attrPillsHTML renders an array attribute value as inline pill tags.
+
 ### IMP-exporter-renderChainGraph-ec41759: renderChainGraph
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 346
+x-reqmd.source-line: 258
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1644,7 +1232,7 @@ The output is pure HTML/CSS — no JavaScript.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 368
+x-reqmd.source-line: 280
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1657,7 +1245,7 @@ with its header and stacked tiers.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 386
+x-reqmd.source-line: 298
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1669,7 +1257,7 @@ renderChainSeparator writes the chevron rule between chain zones.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 395
+x-reqmd.source-line: 307
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1677,7 +1265,7 @@ trace: []
 renderChainCard writes one <a> (or <span> for the current doc) card.
 
 ## internal/exporter/html\_test.go
-### IMP-exporter-analysisFor-931d377: analysisFor
+### IMP-exporter-graphFor-42f8551: graphFor
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
@@ -1687,26 +1275,51 @@ x-reqmd.symbol-kind: function
 trace: []
 ```
 
-analysisFor builds the presentation analysis from a document set.
+graphFor builds the requirement graph the views read their state from.
+
+### IMP-exporter-filteredGraph-590dbb7: filteredGraph
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/html_test.go
+x-reqmd.source-line: 22
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+filteredGraph builds the same graph with an active --filter view holding
+exactly keep. A nil keep means unfiltered.
 
 ### IMP-exporter-exportPage-753db53: exportPage
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html_test.go
-x-reqmd.source-line: 25
+x-reqmd.source-line: 39
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-exportPage renders one document and returns the HTML.
+exportPage renders one document without a graph and returns the HTML.
+
+### IMP-exporter-exportPageGraph-b07f7c1: exportPageGraph
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/html_test.go
+x-reqmd.source-line: 45
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+exportPageGraph renders one document against a graph and returns the HTML.
 
 ### IMP-exporter-pageModelOf-5578d77: pageModelOf
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html_test.go
-x-reqmd.source-line: 35
+x-reqmd.source-line: 55
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1718,7 +1331,7 @@ pageModelOf extracts and decodes the embedded page model.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html_test.go
-x-reqmd.source-line: 49
+x-reqmd.source-line: 69
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1728,10 +1341,9 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html_test.go
-x-reqmd.source-line: 75
+x-reqmd.source-line: 95
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 ### IMP-exporter-TestHTMLExportSectionFolderWrapsChildren-7b2c3da: TestHTMLExportSectionFolderWrapsChildren
@@ -1739,10 +1351,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html_test.go
-x-reqmd.source-line: 159
+x-reqmd.source-line: 179
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExportSectionFolderWrapsChildren pins the folder contract: a section
@@ -1754,10 +1365,9 @@ clicking the summary folds the content.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html_test.go
-x-reqmd.source-line: 190
+x-reqmd.source-line: 210
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExportRequirementChildrenGrouped pins that a requirement's children
@@ -1769,10 +1379,9 @@ the content frame shows the same hierarchy as the outline.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html_test.go
-x-reqmd.source-line: 228
+x-reqmd.source-line: 248
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExportHeaderEyebrow pins the document identity line above the title.
@@ -1782,10 +1391,9 @@ TestHTMLExportHeaderEyebrow pins the document identity line above the title.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html_test.go
-x-reqmd.source-line: 241
+x-reqmd.source-line: 261
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExportOfflineContent is the Phase 0/1 regression guard: primary
@@ -1796,10 +1404,9 @@ content is visible by default, and nothing loads from a CDN.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html_test.go
-x-reqmd.source-line: 271
+x-reqmd.source-line: 291
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 ### IMP-exporter-TestHTMLExportModelIsHTMLSafe-a5d99de: TestHTMLExportModelIsHTMLSafe
@@ -1807,10 +1414,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html_test.go
-x-reqmd.source-line: 302
+x-reqmd.source-line: 322
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExportModelIsHTMLSafe pins that author-controlled values in the
@@ -1821,10 +1427,9 @@ embedded JSON cannot break out of the script element.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html_test.go
-x-reqmd.source-line: 328
+x-reqmd.source-line: 348
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExportModelOmitsBodies verifies the duplicate-data fix: the reading
@@ -1835,10 +1440,9 @@ view is the only representation of requirement prose.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html_test.go
-x-reqmd.source-line: 345
+x-reqmd.source-line: 365
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 ### IMP-exporter-TestHTMLExportArrayPillsAndNestedObjects-145c708: TestHTMLExportArrayPillsAndNestedObjects
@@ -1846,10 +1450,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html_test.go
-x-reqmd.source-line: 358
+x-reqmd.source-line: 378
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 ### IMP-exporter-TestHTMLExportItems-820ff8f: TestHTMLExportItems
@@ -1857,10 +1460,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html_test.go
-x-reqmd.source-line: 399
+x-reqmd.source-line: 419
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 ### IMP-exporter-TestHTMLExport\_UndeclaredAttributeRendered-7cd4750: TestHTMLExport\_UndeclaredAttributeRendered
@@ -1868,10 +1470,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html_test.go
-x-reqmd.source-line: 447
+x-reqmd.source-line: 467
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExport_UndeclaredAttributeRendered verifies undeclared attributes
@@ -1882,10 +1483,9 @@ still render (flagged) and feed the filter menu.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html_test.go
-x-reqmd.source-line: 486
+x-reqmd.source-line: 506
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExportTraceLinkState checks pins, versions, and link health in the
@@ -1896,10 +1496,9 @@ shared model and the server-rendered links.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html_test.go
-x-reqmd.source-line: 545
+x-reqmd.source-line: 563
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExportDownstreamLinkDirection pins that a requirement's inbound
@@ -1910,7 +1509,7 @@ links appear as Down (who traces to it), never as Up.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html_test.go
-x-reqmd.source-line: 588
+x-reqmd.source-line: 604
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1923,10 +1522,9 @@ tooltip, the regression from the old downstream matrix.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html_test.go
-x-reqmd.source-line: 601
+x-reqmd.source-line: 617
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExportCoverageStates checks that coverage comes from graph
@@ -1937,10 +1535,9 @@ semantics, not link presence: a draft downstream does not cover.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html_test.go
-x-reqmd.source-line: 638
+x-reqmd.source-line: 652
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExportNoVerdictIsFirstClass verifies unverified eligible measures
@@ -1952,10 +1549,9 @@ denominator includes them.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html_test.go
-x-reqmd.source-line: 682
+x-reqmd.source-line: 694
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExportEvidenceList keeps the rolled-up evidence rendering.
@@ -1965,10 +1561,9 @@ TestHTMLExportEvidenceList keeps the rolled-up evidence rendering.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html_test.go
-x-reqmd.source-line: 715
+x-reqmd.source-line: 725
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExportLargeDocumentBound guards against quadratic hidden markup:
@@ -1979,10 +1574,9 @@ a large document's output grows linearly and emits no matrix/table DOM.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html_test.go
-x-reqmd.source-line: 759
+x-reqmd.source-line: 767
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-ProjectIndex-cbf0bb1
+trace: []
 ```
 
 TestProjectIndex checks the project home page content and queues.
@@ -1992,10 +1586,9 @@ TestProjectIndex checks the project home page content and queues.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html_test.go
-x-reqmd.source-line: 810
+x-reqmd.source-line: 817
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExportMermaidDiagram covers diagram rendering: the fence becomes a
@@ -2011,15 +1604,90 @@ svg into an overlay instead of re-rendering or moving it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html_test.go
-x-reqmd.source-line: 852
+x-reqmd.source-line: 859
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-HTML-1ac7457
+trace: []
 ```
 
 TestHTMLExportAlert covers the extension that replaced fenced divs: a GitHub
 alert block in a body renders as a styled callout with its kind-specific
 class, not as a plain blockquote.
+
+### IMP-exporter-TestHTMLExportMermaidNoFalsePositive-62244b5: TestHTMLExportMermaidNoFalsePositive
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/html_test.go
+x-reqmd.source-line: 882
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestHTMLExportMermaidNoFalsePositive pins SW-EXP-004 for the cases where the
+body text mentions a mermaid fence but renders no diagram: the runtime is
+loaded for a fenced mermaid block the renderer draws, never for text that
+only spells the fence out (an inline code span, or a fence nested inside
+another example).
+
+### IMP-exporter-TestHTMLExportMermaidFenceForms-15446b0: TestHTMLExportMermaidFenceForms
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/html_test.go
+x-reqmd.source-line: 900
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestHTMLExportMermaidFenceForms pins that every fence form the renderer draws
+a diagram for still loads the runtime: a tilde fence, a longer fence, and an
+info string with a leading space.
+
+### IMP-exporter-TestRenderDocPageIndexHref-ede4224: TestRenderDocPageIndexHref
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/html_test.go
+x-reqmd.source-line: 919
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestRenderDocPageIndexHref pins the app-bar brand link. The default
+per-document-directory layout writes the page one level below the project
+home, so the page has to carry the caller's relative href; without one the
+renderer keeps the sibling literal that serve and export -o rely on.
+
+### IMP-exporter-TestHTMLExportFilteredTraceTargets-96fd547: TestHTMLExportFilteredTraceTargets
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/html_test.go
+x-reqmd.source-line: 945
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestHTMLExportFilteredTraceTargets pins L5-03: a trace target that resolved
+in the full tree but sits outside the --filter view has no anchor on any
+exported page. It must render as a non-clickable "excluded by filter" span
+and keep Resolved true, so neither the coverage view nor the client counts it
+as a broken reference, while a genuinely unresolved ref stays link--broken.
+
+### IMP-exporter-TestProjectIndexFilterScope-d0edc39: TestProjectIndexFilterScope
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/html_test.go
+x-reqmd.source-line: 1025
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestProjectIndexFilterScope pins that the project home describes the exported
+view: a filtered-out requirement gets no queue row, no search entry and no
+catalog count, so nothing on the home page links to an anchor the filtered
+export never writes.
 
 ## internal/exporter/json.go
 ### IMP-exporter-JSON-210eb34: JSON
@@ -2027,7 +1695,7 @@ class, not as a plain blockquote.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/json.go
-x-reqmd.source-line: 25
+x-reqmd.source-line: 24
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -2042,7 +1710,7 @@ verdicts, and findings.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/json.go
-x-reqmd.source-line: 30
+x-reqmd.source-line: 29
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2054,7 +1722,7 @@ SetVerdicts stores verification verdicts for JSON export, mirroring CSV.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/json.go
-x-reqmd.source-line: 86
+x-reqmd.source-line: 88
 x-reqmd.symbol-kind: method
 trace:
   - SW-EXP-003
@@ -2067,6 +1735,9 @@ titles reach the fact table as the `section_path` column on the requirements
 beneath them. Synthetic documents (verification results and test cases) are
 skipped: the requirement table is authored truth.
 
+Rows are encoded per document as they are built: document order is already
+deterministic and the ordinal column preserves it, so no sort is needed.
+
 ordinals maps every requirement ID to its 1-based position in the
 unfiltered document order, so a --filtered export keeps the authored
 numbering instead of renumbering the surviving rows.
@@ -2076,7 +1747,7 @@ numbering instead of renumbering the surviving rows.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/json.go
-x-reqmd.source-line: 158
+x-reqmd.source-line: 150
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2084,14 +1755,15 @@ trace: []
 ExportTraces writes one NDJSON row per declared trace reference, read
 from the raw `trace` attribute values and resolved against the graph.
 Both are needed: the attribute carries the declared intent (including
-dangling refs), the graph carries resolution.
+dangling refs), the graph carries resolution. Rows are encoded per
+document as they are built, in document order.
 
 #### IMP-exporter-ExportResults-d7ba418: ExportResults
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/json.go
-x-reqmd.source-line: 235
+x-reqmd.source-line: 219
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2099,28 +1771,32 @@ trace: []
 ExportResults writes one NDJSON row per measure with a non-empty
 evidence set. Verdicts come from the graph's strict roll-up over a
 measure's own results and its approved downstream test cases, so the
-value matches what HTML badges and CSV columns show.
+value matches what HTML badges and CSV columns show. Rows are encoded in
+document order, which is where the verdicts come from.
+
+The table is scoped to the graph's --filter view: a verdict for a measure
+the export excluded would join to no requirements row.
 
 #### IMP-exporter-ExportFindings-1e3ee58: ExportFindings
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/json.go
-x-reqmd.source-line: 288
+x-reqmd.source-line: 267
 x-reqmd.symbol-kind: method
 trace: []
 ```
 
 ExportFindings writes one NDJSON row per graph check finding (the same
-results the text and JSON reporters print). Rows are ordered by
-requirement, then code, then message so repeated exports are identical.
+results the text and JSON reporters print), encoded in the deterministic
+order the graph produces them.
 
 ### IMP-exporter-promotedAttrs-6e2ebea: promotedAttrs
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/json.go
-x-reqmd.source-line: 37
+x-reqmd.source-line: 36
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -2134,7 +1810,7 @@ instead of digging into the attrs envelope.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/json.go
-x-reqmd.source-line: 55
+x-reqmd.source-line: 54
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -2153,7 +1829,7 @@ collections, pin, version, and Attrs are null when unset.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/json.go
-x-reqmd.source-line: 144
+x-reqmd.source-line: 135
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -2169,7 +1845,7 @@ appears in findings.ndjson, so consumers can count or filter it themselves.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/json.go
-x-reqmd.source-line: 215
+x-reqmd.source-line: 195
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -2182,7 +1858,7 @@ evidence set.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/json.go
-x-reqmd.source-line: 223
+x-reqmd.source-line: 203
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -2194,7 +1870,7 @@ jsonResult is one row of results.ndjson: one rolled-up measure verdict.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/json.go
-x-reqmd.source-line: 275
+x-reqmd.source-line: 254
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -2207,7 +1883,7 @@ CheckResult fields. ERROR and WARNING both appear; consumers filter.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/json.go
-x-reqmd.source-line: 325
+x-reqmd.source-line: 289
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2220,7 +1896,7 @@ keys, so a value never appears both top-level and in the envelope.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/json.go
-x-reqmd.source-line: 344
+x-reqmd.source-line: 308
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2273,8 +1949,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/json_test.go
 x-reqmd.source-line: 138
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-JSON-210eb34
+trace: []
 ```
 
 ### IMP-exporter-TestJSONExportTraces-5ab6144: TestJSONExportTraces
@@ -2284,8 +1959,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/json_test.go
 x-reqmd.source-line: 217
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-JSON-210eb34
+trace: []
 ```
 
 ### IMP-exporter-TestJSONExportFindings-e5864f8: TestJSONExportFindings
@@ -2295,8 +1969,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/json_test.go
 x-reqmd.source-line: 281
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-JSON-210eb34
+trace: []
 ```
 
 ### IMP-exporter-TestJSONExportOrdinalStableUnderFilter-5d17068: TestJSONExportOrdinalStableUnderFilter
@@ -2306,8 +1979,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/json_test.go
 x-reqmd.source-line: 324
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-JSON-210eb34
+trace: []
 ```
 
 ### IMP-exporter-TestJSONExportDeterministic-4e5c108: TestJSONExportDeterministic
@@ -2317,8 +1989,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/json_test.go
 x-reqmd.source-line: 352
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-JSON-210eb34
+trace: []
 ```
 
 ### IMP-exporter-TestJSONExportStableColumns-7e6119c: TestJSONExportStableColumns
@@ -2328,8 +1999,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/json_test.go
 x-reqmd.source-line: 385
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-JSON-210eb34
+trace: []
 ```
 
 ### IMP-exporter-TestJSONExportResults-8dd3038: TestJSONExportResults
@@ -2339,19 +2009,32 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/json_test.go
 x-reqmd.source-line: 461
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-JSON-210eb34
+trace: []
 ```
+
+### IMP-exporter-TestJSONExportResults\_ScopedToFilter-e23824e: TestJSONExportResults\_ScopedToFilter
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/json_test.go
+x-reqmd.source-line: 511
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestJSONExportResults_ScopedToFilter pins the results table to the same
+view as the requirement table it joins. A measure the --filter excludes has
+no requirements row, so emitting its verdict would give a warehouse join an
+orphan row.
 
 ### IMP-exporter-TestJSONExportResultsWithoutResults-dde095a: TestJSONExportResultsWithoutResults
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/json_test.go
-x-reqmd.source-line: 507
+x-reqmd.source-line: 537
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-JSON-210eb34
+trace: []
 ```
 
 ## internal/exporter/model.go
@@ -2360,7 +2043,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/model.go
-x-reqmd.source-line: 13
+x-reqmd.source-line: 14
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -2368,25 +2051,43 @@ trace: []
 filterSet is the per-attribute sorted unique values collected across
 all requirements, used to populate the search toolbar filter menus.
 
-### IMP-exporter-pageLink-3b6e905: pageLink
+### IMP-exporter-traceLink-902a08b: traceLink
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/model.go
-x-reqmd.source-line: 17
+x-reqmd.source-line: 23
 x-reqmd.symbol-kind: type
 trace: []
 ```
 
-pageLink is one trace link in the client model. Href is resolved for the
-page that embeds the model; Unresolved links carry the authored Ref only.
+traceLink is one trace link as the views present it: the graph's authored
+ref and pin health, the target's title, and its cross-document href. Href is
+empty for a same-page target, which the client and the card address by
+fragment; an unresolved link carries the authored Ref only. FilteredOut marks
+a link whose target resolved in the full tree but is outside the exported
+view: it is not broken, so Resolved stays true, but it has no href because no
+exported page carries its anchor.
+
+#### IMP-exporter-href-13b9bd2: href
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/model.go
+x-reqmd.source-line: 38
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+href is the href the link renders with: the cross-document target, or the
+same-page fragment when the target sits on this page.
 
 ### IMP-exporter-pageNode-1d781d9: pageNode
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/model.go
-x-reqmd.source-line: 32
+x-reqmd.source-line: 51
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -2400,19 +2101,33 @@ representation and analytical views read them from the DOM.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/model.go
-x-reqmd.source-line: 46
+x-reqmd.source-line: 68
 x-reqmd.symbol-kind: type
 trace: []
 ```
 
 pageDocMeta carries the document facts the client toolbar and views show.
 
+### IMP-exporter-pageQueue-8ec7a1c: pageQueue
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/model.go
+x-reqmd.source-line: 78
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+pageQueue is one actionable exception queue the document view renders. The
+client groups the filtered requirements by membership; the membership, the
+note wording, and the explanation all come from projectQueueSpecs.
+
 ### IMP-exporter-pageModel-86c2446: pageModel
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/model.go
-x-reqmd.source-line: 56
+x-reqmd.source-line: 89
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -2421,12 +2136,25 @@ pageModel is the single view model for one exported document page. Every
 analytical view, count, aggregate, and outline is derived from it, and the
 filters are the only filtering input.
 
+### IMP-exporter-coverageLabels-780347f: coverageLabels
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/model.go
+x-reqmd.source-line: 103
+x-reqmd.symbol-kind: var
+trace: []
+```
+
+coverageLabels is the chip text for every coverage state, so the client does
+not keep its own copy of the vocabulary.
+
 ### IMP-exporter-renderData-77ae77e: renderData
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/model.go
-x-reqmd.source-line: 68
+x-reqmd.source-line: 112
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -2439,7 +2167,7 @@ powers the server-rendered TOC, the filter menus, and the view model.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/model.go
-x-reqmd.source-line: 83
+x-reqmd.source-line: 127
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2458,22 +2186,22 @@ DOM so scroll-spy stays consistent.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/model.go
-x-reqmd.source-line: 140
+x-reqmd.source-line: 184
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-buildPageModel turns the document tree and graph analysis into the shared
-view model. resolveLink maps a requirement ID to a cross-document href; a
-nil resolver yields same-page fragments. propOrder is the schema property
-order used to order the table's attribute columns.
+buildPageModel turns the document tree and the graph's query surface into the
+shared view model. resolveLink maps a requirement ID to a cross-document
+href; a nil resolver yields same-page fragments. propOrder is the schema
+property order used to order the table's attribute columns.
 
 ### IMP-exporter-sectionSlug-a859f7e: sectionSlug
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/model.go
-x-reqmd.source-line: 157
+x-reqmd.source-line: 201
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2487,7 +2215,7 @@ untitled section (the document preamble) becomes "sec-preamble".
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/model.go
-x-reqmd.source-line: 186
+x-reqmd.source-line: 230
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2499,7 +2227,7 @@ pageMeta fills the document-level model fields.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/model.go
-x-reqmd.source-line: 210
+x-reqmd.source-line: 256
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2512,7 +2240,7 @@ empty href (the client uses the same-page anchor).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/model.go
-x-reqmd.source-line: 221
+x-reqmd.source-line: 267
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2520,12 +2248,25 @@ trace: []
 pageNodeFor converts one content node, attaching graph-derived state for
 requirement nodes.
 
+### IMP-exporter-pageQueues-9d40a9d: pageQueues
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/model.go
+x-reqmd.source-line: 302
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+pageQueues projects the project-home queue specs into the document view
+model, so the client renders the same titles, explanations, and filters.
+
 ### IMP-exporter-attributeColumns-0320a2d: attributeColumns
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/model.go
-x-reqmd.source-line: 247
+x-reqmd.source-line: 319
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2540,7 +2281,7 @@ requirement, in schema property order followed by undeclared extras A→Z.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/model.go
-x-reqmd.source-line: 281
+x-reqmd.source-line: 353
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2548,39 +2289,747 @@ trace: []
 attrsForModel copies a requirement's attributes for the client model,
 dropping `trace` (represented by the Up links).
 
-### IMP-exporter-pageLinks-fceb382: pageLinks
+### IMP-exporter-nodeFacts-0ffa10d: nodeFacts
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/model.go
-x-reqmd.source-line: 298
+x-reqmd.source-line: 370
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+nodeFacts is what one requirement reads from the graph for its card and its
+model row: the coverage conclusion, the verification roll-up, and the trace
+links. It is a read of the query surface, not a cached analysis.
+
+### IMP-exporter-factsAt-4a7d224: factsAt
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/model.go
+x-reqmd.source-line: 379
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-pageLinks converts analysis links for JSON. Same-page links resolve to
-"#id", which needs no href in the model; links to another document keep
-their page-relative target so the client can navigate to them.
+factsAt reads one requirement's facts from the graph. withDown adds the
+reverse links, which only the document views render.
+
+### IMP-exporter-lookupNode-ef8c648: lookupNode
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/model.go
+x-reqmd.source-line: 396
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+lookupNode resolves a requirement ID to its graph node, reporting false when
+there is no graph or the ID is unknown.
+
+### IMP-exporter-upstreamLinks-318c688: upstreamLinks
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/model.go
+x-reqmd.source-line: 407
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+upstreamLinks reads a requirement's declared trace refs as the views present them:
+a link to an authored requirement keeps its target's title and href, an
+unresolved one stays visible as a broken ref, and a link that points at
+evidence (a synthetic node) is dropped. The slice is always non-nil.
+
+### IMP-exporter-downLinks-d86652b: downLinks
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/model.go
+x-reqmd.source-line: 441
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+downLinks mirrors every inbound trace link into its target's downstream list,
+keeping the authored pin and its health, sorted by source ID so the output is
+deterministic.
+
+### IMP-exporter-pageHref-5993ea4: pageHref
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/model.go
+x-reqmd.source-line: 479
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+pageHref resolves a target's cross-document href for the model. A same-page
+fragment needs no href: the client and the card fall back to it.
+
+### IMP-exporter-missFroms-c7a58df: missFroms
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/model.go
+x-reqmd.source-line: 491
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+missFroms splits the unmet expectations behind a missing or unresolved
+conclusion into the known sources and the unknown ones.
 
 ### IMP-exporter-sortedKeys-081ec53: sortedKeys
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/model.go
-x-reqmd.source-line: 327
+x-reqmd.source-line: 503
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 sortedKeys returns the keys of a string-keyed map in sorted order.
 
+## internal/exporter/outpath.go
+### IMP-exporter-CSVSuffix-a96a62f: CSVSuffix
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/outpath.go
+x-reqmd.source-line: 13
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+File-name suffixes of the exported per-document files.
+
+### IMP-exporter-PageSuffix-075ae60: PageSuffix
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/outpath.go
+x-reqmd.source-line: 13
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+File-name suffixes of the exported per-document files.
+
+### IMP-exporter-OutputPaths-a85ac6d: OutputPaths
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/outpath.go
+x-reqmd.source-line: 25
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+OutputPaths returns the exported page file name (no directory) for every
+document directory.
+
+The plain `<leaf>-requirements.html` name is kept whenever every document
+leaf name is unique, so existing exports stay byte-identical. A leaf name
+shared by several documents disambiguates with the shortest unique run of
+parent path segments joined by "-" (spec §3.5).
+
+### IMP-exporter-CSVOutputPaths-e2fb33d: CSVOutputPaths
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/outpath.go
+x-reqmd.source-line: 33
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+CSVOutputPaths returns the exported CSV file name (no directory) for every
+document directory, disambiguated exactly like OutputPaths. A flat output
+directory would otherwise let two documents whose directories share a leaf
+name overwrite each other, losing one document's rows at exit 0.
+
+### IMP-exporter-outputPaths-b85cd8d: outputPaths
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/outpath.go
+x-reqmd.source-line: 37
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-exporter-uniqueOutputPath-cbc5523: uniqueOutputPath
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/outpath.go
+x-reqmd.source-line: 73
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+uniqueOutputPath picks the shortest parent-segment suffix of dir that names
+no other output file.
+
+### IMP-exporter-PageOutputPath-c14f3cf: PageOutputPath
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/outpath.go
+x-reqmd.source-line: 96
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+PageOutputPath is the paginated page file name for page p (1-based). Page 1
+keeps the document's own file name so every existing link still resolves.
+
+### IMP-exporter-DocSlug-52ca047: DocSlug
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/outpath.go
+x-reqmd.source-line: 105
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+DocSlug is the document's output name without the page suffix, i.e. the
+value RenderHooks.PageURL receives.
+
+## internal/exporter/pages.go
+### IMP-exporter-DefaultPageSize-5ce9675: DefaultPageSize
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages.go
+x-reqmd.source-line: 16
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+Pagination contract (spec §3.4): above the threshold a document renders as
+pages of PageSize requirements, each page holding whole top-level subtrees so
+a section is never split across two pages.
+
+### IMP-exporter-DefaultPaginationThreshold-d299dae: DefaultPaginationThreshold
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages.go
+x-reqmd.source-line: 16
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+Pagination contract (spec §3.4): above the threshold a document renders as
+pages of PageSize requirements, each page holding whole top-level subtrees so
+a section is never split across two pages.
+
+### IMP-exporter-DefaultSearchThreshold-ffd5f02: DefaultSearchThreshold
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages.go
+x-reqmd.source-line: 16
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+Pagination contract (spec §3.4): above the threshold a document renders as
+pages of PageSize requirements, each page holding whole top-level subtrees so
+a section is never split across two pages.
+
+### IMP-exporter-RenderHooks-208bf5e: RenderHooks
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages.go
+x-reqmd.source-line: 32
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+RenderHooks parameterizes the shared page renderer so `export html` and
+`reqmd serve` render from the same code with different URL and data sources.
+
+#### IMP-exporter-threshold-3fae283: threshold
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages.go
+x-reqmd.source-line: 70
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+threshold is the requirement count above which a document paginates.
+
+#### IMP-exporter-pageSize-e6274ba: pageSize
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages.go
+x-reqmd.source-line: 78
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+pageSize is the requirement count one paginated page holds.
+
+#### IMP-exporter-searchOmitted-074cfae: searchOmitted
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages.go
+x-reqmd.source-line: 87
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+searchOmitted reports whether the project home must leave the inline search
+payload out and rely on the live endpoint instead.
+
+#### IMP-exporter-paginate-2d91179: paginate
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages.go
+x-reqmd.source-line: 96
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+paginate is the page count above the threshold, independent of their size.
+
+#### IMP-exporter-Paginates-8f3fc9e: Paginates
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages.go
+x-reqmd.source-line: 102
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+Paginates reports whether a tree with reqCount requirements renders as multiple
+pages under these hooks.
+
+#### IMP-exporter-SearchOmitted-f09348e: SearchOmitted
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages.go
+x-reqmd.source-line: 106
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+SearchOmitted reports whether the project home must leave the inline search
+payload out. Callers that wire an endpoint ask this, not Paginates.
+
+### IMP-exporter-DocPageSpec-3c4b8b8: DocPageSpec
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages.go
+x-reqmd.source-line: 110
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+DocPageSpec is everything one document page render needs. Page is 1-based;
+a document below the pagination threshold renders as exactly one page.
+
+### IMP-exporter-docPage-e8fdaaf: docPage
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages.go
+x-reqmd.source-line: 129
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+docPage is one page's slice of a document: whole top-level subtrees, in
+document order.
+
+### IMP-exporter-documentPages-156979d: documentPages
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages.go
+x-reqmd.source-line: 137
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+documentPages slices a document into render pages. Below the threshold — and
+for a document that is empty — it returns the document's own node slice in a
+single page, so the render path stays byte-identical.
+
+### IMP-exporter-rankPages-b3ab94c: rankPages
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages.go
+x-reqmd.source-line: 165
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+rankPages slices a document into pages of exactly `size` requirements in
+document rank order. A section that spans a page boundary keeps its heading on
+both pages, pruned to that page's requirements.
+
+### IMP-exporter-clampPage-9e9897a: clampPage
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages.go
+x-reqmd.source-line: 179
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+clampPage keeps the nodes whose requirement rank falls in [lo, hi). A
+requirement node is kept whole, a section keeps a shallow copy pruned to the
+page, and a node without requirements belongs to the page its position falls
+on. base is the rank of the first node in nodes.
+
+### IMP-exporter-PageOf-8a55774: PageOf
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages.go
+x-reqmd.source-line: 204
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+PageOf is the 1-based page a node renders on under the hooks' pagination.
+Below the threshold every node is on page 1; a paginated serve document is
+sliced by requirement rank, so the answer is one division.
+
+### IMP-exporter-treeRequirements-3687d3e: treeRequirements
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages.go
+x-reqmd.source-line: 214
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+treeRequirements counts the requirement nodes rooted at n.
+
+### IMP-exporter-DocPageCount-7fd1af6: DocPageCount
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages.go
+x-reqmd.source-line: 230
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+DocPageCount returns how many pages a document renders as under hooks.
+
+### IMP-exporter-DocumentPages-bac51fd: DocumentPages
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages.go
+x-reqmd.source-line: 237
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+DocumentPages returns the requirement IDs of every page of a document, in
+page order, so a caller can map an ID to the page file that holds it without
+re-deriving the slicing.
+
+### IMP-exporter-RenderDocPage-e9b71bb: RenderDocPage
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages.go
+x-reqmd.source-line: 253
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+RenderDocPage writes page spec.Page of a document. It is the single document
+renderer: `export html` writes each page to its own file and `serve` renders
+the requested page on demand.
+
+### IMP-exporter-renderPager-568e715: renderPager
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages.go
+x-reqmd.source-line: 345
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+renderPager writes the document-level page navigation of a paginated
+document: where this page sits and links to its neighbours.
+renderPager writes the page row. first is the 1-based index of this page's
+first requirement; pages are split on subtree boundaries, so it cannot be
+derived from the page number. A nil PageURL means the caller cannot address
+other pages (serve before it wires page routes), so no link is emitted rather
+than an empty href.
+
+### IMP-exporter-pagerCSS-f2276bc: pagerCSS
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages.go
+x-reqmd.source-line: 369
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+pagerCSS styles the pagination row of a paginated document page.
+
+### IMP-exporter-renderLiveReload-a624d51: renderLiveReload
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages.go
+x-reqmd.source-line: 376
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+renderLiveReload writes the serve-mode reload snippet.
+
+### IMP-exporter-liveReloadScript-dc363fa: liveReloadScript
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages.go
+x-reqmd.source-line: 382
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+liveReloadScript reloads the page when the serve process republishes a
+snapshot; the export never emits it.
+
+### IMP-exporter-RenderIndex-0dc8902: RenderIndex
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages.go
+x-reqmd.source-line: 386
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+RenderIndex writes the project home page. It is the single project-home
+renderer used by `export html` and `serve`.
+
+### IMP-exporter-searchPlaceholder-645b9a7: searchPlaceholder
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages.go
+x-reqmd.source-line: 436
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+searchPlaceholder is the note a project home shows when the requirement tree
+is too large to embed its search index and no search endpoint is available.
+
+## internal/exporter/pages\_test.go
+### IMP-exporter-pagedDoc-88c2d7b: pagedDoc
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages_test.go
+x-reqmd.source-line: 14
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+pagedDoc is a document of `sections` top-level sections, each holding
+`perSection` requirements.
+
+### IMP-exporter-pagerHooks-4d16fa7: pagerHooks
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages_test.go
+x-reqmd.source-line: 38
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+pagerHooks paginates aggressively so a small fixture exercises the >threshold
+code path.
+
+### IMP-exporter-TestOutputPaths-c0d472d: TestOutputPaths
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages_test.go
+x-reqmd.source-line: 49
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestOutputPaths keeps the plain leaf-based name while leaf names are unique
+(so existing exports stay byte-identical) and disambiguates collisions with
+parent segments.
+
+### IMP-exporter-TestCSVOutputPaths-6b17bfd: TestCSVOutputPaths
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages_test.go
+x-reqmd.source-line: 95
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCSVOutputPaths pins that the CSV file names disambiguate exactly like the
+page names: a flat -o directory would otherwise let two documents whose
+directory leaf names match overwrite each other at exit 0.
+
+### IMP-exporter-TestRenderDocPageSinglePage-2b3cb38: TestRenderDocPageSinglePage
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages_test.go
+x-reqmd.source-line: 124
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestRenderDocPageSinglePage pins that below the threshold the shared renderer
+emits one page with no pagination markup.
+
+### IMP-exporter-TestRenderDocPagePaginates-c47209b: TestRenderDocPagePaginates
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages_test.go
+x-reqmd.source-line: 141
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestRenderDocPagePaginates covers the >threshold contract: 1,000-size pages
+of whole top-level subtrees, page-local content, and the pager links.
+
+### IMP-exporter-TestRenderIndexSearchPayload-8831470: TestRenderIndexSearchPayload
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages_test.go
+x-reqmd.source-line: 183
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestRenderIndexSearchPayload covers the search-index carve-out: below the
+threshold the index is embedded and the page is unchanged; above it the
+payload is omitted and a note or a search endpoint takes its place.
+
+### IMP-exporter-unevenDoc-3b8e165: unevenDoc
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages_test.go
+x-reqmd.source-line: 233
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+unevenDoc is a document of two sections with 3 and 12 requirements, which
+tells rank pagination (serve) apart from subtree packing (export html).
+
+### IMP-exporter-TestRenderDocPageRankPagination-f8cfb2d: TestRenderDocPageRankPagination
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages_test.go
+x-reqmd.source-line: 255
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestRenderDocPageRankPagination pins serve's page slicing: exactly pageSize
+requirements per page in rank order, a spanning section kept (pruned) on both
+pages, and the same pager links as subtree packing.
+
+### IMP-exporter-TestPageOf-1ff7234: TestPageOf
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages_test.go
+x-reqmd.source-line: 300
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestPageOf pins the O(1) requirement-to-page answer serve builds deep links
+from.
+
 ## internal/exporter/project.go
-### IMP-exporter-ProjectDoc-975307f: ProjectDoc
+### IMP-exporter-CoverageSummary-b108d40: CoverageSummary
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/project.go
 x-reqmd.source-line: 17
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+CoverageSummary counts the coverage states of the given requirements.
+
+### IMP-exporter-VerdictSummary-3236c9d: VerdictSummary
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/project.go
+x-reqmd.source-line: 30
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+VerdictSummary counts verification states over the eligible measures of the
+given requirements. Unverified eligible measures are counted as NoVerdict,
+so percentages always divide by the eligible total.
+
+### IMP-exporter-LinkSummary-6938ace: LinkSummary
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/project.go
+x-reqmd.source-line: 40
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+LinkSummary counts trace link health across the given requirements.
+
+### IMP-exporter-ProjectDoc-975307f: ProjectDoc
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/project.go
+x-reqmd.source-line: 48
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -2592,7 +3041,7 @@ ProjectDoc is one document row on the project home page.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/project.go
-x-reqmd.source-line: 32
+x-reqmd.source-line: 63
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -2605,7 +3054,7 @@ project-wide health, actionable queues, and cross-document search.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/project.go
-x-reqmd.source-line: 70
+x-reqmd.source-line: 211
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2617,7 +3066,7 @@ Export writes the project home page.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/project.go
-x-reqmd.source-line: 109
+x-reqmd.source-line: 214
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2629,56 +3078,54 @@ renderTiles writes the project-wide summary tiles.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/project.go
-x-reqmd.source-line: 187
+x-reqmd.source-line: 294
 x-reqmd.symbol-kind: method
 trace: []
 ```
 
-renderSearch writes the cross-document search input and result list.
-
-#### IMP-exporter-queue-bbc3f76: queue
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/project.go
-x-reqmd.source-line: 207
-x-reqmd.symbol-kind: method
-trace: []
-```
-
-queue builds one queue across every document, capped to keep the page
-bounded. The full count is returned so the section can say what was cut.
+renderSearch writes the cross-document search input and result list. inline
+is false above the pagination threshold, where the requirement index is not
+embedded: the live server then searches through its endpoint instead.
 
 #### IMP-exporter-renderQueues-c87e993: renderQueues
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/project.go
-x-reqmd.source-line: 250
+x-reqmd.source-line: 389
 x-reqmd.symbol-kind: method
 trace: []
 ```
 
-renderQueues writes the actionable exception lists.
+renderQueues writes the actionable exception lists. It scans every
+requirement of every catalogued document once, in catalog order, and caps
+each queue so the page stays bounded; the full count is kept so the section
+can say what was cut.
 
-#### IMP-exporter-renderQueue-081c8d2: renderQueue
+shortcut: the scan also walks each node's trace links, which is the
+whole-subtree cost the home page pays. Cache the queue items per snapshot if
+"/" becomes hot on a 1M tree.
+
+#### IMP-exporter-queueHref-9909c93: queueHref
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/project.go
-x-reqmd.source-line: 361
+x-reqmd.source-line: 450
 x-reqmd.symbol-kind: method
 trace: []
 ```
 
-renderQueue writes one queue section, capped so the page stays bounded.
+queueHref is the deep link one queue item points at: the hook's URL when the
+caller can address pages (serve), else the document's own page carrying the
+queue's view state (export).
 
 #### IMP-exporter-renderCatalog-ada131e: renderCatalog
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/project.go
-x-reqmd.source-line: 385
+x-reqmd.source-line: 589
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2690,32 +3137,88 @@ renderCatalog writes the document catalog table.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/project.go
-x-reqmd.source-line: 40
+x-reqmd.source-line: 74
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-NewProjectIndex builds the project home model. hrefFor maps a document
-directory path to the exported page href.
+NewProjectIndex builds the project home model from the graph's query surface.
+docs is the caller's catalog, so a filtered export publishes only what it
+exports; hrefFor maps a document directory path to the exported page href.
+Every document is resolved to its graph index by path, never by position.
+
+### IMP-exporter-docIndexByPath-3f22f9e: docIndexByPath
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/project.go
+x-reqmd.source-line: 129
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+docIndexByPath resolves a document directory to its graph document index.
+
+### IMP-exporter-docTotals-ccbcbdf: docTotals
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/project.go
+x-reqmd.source-line: 147
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+docTotals aggregates one document's coverage, verification and link health
+straight from the graph, scoped to the active --filter view so it describes
+the requirements the export actually writes: a filtered-out requirement has
+no page and no anchor to link to. collect adds every in-view requirement ID
+to *ids (and its title to titleMap), which only the below-threshold inline
+search payload needs.
+
+### IMP-exporter-searchEndpointScript-b426680: searchEndpointScript
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/project.go
+x-reqmd.source-line: 323
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+searchEndpointScript queries the live search endpoint and renders the same
+rows the inline payload renders.
 
 ### IMP-exporter-queueItem-d6f06de: queueItem
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/project.go
-x-reqmd.source-line: 197
+x-reqmd.source-line: 371
 x-reqmd.symbol-kind: type
 trace: []
 ```
 
 queueItem is one actionable finding on the project page.
 
+### IMP-exporter-queueItemCap-d057086: queueItemCap
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/project.go
+x-reqmd.source-line: 379
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+queueItemCap is the number of rows one project-home queue shows.
+
 ### IMP-exporter-filepathBase-39a8116: filepathBase
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/project.go
-x-reqmd.source-line: 242
+x-reqmd.source-line: 461
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2727,20 +3230,34 @@ filepathBase returns the last path element, tolerating URL separators.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/project.go
-x-reqmd.source-line: 262
+x-reqmd.source-line: 472
 x-reqmd.symbol-kind: type
 trace: []
 ```
 
 queueSpec is one actionable queue: a title, an explanation, and the matcher
-that decides which requirement states belong to it.
+that decides which requirement states belong to it. The same set drives the
+project home (server-rendered) and the document page's client-side queues,
+so titles, explanations and note wording exist once.
+
+### IMP-exporter-stateFilter-c0f8479: stateFilter
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/project.go
+x-reqmd.source-line: 484
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+stateFilter is one client filter selection: state.coverage or state.verdict.
 
 ### IMP-exporter-projectQueueSpecs-bd0367a: projectQueueSpecs
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/project.go
-x-reqmd.source-line: 272
+x-reqmd.source-line: 490
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -2752,7 +3269,7 @@ projectQueueSpecs is the fixed set of exception queues on the project home.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/project.go
-x-reqmd.source-line: 307
+x-reqmd.source-line: 534
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2765,7 +3282,7 @@ met by an approved downstream requirement.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/project.go
-x-reqmd.source-line: 320
+x-reqmd.source-line: 547
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2778,7 +3295,7 @@ unknown document-id or level.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/project.go
-x-reqmd.source-line: 328
+x-reqmd.source-line: 556
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2790,7 +3307,7 @@ missingVerdictNote matches eligible measures with no result.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/project.go
-x-reqmd.source-line: 336
+x-reqmd.source-line: 564
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2802,7 +3319,7 @@ failingVerdictNote matches measures whose rolled-up verdict is fail.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/project.go
-x-reqmd.source-line: 345
+x-reqmd.source-line: 573
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2815,7 +3332,7 @@ outbound trace links.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/project.go
-x-reqmd.source-line: 428
+x-reqmd.source-line: 632
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2827,7 +3344,7 @@ attentionClass returns a modifier class when a count should stand out.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/project.go
-x-reqmd.source-line: 436
+x-reqmd.source-line: 640
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -2839,7 +3356,7 @@ projectIndexCapacity pre-sizes the cross-document search index.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/project.go
-x-reqmd.source-line: 440
+x-reqmd.source-line: 644
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2852,7 +3369,7 @@ project search.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/project.go
-x-reqmd.source-line: 441
+x-reqmd.source-line: 645
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -2928,7 +3445,7 @@ is sorted A→Z.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 121
+x-reqmd.source-line: 125
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2937,25 +3454,12 @@ sortedStatusValues returns the given status values in canonical order:
 built-ins [draft, approved] first, then declared additions A→Z, then any
 unrecognized values A→Z.
 
-### IMP-exporter-orderStatusFilterValues-449bd14: orderStatusFilterValues
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 153
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-orderStatusFilterValues pulls the declared additions from doc.XReqmd
-(nil-safe) and returns the values in canonical order.
-
 ### IMP-exporter-statusBreakdownItem-a3f0268: statusBreakdownItem
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 162
+x-reqmd.source-line: 156
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -2967,7 +3471,7 @@ statusBreakdownItem describes one status value and its count.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 170
+x-reqmd.source-line: 164
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2981,7 +3485,7 @@ additions A→Z. Values not declared are treated as StatusDefault.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 195
+x-reqmd.source-line: 189
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2994,7 +3498,7 @@ return a CSS variable so the active theme selects the right value.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 223
+x-reqmd.source-line: 217
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3006,7 +3510,7 @@ effectiveStatus returns the requirement's status, defaulting to approved.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 231
+x-reqmd.source-line: 225
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3018,7 +3522,7 @@ countItems tallies non-requirement nodes (containers + info items).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 243
+x-reqmd.source-line: 237
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -3030,7 +3534,7 @@ Content headings start at h2 (h1 is the document title) and stop at h6.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 243
+x-reqmd.source-line: 237
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -3042,7 +3546,7 @@ Content headings start at h2 (h1 is the document title) and stop at h6.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 251
+x-reqmd.source-line: 245
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3051,25 +3555,12 @@ itemHeadingTag returns the HTML heading tag for an item's native markdown
 level. Top-level items start at h2 (h1 is the document title); nested items
 keep their native depth, floored one level below their parent.
 
-### IMP-exporter-linkHref-8d73c6f: linkHref
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 266
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-linkHref resolves a requirement ID to an href for this page: the
-cross-document resolver when available, else a same-page fragment.
-
 ### IMP-exporter-renderDocHead-c2c6172: renderDocHead
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 284
+x-reqmd.source-line: 264
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3086,7 +3577,7 @@ pinned runtime script (see SW-EXP-004).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 302
+x-reqmd.source-line: 282
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -3100,21 +3591,23 @@ themes, so no second brand colour is introduced.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 307
+x-reqmd.source-line: 289
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 renderBodyOpen writes the <body>, the app bar, the shell open, and the
 server-rendered outline. The view switcher lives in the app bar so the
-sticky toolbar is exactly one search-and-filter row.
+sticky toolbar is exactly one search-and-filter row. indexHref is the page's
+relative link to the project home: in the per-document-directory layout the
+page sits one level below it.
 
 ### IMP-exporter-renderTOC-5664c60: renderTOC
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 334
+x-reqmd.source-line: 316
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3127,7 +3620,7 @@ the client hides items that fall outside the filtered requirement set.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 380
+x-reqmd.source-line: 362
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3141,7 +3634,7 @@ chain lives at the top of the reading view, below the toolbar.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 433
+x-reqmd.source-line: 415
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3154,7 +3647,7 @@ so the mix is readable at a glance without a chart library.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 454
+x-reqmd.source-line: 436
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3167,7 +3660,7 @@ title: the declared level and document-id when present.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 469
+x-reqmd.source-line: 451
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3179,7 +3672,7 @@ renderDocChain writes the optional document chain navigation block.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 504
+x-reqmd.source-line: 486
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3193,7 +3686,7 @@ lives in the app bar, so this is a single sticky row.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 556
+x-reqmd.source-line: 538
 x-reqmd.symbol-kind: function
 trace:
   - SW-EXP-002
@@ -3210,7 +3703,7 @@ survives a JavaScript failure or an offline file:// open.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 591
+x-reqmd.source-line: 573
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3222,7 +3715,7 @@ renderEmptyState writes a consistent empty-state block.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 601
+x-reqmd.source-line: 583
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3238,7 +3731,7 @@ untitled section is the document preamble.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 624
+x-reqmd.source-line: 606
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3250,7 +3743,7 @@ renderSectionClose closes what renderSectionOpen started.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 634
+x-reqmd.source-line: 616
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3264,7 +3757,7 @@ directly instead of inside a details element nobody can open.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 641
+x-reqmd.source-line: 623
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3278,7 +3771,7 @@ the reading view stays quiet.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 694
+x-reqmd.source-line: 676
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3291,7 +3784,7 @@ can tell whether opening it is worth the click.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 711
+x-reqmd.source-line: 693
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3301,7 +3794,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 719
+x-reqmd.source-line: 701
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3313,7 +3806,7 @@ renderCardHeader writes the ID/title heading and the anchor link.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 736
+x-reqmd.source-line: 718
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3327,7 +3820,7 @@ verdict. A covered requirement with an approved status adds no chrome.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 759
+x-reqmd.source-line: 741
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3340,7 +3833,7 @@ requirement adds no chrome.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 770
+x-reqmd.source-line: 752
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3353,7 +3846,7 @@ covered or not-required requirement adds no chrome.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 797
+x-reqmd.source-line: 780
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3366,7 +3859,7 @@ for an eligible measure when results were loaded.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 813
+x-reqmd.source-line: 796
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -3378,7 +3871,7 @@ attrRow is one rendered attribute cell in a requirement card.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 822
+x-reqmd.source-line: 805
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3392,7 +3885,7 @@ on the requirement sorted A→Z. The trace attribute is skipped.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 851
+x-reqmd.source-line: 834
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3404,7 +3897,7 @@ renderAttrGrid writes the attribute definition list.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 868
+x-reqmd.source-line: 851
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3416,7 +3909,7 @@ renderRationale writes the rationale block when present.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 876
+x-reqmd.source-line: 859
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3428,7 +3921,7 @@ renderEvidenceList writes the rolled-up verification evidence.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 902
+x-reqmd.source-line: 885
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3441,7 +3934,7 @@ authored reference, title, pin, and resolution state.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 913
+x-reqmd.source-line: 896
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3453,7 +3946,7 @@ renderTraceColumn writes one direction column.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 925
+x-reqmd.source-line: 908
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3465,7 +3958,7 @@ renderTraceLink writes one link with its pin/version state.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 955
+x-reqmd.source-line: 943
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3478,7 +3971,7 @@ content hidden until the client boots.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 971
+x-reqmd.source-line: 959
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3490,7 +3983,7 @@ renderShortcuts writes the keyboard-shortcut dialog.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 999
+x-reqmd.source-line: 987
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3518,8 +4011,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render_test.go
 x-reqmd.source-line: 53
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-buildRenderData-e6e8856
+trace: []
 ```
 
 TestBuildRenderData_SlugAnchors covers the section anchor rules: a slug from
@@ -3533,8 +4025,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render_test.go
 x-reqmd.source-line: 85
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-buildRenderData-e6e8856
+trace: []
 ```
 
 TestBuildRenderData_SlugNeverShadowsRequirementID guards the collision rule:
@@ -3548,8 +4039,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render_test.go
 x-reqmd.source-line: 99
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-buildRenderData-e6e8856
+trace: []
 ```
 
 ### IMP-exporter-TestBuildRenderDataIgnoreStatus-d03e1fa: TestBuildRenderDataIgnoreStatus
@@ -3559,8 +4049,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render_test.go
 x-reqmd.source-line: 145
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-buildRenderData-e6e8856
+trace: []
 ```
 
 ### IMP-exporter-TestBuildFiltersOmitsSingleValueAttrs-16c43f2: TestBuildFiltersOmitsSingleValueAttrs
@@ -3570,8 +4059,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render_test.go
 x-reqmd.source-line: 157
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-buildFilters-67a8eed
+trace: []
 ```
 
 ### IMP-exporter-TestBuildFiltersStatusOrdering-cdfe9f7: TestBuildFiltersStatusOrdering
@@ -3581,8 +4069,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render_test.go
 x-reqmd.source-line: 168
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-buildFilters-67a8eed
+trace: []
 ```
 
 ### IMP-exporter-TestNormalizeAttrValue-232c71f: TestNormalizeAttrValue
@@ -3592,8 +4079,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render_test.go
 x-reqmd.source-line: 183
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-normalizeAttrValue-cf3603f
+trace: []
 ```
 
 ### IMP-exporter-TestSortedStatusValues-363fa83: TestSortedStatusValues
@@ -3603,8 +4089,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render_test.go
 x-reqmd.source-line: 208
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-sortedStatusValues-bd62ea3
+trace: []
 ```
 
 ### IMP-exporter-TestItemHeadingTagNativeLevels-6d0fc83: TestItemHeadingTagNativeLevels
@@ -3614,8 +4099,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render_test.go
 x-reqmd.source-line: 219
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-itemHeadingTag-bed1fcf
+trace: []
 ```
 
 ### IMP-exporter-TestDocTitleFallback-43206a0: TestDocTitleFallback
@@ -3625,8 +4109,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render_test.go
 x-reqmd.source-line: 247
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-docTitle-4498ba2
+trace: []
 ```
 
 ### IMP-exporter-TestAttributeColumns-7fd3a4d: TestAttributeColumns
@@ -3636,8 +4119,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render_test.go
 x-reqmd.source-line: 259
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-attributeColumns-0320a2d
+trace: []
 ```
 
 ### IMP-exporter-TestBuildPageModel-d7d6eae: TestBuildPageModel
@@ -3647,8 +4129,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render_test.go
 x-reqmd.source-line: 269
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-buildPageModel-c285b4e
+trace: []
 ```
 
 ### IMP-exporter-TestBuildPageModelResolveLink-35121e6: TestBuildPageModelResolveLink
@@ -3658,8 +4139,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render_test.go
 x-reqmd.source-line: 314
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-buildPageModel-c285b4e
+trace: []
 ```
 
 ### IMP-exporter-TestDocTitleFallsBackToPathInExport-fc54ff0: TestDocTitleFallsBackToPathInExport
@@ -3669,8 +4149,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render_test.go
 x-reqmd.source-line: 332
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-exporter-docTitle-4498ba2
+trace: []
 ```
 
 ## internal/exporter/verdict.go

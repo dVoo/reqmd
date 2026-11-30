@@ -101,12 +101,52 @@ Built-in attribute keys used in requirement reqmd blocks. They are
 injected into every schema by internal/schema.Compile and accessed by
 graph checks and HTML export.
 
+### IMP-model-AttrSuppress-ffc80dc: AttrSuppress
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/model/builtin.go
+x-reqmd.source-line: 24
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+AttrSuppress is the reqmd-block key that lists the finding codes a
+requirement suppresses. It is tool metadata, not an attribute: ApplyAttrs
+moves it into Node.Suppressions so schema validation never sees it.
+
+### IMP-model-AttrID-182e8ae: AttrID
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/model/builtin.go
+x-reqmd.source-line: 28
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+AttrID and AttrTitle are the filter-visible variables that live on the node
+itself rather than in its reqmd attribute block.
+
+### IMP-model-AttrTitle-24ed673: AttrTitle
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/model/builtin.go
+x-reqmd.source-line: 28
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+AttrID and AttrTitle are the filter-visible variables that live on the node
+itself rather than in its reqmd attribute block.
+
 ### IMP-model-AttrResultEvidence-cca1fcb: AttrResultEvidence
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/builtin.go
-x-reqmd.source-line: 25
+x-reqmd.source-line: 37
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -121,7 +161,7 @@ so they can never collide with authored schema attributes.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/builtin.go
-x-reqmd.source-line: 25
+x-reqmd.source-line: 37
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -136,7 +176,7 @@ so they can never collide with authored schema attributes.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/builtin.go
-x-reqmd.source-line: 25
+x-reqmd.source-line: 37
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -151,7 +191,7 @@ so they can never collide with authored schema attributes.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/builtin.go
-x-reqmd.source-line: 25
+x-reqmd.source-line: 37
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -166,7 +206,7 @@ so they can never collide with authored schema attributes.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/builtin.go
-x-reqmd.source-line: 42
+x-reqmd.source-line: 54
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -187,7 +227,7 @@ for display), and verify (MergeLatest key normalization).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/builtin.go
-x-reqmd.source-line: 58
+x-reqmd.source-line: 70
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -200,7 +240,7 @@ declared) is StatusApproved — see StatusDefault.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/builtin.go
-x-reqmd.source-line: 58
+x-reqmd.source-line: 70
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -213,7 +253,7 @@ declared) is StatusApproved — see StatusDefault.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/builtin.go
-x-reqmd.source-line: 66
+x-reqmd.source-line: 78
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -230,9 +270,256 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/model/builtin_test.go
 x-reqmd.source-line: 5
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-model-StripPin-f9a274d
+trace: []
 ```
+
+## internal/model/disjoint.go
+### IMP-model-CollectDisjointAttrs-84f7a06: CollectDisjointAttrs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/model/disjoint.go
+x-reqmd.source-line: 13
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+CollectDisjointAttrs merges the --disjoint-check flags with every document's
+x-reqmd.disjoint-check declaration into a sorted, deduplicated slice. Nil when
+nothing is configured.
+
+It is the one copy of the rule, shared by the streamed check, the resident
+workspace and the exports: the facts and the graph must be given the same set,
+because the facts carry the projected values, not the attribute maps they came
+from.
+
+## internal/model/disjoint\_test.go
+### IMP-model-TestCollectDisjointAttrs-3978122: TestCollectDisjointAttrs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/model/disjoint_test.go
+x-reqmd.source-line: 12
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCollectDisjointAttrs pins the merge rule the facts, the graph and the
+exports all share: flags and x-reqmd declarations are unioned, empty names
+dropped, duplicates collapsed and the result sorted, with nothing configured
+yielding nil.
+
+## internal/model/facts.go
+### IMP-model-DocFileMeta-2a2317d: DocFileMeta
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/model/facts.go
+x-reqmd.source-line: 15
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+This file defines the fact form of a document: the flat, path-independent
+record of everything the graph, the checks and the report read, with the
+parsed content tree and every attribute map released. It is what a streamed
+Pass 1 produces (internal/parser.StreamFacts) and what the graph is built
+from (internal/graph.NewFromFacts), so validation never has to keep a whole
+tree alive.
+DocFileMeta is the per-file document metadata: path-independent, so a file
+rename keeps its facts valid. Only the h1 title is retained — YAML
+frontmatter is not read by any consumer of facts.
+
+### IMP-model-FactFinding-7d836a7: FactFinding
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/model/facts.go
+x-reqmd.source-line: 22
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+FactFinding is a Pass-1 finding that belongs to one requirement rather than
+to the graph: a schema validation failure. Suppression is a reqmd-block
+attribute, so no other Pass-1 finding exists.
+
+### IMP-model-FileFacts-f37f87d: FileFacts
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/model/facts.go
+x-reqmd.source-line: 30
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+FileFacts is one file's streamed Pass-1 output. It holds no attribute maps
+and no prose.
+
+### IMP-model-TraceRefFact-7a738c4: TraceRefFact
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/model/facts.go
+x-reqmd.source-line: 38
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+TraceRefFact is one `trace` entry of a requirement, split into the parts the
+graph resolves and the checks read.
+
+### IMP-model-ReqFact-df88fe6: ReqFact
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/model/facts.go
+x-reqmd.source-line: 54
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+ReqFact is everything the graph and the report need from one requirement:
+the attribute values the checks read, no map and no prose.
+
+### IMP-model-DocFacts-3d06a65: DocFacts
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/model/facts.go
+x-reqmd.source-line: 92
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+DocFacts is one document directory's fact form: the document-level
+declarations the graph projects onto its nodes, plus its files' facts in
+document order.
+
+### IMP-model-FactOptions-0a8add0: FactOptions
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/model/facts.go
+x-reqmd.source-line: 107
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+FactOptions tunes the per-requirement projection.
+
+### IMP-model-FactFromNode-3138116: FactFromNode
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/model/facts.go
+x-reqmd.source-line: 124
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+FactFromNode projects one parsed requirement onto its fact form. The
+document's x-reqmd block supplies the declarations that are inherited per
+requirement (external, mandatory disposition).
+
+### IMP-model-DisjointValues-4aac3d6: DisjointValues
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/model/facts.go
+x-reqmd.source-line: 187
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+DisjointValues projects the values of the named array attributes of a
+requirement. Absent attributes are not stored: an absent value means
+"applies to all" and is exempt from the disjoint-attribute check. This is the
+projection graph.disjointValues performs from the parsed model; facts have to
+project it themselves because the attribute map is gone by then.
+
+### IMP-model-DocFactsFromDocument-f3ba5a4: DocFactsFromDocument
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/model/facts.go
+x-reqmd.source-line: 203
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+DocFactsFromDocument projects a parsed document onto its fact form. It is how
+a document that was never parsed from disk joins a fact set — the synthesized
+verification-results document joining the check pipeline.
+
+## internal/model/facts\_test.go
+### IMP-model-factNode-b50ea4a: factNode
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/model/facts_test.go
+x-reqmd.source-line: 9
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+factNode is a requirement carrying every attribute the fact projection reads.
+
+### IMP-model-TestFactFromNode\_ProjectsChecksFields-4d51c69: TestFactFromNode\_ProjectsChecksFields
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/model/facts_test.go
+x-reqmd.source-line: 36
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestFactFromNode_ProjectsChecksFields pins the projection the graph reads: a
+fact carries the attribute values the checks need, with the version pin split
+off the trace ref and no attribute map left behind.
+
+### IMP-model-TestFactFromNode\_RequiresTraceFromPresence-51964a5: TestFactFromNode\_RequiresTraceFromPresence
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/model/facts_test.go
+x-reqmd.source-line: 79
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestFactFromNode_RequiresTraceFromPresence pins the three-way
+requires-trace-from state the coverage check distinguishes: absent (inherit
+the document default), explicitly empty (the opt-out) and declared.
+
+### IMP-model-TestFactFromNode\_OptOutProjection-fc3cda5: TestFactFromNode\_OptOutProjection
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/model/facts_test.go
+x-reqmd.source-line: 113
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestFactFromNode_OptOutProjection pins what a facts-only caller keeps: no
+titles, no source refs, no disjoint values unless asked for.
+
+### IMP-model-TestDocFactsFromDocument\_FlattensRequirements-8627c46: TestDocFactsFromDocument\_FlattensRequirements
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/model/facts_test.go
+x-reqmd.source-line: 132
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestDocFactsFromDocument_FlattensRequirements pins the projection of a
+synthesized document (the verification-results pseudo-document) onto facts:
+one file, its requirements in document order.
 
 ## internal/model/format.go
 ### IMP-model-FormatScalar-41a318f: FormatScalar
@@ -334,7 +621,7 @@ FormatScalar, slices and maps as compact JSON. Unknown types render as
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/node.go
-x-reqmd.source-line: 9
+x-reqmd.source-line: 13
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -346,7 +633,7 @@ Kind discriminates the node types in a document's content tree.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/node.go
-x-reqmd.source-line: 25
+x-reqmd.source-line: 29
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -358,7 +645,7 @@ String returns the lowercase display name used in text and JSON output.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/node.go
-x-reqmd.source-line: 11
+x-reqmd.source-line: 15
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -368,7 +655,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/node.go
-x-reqmd.source-line: 11
+x-reqmd.source-line: 15
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -378,7 +665,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/node.go
-x-reqmd.source-line: 40
+x-reqmd.source-line: 44
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -388,25 +675,28 @@ heading becomes a node; a node is a requirement iff it has an adjacent
 reqmd block. Prose and other blocks attach to the nearest open heading's
 Body. Nodes form a tree via Children, preserving document order.
 
-#### IMP-model-IsRequirement-4ca5fff: IsRequirement
+### IMP-model-ApplyAttrs-930561c: ApplyAttrs
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/node.go
-x-reqmd.source-line: 56
-x-reqmd.symbol-kind: method
+x-reqmd.source-line: 63
+x-reqmd.symbol-kind: function
 trace: []
 ```
 
-IsRequirement reports whether the node is a requirement (as opposed to
-a section).
+ApplyAttrs installs a requirement's decoded reqmd block: the map becomes
+n.Attrs and the tool-owned suppression list moves out of it into
+n.Suppressions, so schema validation never sees it. Both parse paths (the
+goldmark block parser and the byte scanner) call this, so they cannot
+disagree about which keys are attributes.
 
 ### IMP-model-XReqmd-25ba149: XReqmd
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/node.go
-x-reqmd.source-line: 62
+x-reqmd.source-line: 81
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -419,31 +709,19 @@ All fields map directly to the x-reqmd extension block.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/node.go
-x-reqmd.source-line: 78
+x-reqmd.source-line: 95
 x-reqmd.symbol-kind: type
 trace: []
 ```
 
-TraceUpstream declares the expected upstream layer and source directories.
-
-### IMP-model-SourceConfig-1cf24c7: SourceConfig
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/model/node.go
-x-reqmd.source-line: 84
-x-reqmd.symbol-kind: type
-trace: []
-```
-
-SourceConfig describes where to find and how to parse the originating artefact.
+TraceUpstream declares the upstream source directories.
 
 ### IMP-model-CollectSectionPaths-2a19657: CollectSectionPaths
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/node.go
-x-reqmd.source-line: 94
+x-reqmd.source-line: 104
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -459,7 +737,7 @@ delta), so the two can never disagree.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/node.go
-x-reqmd.source-line: 116
+x-reqmd.source-line: 126
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -471,7 +749,7 @@ sectionPathSeparator joins ancestor section titles in a section path.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/node.go
-x-reqmd.source-line: 128
+x-reqmd.source-line: 138
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -492,7 +770,7 @@ that tooling may rewrite (e.g. repin must skip them).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/node.go
-x-reqmd.source-line: 142
+x-reqmd.source-line: 152
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -506,13 +784,63 @@ in-place mutation updates the document.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/node.go
-x-reqmd.source-line: 148
+x-reqmd.source-line: 158
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 CollectRequirements walks a node tree depth-first and returns all
 requirement-kind nodes in document order.
+
+### IMP-model-DocBoundary-2387104: DocBoundary
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/model/node.go
+x-reqmd.source-line: 179
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+DocBoundary describes a document directory's position in the V-model chain.
+IsRoot is true when the document has no upstream sources (or is declared
+external). IsLeaf is true when no other document references it as an
+upstream source.
+
+### IMP-model-ResolveUpstreamSource-63b27f4: ResolveUpstreamSource
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/model/node.go
+x-reqmd.source-line: 189
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+ResolveUpstreamSource resolves one `x-reqmd.upstream.sources` entry declared
+by the document in docDir to the directory path it names. Relative sources
+are resolved against docDir ("../00-aspice/"); absolute sources name a
+directory directly. The result is cleaned so it compares equal to
+Document.Path.
+
+### IMP-model-ComputeDocBoundaries-cd2c8c3: ComputeDocBoundaries
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/model/node.go
+x-reqmd.source-line: 204
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+ComputeDocBoundaries returns the boundary for each document directory path.
+A document is a root boundary when it has no upstream sources, or is
+declared external. A document is a leaf boundary when it is not referenced
+as an upstream source by any other document.
+
+This is the single implementation of boundary inference: the Pass 2 trace
+checks and the HTML export both read it, so they can never disagree. Keys
+are cleaned directory paths, matching Document.Path.
 
 ## internal/model/node\_test.go
 ### IMP-model-TestNodeAllFields-4f66d3a: TestNodeAllFields
@@ -522,8 +850,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/model/node_test.go
 x-reqmd.source-line: 5
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-model-Node-aaeb5ec
+trace: []
 ```
 
 ### IMP-model-TestNodeEdgeCases-7f138f6: TestNodeEdgeCases
@@ -531,10 +858,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/node_test.go
-x-reqmd.source-line: 48
+x-reqmd.source-line: 45
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-model-Node-aaeb5ec
+trace: []
 ```
 
 ### IMP-model-TestKindString-4623907: TestKindString
@@ -542,10 +868,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/node_test.go
-x-reqmd.source-line: 73
+x-reqmd.source-line: 67
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-model-Kind-382a382
+trace: []
 ```
 
 ### IMP-model-TestCollectRequirements-e08b61e: TestCollectRequirements
@@ -553,10 +878,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/node_test.go
-x-reqmd.source-line: 88
+x-reqmd.source-line: 82
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-model-CollectRequirements-a8770c2
+trace: []
 ```
 
 ### IMP-model-TestDocumentRequirements-0d84ca1: TestDocumentRequirements
@@ -564,10 +888,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/node_test.go
-x-reqmd.source-line: 108
+x-reqmd.source-line: 102
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-model-Document-57ebc69
+trace: []
 ```
 
 ### IMP-model-TestDocumentZeroNodes-71758c0: TestDocumentZeroNodes
@@ -575,10 +898,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/node_test.go
-x-reqmd.source-line: 134
+x-reqmd.source-line: 128
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-model-Document-57ebc69
+trace: []
 ```
 
 ## reqmd-code/internal/model/short\_hash.go
@@ -587,7 +909,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/model/short_hash.go
-x-reqmd.source-line: 21
+x-reqmd.source-line: 24
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -608,6 +930,27 @@ A single XOR of the ':' separator is mixed in between the pkg and
 name halves: adding the separator as a normal hashed byte would
 self-cancel under XOR, so the explicit XOR is what disambiguates
 ("x:y") from ("x::y") and similar.
+
+### IMP-model-RefSegment-85f15ee: RefSegment
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-code/internal/model/short_hash.go
+x-reqmd.source-line: 48
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+RefSegment rewrites a symbol name into the readable segment of a generated
+reqmd ID. reqmd's trace-ref grammar allows only ASCII there
+([A-Za-z0-9_]+), so a symbol named `función` — a legal identifier in Python,
+Rust and C — would otherwise produce an ID no ref could match, and
+reqmd-import would reject the whole bundle.
+
+ASCII word characters survive unchanged, so every existing ID stays
+byte-identical; every other rune becomes '_'. That substitution is lossy on
+purpose and carries no uniqueness duty: an ID always ends in ShortHash over
+the raw name, which still separates `función` from `funcion`.
 
 ## reqmd-code/internal/model/symbol.go
 ### IMP-model-SymbolKind-9dece46: SymbolKind

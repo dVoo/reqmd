@@ -36,8 +36,8 @@ properties:
         type: string
 type: object
 x-reqmd:
-    document-id: cpp
-    id-prefix: IMP-cpp-
+    document-id: spec_test
+    id-prefix: IMP-spec_test-
     level: imported-requirements
     requires-trace-from: []
     upstream:

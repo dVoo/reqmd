@@ -126,9 +126,11 @@ func Run(opt Options) (*exchange.Bundle, Report, error) {
 			return nil
 		}
 		if d.IsDir() {
-			// Skip common noise directories that are never source.
+			// Skip common noise directories that are never source. `testdata` is
+			// reserved by the Go toolchain: fixtures are parsed directly by the
+			// language tests, never as part of a package.
 			name := d.Name()
-			if path != opt.Dir && (name == ".git" || name == "node_modules" || name == "vendor" || name == ".venv") {
+			if path != opt.Dir && (name == ".git" || name == "node_modules" || name == "vendor" || name == ".venv" || name == "testdata") {
 				return fs.SkipDir
 			}
 			return nil

@@ -103,10 +103,14 @@ The repo is a Go workspace (`go.work`) linking all three modules. Because `./...
 stops at the nested module boundary, name the other modules explicitly:
 
 ```sh
-./reqmd-code <source-dir> | ./reqmd-import - -o <target-dir>  # code -> proxy requirements
+./reqmd-code <source-dir> | ./reqmd-import -o <target-dir>     # code -> proxy requirements
 ./reqmd-import bundle.json -o spec/00-doors/                  # exchange bundle -> requirements
 go test ./... ./reqmd-code/... ./reqmd-import/...             # tests for all modules
 ```
+
+The importer reads stdin when the bundle operand is omitted; `-` means stdin
+too. Both tools share one exit-code contract: `0` ok, `1` the data is wrong,
+`2` the bytes could not be read or written (or the invocation was wrong).
 
 ---
 

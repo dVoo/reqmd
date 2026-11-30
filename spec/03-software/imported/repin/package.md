@@ -25,24 +25,42 @@ The JSON field names form the stable contract for the
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 45
+x-reqmd.source-line: 48
 x-reqmd.symbol-kind: type
 trace: []
 ```
 
-ApplyReport describes the outcome of a repin apply step. Applied
-is the number of ref replacements actually written to disk (a
-delta whose SourceRef wasn't found in any reqmd block is a no-op
-and not counted). Skipped holds the predated deltas, which repin
-never auto-fixes. Files is the number of distinct spec files
-actually rewritten.
+ApplyReport describes the outcome of a repin apply step. Applied is
+the number of pins actually rewritten on disk: one per delta that
+found its ref inside a trace attribute, so prose that repeats the
+same ref string — a disposition-reason, a custom note attribute — and
+a block that suppresses version-pin never inflate it. A delta whose
+SourceRef isn't found in a trace attribute is a no-op and not
+counted. Skipped holds the predated deltas, which repin never
+auto-fixes. Files is the number of distinct spec files actually
+rewritten.
+
+### IMP-repin-Applicable-e6c7f70: Applicable
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/repin/repin.go
+x-reqmd.source-line: 58
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+Applicable counts the deltas Apply will write and the distinct files
+they touch. Predated findings are surfaced in the change list but
+never auto-fixed, so this — not len(Deltas) — is the count the
+confirmation prompt and any "will be applied" statement must show.
 
 ### IMP-repin-Build-e76efe3: Build
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 58
+x-reqmd.source-line: 77
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -60,7 +78,7 @@ The returned Result is sorted (delegated to graph.RepinDeltas).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 102
+x-reqmd.source-line: 127
 x-reqmd.symbol-kind: function
 trace:
   - SW-REPIN-001
@@ -72,11 +90,15 @@ unpinned delta. Predated deltas are reported back in the Skipped
 slice and never applied — they are data-integrity errors that
 require manual review.
 
-The rewrite is scoped to ```reqmd blocks: each block's contents
-are scanned for the SourceRef substring, which is replaced with
-the new ref form (REF~newPin, or REF~newPin if the ref was
-previously unpinned). All other bytes of the file are preserved
-verbatim.
+The rewrite is scoped twice over. It only reads ```reqmd blocks
+(parser.AttrBlockRanges), and inside a block it only touches the
+value of the trace attribute: that is the only place a ref is a pin
+claim. The same ref string spelled out in disposition-reason, in a
+custom attribute, or in a comment is authored prose and stays
+byte-identical. A block whose reqmd-suppress list names version-pin
+is skipped entirely, because the graph drops that requirement's
+finding and rewriting its pin would erase the suppression's reason
+without a trace.
 
 Files are read and rewritten relative to root through an os.Root, so a
 delta path can never escape the requirements tree. If a write fails the
@@ -88,47 +110,103 @@ successfully applied.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 174
+x-reqmd.source-line: 194
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-applyToFile rewrites the reqmd-block portions of src so that each
-delta's SourceRef is replaced with the new ref form. A delta is
-considered a no-op if its SourceRef isn't found in any reqmd block
-(or every match is at a non-boundary position); in that case the
-file is returned unchanged.
+applyToFile rewrites the trace attributes of src so that each delta's
+SourceRef is replaced with the new ref form. The blocks come from the parser's
+own fence scanner (parser.AttrBlockRanges), so a block `reqmd check` read as a
+requirement's attributes is a block repin rewrites — an indented fence, a
+`~~~` fence or a fence left unclosed at EOF included. A block that suppresses
+version-pin is left alone: the graph proposes no change there.
 
-Returns the (possibly rewritten) bytes and the total number of
-ref replacements actually made across all reqmd blocks.
+Returns the (possibly rewritten) bytes and the number of pins actually
+rewritten: one per delta whose ref was found and replaced, so repeating the
+same ref string three times in one trace attribute counts once.
 
-Matching is whole-ref: SourceRef "UP-001" only matches when the
-ref is at a list-element boundary (followed by `,`, `]`, or
-whitespace) AND is not the prefix of a longer ref (not followed
-by `~` for the unpinned-promote case). This prevents a naive
-substring match from corrupting an already-pinned ref like
-`UP-001~3` when the same ref is being promoted from unpinned.
+### IMP-repin-keyValueRange-521ab32: keyValueRange
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/repin/repin.go
+x-reqmd.source-line: 249
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+keyValueRange returns the byte range of the value of a top-level key in a
+reqmd block's inner YAML. Top-level means the key line sits at the block's base
+indentation, so an indented fence (whose inner lines all carry the fence's
+indent) still resolves. The range starts just past the colon and ends where
+the key's node ends: a deeper-indented block collection below the key line
+belongs to it, the next line back at base indentation does not. Comments and
+blank lines outside the node are never part of it.
+
+Only this range is a pin claim: everything else in the block is authored prose.
+
+### IMP-repin-lineStop-9469e7f: lineStop
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/repin/repin.go
+x-reqmd.source-line: 282
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+lineStop returns the offset just past the line starting at pos, including its
+terminator, or len(buf) for a last line without one.
+
+### IMP-repin-blockSuppresses-4215bd9: blockSuppresses
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/repin/repin.go
+x-reqmd.source-line: 291
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+blockSuppresses reports whether a block's reqmd-suppress list names code. The
+graph drops that requirement's finding, so a rewrite must drop the pin too.
+
+### IMP-repin-isCodeByte-db6f90e: isCodeByte
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/repin/repin.go
+x-reqmd.source-line: 313
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+isCodeByte reports whether c can continue a finding code, so a suppression
+entry matches a whole code and not a prefix of a longer one.
 
 ### IMP-repin-refPair-3f3a0d2: refPair
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 204
+x-reqmd.source-line: 322
 x-reqmd.symbol-kind: type
 trace: []
 ```
 
 refPair is a pre-computed (oldRef, newRef) pair ready for byte
-matching. oldRef and newRef are []byte (not strings) to avoid
-repeated []byte() conversions inside the hot scan loop.
+matching. old and new are []byte (not strings) to avoid
+repeated []byte() conversions inside the hot scan loop. key is the
+identity of the written pin, so one replacement counts once even
+when a delta is duplicated.
 
 ### IMP-repin-buildPairs-b1a95f0: buildPairs
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 210
+x-reqmd.source-line: 329
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -136,22 +214,20 @@ trace: []
 buildPairs projects a slice of RepinDelta into refPairs, dropping
 any delta whose old ref already equals the new ref (no-op).
 
-### IMP-repin-applyPairsToBlock-d1dd176: applyPairsToBlock
+### IMP-repin-applyPairsToValue-53d384e: applyPairsToValue
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 235
+x-reqmd.source-line: 352
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-applyPairsToBlock scans block and emits a new []byte with every
-matching ref replaced. For each position it finds the earliest
-next match across all pairs, copies the unmatched run verbatim,
-then emits the replacement. Returns the new bytes and the number
-of replacements made. When no pair matches, returns block
-unchanged (zero allocation) and a count of 0.
+applyPairsToValue scans a trace attribute's value and emits a new []byte with
+every whole-ref match replaced, plus the keys of the pins it rewrote. At each
+position it takes the earliest next match across all pairs, copies the
+unmatched run verbatim, then emits the replacement.
 
 Cost note: this is N sub-scans into one output buffer, where N is
 len(pairs) — not a true single pass. For the typical repin
@@ -159,12 +235,28 @@ workload (a handful of deltas, small reqmd blocks) this is fine;
 an Aho-Corasick automaton would be the single-pass alternative but
 is overkill here.
 
+### IMP-repin-nextRef-449edb5: nextRef
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/repin/repin.go
+x-reqmd.source-line: 382
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+nextRef returns the offset of the first whole-ref occurrence of old at or after
+pos. A hit that is only part of a longer token is not a match, and the scan
+advances one byte past it rather than giving up: an earlier mention of the
+same ref inside a longer identifier must not hide a real one later in the
+value.
+
 ### IMP-repin-isRefBoundary-7978e98: isRefBoundary
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 292
+x-reqmd.source-line: 413
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -173,21 +265,25 @@ isRefBoundary reports whether the match at [start, end) inside buf
 is a whole ref (not a substring of a longer token). Both edges are
 checked:
    - The byte before the match must be a list-element starter (`[`,
-     `,`, whitespace, or start-of-block) so we don't match "UP-001"
-     inside "XUP-001".
+     `,`, whitespace, a quote, or start-of-value) so we don't match
+     "UP-001" inside "XUP-001".
    - The byte after the match must be a list-element terminator (` `,
-     `\t`, `\n`, `\r`, `,`, `]`, or end-of-block) so we don't match
-     "UP-001" inside "UP-001X".
+     `\t`, `\n`, `\r`, `,`, `]`, a quote, or end-of-value) so we don't
+     match "UP-001" inside "UP-001X".
    - The byte after must NOT be `~` — that would mean we matched the
      prefix of a longer ref (e.g. "UP-001" inside "UP-001~3"), which
      must never be rewritten.
+
+A quote is a boundary on both sides because YAML lets a list item or a whole
+flow sequence be quoted: `trace: ["UP-001~3"]` is the same pin as
+`trace: [UP-001~3]`.
 
 ### IMP-repin-newRefFrom-b432132: newRefFrom
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 324
+x-reqmd.source-line: 444
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -199,71 +295,12 @@ The transform is:
    - "doc-id/ID"  + newPin=3 → "doc-id/ID~3"  (unpinned promote)
    - "ID"         + newPin=3 → "ID~3"          (unpinned promote)
 
-### IMP-repin-attrRange-a27fc5f: attrRange
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 331
-x-reqmd.symbol-kind: type
-trace: []
-```
-
-attrRange is an inclusive [start, end) byte range covering the
-inner YAML of a reqmd block (NOT including the ``` fences).
-
-### IMP-repin-locateAttrBlocks-482068e: locateAttrBlocks
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 342
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-locateAttrBlocks scans src for ```reqmd\n ... \n``` fences and
-returns the inner-YAML byte ranges. Blank lines between the
-opening fence and the first YAML line are skipped over by the
-parser; the same applies here: we treat the byte immediately
-after the opening fence's newline as the range start.
-
-The match is anchored to the literal string "```reqmd" followed
-by an optional space/info segment. This matches the parser's
-attrFenceInfo convention exactly.
-
-### IMP-repin-bytesSliceReplace-0712eaa: bytesSliceReplace
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 382
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-bytesSliceReplace returns a new []byte with src[start:end]
-replaced by replacement. Single allocation via nested appends.
-
-### IMP-repin-stripPinForDisplay-6fee437: stripPinForDisplay
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 388
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-stripPinForDisplay removes a trailing ~N from a ref so the dry-run
-diff reads naturally. Delegates to model.StripPin.
-
 ### IMP-repin-FormatText-ef8de19: FormatText
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 399
+x-reqmd.source-line: 455
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -280,13 +317,15 @@ shown by `reqmd repin` in dry-run mode. The format is:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 420
+x-reqmd.source-line: 478
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 FormatTextApplied renders an ApplyReport as a one-line summary.
-Used after a successful --yes run.
+Used after a successful --yes run. One "change" is one rewritten
+pin, not one byte replacement, so the number matches what the
+confirmation prompt offered.
 
 ## internal/repin/repin\_test.go
 ### IMP-repin-writeFile-e36944a: writeFile
@@ -340,8 +379,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
 x-reqmd.source-line: 60
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-repin-Build-e76efe3
+trace: []
 ```
 
 Build
@@ -353,8 +391,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
 x-reqmd.source-line: 75
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-repin-Build-e76efe3
+trace: []
 ```
 
 ### IMP-repin-TestBuild\_NoPromoteUnpinned-0171e10: TestBuild\_NoPromoteUnpinned
@@ -364,8 +401,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
 x-reqmd.source-line: 89
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-repin-Build-e76efe3
+trace: []
 ```
 
 ### IMP-repin-TestBuild\_CurrentIsNoOp-e4931f1: TestBuild\_CurrentIsNoOp
@@ -375,8 +411,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
 x-reqmd.source-line: 100
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-repin-Build-e76efe3
+trace: []
 ```
 
 ### IMP-repin-TestApply\_RewritesAttrBlockOnly-7f89609: TestApply\_RewritesAttrBlockOnly
@@ -386,8 +421,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
 x-reqmd.source-line: 115
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-repin-Apply-5d0fd9b
+trace: []
 ```
 
 Apply: file rewrite semantics
@@ -399,8 +433,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
 x-reqmd.source-line: 152
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-repin-Apply-5d0fd9b
+trace: []
 ```
 
 ### IMP-repin-TestApply\_PreservesProseWithTilde-cc05272: TestApply\_PreservesProseWithTilde
@@ -410,8 +443,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
 x-reqmd.source-line: 170
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-repin-Apply-5d0fd9b
+trace: []
 ```
 
 ### IMP-repin-TestApply\_Idempotent-be9805f: TestApply\_Idempotent
@@ -421,8 +453,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
 x-reqmd.source-line: 212
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-repin-Apply-5d0fd9b
+trace: []
 ```
 
 ### IMP-repin-TestApply\_UnpinnedPromoteDoesNotCorruptPinnedSiblings-c1fd101: TestApply\_UnpinnedPromoteDoesNotCorruptPinnedSiblings
@@ -432,8 +463,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
 x-reqmd.source-line: 237
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-repin-Apply-5d0fd9b
+trace: []
 ```
 
 TestApply_UnpinnedPromoteDoesNotCorruptPinnedSiblings guards
@@ -450,8 +480,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
 x-reqmd.source-line: 295
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-repin-Apply-5d0fd9b
+trace: []
 ```
 
 ### IMP-repin-TestApply\_MultipleDeltasSameFile-33d073f: TestApply\_MultipleDeltasSameFile
@@ -461,8 +490,7 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
 x-reqmd.source-line: 321
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-repin-Apply-5d0fd9b
+trace: []
 ```
 
 ### IMP-repin-TestNewRefFrom-124c532: TestNewRefFrom
@@ -472,56 +500,35 @@ x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
 x-reqmd.source-line: 371
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-repin-newRefFrom-b432132
+trace: []
 ```
 
 newRefFrom
 
-### IMP-repin-TestLocateAttrBlocks-c978a8e: TestLocateAttrBlocks
+### IMP-repin-TestApply\_RewritesIndentedAndTildeFences-623529d: TestApply\_RewritesIndentedAndTildeFences
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 396
+x-reqmd.source-line: 397
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-repin-locateAttrBlocks-482068e
+trace: []
 ```
 
-locateAttrBlocks
-
-### IMP-repin-TestLocateAttrBlocks\_NoBlocks-ce0a15e: TestLocateAttrBlocks\_NoBlocks
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 425
-x-reqmd.symbol-kind: function
-trace:
-  - IMP-repin-locateAttrBlocks-482068e
-```
-
-### IMP-repin-TestLocateAttrBlocks\_IgnoresFencedButNotAttr-4a508d6: TestLocateAttrBlocks\_IgnoresFencedButNotAttr
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 432
-x-reqmd.symbol-kind: function
-trace:
-  - IMP-repin-locateAttrBlocks-482068e
-```
+TestApply_RewritesIndentedAndTildeFences rewrites a ref inside the fence
+shapes only the parser's fence scanner recognises: a fence indented by up to
+three columns and a `~~~` fence. A rewrite scan that required column 0 or
+"```" skipped both silently, reporting the delta as a no-op and leaving a
+stale pin behind.
 
 ### IMP-repin-TestFormatText\_Empty-aedec57: TestFormatText\_Empty
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 445
+x-reqmd.source-line: 448
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-repin-FormatText-ef8de19
+trace: []
 ```
 
 FormatText
@@ -531,10 +538,9 @@ FormatText
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 452
+x-reqmd.source-line: 455
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-repin-FormatText-ef8de19
+trace: []
 ```
 
 ### IMP-repin-TestResultJSON\_Roundtrip-82619ce: TestResultJSON\_Roundtrip
@@ -542,10 +548,9 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 471
+x-reqmd.source-line: 474
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-repin-Result-e706624
+trace: []
 ```
 
 JSON output
@@ -555,10 +560,9 @@ JSON output
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 507
+x-reqmd.source-line: 510
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-repin-Build-e76efe3
+trace: []
 ```
 
 Sort order — repin reuses graph's sort; this is a regression test
@@ -569,12 +573,112 @@ to ensure Build preserves it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 534
+x-reqmd.source-line: 537
 x-reqmd.symbol-kind: function
-trace:
-  - IMP-repin-Apply-5d0fd9b
+trace: []
 ```
 
 TestApply_PreservesFileMode verifies that rewriting a spec file keeps its
 existing permissions instead of forcing a default mode.
+
+### IMP-repin-TestApply\_RewritesOnlyTheTraceValue-7911f14: TestApply\_RewritesOnlyTheTraceValue
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/repin/repin_test.go
+x-reqmd.source-line: 570
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+Rewrite scope: a pin lives in the trace attribute and nowhere else
+TestApply_RewritesOnlyTheTraceValue pins that a ref string repeated inside the
+same reqmd block — in disposition-reason, in a custom attribute — is authored
+prose and survives byte for byte, and that a pin repeated inside the trace
+value counts once. Rewriting every textual occurrence turned one outdated pin
+into "applied 3 changes".
+
+### IMP-repin-TestApply\_CountsOneDuplicatePinOnce-78c058d: TestApply\_CountsOneDuplicatePinOnce
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/repin/repin_test.go
+x-reqmd.source-line: 617
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestApply_CountsOneDuplicatePinOnce covers a trace that spells the same pin
+twice: both occurrences are the same claim (the check compares the last one),
+so both are rewritten and the apply report says one.
+
+### IMP-repin-TestApply\_SkipsVersionPinSuppressedBlock-412a082: TestApply\_SkipsVersionPinSuppressedBlock
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/repin/repin_test.go
+x-reqmd.source-line: 642
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestApply_SkipsVersionPinSuppressedBlock pins that a block opting out of the
+version-pin check is never rewritten. The graph proposes no change for it, so
+rewriting it deleted the suppression's reason without a trace.
+
+### IMP-repin-TestApply\_RewritesQuotedRefs-61adf27: TestApply\_RewritesQuotedRefs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/repin/repin_test.go
+x-reqmd.source-line: 687
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestApply_RewritesQuotedRefs pins that a quoted trace item is the same pin as
+an unquoted one. A quote was not a ref boundary, so check kept proposing the
+delta and Apply kept finding nothing to write — forever.
+
+### IMP-repin-TestApply\_UnclosedFenceAtEOF-d3876ed: TestApply\_UnclosedFenceAtEOF
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/repin/repin_test.go
+x-reqmd.source-line: 722
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestApply_UnclosedFenceAtEOF pins that a reqmd fence left open at EOF is still
+rewritten: the parse reads it as the requirement's attributes to the end of
+the file, so the rewrite must see the same range. Yielding no range left the
+delta permanently unapplied.
+
+### IMP-repin-mdBlock-010268d: mdBlock
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/repin/repin_test.go
+x-reqmd.source-line: 757
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+mdBlock renders a requirement heading plus its raw ```reqmd block body.
+
+### IMP-repin-TestApplicable\_ExcludesPredated-dab88fd: TestApplicable\_ExcludesPredated
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/repin/repin_test.go
+x-reqmd.source-line: 768
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+Applicable: the count the prompt and the summary may promise
+TestApplicable_ExcludesPredated pins that the prompt's count is the number of
+pins Apply will write. Predated findings are surfaced in the change list and
+skipped, so counting them promised work the run could not do.
 
