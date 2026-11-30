@@ -609,3 +609,118 @@ func TestRepinCmd_ParseErrorEmitsEnvelope(t *testing.T) {
 		t.Errorf("by_file = %v, want an empty object", envelope.ByFile)
 	}
 }
+
+// writeDuplicateUnderFilterSpec creates three documents in which DUP-001 is
+// declared twice: doc a holds the first (low priority) declaration with a trace
+// to a missing requirement, doc b the second (high priority) one, and doc sys
+// the trace target the second declaration resolves against.
+func writeDuplicateUnderFilterSpec(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	writeFile(t, root, "sys/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sys\n  level: system\n  requires-trace-from: []\n")
+	writeFile(t, root, "sys/sys.md", "# System\n\n"+
+		mdReq("SYS-001", "Platform", "status: approved\nvariant: [Base]\n"))
+	writeFile(t, root, "a/schema.yaml", dupPrioritySchema+"\n  document-id: a\n  level: software\n  requires-trace-from: []\n")
+	writeFile(t, root, "a/a.md", "# A\n\n"+
+		mdReq("DUP-001", "first", "status: approved\npriority: low\ntrace: [sys/GONE-001]\n"))
+	writeFile(t, root, "b/schema.yaml", dupPrioritySchema+"\n  document-id: b\n  level: software\n  requires-trace-from: []\n")
+	writeFile(t, root, "b/b.md", "# B\n\n"+
+		mdReq("DUP-001", "second", "status: approved\npriority: high\ntrace: [sys/SYS-001]\n"))
+	return root
+}
+
+// dupPrioritySchema is the schema shared by the duplicate-ID fixture's two
+// documents; the caller appends the document's own x-reqmd tail.
+const dupPrioritySchema = `$schema: "https://json-schema.org/draft/2020-12/schema"
+title: "Test Requirements"
+type: object
+properties:
+  priority:
+    type: string
+    enum: [low, high]
+additionalProperties: false
+x-reqmd:`
+
+// TestCheckCmd_FilterScopesDuplicateIDDeclarations pins the check/ls agreement
+// for a duplicated ID under --filter. The graph keeps the first declaration and
+// drops the rest, so a filter that only matches the *dropped* declaration must
+// not make the checks analyse the surviving declaration it excluded: doc a's
+// declaration is low priority (filtered out) and carries a broken reference,
+// doc b's is the high-priority declaration the filter selects. The view is
+// therefore doc b's single requirement, exactly what ls lists, and the run is
+// clean. Analysing doc a instead used to report its broken reference under the
+// filtered ID and count it in summary.invalid.
+func TestCheckCmd_FilterScopesDuplicateIDDeclarations(t *testing.T) {
+	root := writeDuplicateUnderFilterSpec(t)
+	filter := `priority == "high"`
+
+	out, err := runCmd(t, newCheckCmd(), "--json", "--filter", filter, root)
+	if err != nil {
+		t.Fatalf("filtered check should be clean: %v\n%s", err, out)
+	}
+	var rep struct {
+		Documents []struct {
+			Path string `json:"path"`
+			Reqs []struct {
+				ID     string `json:"id"`
+				Checks []struct {
+					Code    string `json:"code"`
+					Source  string `json:"source"`
+					Message string `json:"message"`
+				} `json:"checks"`
+			} `json:"requirements"`
+		} `json:"documents"`
+		Summary struct {
+			Total   int `json:"total"`
+			Invalid int `json:"invalid"`
+		} `json:"summary"`
+		ExitCode int `json:"exit_code"`
+	}
+	if uerr := json.Unmarshal([]byte(out), &rep); uerr != nil {
+		t.Fatalf("unmarshal: %v\n%s", uerr, out)
+	}
+	if rep.Summary.Total != 1 || rep.Summary.Invalid != 0 || rep.ExitCode != 0 {
+		t.Fatalf("total/invalid/exit_code = %d/%d/%d, want 1/0/0\n%s",
+			rep.Summary.Total, rep.Summary.Invalid, rep.ExitCode, out)
+	}
+	var shown []string
+	for _, doc := range rep.Documents {
+		for _, r := range doc.Reqs {
+			shown = append(shown, doc.Path+":"+r.ID)
+			for _, c := range r.Checks {
+				t.Errorf("filtered-out declaration leaked a finding: %+v", c)
+			}
+		}
+	}
+	if len(shown) != 1 || !strings.HasSuffix(shown[0], "b:DUP-001") {
+		t.Fatalf("filtered view = %v, want doc b's DUP-001 declaration", shown)
+	}
+
+	// ls selects the same declaration, so the two views hold one requirement.
+	lsOut, err := runCmd(t, newListCmd(), "--json", "--filter", filter, root)
+	if err != nil {
+		t.Fatalf("ls --filter: %v", err)
+	}
+	var list struct {
+		Documents []struct {
+			Rows []struct {
+				Type string `json:"type"`
+				ID   string `json:"id"`
+			} `json:"rows"`
+		} `json:"documents"`
+	}
+	if uerr := json.Unmarshal([]byte(lsOut), &list); uerr != nil {
+		t.Fatalf("unmarshal ls: %v\n%s", uerr, lsOut)
+	}
+	listed := 0
+	for _, doc := range list.Documents {
+		for _, row := range doc.Rows {
+			if row.Type == "req" {
+				listed++
+			}
+		}
+	}
+	if listed != rep.Summary.Total {
+		t.Fatalf("ls lists %d requirements, check counted %d", listed, rep.Summary.Total)
+	}
+}

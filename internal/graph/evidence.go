@@ -363,6 +363,12 @@ func (g *Graph) MeasureVerdicts() map[string]NodeVerdict {
 			continue
 		}
 		reqID := g.ids.str(s)
+		// A verdict is a row of the results table, which is scoped like the
+		// requirement table it joins: a measure outside the --filter view has
+		// no requirement row, so it must not produce an orphan verdict row.
+		if !g.inFilter(reqID) {
+			continue
+		}
 		nv, ok := g.rollupVerdict(reqID)
 		if !ok {
 			continue

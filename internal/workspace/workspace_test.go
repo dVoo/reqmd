@@ -963,9 +963,8 @@ func TestApply_FuzzMatchesColdCheck(t *testing.T) {
 				if !reflect.DeepEqual(got, want) {
 					t.Fatalf("step %d: rebuilt findings diverged from a cold check\n rebuilt: %v\n    cold: %v", step, got, want)
 				}
-				if len(want) == 0 {
-					t.Fatalf("step %d: the fixture produced no findings, so the comparison is vacuous", step)
-				}
+				// A filtered step may legitimately have no findings; the
+				// non-vacuity check is the distinct-code assertion below.
 				for _, c := range want {
 					codes[c.Code] = true
 				}

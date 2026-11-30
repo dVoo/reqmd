@@ -402,3 +402,80 @@ func containsImpl(s, substr string) bool {
 	}
 	return false
 }
+
+// TestFilter_GatesBuildFindings pins the count/report invariant for the two
+// findings the build collects itself. A broken reference and a duplicate ID
+// belong to the requirement that declares them, so a requirement outside the
+// --filter view contributes neither: the reporter counts every finding it is
+// handed, and a counted-but-unrendered finding makes `check` exit 1 on a
+// report that shows no problem at all. Document-level findings (duplicate
+// document-id, dangling upstream) belong to no requirement and stay ungated.
+func TestFilter_GatesBuildFindings(t *testing.T) {
+	docs := []model.Document{
+		docWithXReqmd("/spec/sys", &model.XReqmd{
+			Level:             "system",
+			DocumentID:        "sys",
+			RequiresTraceFrom: []string{},
+		},
+			req("SYS-001", "/spec/sys/sys.md", map[string]any{
+				"status":  "approved",
+				"variant": []any{"Base", "Sport"},
+			}),
+		),
+		docWithXReqmd("/spec/sw", &model.XReqmd{
+			Level:             "software",
+			DocumentID:        "software",
+			RequiresTraceFrom: []string{},
+			Upstream:          &model.TraceUpstream{Sources: []string{"/spec/sys"}},
+		},
+			// Sport: outside the filter, and carries both build findings.
+			req("SW-001", "/spec/sw/a.md", map[string]any{
+				"status":  "approved",
+				"variant": []any{"Sport"},
+				"trace":   []any{"sys/GONE-999"},
+			}),
+			// The duplicate of SW-001; its declaration is dropped.
+			req("SW-001", "/spec/sw/b.md", map[string]any{
+				"status":  "approved",
+				"variant": []any{"Sport"},
+				"trace":   []any{"sys/SYS-001"},
+			}),
+			// Base: inside the filter, keeps its own broken reference.
+			req("SW-002", "/spec/sw/c.md", map[string]any{
+				"status":  "approved",
+				"variant": []any{"Base"},
+				"trace":   []any{"sys/GONE-998"},
+			}),
+		),
+	}
+
+	g, err := graph.New(docs, nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	unfiltered := map[string]int{}
+	for _, r := range g.CheckResults() {
+		unfiltered[r.Code]++
+	}
+	if unfiltered[graph.CodeDuplicateID] != 1 || unfiltered[graph.CodeBrokenRef] != 2 {
+		t.Fatalf("unfiltered findings = %v, want 1 duplicate-id and 2 broken-ref", unfiltered)
+	}
+
+	// Filter "Base": SW-001 is out, so neither its duplicate nor its broken
+	// reference may be counted; SW-002's broken reference stays.
+	g.SetFilter(map[string]struct{}{"SYS-001": {}, "SW-002": {}})
+	filtered := map[string]int{}
+	for _, r := range g.CheckResults() {
+		if r.ReqID == "SW-001" {
+			t.Errorf("finding for a filtered-out requirement leaked: %+v", r)
+		}
+		filtered[r.Code]++
+	}
+	if filtered[graph.CodeDuplicateID] != 0 {
+		t.Errorf("duplicate-id findings with filter = %d, want 0", filtered[graph.CodeDuplicateID])
+	}
+	if filtered[graph.CodeBrokenRef] != 1 {
+		t.Errorf("broken-ref findings with filter = %d, want 1 (SW-002 only)", filtered[graph.CodeBrokenRef])
+	}
+}

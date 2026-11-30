@@ -14,15 +14,18 @@
 package filter
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"maps"
 	"sort"
+	"strings"
 
 	"github.com/dVoo/reqmd/internal/model"
 
 	"github.com/expr-lang/expr"
 	"github.com/expr-lang/expr/ast"
+	"github.com/expr-lang/expr/file"
 	"github.com/expr-lang/expr/parser"
 	"github.com/expr-lang/expr/vm"
 )
@@ -62,8 +65,9 @@ type Filter struct {
 //
 // The expression is compiled with AllowUndefinedVariables so that a
 // requirement whose document does not declare a referenced attribute
-// evaluates that variable to nil (the req is excluded unless the
-// expression handles absence, e.g. `variant == null`).
+// evaluates that variable to nil, and a failure caused by that nil
+// operand is a non-match: the req is excluded unless the expression
+// handles absence (e.g. `variant == nil`, `status != nil && version > 3`).
 func Compile(exprStr string, validAttrs map[string]struct{}) (*Filter, error) {
 	f, _, err := compile(exprStr, validAttrs, validAttrs, true)
 	return f, err
@@ -186,11 +190,22 @@ func (f *Filter) Warnings(declared, found map[string]struct{}) []string {
 
 // Match evaluates the compiled expression against a single requirement.
 // Returns (true, nil) if the requirement matches, (false, nil) if not,
-// and (false, err) if evaluation fails (e.g. type mismatch).
+// and (false, err) if evaluation fails.
+//
+// A requirement lacking a referenced attribute sees nil there, and expr
+// only fails once that nil reaches an operator or a field access —
+// `version > 3` on a requirement without version, `meta.owner == "alice"`
+// with no meta. That requirement simply does not match, as documented.
+// Every other failure — two concrete types that do not compare, a bad
+// regexp, a function applied to the wrong type, a non-bool result — is a
+// mistake in the expression itself and stays fatal.
 func (f *Filter) Match(node *model.Node) (bool, error) {
 	env := buildEnv(node)
 	result, err := expr.Run(f.program, env)
 	if err != nil {
+		if isNilOperand(err) {
+			return false, nil
+		}
 		return false, fmt.Errorf("filter %q on %s: %w", f.expr, node.ID, err)
 	}
 	b, ok := result.(bool)
@@ -198,6 +213,18 @@ func (f *Filter) Match(node *model.Node) (bool, error) {
 		return false, fmt.Errorf("filter %q on %s: expression did not evaluate to bool (got %T)", f.expr, node.ID, result)
 	}
 	return b, nil
+}
+
+// isNilOperand reports whether an evaluation failure was caused by an absent
+// attribute rather than by the expression itself. expr panics on a nil operand
+// with the operand's type formatted by %T — "<nil>" for a missing attribute —
+// and the VM turns that panic into a *file.Error with no wrapped cause
+// ("invalid operation: <nil> > int", "cannot fetch owner from <nil>"). A
+// wrapped cause means a real Go error was raised inside a function or a type
+// assertion, which is a broken expression, not absence.
+func isNilOperand(err error) bool {
+	var fe *file.Error
+	return errors.As(err, &fe) && fe.Prev == nil && strings.Contains(fe.Message, "<nil>")
 }
 
 // FilterDocs returns a new []model.Document containing only matching

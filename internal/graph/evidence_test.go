@@ -287,3 +287,47 @@ func BenchmarkMeasureEvidence_LongChain(b *testing.B) {
 		}
 	}
 }
+
+// TestMeasureVerdicts_ScopedToFilter pins the verdict table to the graph's
+// --filter view. A measure outside the view has no requirements row in the
+// export, so its verdict must not become an orphan results row.
+func TestMeasureVerdicts_ScopedToFilter(t *testing.T) {
+	sys := model.Document{
+		Path: "/docs/sys",
+		Nodes: []*model.Node{
+			evidenceReq("SYS-001", "/docs/sys/sys.md", map[string]any{"verify": "Test"}),
+			evidenceReq("SYS-002", "/docs/sys/sys.md", map[string]any{"verify": "Test"}),
+		},
+		XReqmd: &model.XReqmd{Level: "system-requirements"},
+	}
+	results := model.Document{
+		Path: "<verify-results>",
+		Nodes: []*model.Node{
+			evidenceReq("RESULT:SYS-001", "run.ctrf.json", map[string]any{
+				model.AttrResultOutcome: "pass",
+				model.AttrTrace:         []any{"SYS-001"},
+			}),
+			evidenceReq("RESULT:SYS-002", "run.ctrf.json", map[string]any{
+				model.AttrResultOutcome: "fail",
+				model.AttrTrace:         []any{"SYS-002"},
+			}),
+		},
+		XReqmd: &model.XReqmd{Level: "verify-results"},
+	}
+	g, err := New([]model.Document{sys, results}, nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if v := g.MeasureVerdicts(); len(v) != 2 {
+		t.Fatalf("unfiltered verdicts = %v, want both measures", v)
+	}
+
+	g.SetFilter(map[string]struct{}{"SYS-001": {}})
+	v := g.MeasureVerdicts()
+	if _, ok := v["SYS-002"]; ok {
+		t.Errorf("verdict for a filtered-out measure leaked: %+v", v)
+	}
+	if nv, ok := v["SYS-001"]; !ok || nv.Outcome != "pass" {
+		t.Errorf("in-view verdict = %+v (ok=%v), want pass", nv, ok)
+	}
+}

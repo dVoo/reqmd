@@ -161,6 +161,67 @@ func TestCompileAndMatch_NilCoalescing(t *testing.T) {
 	}
 }
 
+// TestMatch_MissingAttributeIsNonMatch pins the documented absence rule for
+// expressions that do not guard it: a requirement lacking a referenced
+// attribute evaluates it to nil, and the expression simply does not match
+// instead of aborting the whole run. Both evaluation shapes are covered — a
+// nil reaching a comparison operator (`version > 3`) and a nil reaching a
+// field access (`meta.owner`).
+func TestMatch_MissingAttributeIsNonMatch(t *testing.T) {
+	docs := testDocs()
+	f, err := Compile(`version > 3`, validAttrsFor(docs))
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	match, err := f.Match(testReq("SW-003", "Common", map[string]any{"status": "approved"}))
+	if err != nil {
+		t.Fatalf("Match on a missing version must not fail: %v", err)
+	}
+	if match {
+		t.Fatal("req without version must not match version > 3")
+	}
+
+	f, err = Compile(`meta.owner == "alice"`, map[string]struct{}{"meta": {}})
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	match, err = f.Match(testReq("ND-002", "No meta", map[string]any{"status": "approved"}))
+	if err != nil {
+		t.Fatalf("Match on a missing meta must not fail: %v", err)
+	}
+	if match {
+		t.Fatal(`req without meta must not match meta.owner == "alice"`)
+	}
+}
+
+// TestMatch_TypeErrorStaysFatal keeps the narrow reading of absence narrow: an
+// expression whose two concrete operand types do not compare is a mistake in
+// the filter, not a missing attribute, so it still aborts the run. A non-bool
+// result keeps failing the same way.
+func TestMatch_TypeErrorStaysFatal(t *testing.T) {
+	docs := testDocs()
+	f, err := Compile(`priority > 3`, validAttrsFor(docs))
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	if _, err := f.Match(testReq("SW-001", "Parser", map[string]any{"priority": "High"})); err == nil {
+		t.Fatal("string > int is a type error in the expression and must stay fatal")
+	}
+
+	f, err = Compile(`id matches "["`, validAttrsFor(docs))
+	if err == nil {
+		t.Fatal("an invalid regexp must stay fatal (it is rejected when the expression compiles)")
+	}
+
+	f, err = Compile(`version * 2`, validAttrsFor(docs))
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	if _, err := f.Match(testReq("SW-001", "Parser", map[string]any{"version": 3})); err == nil {
+		t.Fatal("a non-bool result must stay fatal")
+	}
+}
+
 func TestCompileAndMatch_NumericComparison(t *testing.T) {
 	docs := testDocs()
 	f, err := Compile(`version > 2`, validAttrsFor(docs))

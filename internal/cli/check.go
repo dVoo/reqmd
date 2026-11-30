@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 
 	"github.com/dVoo/reqmd/internal/filter"
 	"github.com/dVoo/reqmd/internal/graph"
@@ -104,20 +105,44 @@ type checkOptions struct {
 // report never sits in memory next to the graph.
 func runFactsPipeline(facts *parser.Facts, fileParseErrors parser.ParseErrors, opts checkOptions, w io.Writer) error {
 	// --filter scoping. The stream evaluated the expression once per
-	// requirement, while its attribute map was alive, and recorded the match;
-	// the graph is still scoped by ID set exactly as before, so a duplicate ID
-	// that matches on any declaration stays in view. Synthesized result
-	// pseudo-requirements are never in the set: the filter scopes authored
-	// requirements, and the verdict checks read result→measure edges directly.
-	var filterSet map[string]struct{}
+	// requirement, while its attribute map was alive, and recorded the match.
+	// Two ID sets come out of that record, because the report lists declarations
+	// while the graph analyses survivors:
+	//
+	//   - matched: every ID with at least one matching declaration. With the
+	//     facts pruned to the matched declarations (below) this is exactly the
+	//     view ls, stats and the exports select, one row per (document, ID).
+	//   - filterSet (the graph's view): the IDs whose *surviving* declaration
+	//     matched. The graph keeps the first declaration of a duplicated ID and
+	//     drops the rest, so an ID whose only match is a dropped declaration has
+	//     to leave the graph's view: analysing the surviving declaration would
+	//     report findings from a declaration the filter excluded. The graph is
+	//     scoped by ID set; it resolves every trace ref against the whole tree.
+	//
+	// Synthesized result pseudo-requirements are in neither set: the filter
+	// scopes authored requirements, and the verdict checks read result→measure
+	// edges directly.
+	var filterSet, matched map[string]struct{}
 	if opts.filterExpr != "" {
 		filterSet = make(map[string]struct{})
+		matched = make(map[string]struct{})
+		seen := make(map[string]struct{})
 		for i := range facts.Docs {
-			for j := range facts.Docs[i].Files {
-				file := &facts.Docs[i].Files[j]
-				for k := range file.Reqs {
-					if file.Reqs[k].FilteredIn {
-						filterSet[file.Reqs[k].ID] = struct{}{}
+			doc := &facts.Docs[i]
+			if doc.Synthetic {
+				continue
+			}
+			for j := range doc.Files {
+				for k := range doc.Files[j].Reqs {
+					req := &doc.Files[j].Reqs[k]
+					_, decided := seen[req.ID]
+					seen[req.ID] = struct{}{}
+					if !req.FilteredIn {
+						continue
+					}
+					matched[req.ID] = struct{}{}
+					if !decided {
+						filterSet[req.ID] = struct{}{}
 					}
 				}
 			}
@@ -166,7 +191,24 @@ func runFactsPipeline(facts *parser.Facts, fileParseErrors parser.ParseErrors, o
 		checks = graph.FilterCodes(append(g.CheckResults(), resultWarnings...), opts.ignoreCodes)
 	}
 
-	report := reporter.Build(facts.Docs, parseErrors, opts.filterExpr, filterSet, checks, opts.strict)
+	if matched != nil {
+		// The report renders one requirement row per (document, ID), so the
+		// facts keep exactly the declarations the filter matched — the same view
+		// ls, stats and the exports select from the pruned tree. The graph is
+		// finished with the facts by now.
+		for i := range facts.Docs {
+			doc := &facts.Docs[i]
+			if doc.Synthetic {
+				continue
+			}
+			for j := range doc.Files {
+				file := &doc.Files[j]
+				file.Reqs = slices.DeleteFunc(file.Reqs, func(r model.ReqFact) bool { return !r.FilteredIn })
+			}
+		}
+	}
+
+	report := reporter.Build(facts.Docs, parseErrors, opts.filterExpr, matched, checks, opts.strict)
 	// Every report entry is a value copy (IDs, file paths, messages), so the
 	// facts are finished with once the report exists: dropping the
 	// per-requirement records here keeps a second requirement set from staying

@@ -504,6 +504,36 @@ func TestJSONExportResults(t *testing.T) {
 	}
 }
 
+// TestJSONExportResults_ScopedToFilter pins the results table to the same
+// view as the requirement table it joins. A measure the --filter excludes has
+// no requirements row, so emitting its verdict would give a warehouse join an
+// orphan row.
+func TestJSONExportResults_ScopedToFilter(t *testing.T) {
+	g, err := graph.New(jsonDocs(), nil)
+	if err != nil {
+		t.Fatalf("graph build failed: %v", err)
+	}
+	j := &JSON{}
+	j.SetVerdicts(map[string]VerdictInfo{
+		"UP-001": {Outcome: "pass", Source: "run.ctrf.json"},
+		"DN-002": {Outcome: "fail", Source: "run.ctrf.json"},
+	})
+
+	full := encodeRows(t, func(w *bufio.Writer) error { return j.ExportResults(w, g) })
+	if len(full) != 2 {
+		t.Fatalf("unfiltered rows = %d, want 2", len(full))
+	}
+
+	g.SetFilter(map[string]struct{}{"UP-001": {}})
+	rows := encodeRows(t, func(w *bufio.Writer) error { return j.ExportResults(w, g) })
+	if len(rows) != 1 {
+		t.Fatalf("filtered rows = %d, want 1", len(rows))
+	}
+	if rows[0]["measure_id"] != "UP-001" {
+		t.Errorf("measure_id = %v, want UP-001", rows[0]["measure_id"])
+	}
+}
+
 func TestJSONExportResultsWithoutResults(t *testing.T) {
 	docs := jsonDocs()
 	g, err := graph.New(docs, nil)

@@ -213,6 +213,9 @@ type jsonResult struct {
 // measure's own results and its approved downstream test cases, so the
 // value matches what HTML badges and CSV columns show. Rows are encoded in
 // document order, which is where the verdicts come from.
+//
+// The table is scoped to the graph's --filter view: a verdict for a measure
+// the export excluded would join to no requirements row.
 func (j *JSON) ExportResults(w io.Writer, g *graph.Graph) error {
 	if j.verdicts == nil {
 		return nil
@@ -224,6 +227,9 @@ func (j *JSON) ExportResults(w io.Writer, g *graph.Graph) error {
 		for _, req := range docs[i].Requirements() {
 			v, ok := j.verdicts[req.ID]
 			if !ok {
+				continue
+			}
+			if idx, found := g.LookupID(req.ID); !found || !g.InFilter(idx) {
 				continue
 			}
 			row := jsonResult{

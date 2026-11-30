@@ -81,11 +81,25 @@ func (g *Graph) CheckResults() []CheckResult {
 	return results
 }
 
+// graphBuildFindings replays the findings the build collected: document-level
+// errors, duplicate IDs, and broken references. A finding that belongs to a
+// requirement is only the filtered view's business when that requirement is in
+// it — the reporter counts every finding it is handed, so an unscoped one would
+// make the summary and the exit code report a problem no line of the report
+// shows. Document-level findings (duplicate document-id, dangling upstream)
+// belong to no requirement and stay ungated.
 func (g *Graph) graphBuildFindings() []CheckResult {
 	results := make([]CheckResult, 0, len(g.docErrors)+len(g.duplicateIDs)+len(g.dangling))
 	results = append(results, g.docErrors...)
-	results = append(results, g.duplicateIDs...)
+	for _, d := range g.duplicateIDs {
+		if g.inFilter(d.ReqID) {
+			results = append(results, d)
+		}
+	}
 	for _, d := range g.dangling {
+		if !g.inFilter(d.ReqID) {
+			continue
+		}
 		if slot, ok := g.lookup(d.ReqID); ok && g.suppressed(slot, CodeBrokenRef) {
 			continue
 		}
