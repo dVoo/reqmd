@@ -11,12 +11,6 @@ import (
 	"github.com/dVoo/reqmd/reqmd-import/exchange"
 
 	"github.com/spf13/cobra"
-
-	_ "github.com/dVoo/reqmd/reqmd-code/internal/lang/c" // register C plugin via init()
-	_ "github.com/dVoo/reqmd/reqmd-code/internal/lang/cpp"
-	_ "github.com/dVoo/reqmd/reqmd-code/internal/lang/go" // register Go plugin via init()
-	_ "github.com/dVoo/reqmd/reqmd-code/internal/lang/python"
-	_ "github.com/dVoo/reqmd/reqmd-code/internal/lang/rust"
 )
 
 // runTestExtract runs an extraction and returns the decoded bundle plus the

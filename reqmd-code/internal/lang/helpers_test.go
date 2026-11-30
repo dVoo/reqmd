@@ -1,9 +1,7 @@
-package lang_test
+package lang
 
 import (
 	"testing"
-
-	"github.com/dVoo/reqmd/reqmd-code/internal/lang"
 
 	sitter "github.com/tree-sitter/go-tree-sitter"
 	tree_sitter_go "github.com/tree-sitter/tree-sitter-go/bindings/go"
@@ -28,7 +26,7 @@ func TestModuleNameFromFile(t *testing.T) {
 		{"__init__.py", "__init__"},
 	}
 	for _, c := range cases {
-		if got := lang.ModuleNameFromFile(c.in); got != c.want {
+		if got := moduleNameFromFile(c.in); got != c.want {
 			t.Errorf("ModuleNameFromFile(%q) = %q, want %q", c.in, got, c.want)
 		}
 	}
@@ -62,13 +60,13 @@ func TestHasAncestorKind(t *testing.T) {
 	if inner == nil {
 		t.Fatal("var_declaration inside func literal not found")
 	}
-	if !lang.HasAncestorKind(inner, "function_declaration", "func_literal") {
+	if !hasAncestorKind(inner, "function_declaration", "func_literal") {
 		t.Error("expected func_literal ancestor to be detected")
 	}
-	if lang.HasAncestorKind(inner, "type_declaration") {
+	if hasAncestorKind(inner, "type_declaration") {
 		t.Error("unexpected type_declaration ancestor")
 	}
-	if lang.HasAncestorKind(nil, "func_literal") {
+	if hasAncestorKind(nil, "func_literal") {
 		t.Error("nil node must not match")
 	}
 }
@@ -102,7 +100,7 @@ func TestIsTestFile(t *testing.T) {
 		"tests/README.md":      false,
 	}
 	for path, want := range tests {
-		if got := lang.IsTestFile(path); got != want {
+		if got := IsTestFile(path); got != want {
 			t.Errorf("IsTestFile(%q) = %v, want %v", path, got, want)
 		}
 	}

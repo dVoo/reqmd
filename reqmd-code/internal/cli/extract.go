@@ -100,7 +100,7 @@ func runExtract(cmd *cobra.Command, args []string, f *extractFlags) error {
 	// Resolve --lang up front. An unknown language name is a user error,
 	// not a silent fallback, so we surface it here with the list of
 	// registered languages for discoverability.
-	restrictTo := func(l lang.Language) bool { return true }
+	restrictTo := func(l *lang.Spec) bool { return true }
 	if f.lang != "" {
 		plug, ok := lang.Get(f.lang)
 		if !ok {
@@ -112,7 +112,7 @@ func runExtract(cmd *cobra.Command, args []string, f *extractFlags) error {
 			return fmt.Errorf("unknown --lang %q (registered: %s)", f.lang, strings.Join(names, ", "))
 		}
 		want := extSet(plug.Extensions())
-		restrictTo = func(l lang.Language) bool {
+		restrictTo = func(l *lang.Spec) bool {
 			if l.Name() == plug.Name() {
 				return true
 			}
@@ -133,7 +133,7 @@ func runExtract(cmd *cobra.Command, args []string, f *extractFlags) error {
 	// parse in a second pass; this decouples filesystem I/O from tree-
 	// sitter parsing and keeps the loop body small.
 	type job struct {
-		plug lang.Language
+		plug *lang.Spec
 		path string
 	}
 	var jobs []job

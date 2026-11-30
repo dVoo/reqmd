@@ -1,4 +1,4 @@
-package golang
+package lang
 
 import (
 	"os"
@@ -23,16 +23,16 @@ func TestCleanCommentMarkerSpacing(t *testing.T) {
 		{"// trailing \r", "trailing"},
 	}
 	for _, c := range cases {
-		if got := cleanComment(c.in, "comment"); got != c.want {
-			t.Errorf("cleanComment(%q) = %q, want %q", c.in, got, c.want)
+		if got := cleanGoComment(c.in, "comment"); got != c.want {
+			t.Errorf("cleanGoComment(%q) = %q, want %q", c.in, got, c.want)
 		}
 	}
-	if got := cleanComment("/* text */", "block_comment"); got != " text" {
-		t.Errorf("cleanComment(block) = %q, want %q", got, " text")
+	if got := cleanGoComment("/* text */", "block_comment"); got != " text" {
+		t.Errorf("cleanGoComment(block) = %q, want %q", got, " text")
 	}
 }
 
-func TestParseSample(t *testing.T) {
+func TestGoParseSample(t *testing.T) {
 	const src = `// Package samplepkg is a small fixture.
 package samplepkg
 
@@ -71,7 +71,7 @@ var DefaultName = "x"
 var SomeMap = map[string]int{}
 `
 
-	l := &GoLanguage{}
+	l := getSpec(t, "go")
 	syms, err := l.Parse("sample.go", []byte(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -143,7 +143,7 @@ func helperTwo() {
 	_ = localVar
 }
 `
-	l := &GoLanguage{}
+	l := getSpec(t, "go")
 	syms, err := l.Parse("scope.go", []byte(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -167,8 +167,8 @@ func helperTwo() {
 }
 
 // TestParseEmpty handles zero-byte and unparseable input gracefully.
-func TestParseEmpty(t *testing.T) {
-	l := &GoLanguage{}
+func TestGoParseEmpty(t *testing.T) {
+	l := getSpec(t, "go")
 	syms, err := l.Parse("empty.go", []byte(""))
 	if err != nil {
 		t.Fatalf("Parse empty: %v", err)
@@ -183,7 +183,7 @@ func TestParseEmpty(t *testing.T) {
 // symbols.
 func TestParseNoSymbols(t *testing.T) {
 	const src = "// just a comment\npackage nothing\n"
-	l := &GoLanguage{}
+	l := getSpec(t, "go")
 	syms, err := l.Parse("nothing.go", []byte(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -196,7 +196,7 @@ func TestParseNoSymbols(t *testing.T) {
 
 // TestParseFromDisk reads a real .go file from disk and prints the
 // results. Smoke test for the embed + filesystem round-trip.
-func TestParseFromDisk(t *testing.T) {
+func TestGoParseFromDisk(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "alpha.go")
 	src := `package alpha
@@ -217,7 +217,7 @@ const Gamma = 42
 	if err != nil {
 		t.Fatalf("read fixture: %v", err)
 	}
-	l := &GoLanguage{}
+	l := getSpec(t, "go")
 	syms, err := l.Parse(path, data)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)

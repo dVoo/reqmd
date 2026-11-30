@@ -1,17 +1,16 @@
-package rust
+package lang
 
 import (
 	"strings"
 	"testing"
 
-	"github.com/dVoo/reqmd/reqmd-code/internal/lang"
 	"github.com/dVoo/reqmd/reqmd-code/internal/model"
 )
 
 // TestRustLanguageRegisters verifies that RustLanguage self-registered
 // itself with the global lang.Registry on package init.
 func TestRustLanguageRegisters(t *testing.T) {
-	l, ok := lang.Get("rust")
+	l, ok := Get("rust")
 	if !ok {
 		t.Fatal("rust language not registered")
 	}
@@ -30,7 +29,7 @@ fn test_parse() {
     parse();
 }
 `
-	syms, err := (&RustLanguage{}).Parse("a.rs", []byte(src))
+	syms, err := (getSpec(t, "rust")).Parse("a.rs", []byte(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -54,7 +53,7 @@ func TestBindDocStopsAtInnerAttribute(t *testing.T) {
 /// own doc
 fn first() {}
 `
-	syms, err := (&RustLanguage{}).Parse("a.rs", []byte(src))
+	syms, err := (getSpec(t, "rust")).Parse("a.rs", []byte(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -76,7 +75,7 @@ func TestBindDocStopsAtModuleDoc(t *testing.T) {
 
 fn first() {}
 `
-	syms, err := (&RustLanguage{}).Parse("a.rs", []byte(src))
+	syms, err := (getSpec(t, "rust")).Parse("a.rs", []byte(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -96,7 +95,7 @@ fn first() {}
 // an enum, a free function, a trait with a method signature, a static,
 // and an impl block method. The impl method must not be double-counted as
 // a free function, and its Receiver must be the impl'd type.
-func TestParseSample(t *testing.T) {
+func TestRustParseSample(t *testing.T) {
 	const src = `//! crate docs
 
 /// Maximum buffer size.
@@ -136,7 +135,7 @@ trait Shape {
 static VERSION: &str = "1.0";
 `
 
-	l := &RustLanguage{}
+	l := getSpec(t, "rust")
 	syms, err := l.Parse("geom.rs", []byte(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -192,7 +191,7 @@ func TestParseTraitDefaultMethod(t *testing.T) {
     }
 }
 `
-	l := &RustLanguage{}
+	l := getSpec(t, "rust")
 	syms, err := l.Parse("greet.rs", []byte(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -219,7 +218,7 @@ impl<T> Cache<T> {
     }
 }
 `
-	l := &RustLanguage{}
+	l := getSpec(t, "rust")
 	syms, err := l.Parse("cache.rs", []byte(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -248,7 +247,7 @@ fn b() {
     const LOCAL: u32 = 6;
 }
 `
-	l := &RustLanguage{}
+	l := getSpec(t, "rust")
 	syms, err := l.Parse("local.rs", []byte(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -269,8 +268,8 @@ fn b() {
 }
 
 // TestParseEmpty handles zero-byte input gracefully.
-func TestParseEmpty(t *testing.T) {
-	l := &RustLanguage{}
+func TestRustParseEmpty(t *testing.T) {
+	l := getSpec(t, "rust")
 	syms, err := l.Parse("empty.rs", []byte(""))
 	if err != nil {
 		t.Fatalf("Parse empty: %v", err)
@@ -282,7 +281,7 @@ func TestParseEmpty(t *testing.T) {
 
 // TestCleanComment covers `//`, `///`, `//!`, `/* */`, `/** */` and
 // `/*! */` comment forms.
-func TestCleanComment(t *testing.T) {
+func TestRustCleanComment(t *testing.T) {
 	cases := []struct {
 		in, want string
 	}{
@@ -295,22 +294,22 @@ func TestCleanComment(t *testing.T) {
 		{"/*! inner block */", "inner block"},
 	}
 	for _, c := range cases {
-		if got := cleanComment(c.in); got != c.want {
-			t.Errorf("cleanComment(%q) = %q, want %q", c.in, got, c.want)
+		if got := cleanRustComment(c.in); got != c.want {
+			t.Errorf("cleanRustComment(%q) = %q, want %q", c.in, got, c.want)
 		}
 	}
 }
 
 // TestBindDocIncludesDoc verifies that BindDoc attaches the full doc
 // comment block (including a reqmd:trace marker) to the following item.
-func TestBindDocIncludesDoc(t *testing.T) {
+func TestRustBindDocIncludesDoc(t *testing.T) {
 	const src = `/// Computes the result.
 /// reqmd:trace REQ-MATH-001
 fn compute() -> i32 {
     0
 }
 `
-	l := &RustLanguage{}
+	l := getSpec(t, "rust")
 	syms, err := l.Parse("doc.rs", []byte(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -340,7 +339,7 @@ mod tests {
     fn helper_named() {}
 }
 `
-	syms, err := (&RustLanguage{}).Parse("a.rs", []byte(src))
+	syms, err := (getSpec(t, "rust")).Parse("a.rs", []byte(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}

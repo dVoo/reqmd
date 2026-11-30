@@ -1,18 +1,17 @@
-package clang
+package lang
 
 import (
 	"os"
 	"path/filepath"
 	"testing"
 
-	"github.com/dVoo/reqmd/reqmd-code/internal/lang"
 	"github.com/dVoo/reqmd/reqmd-code/internal/model"
 )
 
 // TestCLanguageRegisters verifies that CLanguage self-registered itself
 // with the global lang.Registry on package init.
 func TestCLanguageRegisters(t *testing.T) {
-	l, ok := lang.Get("c")
+	l, ok := Get("c")
 	if !ok {
 		t.Fatal("c language not registered")
 	}
@@ -25,7 +24,7 @@ func TestCLanguageRegisters(t *testing.T) {
 // all top-level symbols in a representative C file: a macro, a typedef'd
 // struct, a standalone struct, an enum, a global variable, and two
 // functions. Doc comments must be attached to the right symbol.
-func TestParseSample(t *testing.T) {
+func TestCParseSample(t *testing.T) {
 	const src = `// header comment
 #define MAX_SIZE 100
 
@@ -51,7 +50,7 @@ int add(int a, int b) {
 static void helper(void) {}
 `
 
-	l := &CLanguage{}
+	l := getSpec(t, "c")
 	syms, err := l.Parse("sample.c", []byte(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -96,12 +95,12 @@ static void helper(void) {}
 // TestParseTypedefDedup verifies that a `typedef struct Foo { ... } Foo;`
 // emits exactly one type symbol (the typedef alias), not two: both the
 // inner struct_specifier and the outer type_definition match the query.
-func TestParseTypedefDedup(t *testing.T) {
+func TestCParseTypedefDedup(t *testing.T) {
 	const src = `typedef struct Wrapper {
     int v;
 } Wrapper;
 `
-	l := &CLanguage{}
+	l := getSpec(t, "c")
 	syms, err := l.Parse("wrap.c", []byte(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -118,7 +117,7 @@ func TestParseTypedefDedup(t *testing.T) {
 // declarator, not one per declaration.
 func TestParseMultiDeclarator(t *testing.T) {
 	const src = "int a, b;\n"
-	l := &CLanguage{}
+	l := getSpec(t, "c")
 	syms, err := l.Parse("multi.c", []byte(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -140,7 +139,7 @@ int foo(int x) {
     return x;
 }
 `
-	l := &CLanguage{}
+	l := getSpec(t, "c")
 	syms, err := l.Parse("proto.c", []byte(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -157,7 +156,7 @@ int foo(int x) {
 // function bodies (local structs, local variables) are not emitted as
 // top-level symbols. Two same-named locals in different functions would
 // otherwise collide on the same requirement ID.
-func TestParseLocalDeclarationsSkipped(t *testing.T) {
+func TestCParseLocalDeclarationsSkipped(t *testing.T) {
 	const src = `int global_var = 1;
 
 static int first(void) {
@@ -172,7 +171,7 @@ static int second(void) {
     return local_var;
 }
 `
-	l := &CLanguage{}
+	l := getSpec(t, "c")
 	syms, err := l.Parse("local.c", []byte(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -196,8 +195,8 @@ static int second(void) {
 }
 
 // TestParseEmpty handles zero-byte input gracefully.
-func TestParseEmpty(t *testing.T) {
-	l := &CLanguage{}
+func TestCParseEmpty(t *testing.T) {
+	l := getSpec(t, "c")
 	syms, err := l.Parse("empty.c", []byte(""))
 	if err != nil {
 		t.Fatalf("Parse empty: %v", err)
@@ -209,7 +208,7 @@ func TestParseEmpty(t *testing.T) {
 
 // TestCleanComment covers both `//` line comments and `/* ... */` block
 // comments, including multi-line blocks.
-func TestCleanComment(t *testing.T) {
+func TestCCleanComment(t *testing.T) {
 	cases := []struct {
 		in, want string
 	}{
@@ -220,22 +219,22 @@ func TestCleanComment(t *testing.T) {
 		{"// x   ", "x"},
 	}
 	for _, c := range cases {
-		if got := cleanComment(c.in); got != c.want {
-			t.Errorf("cleanComment(%q) = %q, want %q", c.in, got, c.want)
+		if got := cleanCComment(c.in); got != c.want {
+			t.Errorf("cleanCComment(%q) = %q, want %q", c.in, got, c.want)
 		}
 	}
 }
 
 // TestBindDocIncludesDoc verifies that BindDoc attaches the full comment
 // block (including a reqmd:trace marker) to the following declaration.
-func TestBindDocIncludesDoc(t *testing.T) {
+func TestCBindDocIncludesDoc(t *testing.T) {
 	const src = `// Computes the result.
 // reqmd:trace REQ-MATH-001
 int compute(void) {
     return 0;
 }
 `
-	l := &CLanguage{}
+	l := getSpec(t, "c")
 	syms, err := l.Parse("doc.c", []byte(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -250,7 +249,7 @@ int compute(void) {
 
 // TestParseFromDisk reads a real .c file from disk and verifies the
 // embed + filesystem round-trip.
-func TestParseFromDisk(t *testing.T) {
+func TestCParseFromDisk(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "alpha.c")
 	src := `// Do adds.
@@ -269,7 +268,7 @@ struct Beta { int v; };
 	if err != nil {
 		t.Fatalf("read fixture: %v", err)
 	}
-	l := &CLanguage{}
+	l := getSpec(t, "c")
 	syms, err := l.Parse(path, data)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)

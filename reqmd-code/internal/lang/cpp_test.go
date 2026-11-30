@@ -1,16 +1,15 @@
-package cpp
+package lang
 
 import (
 	"testing"
 
-	"github.com/dVoo/reqmd/reqmd-code/internal/lang"
 	"github.com/dVoo/reqmd/reqmd-code/internal/model"
 )
 
 // TestCppLanguageRegisters verifies that CppLanguage self-registered
 // itself with the global lang.Registry on package init.
 func TestCppLanguageRegisters(t *testing.T) {
-	l, ok := lang.Get("cpp")
+	l, ok := Get("cpp")
 	if !ok {
 		t.Fatal("cpp language not registered")
 	}
@@ -24,7 +23,7 @@ func TestCppLanguageRegisters(t *testing.T) {
 // a declared method, a struct with a method, and a free function. The
 // inline method must not be double-counted as a free function, and the
 // method Receiver must carry the enclosing class name.
-func TestParseSample(t *testing.T) {
+func TestCppParseSample(t *testing.T) {
 	const src = `namespace calc {
 // Calculator adds and subtracts.
 class Calculator {
@@ -47,7 +46,7 @@ int multiply(int a, int b) {
 }
 `
 
-	l := &CppLanguage{}
+	l := getSpec(t, "cpp")
 	syms, err := l.Parse("calc.cpp", []byte(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -94,12 +93,12 @@ int multiply(int a, int b) {
 
 // TestParseTypedefDedup verifies that a `typedef struct Foo { ... } Foo;`
 // emits exactly one type symbol (the typedef alias), not two.
-func TestParseTypedefDedup(t *testing.T) {
+func TestCppParseTypedefDedup(t *testing.T) {
 	const src = `typedef struct Wrapper {
     int v;
 } Wrapper;
 `
-	l := &CppLanguage{}
+	l := getSpec(t, "cpp")
 	syms, err := l.Parse("wrap.cpp", []byte(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -119,7 +118,7 @@ func TestParseAliasAndMacro(t *testing.T) {
 using Count = int;
 enum Status { OK, FAIL };
 `
-	l := &CppLanguage{}
+	l := getSpec(t, "cpp")
 	syms, err := l.Parse("alias.cpp", []byte(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -141,7 +140,7 @@ enum Status { OK, FAIL };
 // TestParseLocalDeclarationsSkipped verifies that declarations inside
 // function bodies (local structs, local variables) are not emitted as
 // top-level symbols.
-func TestParseLocalDeclarationsSkipped(t *testing.T) {
+func TestCppParseLocalDeclarationsSkipped(t *testing.T) {
 	const src = `int global_var = 1;
 
 static int first() {
@@ -155,7 +154,7 @@ static int second() {
     return local_var;
 }
 `
-	l := &CppLanguage{}
+	l := getSpec(t, "cpp")
 	syms, err := l.Parse("local.cpp", []byte(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -176,8 +175,8 @@ static int second() {
 }
 
 // TestParseEmpty handles zero-byte input gracefully.
-func TestParseEmpty(t *testing.T) {
-	l := &CppLanguage{}
+func TestCppParseEmpty(t *testing.T) {
+	l := getSpec(t, "cpp")
 	syms, err := l.Parse("empty.cpp", []byte(""))
 	if err != nil {
 		t.Fatalf("Parse empty: %v", err)
@@ -189,7 +188,7 @@ func TestParseEmpty(t *testing.T) {
 
 // TestCleanComment covers both `//` line comments and `/* ... */` block
 // comments, including multi-line blocks.
-func TestCleanComment(t *testing.T) {
+func TestCppCleanComment(t *testing.T) {
 	cases := []struct {
 		in, want string
 	}{
@@ -199,22 +198,22 @@ func TestCleanComment(t *testing.T) {
 		{"/* line1\n   line2 */", "line1\nline2"},
 	}
 	for _, c := range cases {
-		if got := cleanComment(c.in); got != c.want {
-			t.Errorf("cleanComment(%q) = %q, want %q", c.in, got, c.want)
+		if got := cleanCComment(c.in); got != c.want {
+			t.Errorf("cleanCComment(%q) = %q, want %q", c.in, got, c.want)
 		}
 	}
 }
 
 // TestBindDocIncludesDoc verifies that BindDoc attaches the full comment
 // block (including a reqmd:trace marker) to the following declaration.
-func TestBindDocIncludesDoc(t *testing.T) {
+func TestCppBindDocIncludesDoc(t *testing.T) {
 	const src = `// Computes the result.
 // reqmd:trace REQ-MATH-001
 int compute(void) {
     return 0;
 }
 `
-	l := &CppLanguage{}
+	l := getSpec(t, "cpp")
 	syms, err := l.Parse("doc.cpp", []byte(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)

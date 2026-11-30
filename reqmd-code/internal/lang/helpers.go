@@ -2,17 +2,14 @@ package lang
 
 import (
 	"path/filepath"
-	"sort"
 	"strings"
-
-	"github.com/dVoo/reqmd/reqmd-code/internal/model"
 
 	sitter "github.com/tree-sitter/go-tree-sitter"
 )
 
 // IsTestFile reports whether path follows one of the supported languages'
 // test-file conventions. It is language-agnostic on purpose: a resolver that
-// sees only a symbol should not need to know which plugin produced it.
+// sees only a symbol should not need to know which language produced it.
 //
 //	Go         *_test.go
 //	Python     test_*.py, *_test.py
@@ -39,13 +36,13 @@ func IsTestFile(path string) bool {
 	return false
 }
 
-// HasAncestorKind reports whether any ancestor of node has one of the given
-// tree-sitter node kinds. Every plugin uses it to reject declarations local
-// to a function/class body rather than top-level symbols; variadic because
-// some languages spell the same scope several ways (Go's function, method
-// and func-literal).
-func HasAncestorKind(node *sitter.Node, kinds ...string) bool {
-	if node == nil {
+// hasAncestorKind reports whether any ancestor of node has one of the given
+// tree-sitter node kinds. Every language uses it to reject declarations local
+// to a function/class body rather than top-level symbols; variadic because some
+// languages spell the same scope several ways (Go's function, method and
+// func-literal).
+func hasAncestorKind(node *sitter.Node, kinds ...string) bool {
+	if node == nil || len(kinds) == 0 {
 		return false
 	}
 	for p := node.Parent(); p != nil; p = p.Parent() {
@@ -58,20 +55,17 @@ func HasAncestorKind(node *sitter.Node, kinds ...string) bool {
 	return false
 }
 
-// CapturesByName maps capture name to node for a single query match.
-// Capture names are resolved through the query's CaptureNames() slice, so
-// the caller fetches that once per query and passes it in.
-func CapturesByName(m *sitter.QueryMatch, captureNames []string) map[string]*sitter.Node {
-	captures := make(map[string]*sitter.Node, len(m.Captures))
-	for i := range m.Captures {
-		captures[captureNames[m.Captures[i].Index]] = &m.Captures[i].Node
+// captureText returns a captured node's text, or "" when absent.
+func captureText(node *sitter.Node, src []byte) string {
+	if node == nil {
+		return ""
 	}
-	return captures
+	return node.Utf8Text(src)
 }
 
-// ModuleNameFromFile returns the file's basename without its extension,
-// the default package/module name for languages whose package is the file.
-func ModuleNameFromFile(file string) string {
+// moduleNameFromFile returns the file's basename without its extension, the
+// default package/module name for languages whose package is the file.
+func moduleNameFromFile(file string) string {
 	if file == "" {
 		return ""
 	}
@@ -94,41 +88,4 @@ func ModuleNameFromFile(file string) string {
 		}
 	}
 	return base
-}
-
-// CaptureContent returns the textual content of a captured node, or the
-// empty string when the node is nil. It exists as a shared helper
-// because every language plugin needs the same nil-guarded access to
-// tree-sitter node text; previously each plugin reimplemented this
-// 3-liner.
-func CaptureContent(node *sitter.Node, src []byte) string {
-	if node == nil {
-		return ""
-	}
-	return node.Utf8Text(src)
-}
-
-// SortByStartLine sorts symbols in place by StartLine ascending.
-// Hoisted because every plugin's Parse returns symbols in source
-// order but wants a defensive re-sort as the last step.
-func SortByStartLine(s []model.Symbol) {
-	sort.Slice(s, func(i, j int) bool { return s[i].StartLine < s[j].StartLine })
-}
-
-// SymbolAt fills in the span and doc fields for a single symbol. The
-// language parameter is the interface (not the concrete plugin type)
-// so this helper is reusable across plugins: each plugin's only
-// dependency on its own type was the call to BindDoc, which is part
-// of the Language contract.
-func SymbolAt(node *sitter.Node, file, pkg string, kind model.SymbolKind, name, receiver string, l Language, src []byte) model.Symbol {
-	return model.Symbol{
-		File:      file,
-		Package:   pkg,
-		Kind:      kind,
-		Name:      name,
-		Receiver:  receiver,
-		Doc:       l.BindDoc(node, src),
-		StartLine: int(node.StartPosition().Row) + 1,
-		EndLine:   int(node.EndPosition().Row) + 1,
-	}
 }

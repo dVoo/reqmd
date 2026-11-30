@@ -1,10 +1,9 @@
-package python
+package lang
 
 import (
 	"strings"
 	"testing"
 
-	"github.com/dVoo/reqmd/reqmd-code/internal/lang"
 	"github.com/dVoo/reqmd/reqmd-code/internal/model"
 
 	sitter "github.com/tree-sitter/go-tree-sitter"
@@ -15,7 +14,7 @@ import (
 // itself with the global lang.Registry on package init, and that its
 // Name/Extensions surface the expected values.
 func TestPythonLanguageRegisters(t *testing.T) {
-	l, ok := lang.Get("python")
+	l, ok := Get("python")
 	if !ok {
 		t.Fatal("python language not registered")
 	}
@@ -32,8 +31,8 @@ func TestPythonLanguageRegisters(t *testing.T) {
 // the binding is cgo and a nil return would indicate a broken FFI
 // link or a missing grammar dynamic library.
 func TestPythonGrammarLoads(t *testing.T) {
-	l := &PythonLanguage{}
-	g := l.Grammar()
+	l := getSpec(t, "python")
+	g := l.grammar()
 	if g == nil {
 		t.Fatal("grammar is nil")
 	}
@@ -44,8 +43,8 @@ func TestPythonGrammarLoads(t *testing.T) {
 // contribution); the skeleton ships a placeholder so this may pass
 // with a one-line comment.
 func TestPythonQuery(t *testing.T) {
-	l := &PythonLanguage{}
-	q := l.Query()
+	l := getSpec(t, "python")
+	q := l.queryText()
 	if q == "" {
 		t.Error("Query() returned empty string (missing embedded .scm)")
 	}
@@ -72,8 +71,8 @@ func TestCleanPythonComment(t *testing.T) {
 // TestBindDocNilNode is a defensive guard: passing a nil node must
 // return the empty string rather than panicking.
 func TestBindDocNilNode(t *testing.T) {
-	l := &PythonLanguage{}
-	if got := l.BindDoc(nil, []byte("# x\ndef f(): pass")); got != "" {
+	l := getSpec(t, "python")
+	if got := l.bindDoc(nil, []byte("# x\ndef f(): pass")); got != "" {
 		t.Errorf("BindDoc(nil) = %q, want empty", got)
 	}
 }
@@ -93,7 +92,7 @@ class Calculator:
         return a * b
 `)
 
-	pl := &PythonLanguage{}
+	pl := getSpec(t, "python")
 	syms, err := pl.Parse("arith.py", src)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -149,7 +148,7 @@ func TestParseClassLevelConstRejected(t *testing.T) {
 MODULE_LEVEL = 1
 `)
 
-	pl := &PythonLanguage{}
+	pl := getSpec(t, "python")
 	syms, err := pl.Parse("cfg.py", src)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -183,7 +182,7 @@ func TestBindDocAboveDecorator(t *testing.T) {
 def test_parse():
     pass
 `
-	syms, err := (&PythonLanguage{}).Parse("a.py", []byte(src))
+	syms, err := (getSpec(t, "python")).Parse("a.py", []byte(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -209,7 +208,7 @@ class Foo:
     pass
 `)
 
-	pl := &PythonLanguage{}
+	pl := getSpec(t, "python")
 	syms, err := pl.Parse("deco.py", src)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -354,8 +353,8 @@ def f():
 `)
 	fn, cleanup := parseFirstFuncDef(t, src)
 	defer cleanup()
-	pl := &PythonLanguage{}
-	got := pl.BindDoc(fn, src)
+	pl := getSpec(t, "python")
+	got := pl.bindDoc(fn, src)
 	want := "module comment\nreqmd:trace REQ-AUTH-001\n\nA docstring referencing REQ-AUTH-002."
 	if got != want {
 		t.Errorf("BindDoc = %q, want %q", got, want)
@@ -373,8 +372,8 @@ func TestBindDocDocstringOnly(t *testing.T) {
 `)
 	fn, cleanup := parseFirstFuncDef(t, src)
 	defer cleanup()
-	pl := &PythonLanguage{}
-	got := pl.BindDoc(fn, src)
+	pl := getSpec(t, "python")
+	got := pl.bindDoc(fn, src)
 	want := "See REQ-ARITH-002 for details."
 	if got != want {
 		t.Errorf("BindDoc = %q, want %q", got, want)
@@ -392,7 +391,7 @@ def f():
 class C:
     class_attr = 3
 `
-	syms, err := (&PythonLanguage{}).Parse("a.py", []byte(src))
+	syms, err := (getSpec(t, "python")).Parse("a.py", []byte(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
