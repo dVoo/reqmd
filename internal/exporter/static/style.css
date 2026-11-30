@@ -632,6 +632,7 @@ body.toc-resizing { cursor: col-resize; user-select: none; }
 .link__pin--outdated { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 45%, transparent); }
 .link__pin--predated { color: var(--unresolved); border-color: color-mix(in srgb, var(--unresolved) 45%, transparent); }
 .link--broken { color: var(--fail); }
+.link--filtered code { color: var(--fg-muted); }
 
 /* ── sections ── */
 .item { margin: 0 0 0.6rem; scroll-margin-top: calc(var(--appbar-h) + 132px); }

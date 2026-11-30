@@ -16,17 +16,21 @@ type filterSet map[string][]string
 // traceLink is one trace link as the views present it: the graph's authored
 // ref and pin health, the target's title, and its cross-document href. Href is
 // empty for a same-page target, which the client and the card address by
-// fragment; an unresolved link carries the authored Ref only.
+// fragment; an unresolved link carries the authored Ref only. FilteredOut marks
+// a link whose target resolved in the full tree but is outside the exported
+// view: it is not broken, so Resolved stays true, but it has no href because no
+// exported page carries its anchor.
 type traceLink struct {
-	ID        string `json:"id,omitempty"`
-	Ref       string `json:"ref"`
-	Title     string `json:"title,omitempty"`
-	Href      string `json:"href,omitempty"`
-	Direction string `json:"direction,omitempty"`
-	Pin       int    `json:"pin,omitempty"`
-	Version   int    `json:"version,omitempty"`
-	Pinned    bool   `json:"pinned,omitempty"`
-	Resolved  bool   `json:"resolved"`
+	ID          string `json:"id,omitempty"`
+	Ref         string `json:"ref"`
+	Title       string `json:"title,omitempty"`
+	Href        string `json:"href,omitempty"`
+	Direction   string `json:"direction,omitempty"`
+	Pin         int    `json:"pin,omitempty"`
+	Version     int    `json:"version,omitempty"`
+	Pinned      bool   `json:"pinned,omitempty"`
+	Resolved    bool   `json:"resolved"`
+	FilteredOut bool   `json:"filteredOut,omitempty"`
 }
 
 // href is the href the link renders with: the cross-document target, or the
@@ -419,7 +423,12 @@ func upstreamLinks(g graph.QueryGraph, idx uint32, href func(string) string) []t
 			}
 			l.ID = link.ID
 			l.Title = g.Title(target)
-			l.Href = pageHref(href, link.ID)
+			// A target outside the filtered view is on no exported page, so it
+			// gets no href: the renderer shows it as excluded, not as broken.
+			l.FilteredOut = !g.InFilter(target)
+			if !l.FilteredOut {
+				l.Href = pageHref(href, link.ID)
+			}
 		}
 		out = append(out, l)
 	}
@@ -444,17 +453,21 @@ func downLinks(g graph.QueryGraph, idx uint32, href func(string) string) []trace
 			if !link.Resolved || link.ID != id {
 				continue
 			}
-			down = append(down, traceLink{
-				ID:        in.ID,
-				Ref:       link.Ref,
-				Title:     g.Title(in.Node),
-				Href:      pageHref(href, in.ID),
-				Direction: link.Direction,
-				Pin:       link.Pin,
-				Version:   link.Version,
-				Pinned:    link.Pinned,
-				Resolved:  true,
-			})
+			l := traceLink{
+				ID:          in.ID,
+				Ref:         link.Ref,
+				Title:       g.Title(in.Node),
+				Direction:   link.Direction,
+				Pin:         link.Pin,
+				Version:     link.Version,
+				Pinned:      link.Pinned,
+				Resolved:    true,
+				FilteredOut: !g.InFilter(in.Node),
+			}
+			if !l.FilteredOut {
+				l.Href = pageHref(href, in.ID)
+			}
+			down = append(down, l)
 		}
 	}
 	sort.SliceStable(down, func(i, j int) bool { return down[i].ID < down[j].ID })

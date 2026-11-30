@@ -14,9 +14,23 @@ import (
 // graphFor builds the requirement graph the views read their state from.
 func graphFor(t *testing.T, docs ...model.Document) graph.QueryGraph {
 	t.Helper()
+	return filteredGraph(t, nil, docs...)
+}
+
+// filteredGraph builds the same graph with an active --filter view holding
+// exactly keep. A nil keep means unfiltered.
+func filteredGraph(t *testing.T, keep []string, docs ...model.Document) graph.QueryGraph {
+	t.Helper()
 	g, err := graph.New(docs, nil)
 	if err != nil {
 		t.Fatalf("graph.New: %v", err)
+	}
+	if keep != nil {
+		set := make(map[string]struct{}, len(keep))
+		for _, id := range keep {
+			set[id] = struct{}{}
+		}
+		g.SetFilter(set)
 	}
 	return g
 }
@@ -539,7 +553,7 @@ func TestHTMLExportTraceLinkState(t *testing.T) {
 	if !strings.Contains(out, "link__pin--outdated") {
 		t.Error("outdated pin should render with its stale modifier")
 	}
-	if !strings.Contains(out, "link--broken") {
+	if !strings.Contains(out, `<span class="link link--broken" title="unresolved reference">`) {
 		t.Error("unresolved reference should render as broken")
 	}
 }
@@ -920,5 +934,142 @@ func TestRenderDocPageIndexHref(t *testing.T) {
 	}
 	if !strings.Contains(nested.String(), `<a class="app-bar__brand" href="../index.html">`) {
 		t.Error("page does not use the relative project-home href")
+	}
+}
+
+// TestHTMLExportFilteredTraceTargets pins L5-03: a trace target that resolved
+// in the full tree but sits outside the --filter view has no anchor on any
+// exported page. It must render as a non-clickable "excluded by filter" span
+// and keep Resolved true, so neither the coverage view nor the client counts it
+// as a broken reference, while a genuinely unresolved ref stays link--broken.
+func TestHTMLExportFilteredTraceTargets(t *testing.T) {
+	up := model.Document{
+		Path:   "/test/up",
+		Schema: schemaWithTitle("Up"),
+		XReqmd: &model.XReqmd{DocumentID: "up", Level: "system"},
+		Nodes: []*model.Node{
+			{ID: "UP-001", Source: "/test/up/a.md", Title: "Kept upstream", Attrs: map[string]any{"status": "approved"}},
+			{ID: "UP-002", Source: "/test/up/b.md", Title: "Filtered upstream", Attrs: map[string]any{"status": "approved"}},
+		},
+	}
+	down := model.Document{
+		Path:   "/test/down",
+		Schema: schemaWithTitle("Down"),
+		XReqmd: &model.XReqmd{DocumentID: "down", Level: "software"},
+		Nodes: []*model.Node{{
+			ID: "SW-001", Source: "/test/down/a.md", Title: "Consumer",
+			Attrs: map[string]any{"status": "approved", "trace": []any{"up/UP-001", "up/UP-002", "up/MISSING"}},
+		}},
+	}
+	render := func(g graph.QueryGraph, doc model.Document) string {
+		t.Helper()
+		var buf strings.Builder
+		resolve := func(id string) string { return "up-requirements.html#" + id }
+		if err := RenderDocPage(&buf, DocPageSpec{Graph: g, Doc: doc, ResolveLink: resolve}); err != nil {
+			t.Fatalf("rendering %s: %v", doc.Path, err)
+		}
+		return buf.String()
+	}
+
+	// The view keeps SW-001 and UP-001, so UP-002 resolves but is not exported.
+	out := render(filteredGraph(t, []string{"SW-001", "UP-001"}, up, down), down)
+	if !strings.Contains(out, `href="up-requirements.html#UP-001"`) {
+		t.Error("an in-view trace target must stay a live cross-page link")
+	}
+	if !strings.Contains(out, `<span class="link link--filtered" title="excluded by filter">`) {
+		t.Error("a filtered-out trace target must render as an excluded span")
+	}
+	if strings.Contains(out, "up-requirements.html#UP-002") || strings.Contains(out, `href="#UP-002"`) {
+		t.Error("a filtered-out trace target must not carry an href")
+	}
+	if !strings.Contains(out, `<span class="link link--broken" title="unresolved reference">`) {
+		t.Error("an unresolved reference must still render as broken")
+	}
+
+	m := pageModelOf(t, out)
+	var sw *pageNode
+	for i := range m.Nodes {
+		if m.Nodes[i].ID == "SW-001" {
+			sw = &m.Nodes[i]
+		}
+	}
+	if sw == nil || len(sw.Up) != 3 {
+		t.Fatalf("SW-001 up links = %+v, want three", sw)
+	}
+	if l := sw.Up[0]; !l.Resolved || l.FilteredOut || l.Href == "" {
+		t.Errorf("in-view link = %+v, want resolved with an href", l)
+	}
+	if l := sw.Up[1]; !l.Resolved || !l.FilteredOut || l.Href != "" {
+		t.Errorf("filtered-out link = %+v, want resolved, excluded, and href-less", l)
+	}
+	if l := sw.Up[2]; l.Resolved || l.FilteredOut {
+		t.Errorf("unresolved link = %+v, want neither resolved nor filtered out", l)
+	}
+
+	// The reverse direction: with SW-001 outside the view, UP-001's "Traced
+	// from" column shows it as excluded instead of linking into the software
+	// page, which holds no SW-001 anchor.
+	downOut := render(filteredGraph(t, []string{"UP-001"}, up, down), up)
+	if strings.Contains(downOut, "up-requirements.html#SW-001") {
+		t.Error("a filtered-out downstream source must not carry an href")
+	}
+	if !strings.Contains(downOut, `<span class="link link--filtered" title="excluded by filter">`) {
+		t.Error("a filtered-out downstream source must render as an excluded span")
+	}
+}
+
+// TestProjectIndexFilterScope pins that the project home describes the exported
+// view: a filtered-out requirement gets no queue row, no search entry and no
+// catalog count, so nothing on the home page links to an anchor the filtered
+// export never writes.
+func TestProjectIndexFilterScope(t *testing.T) {
+	system := model.Document{
+		Path:   "/spec/system",
+		Schema: schemaWithTitle("System"),
+		XReqmd: &model.XReqmd{DocumentID: "system", Level: "system", RequiresTraceFrom: []string{"software"}},
+		Nodes: []*model.Node{
+			{ID: "SYS-001", Source: "/spec/system/a.md", Title: "Covered item", Attrs: map[string]any{"status": "approved"}},
+			{ID: "SYS-002", Source: "/spec/system/b.md", Title: "Filtered uncovered item", Attrs: map[string]any{"status": "approved"}},
+			{ID: "SYS-003", Source: "/spec/system/c.md", Title: "Kept uncovered item", Attrs: map[string]any{"status": "approved"}},
+		},
+	}
+	software := model.Document{
+		Path:   "/spec/software",
+		Schema: schemaWithTitle("Software"),
+		XReqmd: &model.XReqmd{DocumentID: "software", Level: "software"},
+		Nodes: []*model.Node{
+			{ID: "SW-001", Source: "/spec/software/a.md", Attrs: map[string]any{"status": "approved", "trace": []any{"system/SYS-001"}}},
+		},
+	}
+	docs := []model.Document{system, software}
+	g := filteredGraph(t, []string{"SYS-001", "SYS-003", "SW-001"}, docs...)
+	p := NewProjectIndex(g, docs, func(path string) string { return "page-" + strings.TrimPrefix(path, "/spec/") + ".html" }, RenderHooks{})
+
+	var buf strings.Builder
+	if err := p.Export(&buf); err != nil {
+		t.Fatalf("project export: %v", err)
+	}
+	out := buf.String()
+
+	// The queue still renders and still links its in-view member.
+	if !strings.Contains(out, "Missing coverage") || !strings.Contains(out, "page-system.html#SYS-003") {
+		t.Error("the queue must keep its in-view members")
+	}
+	if strings.Contains(out, "SYS-002") {
+		t.Error("a filtered-out requirement must not appear on the project home")
+	}
+
+	for _, d := range p.docs {
+		if d.Path != "/spec/system" {
+			continue
+		}
+		if d.Requirements != 2 {
+			t.Errorf("system requirements = %d, want the 2 in-view items", d.Requirements)
+		}
+		for _, id := range d.IDs {
+			if id == "SYS-002" {
+				t.Error("the search payload must not index a filtered-out requirement")
+			}
+		}
 	}
 }

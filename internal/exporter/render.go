@@ -911,6 +911,11 @@ func renderTraceLink(b *bufio.Writer, link traceLink) {
 			html.EscapeString(link.Ref))
 		return
 	}
+	if link.FilteredOut {
+		_, _ = fmt.Fprintf(b, "<span class=\"link link--filtered\" title=\"excluded by filter\"><code>%s</code><span class=\"link__title\">excluded by filter</span></span>\n",
+			html.EscapeString(link.ID))
+		return
+	}
 	href := html.EscapeString(link.href())
 	_, _ = fmt.Fprintf(b, "<a class=\"link\" href=\"%s\"><code>%s</code>", href, html.EscapeString(link.ID))
 	if link.Title != "" {

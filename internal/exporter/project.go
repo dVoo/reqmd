@@ -78,10 +78,17 @@ func NewProjectIndex(g graph.QueryGraph, docs []model.Document, hrefFor func(str
 	found := make([]bool, len(docs))
 	for i, doc := range docs {
 		idxs[i], found[i] = docIndexByPath(g, doc.Path)
-		if !found[i] {
+		if !found[i] || g.DocSummary(idxs[i]).Synthetic {
 			continue
 		}
-		total += int(g.DocSummary(idxs[i]).Count)
+		// Count only what the export writes, so the payload gate below agrees
+		// with the requirement counts the catalog rows report.
+		start, count := g.DocNodeRange(idxs[i])
+		for s := start; s < start+count; s++ {
+			if !g.Synthetic(s) && g.InFilter(s) {
+				total++
+			}
+		}
 	}
 	// The requirement IDs and titles are only needed by the inline search
 	// payload, which the home page leaves out above the search threshold.
@@ -99,17 +106,19 @@ func NewProjectIndex(g graph.QueryGraph, docs []model.Document, hrefFor func(str
 			continue
 		}
 		row := ProjectDoc{
-			Path:         doc.Path,
-			Href:         hrefFor(doc.Path),
-			Title:        docTitle(doc),
-			Level:        summary.Level,
-			DocumentID:   summary.DocumentID,
-			Requirements: int(summary.Count),
+			Path:       doc.Path,
+			Href:       hrefFor(doc.Path),
+			Title:      docTitle(doc),
+			Level:      summary.Level,
+			DocumentID: summary.DocumentID,
 		}
 		if row.Title == "" {
 			row.Title = row.Path
 		}
 		row.Coverage, row.Verdicts, row.Links = docTotals(g, idxs[i], collect, p.titleMap, &row.IDs)
+		// The catalog describes the exported view: a filtered-out requirement is
+		// neither counted nor linked.
+		row.Requirements = row.Coverage.Requirements
 		p.docs = append(p.docs, row)
 	}
 	sort.SliceStable(p.docs, func(i, j int) bool { return p.docs[i].Path < p.docs[j].Path })
@@ -130,9 +139,11 @@ func docIndexByPath(g graph.QueryGraph, dir string) (uint32, bool) {
 }
 
 // docTotals aggregates one document's coverage, verification and link health
-// straight from the graph. collect adds every requirement ID to *ids (and its
-// title to titleMap), which only the below-threshold inline search payload
-// needs.
+// straight from the graph, scoped to the active --filter view so it describes
+// the requirements the export actually writes: a filtered-out requirement has
+// no page and no anchor to link to. collect adds every in-view requirement ID
+// to *ids (and its title to titleMap), which only the below-threshold inline
+// search payload needs.
 func docTotals(g graph.QueryGraph, docIdx uint32, collect bool, titleMap map[string]string, ids *[]string) (CoverageSummary, VerdictSummary, LinkSummary) {
 	var cov CoverageSummary
 	var ver VerdictSummary
@@ -140,7 +151,7 @@ func docTotals(g graph.QueryGraph, docIdx uint32, collect bool, titleMap map[str
 	start, count := g.DocNodeRange(docIdx)
 	for s := start; s < start+count; s++ {
 		facts, ok := factsAt(g, s, nil, false)
-		if !ok {
+		if !ok || !g.InFilter(s) {
 			continue
 		}
 		cov.Requirements++
@@ -387,7 +398,7 @@ func (p *ProjectIndex) renderQueues(b *bufio.Writer) {
 		start, count := g.DocNodeRange(docIdx)
 		for s := start; s < start+count; s++ {
 			facts, ok := factsAt(g, s, nil, false)
-			if !ok {
+			if !ok || !g.InFilter(s) {
 				continue
 			}
 			id := g.IDString(s)

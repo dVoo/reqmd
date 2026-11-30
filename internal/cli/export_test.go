@@ -2,8 +2,11 @@ package cli
 
 import (
 	"fmt"
+	"html"
 	"os"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -277,4 +280,146 @@ func TestExportHTML_BrandHref(t *testing.T) {
 	if !strings.Contains(string(data), `<a class="app-bar__brand" href="index.html">`) {
 		t.Error("brand link is not a sibling index.html in the flat layout")
 	}
+}
+
+// TestExportHTML_FilterHasNoDeadAnchors pins L5-03: a filtered export must not
+// emit a fragment link into a requirement the filter excluded. The page exists
+// but the anchor does not, so the target is shown as excluded, not linked, and
+// a genuinely unresolved ref stays broken.
+func TestExportHTML_FilterHasNoDeadAnchors(t *testing.T) {
+	root := writeCoverageSpec(t) // SYS-001 [Base] <- SW-001 [Premium]
+	outDir := t.TempDir()
+
+	if _, err := runCmd(t, NewRootCmd(""), "export", "html", root, "-o", outDir, "--filter", `"Base" in variant`); err != nil {
+		t.Fatalf("export html --filter failed: %v", err)
+	}
+
+	if dead := deadAnchors(t, outDir); len(dead) > 0 {
+		t.Errorf("filtered export has dead fragment links:\n%s", strings.Join(dead, "\n"))
+	}
+
+	sys, err := os.ReadFile(filepath.Join(outDir, "sys-requirements.html"))
+	if err != nil {
+		t.Fatalf("reading sys page: %v", err)
+	}
+	page := string(sys)
+	if strings.Contains(page, "sw-requirements.html#SW-001") {
+		t.Error("a filtered-out trace target must not be linked")
+	}
+	if !strings.Contains(page, `class="link link--filtered" title="excluded by filter"`) {
+		t.Error("a filtered-out trace target must render as an excluded span")
+	}
+	if strings.Contains(page, `class="link link--broken"`) {
+		t.Error("a filtered-out trace target is not an unresolved reference")
+	}
+}
+
+// deadAnchors returns every internal fragment link in the HTML files below dir
+// whose target page or anchor does not exist.
+func deadAnchors(t *testing.T, dir string) []string {
+	t.Helper()
+	var (
+		hrefRe = regexp.MustCompile(`href="([^"]+)"`)
+		idRe   = regexp.MustCompile(`id="([^"]+)"`)
+	)
+	pages := make(map[string]string)
+	ids := make(map[string]map[string]bool)
+	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".html") {
+			return err
+		}
+		data, readErr := os.ReadFile(path)
+		if readErr != nil {
+			return readErr
+		}
+		pages[path] = string(data)
+		ids[path] = make(map[string]bool)
+		for _, m := range idRe.FindAllStringSubmatch(string(data), -1) {
+			ids[path][m[1]] = true
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walking %s: %v", dir, err)
+	}
+
+	names := make([]string, 0, len(pages))
+	for path := range pages {
+		names = append(names, path)
+	}
+	sort.Strings(names)
+
+	var dead []string
+	for _, path := range names {
+		for _, m := range hrefRe.FindAllStringSubmatch(pages[path], -1) {
+			href := html.UnescapeString(m[1])
+			if strings.Contains(href, "://") || strings.HasPrefix(href, "mailto:") || strings.HasPrefix(href, "javascript:") {
+				continue
+			}
+			i := strings.IndexByte(href, '#')
+			if i < 0 {
+				continue
+			}
+			target, frag := href[:i], href[i+1:]
+			if j := strings.IndexByte(target, '?'); j >= 0 {
+				target = target[:j]
+			}
+			if target == "" {
+				if !ids[path][frag] {
+					dead = append(dead, path+" -> "+href)
+				}
+				continue
+			}
+			page := filepath.Join(filepath.Dir(path), filepath.FromSlash(target))
+			if _, ok := pages[page]; !ok {
+				dead = append(dead, path+" -> "+href+" (no such page)")
+				continue
+			}
+			if !ids[page][frag] {
+				dead = append(dead, path+" -> "+href+" (no such anchor)")
+			}
+		}
+	}
+	return dead
+}
+
+// TestExportHTML_FilterPaginatedLinksTargetWrittenPages pins the pagination half
+// of L5-03: page files are sliced from the pruned document, so the
+// requirement-to-page map must be built from the exported set too. Built from
+// the full tree it sends a filtered export to "-p3.html" pages the filtered
+// tree never writes.
+func TestExportHTML_FilterPaginatedLinksTargetWrittenPages(t *testing.T) {
+	root := writeChainedSpec(t, 2500)
+	outDir := t.TempDir()
+
+	if _, err := runCmd(t, NewRootCmd(""), "export", "html", root, "-o", outDir, "--filter", `id startsWith "BIG-02"`); err != nil {
+		t.Fatalf("export html --filter failed: %v", err)
+	}
+
+	// The 500 matching requirements fit one page, so no later page exists.
+	if _, err := os.Stat(filepath.Join(outDir, "big-requirements-p3.html")); err == nil {
+		t.Error("page 3 must not be written for the filtered document")
+	}
+	if dead := deadAnchors(t, outDir); len(dead) > 0 {
+		t.Errorf("filtered export links into pages it never wrote:\n%s", strings.Join(dead, "\n"))
+	}
+}
+
+// writeChainedSpec writes one document of n requirements, each of the last 499
+// tracing its predecessor, so a filtered slice still renders cross-page links.
+func writeChainedSpec(t *testing.T, n int) string {
+	t.Helper()
+	root := t.TempDir()
+	writeFile(t, root, "big/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: big\n")
+	var b strings.Builder
+	b.WriteString("# Big\n\n")
+	for i := range n {
+		trace := ""
+		if i > 2000 {
+			trace = fmt.Sprintf("trace: [big/BIG-%05d]\n", i-1)
+		}
+		b.WriteString(mdReq(fmt.Sprintf("BIG-%05d", i), "Requirement", "status: approved\n"+trace))
+	}
+	writeFile(t, root, "big/big.md", b.String())
+	return root
 }

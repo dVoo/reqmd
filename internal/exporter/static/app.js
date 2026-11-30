@@ -1070,6 +1070,15 @@
           ]));
           return;
         }
+        if (link.filteredOut) {
+          // The target is real but outside the export, so it has no anchor to
+          // open: show it as excluded rather than as a dead link.
+          col.appendChild(el('div', { className: 'trace__node is-muted', title: link.id + ' is excluded by the export filter' }, [
+            el('code', { text: link.id }),
+            el('span', { className: 'trace__meta', text: 'excluded by filter' })
+          ]));
+          return;
+        }
         var inDocument = !!byId[link.id];
         var filteredOut = inDocument && !visibleSet.has(link.id);
         var tag = inDocument ? 'button' : 'a';

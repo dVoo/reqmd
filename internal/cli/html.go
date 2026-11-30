@@ -84,12 +84,13 @@ type htmlOutput struct {
 // otherwise one page inside each document directory. Page names come from
 // exporter.OutputPaths, which keeps the plain leaf-based name unless leaf names
 // collide, and from exporter.DocumentPages, which maps each requirement to the
-// page file that holds it.
+// page file that holds it. Both the names and the requirement map are built from
+// the exported document set, so a page that is not written never gets an href.
 func newHTMLOutput(root string, docs, exportDocs []model.Document, outputDir string) *htmlOutput {
 	hooks := exporter.RenderHooks{
 		PageURL: exporter.PageOutputPath,
 	}
-	names := exporter.OutputPaths(docs)
+	names := exporter.OutputPaths(exportDocs)
 	outPathFor := func(docPath string) string {
 		if outputDir != "" {
 			return filepath.Join(outputDir, names[docPath])
@@ -108,10 +109,10 @@ func newHTMLOutput(root string, docs, exportDocs []model.Document, outputDir str
 		indexPath:    indexPath,
 		hooks:        hooks,
 		outPathFor:   outPathFor,
-		outPathByDir: make(map[string]string, len(docs)),
+		outPathByDir: make(map[string]string, len(exportDocs)),
 		reqOut:       make(map[string]string),
 	}
-	for _, d := range docs {
+	for _, d := range exportDocs {
 		page1 := outPathFor(d.Path)
 		// Chain links resolve by directory name; keep it as a fallback for the
 		// flat layout and let the full path win in the per-directory layout.
