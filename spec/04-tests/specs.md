@@ -36,7 +36,7 @@ trace:
   - SW-SAF-002
   - SW-CHK-001
 ```
-Unit tests shall cover the parser, schema, and graph packages with inline fixtures (no external files): attr scanning and scalar typing, discovery error handling (an unreadable or unparsable file becomes a reported `ParseError` instead of aborting the walk), every graph check condition (broken, duplicate, ambiguous, circular, id-prefix, disposition, coverage, suppression), graph construction as a pure in-memory operation with no I/O, schema compilation paths (built-in injection, reserved-name rejection, `additional-status-values` validation), and the parent-child edge pass including broken-parent errors.
+Unit tests shall cover the parser, schema, and graph packages with inline fixtures (no external files): attr scanning and scalar typing, discovery error handling (an unreadable, non-regular or unparsable file becomes a reported `ParseError` instead of aborting the walk, and a symlinked document directory is discovered once), every graph check condition (broken, duplicate, duplicate document-id, circular, id-prefix, disposition, coverage, version pin, suppression), graph construction as a pure in-memory operation with no I/O, schema compilation paths (built-in injection, reserved-name rejection, `additional-status-values` validation, the trace pattern's digit-tail requirement for an authored ID), and the parent-child edge pass (a parent edge is structure: it creates no cycle, no disjoint-attribute finding, and satisfies no coverage expectation).
 
 *Rationale:* Inline fixtures keep tests self-contained and fast. These packages constitute the core validation pipeline and require the highest confidence; each check has distinct branches exercised independently.
 
@@ -90,7 +90,7 @@ disposition: implemented
 trace:
   - SW-INI-001
 ```
-Unit tests shall cover `init`: the generic preset rendering schema and example with the requested id-prefix and title, the results preset defaulting to `verify-results` level and `VR` prefix, a custom preset directory rendering both Go templates with `.ID`, `.Title`, `.Level`, and `.IDPrefix`, and the run aborting on an existing document unless `--force` is given.
+Unit tests shall cover `init`: every built-in preset passing its own check (including under `--id-prefix` and `--strict`), the results preset defaulting to `verify-results` level and `VR` prefix with an example that carries no dangling trace, a hostile `--id-prefix` (whitespace or `:`) rejected before anything is written, interpolated schema values YAML-quoted against a directory or prefix that would break the document, a custom preset directory rendering only its `.tmpl` files and copying plain files verbatim, the example chosen by rank (`example.md` ahead of a `README.md`), a preset whose example yields no requirement failing instead of writing an empty document, a built-in preset name beating a same-named directory in the working directory, a failed template writing nothing, and the run aborting on an existing document unless `--force` is given.
 
 *Rationale:* The scaffold is the first thing a new user runs and the templates are user-facing text, so a broken template or a wrong default is immediately visible; the custom-preset path shares the same renderer and must be exercised alongside the built-ins.
 
@@ -103,7 +103,7 @@ disposition: implemented
 trace:
   - SW-REPIN-001
 ```
-Unit tests shall cover version-pin delta computation and application: outdated refs proposed and rewritten in place, predated refs reported but never rewritten, `--promote-unpinned` adding unpinned refs only against a versioned upstream, whole-ref matching so a promote cannot rewrite the bare ID inside an already-pinned sibling, JSON delta shape and counts, and rewrite scope limited to ` ```reqmd ` blocks so surrounding prose is preserved byte-for-byte.
+Unit tests shall cover version-pin delta computation and application: outdated refs proposed and rewritten in place, predated refs reported but never rewritten and excluded from the prompt and `applied` counts, `--promote-unpinned` adding unpinned refs only against a versioned upstream, whole-ref matching so a promote cannot rewrite the bare ID inside an already-pinned sibling, a requirement suppressed with `reqmd-suppress: [version-pin]` skipped, a quoted trace item and a `reqmd` fence left open at end of file both rewritten, a `disposition-reason` or custom attribute that mentions the same ref left byte-identical, JSON delta shape and counts, and rewrite scope limited to ` ```reqmd ` blocks so surrounding prose is preserved byte-for-byte.
 
 *Rationale:* `repin` writes to source files, so a matching bug silently corrupts spec content. The whole-ref and reqmd-block-scope guarantees are the safety properties that must be regression-tested.
 
@@ -115,10 +115,13 @@ test-type: unit
 disposition: implemented
 trace:
   - SW-FIL-001
+  - SW-SPC-001
 ```
-Unit tests shall cover the `internal/filter` package: expression compilation (including rejection of undeclared attributes), matching against requirement attribute maps plus `id`/`title`, per-document nil handling, `CompileForDocs`/`InSet`, filter-aware coverage (a filtered-out inbound cannot satisfy a filtered-in requirement), and the `--relaxed-filter` path (`BuildFoundAttrs`, `CompileRelaxed` warnings).
+Unit tests shall cover the `internal/filter` package: expression compilation (including rejection of undeclared attributes), matching against requirement attribute maps plus `id`/`title`, per-document nil handling (a missing attribute excludes the requirement instead of erroring), `CompileForDocs`/`InSet`, filter-aware coverage (a filtered-out inbound cannot satisfy a filtered-in requirement), and the `--relaxed-filter` path (`BuildFoundAttrs`, `CompileRelaxed` warnings).
 
-*Rationale:* The filter engine is the gate for scoping `check`, exports, and diffs. Compile-time typo rejection and filter-aware coverage semantics are load-bearing and must be pinned by tests.
+Tests shall also cover the shared load path: the unfiltered tree, the pruned export set and the matched-ID set all come from one parse, no filter leaves the view empty and the export set equal to the tree, the compile-error wording is the loader's, and every command that reads a tree agrees with `check` about which declaration of a duplicated ID the filtered view keeps.
+
+*Rationale:* The filter engine is the gate for scoping `check`, exports, and diffs. Compile-time typo rejection, nil exclusion, filter-aware coverage and the shared view are load-bearing: a per-command copy of the view is what previously let the commands disagree.
 
 ### TST-DIS-001: Disjoint-attribute check tests
 ```reqmd
@@ -173,7 +176,7 @@ trace:
   - SW-VER-002
   - SW-VER-003
 ```
-Unit tests shall cover the `internal/verify` package: CTRF JSON parsing (status→outcome mapping, flaky→inconclusive, uninstrumented tests skipped silently, `~N` pin preservation, malformed JSON and non-CTRF shape handling), multi-file latest-wins merge by timestamp, manual-results loading via `parser.Discover`, non-CTRF JSON skip, and pseudo-requirement synthesis (ID, trace with pin, outcome attr, synthetic document flag).
+Unit tests shall cover the `internal/verify` package: CTRF JSON parsing (status→outcome mapping, flaky→inconclusive, uninstrumented tests skipped silently, `x-reqmd` that binds nothing warning as `unbound-result`, `~N` pin preservation, malformed JSON, non-CTRF shape handling, and a fractional `start`/`stop` truncated instead of failing the whole run), multi-file latest-wins merge by timestamp with the fail-wins tie-break at an identical `stop` in either `tests[]` order, manual-results loading via `parser.Discover`, non-CTRF JSON skip, and pseudo-requirement synthesis (ID, trace with pin, outcome attr, synthetic document flag).
 
 *Rationale:* The verify package is the entry point for the V&V results feature. Each parsing path (CTRF, manual, auto-detection) has distinct logic that must be exercised independently; the merge semantics (latest-wins, pin stripping) are load-bearing for correctness.
 
@@ -219,7 +222,7 @@ trace:
   - SW-IMP-006
   - SW-IMP-008
 ```
-Tests shall enforce the format's invariants rather than any particular rendering. Every rejection rule stated in the exchange format document shall have a test that fails when the rule is removed, and every rejection shall be reported through one batched error naming the item path, in an order that does not change between runs. Every valid bundle in the shared fixture corpus shall render without error, shall satisfy the published JSON Schema, and shall produce a tree `reqmd check` accepts — the corpus is a producer's starting point, so a fixture that only satisfies the schema would teach the wrong contract. The trace-ref grammar the renderer enforces shall be pinned equal to the core's built-in `trace` pattern, because it exists in both modules and nothing else links them. Rendering shall be asserted structurally — the heading outline (level, heading text, parsed reqmd block) and the item tree — never as matched substrings of generated Markdown, so formatting changes do not break a test that is about structure. Idempotency, quoting round-trip through a YAML parser, and the guarantee that hand-authored files are never rewritten shall be pinned.
+Tests shall enforce the format's invariants rather than any particular rendering. Every rejection rule stated in the exchange format document shall have a test that fails when the rule is removed, and every rejection shall be reported through one batched error naming the item path, in an order that does not change between runs. Every rendered requirement ID shall be checked against the heading grammar, so an `id-prefix` that would produce `PKG: sym` is rejected instead of silently yielding an ID of `PKG`. Every valid bundle in the shared fixture corpus shall render without error, shall satisfy the published JSON Schema, and shall produce a tree `reqmd check` accepts — the corpus is a producer's starting point, so a fixture that only satisfies the schema would teach the wrong contract, and a freshly rendered bundle shall produce no `dangling-upstream` warning from the root document. The trace-ref grammar the renderer enforces shall be pinned equal to the core's built-in `trace` pattern, because it exists in both modules and nothing else links them. Rendering shall be asserted structurally — the heading outline (level, heading text, parsed reqmd block) and the item tree — never as matched substrings of generated Markdown, so formatting changes do not break a test that is about structure. Idempotency, quoting round-trip through a YAML parser, and the guarantee that hand-authored files are never rewritten shall be pinned.
 
 *Rationale:* The renderer is the correctness boundary for every importer, including the ones not written in this repository. Pinning the rules instead of their wording means a new rule adds a test without rewriting the specification, and asserting structure instead of text means a formatting change cannot mask a nesting bug.
 
@@ -334,7 +337,7 @@ trace:
   - SW-SAF-001
   - SW-BAS-001
 ```
-Tests shall cover command wiring through cobra: `check`, `ls`, `stats`, `export csv|html|json`, `serve`, and `baseline diff` flag parsing; filter compile errors surfacing as command failures; `--relaxed-filter` warnings; `--disjoint-check` from both flag and schema; the repeatable `--ignore <code>` flag dropping every finding that carries the named code (`--ignore version-pin`, `--ignore unbound-result`) while an unmatched code stays a no-op; and exit codes 0/1/2 for valid, invalid, and unparsable trees. They shall also drive `baseline diff` against real refs: requirements added, removed, and modified with attribute-level deltas, a changed section path reported as a `parent` delta, schema property deltas, and `--filter` scoping both snapshots.
+Tests shall cover command wiring through cobra: `check`, `ls`, `stats`, `export csv|html|json`, `serve`, and `baseline diff` flag parsing; filter compile errors surfacing as command failures; `--relaxed-filter` warnings; `--disjoint-check` from both flag and schema; the repeatable `--ignore <code>` flag dropping every finding that carries the named code (`--ignore version-pin`, `--ignore unbound-result`) while an unmatched code stays a no-op; and exit codes 0/1/2 for valid, invalid, and unparsable trees, where every tree-reading command still prints its normal output before exiting 2, `check --json` emits one object with `parse_errors` and `exit_code: 2`, and the resident session survives a broken file. They shall also drive `baseline diff` against real refs: requirements added, removed, and modified with attribute-level deltas, a changed section path reported as a `parent` delta, a changed title keyed `title`, an array-element change keyed by path, schema property deltas, and `--filter` compiled once over both snapshots (a `--relaxed-filter` warning printed once).
 
 *Rationale:* Flag wiring is the glue between the CLI surface and the packages; a dropped flag silently disables a check in CI, which no package-level test would catch.
 

@@ -46,9 +46,9 @@ priority: High
 source: Product
 category: Export
 ```
-The tool shall export requirement specifications to standard interchange formats: CSV for suppliers, standalone HTML for human review, flat NDJSON tables for reporting platforms and data warehouses, and a graph database for structural queries.
+The tool shall export requirement specifications to standard interchange formats: CSV for suppliers, standalone HTML for human review, and flat NDJSON tables for reporting platforms and data warehouses.
 
-*Rationale:* Tier-1 suppliers and homologation authorities require structured export formats. CSV covers basic exchange; HTML supports human trace navigation; NDJSON feeds analytics and dashboards without a bespoke integration; the graph export serves cross-cutting dependency and impact queries.
+*Rationale:* Tier-1 suppliers and homologation authorities require structured export formats. CSV covers basic exchange; HTML supports human trace navigation; NDJSON feeds analytics and dashboards without a bespoke integration. A graph-database export is deliberately not one of them: the trace graph is an ephemeral in-memory structure rebuilt per invocation, so the machine-readable surface is the NDJSON tables rather than a second database to keep in sync.
 
 ## Evidence and reporting
 

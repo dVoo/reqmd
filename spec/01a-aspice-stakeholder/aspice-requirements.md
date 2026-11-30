@@ -110,9 +110,9 @@ trace:
 ```
 The tool shall verify completeness and integrity of trace chains, detecting broken references, untraced requirements, circular dependencies, and no-downstream linkages.
 
-*Rationale:* ASPICE traceability BPs require consistency checking of trace relationships. reqmd's graph checker performs 10 distinct checks: broken reference (WARNING), circular dependencies (ERROR), untraced requirements (WARNING — suppressed for V-model top boundary, `external:true`, `disposition:set`, and sub-requirements), no-downstream (WARNING — suppressed for V-model bottom boundary and `disposition:set`), disposition without reason (WARNING), mandatory disposition (ERROR), ID prefix mismatch (ERROR), ID prefix collision (ERROR), duplicate requirement ID (ERROR), and ambiguous trace reference (ERROR).
+*Rationale:* ASPICE traceability BPs require consistency checking of trace relationships. reqmd's graph checker performs these trace-chain checks: broken reference (WARNING), circular dependency (ERROR), untraced requirement (WARNING — suppressed for the V-model top and bottom boundaries, `external:true`, and sub-requirements), no-downstream (WARNING — suppressed for the V-model top boundary), declared coverage expectations (WARNING), disposition without reason (WARNING), mandatory disposition (ERROR), ID prefix mismatch (ERROR), ID prefix collision (ERROR), duplicate requirement ID (ERROR), duplicate document-id (ERROR), a dangling upstream source (WARNING, per document), and disjoint-attribute consistency (ERROR, opt-in). Heading nesting is not a trace relationship, so it can neither create nor break one, and no check reports an ambiguous reference or a missing parent: a duplicated ID is the duplicate-ID finding, and a parent comes from the heading hierarchy.
 
-*Already fulfilled by:* Graph Pass 2 (10 checks), `checkUntraced()`, `checkCircular()`, `checkBrokenReference()`, etc.
+*Already fulfilled by:* Graph Pass 2 (`CheckResults` with its concurrent check groups), `checkRequiresTraceFromCoverage()`, `checkCircular()`, `graphBuildFindings()`, etc.
 
 ### ASP-SR-006: Requirement-to-verification traceability and result recording
 ```reqmd
@@ -348,7 +348,7 @@ trace:
 ```
 The tool shall automatically validate requirement work products against defined quality criteria, report non-conformances with severity levels, and provide machine-readable output for CI pipeline integration.
 
-*Rationale:* ASPICE SUP.1 requires quality assurance of work products and resolution of non-conformances. reqmd's validation pipeline (parse → schema validate → graph build → trace check) produces structured results with severity levels (ERROR, WARNING, INFO). The `--json` flag outputs machine-readable reports suitable for CI integration. Exit codes distinguish success (0), validation errors (1), and parse errors (2).
+*Rationale:* ASPICE SUP.1 requires quality assurance of work products and resolution of non-conformances. reqmd's validation pipeline (parse → schema validate → graph build → trace check) produces structured results with severity levels (ERROR, WARNING, INFO). The `--json` flag outputs machine-readable reports suitable for CI integration — one object per run, with a `parse_errors` array and an `exit_code` field even when a file could not be read or parsed. Exit codes distinguish success (0), validation errors (1), and parse errors (2), and a parse error is a report row rather than an abort, so one bad file never hides the rest of the quality report.
 
 *Already fulfilled by:* 4-pass validation pipeline, severity levels, `--json` flag, exit codes (0/1/2).
 
