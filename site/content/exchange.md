@@ -50,9 +50,9 @@ change that would break a v1 reader moves the `$schema` URL to a new version
 instead.
 
 ```sh
-reqmd-code ./src                     | reqmd-import - -o spec/code   # a built-in producer
+reqmd-code ./src                     | reqmd-import -o spec/code  # a built-in producer
 python my_alm_export.py -o bundle.json                            # your own producer
-reqmd-import bundle.json -o spec/alm --validate-only              # check a bundle, write nothing
+reqmd-import bundle.json --validate-only                          # check a bundle, write nothing
 reqmd-import bundle.json -o spec/alm                              # render it
 ```
 
@@ -227,7 +227,8 @@ document with neither emits dir-qualified references.
 `status` is a free-form string in the bundle: a source system's own vocabulary
 (`Approved`, `In Review`, `Draft`) is fine. `reqmd-import` maps it:
 
-- with `--status-map "Approved=approved,In Review=review"` the mapped value is used;
+- with `--status-map "Approved=approved" --status-map "In Review=review"` each
+  mapped value is used — the flag is repeatable, one `Source=reqmd` per flag;
 - an unmapped value falls back to reqmd's default (`approved`) and the original
   is preserved as `x-reqmd.source-status` on the requirement, with a warning on
   stderr;

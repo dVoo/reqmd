@@ -17,8 +17,20 @@ go build -o reqmd-import ./reqmd-import/cmd/reqmd-import
 reqmd-import bundle.json -o spec/00-doors/          # render
 reqmd check spec/00-doors/                          # validate what was rendered
 reqmd-import bundle.json --validate-only            # report violations, write nothing
-reqmd-code ./src | reqmd-import - -o spec/03-software/imported
+reqmd-code ./src | reqmd-import -o spec/03-software/imported
 ```
+
+`-o` names the output directory and is required to render: there is no default,
+so a stray `schema.yaml` in the working directory can never become the spec
+root. It must be a directory, so `-o -` is refused. The bundle comes from the
+file argument, or from stdin when the argument is `-` or omitted — a pipe needs
+no explicit dash. `--validate-only` is the conformance path: it needs no `-o`,
+reads and plans no output directory, and reports the document and file counts on
+stderr, leaving stdout free.
+
+Exit status is `0` when the documents were written (or the bundle validated),
+`1` when the bundle itself is wrong, and `2` when it could not be read or the
+documents could not be written.
 
 Why one renderer: a second Markdown writer in Python (or Java, or DXL) would
 drift from the quoting, heading, and schema rules. The JSON format is the

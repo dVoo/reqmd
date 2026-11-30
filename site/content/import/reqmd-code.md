@@ -150,11 +150,17 @@ functions can link.
 
 | Flag | Meaning |
 |---|---|
-| `-o <file>` | Write the JSON bundle to a file instead of stdout (`-` = stdout). |
+| `-o <file>` | Write the bundle to a file instead of stdout. The output is always one JSON document; `-` means stdout. |
 | `--lang <name>` | Restrict extraction to one language (`go`, `python`, `rust`, `c`, `cpp`). |
-| `--id-prefix <prefix>` | Prefix for generated requirement IDs (default `IMP-`). |
+| `--id-prefix <prefix>` | Prefix of every generated requirement ID: the effective ID is `<prefix><package>-<key>` (default `IMP-`). |
 | `--heuristic-traces` | Also mine bare requirement IDs from prose into `x-reqmd.heuristic-trace`; these are untrusted and do not satisfy coverage. |
 | `--link-tests` | Link unit tests to the symbols their names refer to (see above). Explicit `reqmd:trace` wins. |
+
+Exit status is `0` when the bundle was written, `1` when the source's trace
+directives are wrong, and `2` when the source tree could not be read or the
+bundle could not be written. The bundle format is documented at
+[exchange format v1](/exchange/v1/), with its JSON Schema at
+[`/exchange/v1/schema.json`](/exchange/v1/schema.json).
 
 ## Languages
 
