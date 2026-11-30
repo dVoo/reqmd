@@ -542,7 +542,7 @@ priority: High
 trace:
   - SYS-IMP-001
 ```
-The `internal/lang` registry shall be one table of `Spec` values — one per supported language (C, C++, Go, Python, Rust), each holding its tree-sitter grammar, its embedded `queries/<name>.scm`, its capture-to-kind rules (with ancestor rejection, receiver and primary-rule flags), its package rule and its doc-comment spec — walked by a single `Parse`. Each language shall map its tree-sitter captures to the shared symbol model, populate method receivers from the enclosing type, and emit only top-level symbols (function-local declarations are excluded so same-named locals cannot collide on one ID).
+The `internal/lang` registry shall be one table of `Spec` values — one per supported language (C, C++, Go, Python, Rust), each holding its tree-sitter grammar, its embedded `queries/<name>.scm`, its capture-to-kind rules (with ancestor rejection, receiver resolvers and the member-promotion parent chain that turns a class/impl-body declaration into a method), its package rule, its doc-comment spec and its optional inline-test marker — walked by a single `Parse` that sees each declaration node exactly once. Each language shall map its tree-sitter captures to the shared symbol model, populate method receivers from the enclosing type, and emit only top-level symbols (function-local declarations are excluded so same-named locals cannot collide on one ID).
 
 *Rationale:* One `Parse` over declarative per-language tables means a grammar rule is data, not a fifth copy of the walk; scope rules keep generated IDs unique within a package.
 

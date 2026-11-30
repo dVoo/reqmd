@@ -32,13 +32,3 @@ func ForExtension(ext string) (*Spec, bool) {
 	}
 	return nil, false
 }
-
-// init wires the two per-language behaviours that are not plain table data.
-func init() {
-	// Python's query intentionally matches one function/class node twice
-	// (bare pattern + class-body/decorator pattern).
-	specPython.dedupe = true
-	// Rust marks inline tests from a #[test] attribute, which the query does
-	// not capture.
-	specRust.isTest = rustIsTest
-}

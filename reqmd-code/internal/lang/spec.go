@@ -9,6 +9,7 @@ package lang
 import (
 	"embed"
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/dVoo/reqmd/reqmd-code/internal/model"
@@ -34,13 +35,13 @@ type Spec struct {
 	rules  []kindRule
 	pkg    pkgRule
 	doc    docSpec
-	dedupe bool // skip a second symbol for an already-emitted decl node
-	isTest func(n *sitter.Node, src []byte) bool
+	isTest func(n *sitter.Node, src []byte) bool // marks inline tests no query captures
 }
 
-// kindRule maps one `@X.decl` / `@X.name` capture pair to a symbol kind.
-// Rules are tried in order, so the first matching decl capture wins; that is
-// how method precedence over plain functions is expressed.
+// kindRule maps one `@X.decl` / `@X.name` capture pair to a symbol kind. Rules
+// are tried in order; the first rule whose decl capture is present in a match
+// claims it. Every query captures each declaration node once, so no match ever
+// competes with another for the same node.
 type kindRule struct {
 	decl, name  string
 	declIdx     int
@@ -49,7 +50,65 @@ type kindRule struct {
 	reject      []string // ancestor node kinds that make the decl non-top-level
 	rejectBlank bool     // also drop the `_` blank identifier
 	receiver    func(n *sitter.Node, src []byte) string
-	primary     bool // wins over a later rule matching the same decl node
+	member      *memberRule // promote the decl to a member of an enclosing container
+}
+
+// memberRule promotes a decl that its rule captures as a plain declaration to a
+// member symbol when the decl sits at the bottom of a container body:
+//
+//	container -> body -> (skip*)-> decl
+//
+// The chain is exact, never an ancestor walk, so a function nested in a method
+// body — or in any other nested body — keeps its plain kind.
+type memberRule struct {
+	kind          model.SymbolKind // kind to promote to, e.g. model.SymbolMethod
+	skip          []string         // wrapper kinds between the body node and the decl
+	body          string           // body node kind the decl must be a direct child of
+	containers    []string         // container kinds that must own that body node
+	receiverField string           // container field holding the receiver; "" = rule.receiver
+}
+
+// container returns the container node when decl sits exactly inside one of the
+// member rule's container bodies, or nil.
+func (m *memberRule) container(decl *sitter.Node) *sitter.Node {
+	body := decl.Parent()
+	for body != nil && slices.Contains(m.skip, body.Kind()) {
+		body = body.Parent()
+	}
+	if body == nil || body.Kind() != m.body {
+		return nil
+	}
+	container := body.Parent()
+	if container == nil || !slices.Contains(m.containers, container.Kind()) {
+		return nil
+	}
+	return container
+}
+
+// classify returns the kind and receiver of a decl this rule captured. A rule
+// without a member rule claims members outright, so the resolver (when there is
+// one) always supplies the receiver. A rule with a member rule claims a member
+// only when the decl sits inside one of that rule's containers; otherwise the
+// decl keeps the plain kind and has no receiver, because the resolver describes
+// the container and not the nested declaration.
+func (r *kindRule) classify(decl *sitter.Node, src []byte) (model.SymbolKind, string) {
+	if r.member == nil {
+		if r.receiver == nil {
+			return r.kind, ""
+		}
+		return r.kind, r.receiver(decl, src)
+	}
+	container := r.member.container(decl)
+	if container == nil {
+		return r.kind, ""
+	}
+	if r.member.receiverField != "" {
+		return r.member.kind, captureText(container.ChildByFieldName(r.member.receiverField), src)
+	}
+	if r.receiver != nil {
+		return r.member.kind, r.receiver(decl, src)
+	}
+	return r.member.kind, ""
 }
 
 // pkgRule says where Symbol.Package comes from: a query capture (Go's package
@@ -78,8 +137,9 @@ const (
 
 // newSpec compiles a language's query and resolves every capture name to its
 // index, so Parse never looks a name up. Any mismatch is a programming error
-// and panics at init.
-func newSpec(name string, exts []string, grammar *sitter.Language, queryFile string, rules []kindRule, pkg pkgRule, doc docSpec) *Spec {
+// and panics at init. isTest, when non-nil, marks symbols whose test status the
+// query cannot capture (Rust's `#[test]` attribute).
+func newSpec(name string, exts []string, grammar *sitter.Language, queryFile string, rules []kindRule, pkg pkgRule, doc docSpec, isTest func(n *sitter.Node, src []byte) bool) *Spec {
 	text, err := queryFS.ReadFile(queryFile)
 	if err != nil {
 		panic(fmt.Sprintf("lang %s: read query: %v", name, err))
@@ -89,14 +149,15 @@ func newSpec(name string, exts []string, grammar *sitter.Language, queryFile str
 		panic(fmt.Sprintf("lang %s: compile query: %v", name, qerr))
 	}
 	s := &Spec{
-		name:  name,
-		exts:  exts,
-		built: grammar,
-		query: q,
-		caps:  len(q.CaptureNames()),
-		rules: rules,
-		pkg:   pkg,
-		doc:   doc,
+		name:   name,
+		exts:   exts,
+		built:  grammar,
+		query:  q,
+		caps:   len(q.CaptureNames()),
+		rules:  rules,
+		pkg:    pkg,
+		doc:    doc,
+		isTest: isTest,
 	}
 	if s.caps > maxCaptures {
 		panic(fmt.Sprintf("lang %s: %d captures exceeds maxCaptures (%d)", name, s.caps, maxCaptures))
@@ -167,19 +228,6 @@ func (s *Spec) Parse(file string, src []byte) ([]model.Symbol, error) {
 		pkg = moduleNameFromFile(file)
 	}
 
-	// A primary rule (a method) claims its decl node; a second cursor pass is
-	// needed to know which nodes those are before dispatching, because a
-	// method's node also matches the bare function pattern.
-	var winners map[uintptr]struct{}
-	if s.hasPrimary() {
-		winners = s.collectPrimary(root, src)
-	}
-
-	var seen map[uintptr]struct{}
-	if s.dedupe {
-		seen = make(map[uintptr]struct{})
-	}
-
 	var out []model.Symbol
 	qc := sitter.NewQueryCursor()
 	defer qc.Close()
@@ -206,11 +254,6 @@ func (s *Spec) Parse(file string, src []byte) ([]model.Symbol, error) {
 			continue
 		}
 		decl := caps[rule.declIdx]
-		if winners != nil && !rule.primary {
-			if _, won := winners[decl.Id()]; won {
-				continue
-			}
-		}
 		if hasAncestorKind(decl, rule.reject...) {
 			continue
 		}
@@ -218,20 +261,11 @@ func (s *Spec) Parse(file string, src []byte) ([]model.Symbol, error) {
 		if name == "" || (rule.rejectBlank && name == "_") {
 			continue
 		}
-		if seen != nil {
-			if _, dup := seen[decl.Id()]; dup {
-				continue
-			}
-			seen[decl.Id()] = struct{}{}
-		}
-		recv := ""
-		if rule.receiver != nil {
-			recv = rule.receiver(decl, src)
-		}
+		kind, recv := rule.classify(decl, src)
 		sym := model.Symbol{
 			File:      file,
 			Package:   pkg,
-			Kind:      rule.kind,
+			Kind:      kind,
 			Name:      name,
 			Receiver:  recv,
 			Doc:       s.bindDoc(decl, src),
@@ -258,35 +292,4 @@ func (s *Spec) match(caps [maxCaptures]*sitter.Node) *kindRule {
 		}
 	}
 	return nil
-}
-
-func (s *Spec) hasPrimary() bool {
-	for i := range s.rules {
-		if s.rules[i].primary {
-			return true
-		}
-	}
-	return false
-}
-
-// collectPrimary returns the decl node ids claimed by primary rules.
-func (s *Spec) collectPrimary(root *sitter.Node, src []byte) map[uintptr]struct{} {
-	out := make(map[uintptr]struct{})
-	qc := sitter.NewQueryCursor()
-	defer qc.Close()
-	matches := qc.Matches(s.query, root, src)
-	for {
-		m := matches.Next()
-		if m == nil {
-			break
-		}
-		var caps [maxCaptures]*sitter.Node
-		for i := range m.Captures {
-			caps[m.Captures[i].Index] = &m.Captures[i].Node
-		}
-		if rule := s.match(caps); rule != nil && rule.primary {
-			out[caps[rule.declIdx].Id()] = struct{}{}
-		}
-	}
-	return out
 }

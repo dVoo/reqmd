@@ -24,4 +24,5 @@ var specCpp = newSpec("cpp", []string{".cpp", ".cc", ".cxx", ".hpp", ".hh", ".hx
 	},
 	pkgRule{fromFile: true},
 	docSpec{classify: cDoc},
+	nil,
 )

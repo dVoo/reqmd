@@ -25,6 +25,7 @@ var specGo = newSpec("go", []string{".go"},
 	},
 	pkgRule{capture: "pkg.name"},
 	docSpec{classify: goDoc},
+	nil,
 )
 
 // goReceiver returns a Go method's receiver type text (e.g. `*Foo`) from the

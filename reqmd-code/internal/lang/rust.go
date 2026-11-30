@@ -10,22 +10,32 @@ import (
 	tree_sitter_rust "github.com/tree-sitter/tree-sitter-rust/bindings/go"
 )
 
-// specRust is Rust. A method's function_item matches both the bare function
-// pattern and the impl/trait-body pattern, so the method rule is primary and
-// wins on the same node. Items nested in a function body are function-scoped
-// and rejected.
+// specRust is Rust. A function_item is captured once whether it is a free
+// function, an impl method or a trait's default method; its member rule
+// promotes the last two to methods from the exact declaration_list parent
+// chain. Trait method signatures are function_signature_items, which only the
+// trait-anchored pattern sees. Items nested in a function body are
+// function-scoped and rejected, and isTest marks inline `#[test]` items, whose
+// attribute no query captures.
 var specRust = newSpec("rust", []string{".rs"},
 	sitter.NewLanguage(tree_sitter_rust.Language()), "queries/rust.scm",
 	[]kindRule{
-		{decl: "method.decl", name: "method.name", kind: model.SymbolMethod, primary: true,
+		{decl: "method.decl", name: "method.name", kind: model.SymbolMethod,
 			receiver: rustReceiver},
-		{decl: "func.decl", name: "func.name", kind: model.SymbolFunction},
+		{decl: "func.decl", name: "func.name", kind: model.SymbolFunction,
+			receiver: rustReceiver,
+			member: &memberRule{
+				kind:       model.SymbolMethod,
+				body:       "declaration_list",
+				containers: []string{"impl_item", "trait_item"},
+			}},
 		{decl: "type.decl", name: "type.name", kind: model.SymbolType, reject: []string{"function_item"}},
 		{decl: "const.decl", name: "const.name", kind: model.SymbolConst, reject: []string{"function_item"}},
 		{decl: "var.decl", name: "var.name", kind: model.SymbolVar, reject: []string{"function_item"}},
 	},
 	pkgRule{fromFile: true},
 	docSpec{classify: rustDoc},
+	rustIsTest,
 )
 
 // rustReceiver returns a method's owner: the trait name for a trait item, or

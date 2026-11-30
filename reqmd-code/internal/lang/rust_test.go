@@ -183,7 +183,8 @@ static VERSION: &str = "1.0";
 }
 
 // TestParseTraitDefaultMethod verifies that a trait method with a default
-// body (function_item, not function_signature_item) is still a method.
+// body (a `function_item`, not a `function_signature_item`) is still a method:
+// its declaration_list belongs to the trait_item, so promotion applies.
 func TestParseTraitDefaultMethod(t *testing.T) {
 	const src = `trait Greeter {
     fn hello(&self) -> &str {
@@ -204,6 +205,67 @@ func TestParseTraitDefaultMethod(t *testing.T) {
 	}
 	if syms[1].Kind != model.SymbolMethod || syms[1].Name != "hello" || syms[1].Receiver != "Greeter" {
 		t.Errorf("sym[1] = %+v, want method hello on Greeter", syms[1])
+	}
+}
+
+// TestParseNestedFnStaysFunction pins the two-step promotion chain: only a
+// function_item whose declaration_list belongs to an impl_item or trait_item is
+// a method, so a `fn` inside a method body stays a function with no receiver.
+func TestParseNestedFnStaysFunction(t *testing.T) {
+	const src = `struct Widget { id: u32 }
+
+impl Widget {
+    fn draw(&self) {
+        fn local() -> u32 { 1 }
+        local();
+    }
+}
+`
+	syms, err := (getSpec(t, "rust")).Parse("widget.rs", []byte(src))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	want := map[string]struct {
+		kind model.SymbolKind
+		recv string
+	}{
+		"Widget": {model.SymbolType, ""},
+		"draw":   {model.SymbolMethod, "Widget"},
+		"local":  {model.SymbolFunction, ""},
+	}
+	got := make(map[string]model.Symbol, len(syms))
+	for _, s := range syms {
+		got[s.Name] = s
+	}
+	for name, w := range want {
+		s, ok := got[name]
+		if !ok {
+			t.Fatalf("%s not extracted: %+v", name, syms)
+		}
+		if s.Kind != w.kind || s.Receiver != w.recv {
+			t.Errorf("%s = kind %q receiver %q, want kind %q receiver %q",
+				name, s.Kind, s.Receiver, w.kind, w.recv)
+		}
+	}
+}
+
+// TestParseExternPrototypeSkipped pins why the trait-signature pattern stays
+// anchored on trait_item: `fn` prototypes inside an `extern "C" { ... }` block
+// are function_signature_items too, and emitting them would invent free
+// functions that do not exist.
+func TestParseExternPrototypeSkipped(t *testing.T) {
+	const src = `extern "C" {
+    fn strlen(s: *const u8) -> usize;
+}
+
+fn wrapper() {}
+`
+	syms, err := (getSpec(t, "rust")).Parse("ffi.rs", []byte(src))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if len(syms) != 1 || syms[0].Name != "wrapper" || syms[0].Kind != model.SymbolFunction {
+		t.Fatalf("got %+v, want only function wrapper", syms)
 	}
 }
 

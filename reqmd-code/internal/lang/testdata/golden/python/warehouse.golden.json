@@ -100,9 +100,9 @@
   },
   {
     "File": "golden/python/warehouse.py",
-    "Kind": "function",
+    "Kind": "method",
     "Name": "label",
-    "Receiver": "",
+    "Receiver": "Warehouse",
     "Package": "warehouse",
     "IsTest": false,
     "Doc": "",

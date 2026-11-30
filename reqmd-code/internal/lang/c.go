@@ -23,4 +23,5 @@ var specC = newSpec("c", []string{".c", ".h"},
 	},
 	pkgRule{fromFile: true},
 	docSpec{classify: cDoc},
+	nil,
 )

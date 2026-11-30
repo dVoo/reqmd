@@ -197,12 +197,11 @@ def test_parse():
 	t.Fatalf("test_parse not extracted: %+v", syms)
 }
 
-// TestParseDecoratedClassDedup verifies that a decorated class
-// (`@decorator\nclass Foo: ...`) produces exactly one type symbol,
-// not two. The query matches both the bare `class_definition` pattern
-// and the `decorated_definition` unwrap; the node-identity dedup must
-// collapse them.
-func TestParseDecoratedClassDedup(t *testing.T) {
+// TestParseDecoratedClassOneSymbol verifies that a decorated class
+// (`@decorator\nclass Foo: ...`) produces exactly one type symbol: the class
+// pattern matches the inner `class_definition` itself, so the
+// `decorated_definition` wrapper adds nothing to count.
+func TestParseDecoratedClassOneSymbol(t *testing.T) {
 	src := []byte(`@decorator
 class Foo:
     pass
@@ -214,10 +213,56 @@ class Foo:
 		t.Fatalf("Parse: %v", err)
 	}
 	if len(syms) != 1 {
-		t.Fatalf("got %d symbols, want 1 (decorated class deduplicated): %+v", len(syms), syms)
+		t.Fatalf("got %d symbols, want 1 (one symbol per class_definition): %+v", len(syms), syms)
 	}
 	if syms[0].Kind != model.SymbolType || syms[0].Name != "Foo" {
 		t.Errorf("got %+v, want type Foo", syms[0])
+	}
+}
+
+// TestParsePromotesClassBodyFunctions pins the method promotion chain: a
+// function_definition whose body's `block` belongs to a `class_definition` is a
+// method, including behind a decorator wrapper, while a def nested in a method
+// body has a `block` belonging to that `function_definition` and stays a plain
+// function with no receiver.
+func TestParsePromotesClassBodyFunctions(t *testing.T) {
+	src := []byte(`class Warehouse:
+    def store(self):
+        def audit():
+            pass
+        return audit()
+
+    @staticmethod
+    def label():
+        return ""
+`)
+
+	syms, err := (getSpec(t, "python")).Parse("w.py", src)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	byName := make(map[string]model.Symbol, len(syms))
+	for _, s := range syms {
+		byName[s.Name] = s
+	}
+	want := map[string]struct {
+		kind model.SymbolKind
+		recv string
+	}{
+		"Warehouse": {model.SymbolType, ""},
+		"store":     {model.SymbolMethod, "Warehouse"},
+		"audit":     {model.SymbolFunction, ""},
+		"label":     {model.SymbolMethod, "Warehouse"},
+	}
+	for name, w := range want {
+		s, ok := byName[name]
+		if !ok {
+			t.Fatalf("%s not extracted: %+v", name, syms)
+		}
+		if s.Kind != w.kind || s.Receiver != w.recv {
+			t.Errorf("%s = kind %q receiver %q, want kind %q receiver %q",
+				name, s.Kind, s.Receiver, w.kind, w.recv)
+		}
 	}
 }
 
