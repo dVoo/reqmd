@@ -29,16 +29,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from reqmd_io import Bundle, Document, Requirement, Section  # noqa: E402
-
-# The one grammar reqmd accepts in a trace list: a rendered requirement ID,
-# optionally doc-qualified, optionally version-pinned. Kept identical to
-# site/static/exchange/v1/schema.json (refs.items.pattern) and to the renderer's
-# exchange.TraceRefPattern. Anything else in a link column is treated as a
-# native id of another item in this import.
-REQMD_ID = re.compile(
-    r"^(?:[a-z0-9_-]+/)?(?:[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-[A-Z]*[0-9]+"
-    r"|[A-Z][A-Z0-9]*(?:-[A-Za-z0-9_]+){2,}-[0-9a-f]{7})(?:~[0-9]+)?$"
+from reqmd_io import (  # noqa: E402
+    Bundle,
+    Document,
+    Requirement,
+    Section,
+    XReqmd,
+    is_trace_ref,
 )
 
 
@@ -86,19 +83,20 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
     attr_columns = parse_attrs(args.attr)
 
-    x_reqmd = {"id-prefix": args.id_prefix, "level": args.level, "external": args.external}
-    if args.dir:
-        x_reqmd["dir"] = args.dir
-    x_reqmd["file"] = "package.md"
     doc = Document(
         key=args.key or "imported",
         title=args.title or "Imported requirements",
-        x_reqmd=x_reqmd,
+        x_reqmd=XReqmd(
+            id_prefix=args.id_prefix,
+            level=args.level,
+            external=args.external,
+            dir=args.dir,
+            file="package.md",
+        ),
         # Every mapped attr is a free-form string; declare it so the generated
         # schema accepts the reqmd block.
         properties={name: {"type": "string"} for name in attr_columns},
     )
-    bundle = Bundle([doc])
 
     try:
         with open(args.csv, newline="", encoding="utf-8-sig") as fh:
@@ -107,23 +105,27 @@ def main(argv: list[str] | None = None) -> int:
         print(f"cannot read {args.csv}: {exc}", file=sys.stderr)
         return 1
 
-    by_key: dict = {}
-    parents: dict = {}
-    roots: list = []
+    def column(row: dict[str, str], name: str) -> str:
+        return (row.get(name) or "").strip() if name else ""
 
+    # A parent may be listed after its child, so unknown parents are only
+    # detectable once every row's key is known.
+    keys = {column(row, args.id_column) for row in rows} - {""}
+
+    requirements = 0
     for row in rows:
-        native_id = (row.get(args.id_column) or "").strip()
+        native_id = column(row, args.id_column)
         if not native_id:
             continue  # skip section/heading-only rows
 
         trace, native_trace = [], []
         if args.trace_column:
             for link in split_links(row.get(args.trace_column, "")):
-                (trace if REQMD_ID.match(link) else native_trace).append(link)
+                (trace if is_trace_ref(link) else native_trace).append(link)
 
-        title = (row.get(args.title_column) or "").strip()
-        body = (row.get(args.body_column) or "").strip()
-        row_kind = (row.get(args.kind_column) or "").strip() if args.kind_column else ""
+        title = column(row, args.title_column)
+        body = column(row, args.body_column)
+        row_kind = column(row, args.kind_column)
         # DOORS marks headings "Heading" and pure text "Text"; both are sections
         # in the format, because folder-versus-leaf is derived from whether a
         # section has children. Only the requirement path carries fields.
@@ -141,39 +143,20 @@ def main(argv: list[str] | None = None) -> int:
                 body=body,
                 links=native_trace,
                 refs=trace,
-                fields={name: (row.get(col) or "").strip() for name, col in attr_columns.items()},
+                fields={name: column(row, col) for name, col in attr_columns.items()},
             )
-        by_key[native_id] = item
-        parent_key = (row.get(args.parent_column) or "").strip() if args.parent_column else ""
-        if parent_key:
-            parents[native_id] = parent_key
-        else:
-            roots.append(item)
+            requirements += 1
 
-    # Rows need not arrive in hierarchy order, so nesting is a second pass over
-    # the collected items rather than a single streaming add.
-    for key, parent_key in parents.items():
-        parent = by_key.get(parent_key)
-        if parent is None:
-            roots.append(by_key[key])
-            print(f"csv_import: warning: {key} has unknown parent {parent_key}, kept at top level",
+        parent = column(row, args.parent_column)
+        if parent and parent not in keys:
+            print(f"csv_import: warning: {native_id} has unknown parent {parent}, kept at top level",
                   file=sys.stderr)
-            continue
-        parent.children.append(by_key[key])
-    doc.items.extend(roots)
+            parent = ""
+        doc.add(item, parent=parent)
 
-    bundle.write(args.output)
-    requirements = sum(1 for i in _walk(doc.items) if i.kind == "requirement")
+    Bundle([doc]).write(args.output)
     print(f"csv_import: {requirements} requirement(s) from {args.csv}", file=sys.stderr)
     return 0
-
-
-def _walk(items: list) -> list:
-    out = []
-    for item in items:
-        out.append(item)
-        out.extend(_walk(item.children))
-    return out
 
 
 if __name__ == "__main__":

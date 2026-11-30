@@ -5,12 +5,16 @@ the JSON exchange format; reqmd-import is the single renderer that turns that
 into reqmd documents (schema.yaml + .md). This library deliberately contains
 no Markdown or YAML logic, so it cannot drift from the Go renderer.
 
+The classes below mirror `reqmd-import/exchange` field for field, so a producer
+cannot emit a key the renderer does not know (it rejects unknown fields).
+
 Typical importer::
 
-    from reqmd_io import Bundle, Document, Requirement, Section
+    from reqmd_io import Bundle, Document, Requirement, Section, XReqmd
 
     doc = Document(key="brakes", title="Brakes Module",
-                   x_reqmd={"id-prefix": "DOORS-", "level": "stakeholder-requirements"},
+                   x_reqmd=XReqmd(id_prefix="DOORS-",
+                                  level="stakeholder-requirements"),
                    properties={"priority": {"type": "string"}},
                    required=["priority"])
 
@@ -21,7 +25,7 @@ Typical importer::
                         status=item.status, fields={"priority": item.priority},
                         links=[link.target_key for link in item.links],
                         refs=[link.external_id for link in item.external_links]),
-            parent="Hydraulics",
+            parent=item.parent_number,
         )
 
     Bundle([doc]).write("doors-brakes.json")
@@ -34,6 +38,7 @@ Then::
 from __future__ import annotations
 
 import json
+import re
 import sys
 from dataclasses import dataclass, field
 from typing import Any
@@ -43,8 +48,19 @@ SCHEMA_URL = "https://reqmd.dev/exchange/v1/schema.json"
 KIND_REQUIREMENT = "requirement"
 KIND_SECTION = "section"
 
+# The grammar reqmd accepts for every trace ref. It exists three times: here,
+# in reqmd-import/exchange's TraceRefPattern, and as the published schema's
+# `refs` pattern. The Go test asserts the first two agree and
+# tests/test_reqmd_io.py asserts this copy does too, so a change to any one
+# fails.
+TRACE_REF_PATTERN = re.compile(
+    r"^([a-z0-9_-]+/)?([A-Z][A-Z0-9]*(-[A-Z0-9]+)*-[A-Z]*[0-9]+"
+    r"|[A-Z][A-Z0-9]*(-[A-Za-z0-9_]+){2,}-[0-9a-f]{7})(~[0-9]+)?$"
+)
+
 __all__ = [
     "SCHEMA_URL",
+    "TRACE_REF_PATTERN",
     "KIND_REQUIREMENT",
     "KIND_SECTION",
     "Bundle",
@@ -52,7 +68,20 @@ __all__ = [
     "Item",
     "Requirement",
     "Section",
+    "Upstream",
+    "XReqmd",
+    "is_trace_ref",
 ]
+
+
+def is_trace_ref(value: str) -> bool:
+    """Report whether ``value`` is a trace ref reqmd accepts.
+
+    Refs and resolved links land in the rendered ``trace:`` list, which reqmd
+    validates as a whole — a ref outside this grammar makes the rendered tree
+    invalid, after the import has already "succeeded". Check here first.
+    """
+    return TRACE_REF_PATTERN.fullmatch(value) is not None
 
 
 def _clean(data: dict[str, Any]) -> dict[str, Any]:
@@ -62,8 +91,62 @@ def _clean(data: dict[str, Any]) -> dict[str, Any]:
 
 
 @dataclass
+class Upstream:
+    """A document's ``x-reqmd.upstream`` block."""
+
+    sources: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return _clean({"sources": self.sources})
+
+
+@dataclass
+class XReqmd:
+    """Every reqmd-specific decision for one document.
+
+    A producer that only knows the neutral part of the format passes no
+    ``x_reqmd`` at all; without ``id_prefix`` a requirement's ID is its bare
+    key.
+    """
+
+    # Prepended to every requirement key to form the reqmd ID.
+    id_prefix: str = ""
+    # x-reqmd.level: the document's V-model level.
+    level: str = ""
+    # x-reqmd.document-id: qualifies emitted trace refs.
+    document_id: str = ""
+    upstream: Upstream | None = None
+    # x-reqmd.requires-trace-from: the document-wide downstream coverage
+    # expectation. None means "not declared"; an empty list is the explicit
+    # opt-out ("no downstream coverage expected"), which is why the two states
+    # stay distinct instead of collapsing into "no value".
+    requires_trace_from: list[str] | None = None
+    # A mirror of content authored elsewhere.
+    external: bool = False
+    # Output directory relative to the output root; defaults to the document key.
+    dir: str = ""
+    # The .md filename inside the document directory.
+    file: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "id-prefix": self.id_prefix,
+            "level": self.level,
+            "document-id": self.document_id,
+            "upstream": self.upstream.to_dict() if self.upstream is not None else None,
+            "requires-trace-from": None
+            if self.requires_trace_from is None
+            else list(self.requires_trace_from),
+            "external": self.external,
+            "dir": self.dir,
+            "file": self.file,
+        }
+        return {k: v for k, v in out.items() if v is not None and v != "" and v is not False}
+
+
+@dataclass
 class Item:
-    """Base class for one content item.
+    """One content item.
 
     ``kind`` is the only difference between content and structure: a
     requirement renders a reqmd block, a section renders structure only. Items
@@ -102,11 +185,12 @@ class Requirement(Item):
     """One imported requirement, identified by the source tool's own stable id.
 
     ``key`` and ``title`` are required: the rendered reqmd ID is the owning
-    document's ``id-prefix`` + ``key``, and the block belongs to a heading, so a
+    document's ``id_prefix`` + ``key``, and the block belongs to a heading, so a
     titleless requirement is rejected. ``links`` name other items by key
     (``"17"`` in the same document, ``"brakes/17"`` across documents). ``refs``
     hold external requirement IDs; they are passed through verbatim but must be
-    valid reqmd IDs, because they land in the rendered trace list.
+    valid reqmd IDs, because they land in the rendered trace list — see
+    :func:`is_trace_ref`.
     """
 
     kind: str = KIND_REQUIREMENT
@@ -129,9 +213,7 @@ class Document:
     """One reqmd document: a schema plus, when it has items, one Markdown file.
 
     ``key`` and ``title`` are required. Everything reqmd-specific lives in
-    ``x_reqmd`` (``id-prefix``, ``level``, ``document-id``, ``upstream``,
-    ``requires-trace-from``, ``external``, ``dir``, ``file``); a producer that
-    knows nothing about reqmd leaves it empty.
+    ``x_reqmd``; a producer that knows nothing about reqmd leaves it as None.
     """
 
     key: str = ""
@@ -140,40 +222,56 @@ class Document:
     items: list[Item] = field(default_factory=list)
     properties: dict[str, Any] = field(default_factory=dict)
     required: list[str] = field(default_factory=list)
-    x_reqmd: dict[str, Any] = field(default_factory=dict)
+    x_reqmd: XReqmd | None = None
+    # Pending (item, parent key) pairs; folded into `items` by `_resolve`.
+    _adds: list[tuple[Item, str]] = field(default_factory=list, repr=False, compare=False)
 
-    # add appends an item, nesting it under the item whose key is `parent`.
-    # A flat source table (DOORS objects, CSV rows) therefore stays a flat
-    # loop; the tree is assembled here rather than in every importer.
     def add(self, item: Item, parent: str = "") -> Document:
-        """Append an item, under ``parent`` when given. Returns self."""
-        if parent:
-            target = self._find(parent)
+        """Append an item, under ``parent`` when given. Returns self.
+
+        ``parent`` may be added before or after this call: pending adds are
+        folded into the tree by the first :meth:`to_dict`, so a flat source
+        table (DOORS objects, CSV rows) stays one flat loop and no importer has
+        to re-implement nesting.
+        """
+        self._adds.append((item, parent))
+        return self
+
+    def _resolve(self) -> list[Item]:
+        """Fold the pending adds into the item tree, once."""
+        if not self._adds:
+            return self.items
+        index: dict[str, Item] = {}
+
+        def collect(items: list[Item]) -> None:
+            for it in items:
+                if it.key:
+                    index.setdefault(it.key, it)
+                collect(it.children)
+
+        collect(self.items)
+        # Index the pending items first: a parent may itself still be pending.
+        collect([it for it, _ in self._adds])
+        for item, parent in self._adds:
+            if not parent:
+                self.items.append(item)
+                continue
+            target = index.get(parent)
             if target is None:
                 raise KeyError(f"document {self.key!r}: no item with key {parent!r}")
             target.children.append(item)
-        else:
-            self.items.append(item)
-        return self
-
-    def _find(self, key: str) -> Item | None:
-        stack = list(self.items)
-        while stack:
-            it = stack.pop()
-            if it.key == key:
-                return it
-            stack.extend(it.children)
-        return None
+        self._adds.clear()
+        return self.items
 
     def to_dict(self) -> dict[str, Any]:
         data = {
             "key": self.key,
             "title": self.title,
             "body": self.body,
-            "items": [i.to_dict() for i in self.items],
+            "items": [i.to_dict() for i in self._resolve()],
             "properties": self.properties,
             "required": self.required,
-            "x-reqmd": self.x_reqmd,
+            "x-reqmd": self.x_reqmd.to_dict() if self.x_reqmd is not None else None,
         }
         return _clean(data)
 

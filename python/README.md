@@ -1,13 +1,13 @@
 # reqmd-io
 
-Build [exchange-format](../site/content/exchange/v1.md) bundles from Python.
+Build [exchange-format](../site/content/exchange.md) bundles from Python.
 
 This library only emits the JSON exchange format — it contains no Markdown or
 YAML logic. `reqmd-import` is the single renderer that turns a bundle into
 reqmd documents (`schema.yaml` + `.md`), so an importer written in Python
 cannot drift from the Go renderer.
 
-The contract: [exchange format v1](/site/content/exchange/v1.md) ·
+The contract: [exchange format v1](/exchange/) ·
 [`schema.json`](../site/static/exchange/v1/schema.json).
 
 ## Install
@@ -25,13 +25,13 @@ pip install ./python
 ## Use
 
 ```python
-from reqmd_io import Bundle, Document, Requirement, Section
+from reqmd_io import Bundle, Document, Requirement, Section, XReqmd
 
 doc = Document(
     key="brakes",
     title="Brakes Module",
-    x_reqmd={"id-prefix": "DOORS-", "level": "stakeholder-requirements",
-             "external": True, "dir": "brakes"},
+    x_reqmd=XReqmd(id_prefix="DOORS-", level="stakeholder-requirements",
+                   external=True, dir="brakes"),
     properties={"priority": {"type": "string", "enum": ["High", "Low"]}},
 )
 
@@ -58,18 +58,26 @@ Key points:
   is validated, traced and counted; `Section` is a heading with prose and
   children. Both are the same wire `kind` — folder-versus-leaf is derived from
   whether a section has children, so adding a subsection never changes a type.
+- `x_reqmd` is an `XReqmd` (with an optional `Upstream`), mirroring the Go
+  renderer's types field for field: `id_prefix`, `level`, `document_id`,
+  `upstream`, `requires_trace_from`, `external`, `dir`, `file`. A producer that
+  knows nothing about reqmd leaves it out. `requires_trace_from=[]` is the
+  explicit "no downstream coverage expected" opt-out and is emitted, unlike the
+  empty strings and lists the builder otherwise drops.
 - `key` is the source tool's own stable ID (a DOORS object number, a codeBeamer
   item ID), unique per document. The reqmd ID becomes
-  `<x_reqmd["id-prefix"]><key>`, so re-imports never churn IDs and
+  `<x_reqmd.id_prefix><key>`, so re-imports never churn IDs and
   hand-authored `trace:` links keep resolving. It must not contain `/`, `~` or
   whitespace, and the resulting ID must be a valid reqmd ID (so set an
-  `id-prefix`: a bare numeric key cannot be referenced).
+  `id_prefix`: a bare numeric key cannot be referenced).
 - `links` name other items by key (`"17"`, or `"brakes/17"` across documents)
   and are rewritten to full requirement IDs. `refs` hold IDs owned elsewhere
   and are passed through verbatim — but both end up in the rendered `trace:`
-  list, so both must be valid reqmd IDs.
+  list, so both must be valid reqmd IDs. `is_trace_ref(value)` checks one
+  against the grammar without a local copy of the regex.
 - `doc.add(item, parent=key)` nests by key, so a flat source table stays a flat
-  loop. The parent must already have been added.
+  loop. The parent may be added before or after the child: adds are resolved
+  when the document is rendered, and an unknown parent raises `KeyError` there.
 - `fields` are the reqmd-block entries (sections never carry them). Values take
   strings, numbers, booleans or flat lists of those; a string stays a string
   even when it looks like a number or `null`, so pass a real number or boolean
@@ -102,7 +110,7 @@ version in `pyproject.toml` is the single source of truth.
 ```sh
 # 1. bump the version in pyproject.toml (PyPI never allows a reuse)
 # 2. land it on main, then tag with the py-v prefix (NOT the bare v prefix):
-git tag py-v0.1.0 && git push origin py-v0.1.0
+git tag py-v0.2.0 && git push origin py-v0.2.0
 ```
 
 The `py-v*` tag triggers `.github/workflows/publish-python.yml`, which runs the
