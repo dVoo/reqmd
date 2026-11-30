@@ -2,6 +2,7 @@ package exchange
 
 import (
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -512,9 +513,7 @@ func renderFields(fields map[string]any, sourceStatus string) map[string]any {
 		return fields
 	}
 	out := make(map[string]any, len(fields)+1)
-	for k, val := range fields {
-		out[k] = val
-	}
+	maps.Copy(out, fields)
 	out[provenanceAttr] = sourceStatus
 	return out
 }
