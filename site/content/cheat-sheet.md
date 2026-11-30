@@ -23,7 +23,9 @@ reqmd check spec/ --filter 'priority == "Critical"'   # only matching requiremen
 reqmd check quickstart/14-variant-management/ --disjoint-check variant   # ERROR on cross-configuration trace links
 ```
 
-**Exit codes:** 0 = all valid, 1 = validation errors, 2 = parse error.
+**Exit codes:** 0 = all valid, 1 = validation errors, 2 = a parse error — a `.md` file that cannot be read or parsed (broken `reqmd` YAML, unclosed frontmatter, a non-regular file) or a `schema.yaml` that does not compile. A parse error is a `PARSE ERROR` row in the report, not an abort: the command still prints its normal output and exits 2, and `--json` always emits the report with `parse_errors` filled and `"exit_code": 2`.
+
+**Accounting:** `summary.total` counts distinct requirement IDs (a duplicated ID is one requirement), `valid + invalid == total`, and a requirement carrying any ERROR is invalid once. A document whose schema failed to compile is reported as unvalidated — the text says `not validated: schema did not compile`, the JSON omits that requirement's `valid` field, and its requirements are left out of `total`/`valid`/`invalid`.
 
 **Checks run:** schema validation, broken references, circular dependencies, missing coverage (`requires-trace-from`), version-pin staleness, missing verdict, failing verdict, disjoint attributes (`--disjoint-check`).
 
@@ -50,7 +52,7 @@ Schema : system-requirements — System Requirements
 File   : quickstart/02-trace-your-spec/system  (1 requirements)
 =
   ⚠  SYS-001  attributes valid (see trace checks below)
-  ⚠  SYS-001  no upstream trace: no approved requirement from "software" traces to this item (2 draft downstreams ignored)
+  ⚠  SYS-001  no upstream trace: no approved requirement from "software" traces to this item (1 draft downstreams ignored)
 
 =
 Schema : test-specs — Test Specifications
@@ -100,7 +102,7 @@ Summary: 5 total, 5 valid, 0 invalid, 0 parse errors, 1 warnings
               "level": "WARNING",
               "code": "missing-coverage",
               "source": "quickstart/02-trace-your-spec/system/features.md",
-              "message": "no upstream trace: no approved requirement from \"software\" traces to this item (2 draft downstreams ignored)"
+              "message": "no upstream trace: no approved requirement from \"software\" traces to this item (1 draft downstreams ignored)"
             }
           ],
           "valid": true
@@ -307,7 +309,10 @@ reqmd serve spec/
 
 ### `reqmd export csv` — export to CSV
 
-One CSV file per document directory (`<dirname>-requirements.csv`).
+One CSV file per document directory (`<dirname>-requirements.csv`). When two
+documents' directories share a leaf name (`…/x/api` and `…/y/api`), the parent
+directory is added — `x-api-requirements.csv`, `y-api-requirements.csv` — so the
+second never silently overwrites the first.
 
 ```sh
 reqmd export csv spec/ -o csv-out/
@@ -316,6 +321,13 @@ reqmd export csv spec/ -o csv-out/ --filter 'priority == "Critical"'
 ```
 
 With `--results`, adds `Verdict`, `Verdict Source`, and `Verdict Cases` columns.
+
+> [!WARNING]
+> **Cell values are passed through faithfully — reqmd does not neutralise
+> spreadsheet formulas.** A value starting with `=`, `+`, `-` or `@` is written
+> as-is, so Excel or Sheets will evaluate it when the file is opened. If you
+> export untrusted or imported content, treat it as a formula-injection risk and
+> sanitise at the source (or open the CSV with formulas disabled).
 
 {{< details summary="Example output" >}}
 ```text
@@ -362,9 +374,14 @@ exporting spec/ → html-out/
 Every page is fully standalone — the stylesheet and client controller are
 embedded, so a page needs no network access — with a server-rendered
 **Document** view that stays readable without JavaScript. The one exception is a
-page containing a `mermaid` code block: that block loads a version-pinned
-Mermaid runtime from a CDN, the documented deviation from the offline
-guarantee (requirement `SW-EXP-004`).
+page that actually rendered a diagram: a document with a `mermaid` code block
+loads the version-pinned Mermaid runtime from a CDN, the documented deviation
+from the offline guarantee (requirement `SW-EXP-004`). A page without a diagram
+fetches nothing.
+
+Each document page links back to `index.html` with a **page-relative** href, so
+the export keeps working from a nested output directory, over `file://`, or
+behind any server path.
 
 - **Document** — requirement cards with status/coverage/verdict chips, a
   collapsible detail block (attributes, rationale, evidence, traces),
@@ -439,7 +456,7 @@ warehouse can count or filter it on its own terms.
 |------|-------------|
 | `-o, --output <dir>` | Output directory (default: the exported tree root) |
 | `--results <path>` | Load verification results for `results.ndjson` (repeatable) |
-| `--filter <expr>` | Limit `requirements.ndjson` and `traces.ndjson` to matching requirements |
+| `--filter <expr>` | Limit every table — `requirements`, `traces`, `results`, `findings` — to matching requirements |
 
 ### `reqmd baseline diff` — compare two git tags
 
@@ -454,7 +471,7 @@ reqmd baseline diff . v1.0 v2.0 --filter '"Base" in variant'   # one configurati
 
 The spec root is the first positional argument; `<refB>` defaults to `HEAD`. With `--filter`, both snapshots are scoped to matching requirements before diffing.
 
-Reports added, removed, and modified requirements (with attribute-level detail), schema changes, and submodule pin changes. A requirement that moved to a different section is reported as a `parent:` change. Unchanged requirements are not listed. The diff itself is informational — a big or empty diff never changes the exit code — but a missing git repo, an unreadable tag, a parse error, or an invalid filter exits non-zero.
+Reports added, removed, and modified requirements (with attribute-level detail), schema changes, and submodule pin changes. A requirement that moved to a different section is reported as a `parent:` change, a changed heading title as a `title:` change on a modified requirement, and an array-element change keyed by path (`variant[1]: "Sport" (new)`) rather than by a bare index. The filter is compiled once over both snapshots' schemas, so `--filter` on an attribute that only the newer ref declares still works (`--relaxed-filter` warns once for an attribute neither declares). Unchanged requirements are not listed. The diff itself is informational — a big or empty diff never changes the exit code — but a missing git repo, an unreadable tag, a parse error, or an invalid filter exits non-zero.
 
 {{< details summary="Example output (illustrative — the shapes are the ones the command prints)" >}}
 ```text
@@ -504,7 +521,7 @@ reqmd repin spec/ --yes --promote-unpinned           # also pin refs with no ~N
 reqmd repin spec/ --json                             # machine-readable output
 ```
 
-Rewrites only the `reqmd` blocks; surrounding Markdown is preserved. Idempotent — a second run after the first reports no changes. Predated pins (pin > upstream version) are surfaced but never auto-fixed.
+Rewrites only the `reqmd` blocks; surrounding Markdown is preserved. Inside a block it rewrites **only the trace reference value** — an `~N` written in `disposition-reason`, in a custom attribute, or in body prose stays byte-identical, quoted trace items keep their quotes, and a `reqmd` fence left unclosed at EOF is still rewritten. A requirement whose `reqmd-suppress` names `version-pin` is skipped entirely. Idempotent — a second run after the first reports no changes. Predated pins (pin > upstream version) are surfaced but never auto-fixed: the dry-run summary counts them in their own bucket (`0 outdated, 0 unpinned, 1 predated`), then `repin` lists them as "skipped … fix manually", and the prompt and `applied N changes` count only the pins that will be/were actually written.
 
 {{< details summary="Example output" >}}
 Dry-run (default):
@@ -587,11 +604,12 @@ line: it becomes part of the target and is rejected.
 | `variant == nil` | Requirements with no `variant` attribute — "common to all" |
 | `"Premium" in variant or variant == nil` | The whole Premium configuration (Premium-specific plus common) |
 | `status == "approved"` | Approved requirements |
-| `version > 3` | Requirements with `version` greater than 3 |
+| `status == nil or status == "approved"` | Everything that counts as approved — a missing `status` means `approved` |
+| `version > 3` | Requirements with `version` greater than 3 (a requirement with no `version` is skipped, not an error) |
 | `id startsWith "SYS-"` | Requirements whose ID starts with `SYS-` |
 | `title contains "boot"` | Requirements whose title contains "boot" |
 | `"Base" in variant and "Premium" in variant` | Multi-configuration requirements |
-| `not "Sport" in variant` | Everything except Sport-tagged |
+| `not ("Sport" in variant)` | Everything except Sport-tagged (parentheses are required: `not "Sport" in variant` does not compile) |
 
 **Rules:**
 
@@ -601,7 +619,7 @@ line: it becomes part of the target and is rejected.
 - A requirement lacking a referenced attribute evaluates that variable to `nil` and is excluded unless the expression handles absence (e.g. `variant == nil`).
 - The `--json` summary includes the active expression in a `"filter"` field.
 
-**Filter-aware coverage:** with `--filter`, coverage (`requires-trace-from`) is computed within the filtered subset — a filtered-out requirement can neither require nor provide coverage, so per-configuration checks don't produce false "missing coverage" failures.
+**Filter-aware coverage:** with `--filter`, coverage (`requires-trace-from`) is computed within the filtered subset — a filtered-out requirement can neither require nor provide coverage, so per-configuration checks don't produce false "missing coverage" failures. The same holds in the other direction: a filtered-out requirement's findings never reach `summary.warnings`, `summary.invalid`, or the exit code. Filtering one level of a V-model out of the run therefore leaves its neighbours uncovered — filter on something both sides share (variant, owner, process area), not on the level itself. `export json --filter` scopes `requirements.ndjson`, `traces.ndjson`, `results.ndjson` and `findings.ndjson` alike to the same subset.
 
 **Disjoint-attribute check:** `--disjoint-check <attr>` verifies that every trace link has at least one overlapping value for the named array attribute. Zero intersection → ERROR; empty/absent value = "applies to all" (exempt). Enable via CLI flag (repeatable) or `x-reqmd.disjoint-check` in `schema.yaml`.
 
@@ -676,7 +694,7 @@ x-reqmd:
 | `disjoint-check` | string \| array | Enables the disjoint-attribute check for the named array-typed attribute(s) (e.g. `variant`) on every `reqmd check`. Same effect as the `--disjoint-check <attr>` CLI flag. |
 
 {{< callout type="warning" >}}
-**Unknown `x-reqmd` keys are a hard error.** A misspelled key stops the run with a parse error and exit 2, e.g. `compiling schema: doc/schema.yaml: x-reqmd: unknown key "bogus-key"` — the block is never silently ignored, because dropping it would also lose its `document-id`, `level`, `id-prefix`, and `ignore-status` settings.
+**Unknown `x-reqmd` keys are a hard error.** A misspelled key is a parse error for that document and exit 2, e.g. `compiling schema: doc/schema.yaml: x-reqmd: unknown key "bogus-key"` — the rest of the tree is still reported, the document's requirements show as unvalidated, and the block is never silently ignored, because dropping it would also lose its `document-id`, `level`, `id-prefix`, and `ignore-status` settings.
 {{< /callout >}}
 
 ### Standard JSON Schema fields

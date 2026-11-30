@@ -53,7 +53,7 @@ OpenFastTrace (OFT) is the closest analog. Both keep specifications as Markdown 
 | **Authoring** | Markdown heading + YAML `reqmd` block | Markdown with a backticked ID (`req~login~1`) and keywords (`Needs:`, `Covers:`, `Depends:`, `Status:`, `Tags:`, `Rationale:`) |
 | **Typing** | JSON Schema 2020-12: arbitrary attributes, enums, required fields | Free-form artifact types, tags, and the keyword set — no attribute schema |
 | **Coverage model** | `trace:` links checked against `requires-trace-from` expectations (document-id or level) | `Covers:` (explicit IDs) plus `Needs:` (required artifact types) |
-| **Defect checks** | Schema, broken and ambiguous refs, duplicate IDs, cycles, coverage, ID prefixes, version pins, verdicts | Missing, orphaned, outdated, and cyclic links, transitive defects |
+| **Defect checks** | Schema, broken refs, duplicate IDs, cycles, coverage, ID prefixes, version pins, verdicts | Missing, orphaned, outdated, and cyclic links, transitive defects |
 | **Versioning** | Separate `version` attribute; `~N` pin on a link; `repin` fixes stale pins | Revision is part of the item ID; raising it voids existing links |
 | **Lifecycle** | `status` draft/approved (extensible) + `disposition` implemented/deferred/rejected | `Status:` draft/proposed/approved/rejected |
 | **Verification** | Ingests CTRF or manual Markdown results, rolls up verdicts, gates on `missing-verdict` / `failing-verdict` | Static test coverage through trace tags in unit tests and Gherkin scenarios; no JUnit/CTRF result ingestion |

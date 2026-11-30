@@ -168,6 +168,11 @@ A requirement's *own* ID is not pattern-checked — reqmd does not constrain IDs
 only trace refs. So a key that cannot form a valid ID still imports; the
 requirement simply cannot be traced to, because every ref naming it would be
 rejected. Setting an `id-prefix` is what keeps that from happening by accident.
+The one exception is the heading grammar itself: a rendered ID containing
+`": "` (`id-prefix: "DOORS: "` with key `17`) is rejected outright —
+`rendered requirement ID "DOORS: 17" contains ": ", which reqmd reads as the
+end of the ID` — instead of writing a heading whose ID then parses as something
+else.
 
 Empty values are absent: a `links: []`, an empty `fields: {}` or a `status: ""`
 means the same to the renderer as omitting the field, so omit them (the

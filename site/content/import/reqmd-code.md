@@ -52,7 +52,12 @@ The ID format is `IMP-<package>-<symbol>-<7charhash>`. The hash is computed
 over `(package, symbol)` so IDs survive line-number shifts — a refactor that
 moves code around does not invalidate the trace. Methods get a stable
 `<Symbol>-<hash>` key that includes the receiver in the hash, so two types with
-a same-named method never collide.
+a same-named method never collide. A symbol name that is legal in its source
+language but not ASCII is sanitised into ASCII segments for the ID
+(`lämpen_steuerung` → `IMP-mod-l_mpen_steuerung-fcc952b`) while the title keeps
+the original name; uniqueness still comes from the hash, so two names that
+sanitise alike stay distinct and every extracted symbol stays importable and
+traceable.
 
 ## Linking a unit test to the code it tests
 

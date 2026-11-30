@@ -24,7 +24,7 @@ Schema : system-requirements — System Requirements
 File   : quickstart/02-trace-your-spec/system  (1 requirements)
 =
   ⚠  SYS-001  attributes valid (see trace checks below)
-  ⚠  SYS-001  no upstream trace: no approved requirement from "software" traces to this item (2 draft downstreams ignored)
+  ⚠  SYS-001  no upstream trace: no approved requirement from "software" traces to this item (1 draft downstreams ignored)
 
 =
 Schema : test-specs — Test Specifications
@@ -216,6 +216,7 @@ required fields from the schema.
 - An optional title can follow the ID after a colon and space: `## IVI-FUN-001: Fast startup`
 - The `reqmd` block must be valid YAML — keys must match the directory's schema
 - Requirement IDs use uppercase letters, digits, and hyphens: `^[A-Z][A-Z0-9]*(-[A-Z0-9]+)*$` with a trailing number segment (e.g. `STK-GOAL-001`, `SYS-FMT-002`). Optional version pinning suffix `~N` is allowed for trace references (e.g. `SYS-001~3`). Colons and spaces are not allowed in IDs — they delimit the optional title.
+- **To be a trace target, an ID must end in a digit tail.** The heading accepts a laxer shape than a reference does, so `SYS-001-A` can be declared but never referenced: a `trace` entry pointing at it fails schema validation (`does not match regular expression`). Keep IDs ending in digits when anything traces to them.
 - If `x-reqmd.id-prefix` is set, every ID in that directory must start with the declared prefix
 
 ### 1a. Content model — nothing is dropped
@@ -329,7 +330,8 @@ attribute (the declared tokens replace the default entirely — no merging), and
 coverage. An empty document default (`requires-trace-from: []`) opts out every
 requirement in the document — useful for bottom-of-V layers. The default accepts
 the same tokens as the attribute (`document-id`s and `level`s — a `level` token
-matches every document at that layer) and is validated at schema compile time.
+matches every document at that layer) and is validated at schema compile time —
+a token may appear only once, so a duplicate is a compile error.
 When neither the requirement nor the document declares a default, reqmd falls
 back to generic boundary inference.
 
@@ -370,7 +372,8 @@ no upstream trace: no approved requirement from "system" traces to this item (3 
 
 The `(N draft downstreams ignored)` parenthetical appears only when at least
 one inbound candidate was filtered by the status gate. When no inbound exists
-at all, the message is silent on draft counts.
+at all, the message is silent on draft counts. Each draft downstream is counted
+once, and only from the documents the token names.
 
 > [!IMPORTANT]
 > **A missing `status` counts as `approved`, so it does satisfy coverage.** A `draft` requirement may be traced to but never counts as a `requires-trace-from` provider — that is the only behavioural difference between the two.
@@ -441,7 +444,7 @@ x-reqmd:
 | `ignore-status` | When `true`, the document opts out of the status lifecycle (see [Opting out](#4b-opting-out-of-the-lifecycle)) |
 
 > [!WARNING]
-> **The `x-reqmd` block is validated strictly.** An unknown key (a typo such as `id_prefix`) or a wrong-typed field is a compile error and the run stops with exit 2. It is never silently ignored, because dropping the block would also lose its `document-id`, `level`, `id-prefix`, and `ignore-status` settings.
+> **The `x-reqmd` block is validated strictly.** An unknown key (a typo such as `id_prefix`) or a wrong-typed field is a compile error: the document is a `PARSE ERROR` row, its requirements report as unvalidated, the rest of the tree is still checked, and the run exits 2. It is never silently ignored, because dropping the block would also lose its `document-id`, `level`, `id-prefix`, and `ignore-status` settings.
 
 **Simple rule:**
 - No `external` field or `external: false` → normal authored requirement directory
@@ -473,6 +476,15 @@ requirements/
 └── .github/workflows/
     └── validate.yml               # CI: runs reqmd check on every PR
 ```
+
+Discovery follows **symlinked document directories** (and a symlinked
+`--results` directory) with a cycle guard, so a shared or vendored document
+directory can be linked in. It does **not** read non-regular files: a FIFO,
+socket, or device is rejected loudly instead of blocking the walk — a `*.md`
+becomes a `PARSE ERROR` row (`reading: not a regular file`, exit 2), and a
+`schema.yaml` fails discovery (`discovering documents: … not a regular file`,
+exit 1). A directory name containing `#`, `%`, `?`, or a newline validates
+normally — it does not break the schema's base URI.
 
 ### 7. Document frontmatter (YAML)
 
@@ -525,7 +537,19 @@ Every command that reports on requirements (`check`, `ls`, `stats`,
 evaluated against a requirement's attributes plus six built-in variables
 that are always accepted: `id`, `title`, `status`, `disposition`, `trace`,
 `version`. A missing attribute evaluates to `nil`, so
-`variant == nil` selects requirements that do not declare it.
+`variant == nil` selects requirements that do not declare it, and a comparison
+against a missing attribute is simply false — `version > 3` matches the
+requirements that declare a `version` above 3 and skips the rest instead of
+aborting. Because an absent `status` means `approved`, matching the default is
+`status == nil or status == "approved"`.
+
+The filtered subset is the *whole* world for the run: coverage, verdicts, and
+findings are evaluated inside it in **both** directions, so a filtered-out
+requirement can neither require nor provide coverage and its findings never
+reach the counts or the exit code. Filtering one layer out of a V-model chain
+therefore leaves its neighbours uncovered — pick a predicate that keeps both
+sides of each edge (a shared attribute such as variant, owner, or process
+area), not one that keeps a single level.
 
 By default a referenced name must be declared in some `schema.yaml` in the
 tree; anything else is a hard error, which turns typos into failures
@@ -697,6 +721,18 @@ it is not bucketed here.
 }
 ```
 
+The accounting rules behind `summary`:
+
+- `total` counts **distinct requirement IDs**, not declarations — a duplicated
+  ID is one requirement, counted once (and reported as `duplicate-id`).
+- `valid + invalid == total`: a requirement carrying any ERROR — schema or
+  graph — is `invalid` exactly once, however many findings it has.
+- A document whose schema did not compile is **unvalidated**, not valid: its
+  requirements appear with `id` only (the `valid` field is omitted) and the
+  text report prints `⚠  <ID>  not validated: schema did not compile`. Such
+  requirements are excluded from `total`/`valid`/`invalid`; the document shows
+  up in `parse_errors` instead.
+
 ---
 
 ## Baseline diff
@@ -708,9 +744,16 @@ one out. `reqmd baseline diff <root> <refA> [<refB>]` extracts the repository at
 produces a semantic diff:
 
 - **Requirements**: added (green `+`), removed (red `-`), and modified
-  (yellow `~`) with attribute-level detail.
+  (yellow `~`) with attribute-level detail. A changed heading title is a
+  **modified requirement** with an attribute change keyed `title`, and an
+  array-element change is keyed by path (`variant[1]: "Sport" (new)`), not by
+  a bare index.
 - **Schemas**: new properties, removed properties, and changes to `required`
   fields.
+
+`--filter` is compiled **once** over both snapshots' schemas, so filtering on
+an attribute that only the newer ref declares works (with `--relaxed-filter`,
+an attribute no snapshot declares warns a single time).
 
 Use `--json` for a structured report suitable for CI or release-note generation.
 Errors exit non-zero — a missing tag, a failed `git archive`, a parse error or
@@ -803,9 +846,22 @@ Findings:
 
 Suppression per-requirement: `reqmd-suppress: [version-pin]`.
 
+`version` and the authored `~N` pin are plain integers with no 32-bit ceiling:
+`version: 3000000000` reported against a `~3000000000` pin compares exactly
+(equal → current, off by one → outdated/predated, with the real numbers in the
+message).
+
 Bulk-fix all outdated pins in a tree with `reqmd repin <root> --yes`
 (prints a dry-run change list by default; safe to re-run after
-applying).
+applying). `repin` rewrites **only the trace reference value** — an `~N` inside
+`disposition-reason`, a custom attribute, or body prose is left byte-identical,
+quoted trace items keep their quoting, and a `reqmd` fence left unclosed at EOF
+is still rewritten. A requirement whose `reqmd-suppress` names `version-pin` is
+skipped. The dry run lists every delta (predated ones included, since they are
+not applied) and summarises them by kind — `N outdated, N unpinned, N predated` —
+while the prompt and `applied N changes` count only the pins that will be/were
+actually written; predated pins are then listed again as skipped, for manual
+review.
 
 > [!WARNING]
 > **A `predated` pin (pin ahead of the upstream `version`) is always an ERROR and `repin` never rewrites it** — it signals that the upstream needs attention, not the downstream. `--ignore version-pin` drops the finding entirely; `reqmd repin` is the fix for `outdated`.
@@ -818,9 +874,7 @@ trace:
   - STK-002                 # unqualified: works when ID is globally unique
 ```
 
-If an unqualified reference matches IDs in multiple documents, reqmd reports an
-ERROR suggesting the qualified form. Use document-ID-qualified references when
-integrating independently-authored documents, including git submodules.
+A qualified reference (`stakeholder-a/STK-001`) resolves by **document-id only** — never by directory path — so a result does not depend on how the spec root was spelled (`.` vs `spec/` vs an absolute path). Use document-ID-qualified references when integrating independently-authored documents, including git submodules; reqmd reports no separate "ambiguous reference" finding, so a duplicated ID is caught by `duplicate-id` and a reference to it is your signal to qualify it.
 
 
 ReqMD builds an **ephemeral graph** of all requirements and their traces, then
@@ -840,9 +894,7 @@ runs these checks:
 | **ID prefix collision** | `id-prefix` | ERROR | Two directories declare the same `id-prefix` | **Yes** |
 | **Duplicate ID** | `duplicate-id` | ERROR | Same requirement ID defined in two different documents | **Yes** |
 | **Duplicate document-id** | `duplicate-document-id` | ERROR | Two documents declare the same `x-reqmd.document-id`, which would misroute every `doc-id/ID` reference | **Yes** |
-| **Ambiguous reference** | `ambiguous-ref` | ERROR | Unqualified trace reference matches IDs in multiple documents | **Yes** |
-| **Missing parent** | `missing-parent` | ERROR | The requirement's parent requirement from the heading hierarchy does not exist | **Yes** |
-| **Dangling upstream source** | `dangling-upstream` | WARNING | An `x-reqmd.upstream.sources` entry resolves to no discovered document (usually a typo; it silently changes boundary inference) | No |
+| **Dangling upstream source** | `dangling-upstream` | WARNING | An `x-reqmd.upstream.sources` entry resolves to no discovered document (usually a typo; it silently changes boundary inference). Reported per **document**, in its own section — not per requirement | No |
 | **Version pin outdated** | `version-pin` | ERROR | `trace: [UP-001~2]` but `UP-001` is at `version: 3` — upstream bumped, downstream needs re-verify. Drop it with `--ignore version-pin` | **Yes** |
 | **Version pin predated** | `version-pin` | ERROR | `trace: [UP-001~5]` but `UP-001` is at `version: 2` — downstream claims a version that doesn't exist | **Yes** |
 | **Disjoint attribute** | `disjoint-attribute` | ERROR | A `--disjoint-check <attr>` is active and a trace link's source and target have zero overlapping values for that attribute (empty/absent = "applies to all", exempt) | **Yes** |
@@ -851,7 +903,7 @@ runs these checks:
 | **Verdict** | `verdict` | INFO | A measure's rolled-up verdict, reported for the record. Only fires when `--results` is supplied. | No |
 | **Unbound result** | `unbound-result` | WARNING | A verification entry declares `x-reqmd` but binds to no requirement or test case | No |
 
-Each finding carries its `code` in `check --json` (`findings[].code`) and in `export json`'s `findings.ndjson`, so CI annotations and dashboards key on a stable string instead of matching message text. The exit-code column is the default behaviour; `check --strict` makes every WARNING exit 1 as well.
+Each finding carries its `code` in `check --json` (`findings[].code`) and in `export json`'s `findings.ndjson`, so CI annotations and dashboards key on a stable string instead of matching message text. The exit-code column is the default behaviour; `check --strict` makes every WARNING exit 1 as well. There is no `missing-parent` finding: a requirement's parent comes from the heading nesting, so it always exists — and that parent edge is **structure, not a trace reference**. It creates no circular-trace or disjoint-attribute error and does not satisfy `requires-trace-from` coverage; only authored `trace` entries do.
 
 Boundary inference: Directories with no `upstream.sources` are
 **top-boundary** (generic untraced suppressed). Directories not referenced by
@@ -877,7 +929,11 @@ leaves the run green.
 Supported suppression names: `broken-ref`, `circular`, `untraced`, `no-downstream`,
 `disposition-reason`, `mandatory-disposition`, `id-prefix`, `version-pin`,
 `requires-trace-from-coverage`, `missing-verdict`, `failing-verdict`,
-`disjoint-attribute`, `dangling-upstream`.
+`disjoint-attribute`.
+
+`dangling-upstream` is **not** in that list: it is a document-level finding
+about `upstream.sources`, so `reqmd-suppress` on a requirement cannot silence
+it — only `reqmd check --ignore dangling-upstream` does.
 
 > The coverage finding reports the JSON code `missing-coverage` but is suppressed
 > as `requires-trace-from-coverage`; the other names match their codes exactly.
@@ -966,7 +1022,7 @@ flowchart TD
 ```
 
 > [!IMPORTANT]
-> **Producers only emit the bundle — `reqmd-import` is the only writer of Markdown/YAML**, so no importer formats a heading or a reqmd block itself. Every `body` must contain no headings, and the renderer rejects one: a heading in a body would become a node of its own and steal the next item's block. `refs` and resolved `links` must be legal reqmd requirement IDs, and a requirement needs a `title` — the renderer checks the invariants of the tree it is about to write, not only the shape of the JSON.
+> **Producers only emit the bundle — `reqmd-import` is the only writer of Markdown/YAML**, so no importer formats a heading or a reqmd block itself. Every `body` must contain no headings, and the renderer rejects one: a heading in a body would become a node of its own and steal the next item's block. `refs` and resolved `links` must be legal reqmd requirement IDs, and a requirement needs a `title` — the renderer checks the invariants of the tree it is about to write, not only the shape of the JSON. That includes the **rendered** ID: an `x-reqmd.id-prefix` whose value ends up producing `DOORS: 17` is rejected (`contains ": "`, which reqmd reads as the end of the ID) instead of writing an ID that parses as something else. The imported root document declares no `upstream.sources`, so a fresh import raises no `dangling-upstream` warning.
 
 **Source code.** `reqmd-code` extracts functions, types, and methods from C, C++,
 Go, Python, and Rust via tree-sitter and emits an exchange bundle; `reqmd-import`
@@ -977,6 +1033,12 @@ resolve down to the code that implements them:
 reqmd-code ./internal | reqmd-import - -o spec/03-software/imported
 reqmd check spec/
 ```
+
+A legal but non-ASCII identifier is importable: `reqmd-code` sanitises the
+symbol name into ASCII for the ID segment (`lämpen_steuerung` →
+`IMP-mod-l_mpen_steuerung-fcc952b`) and keeps the original name as the title.
+Uniqueness still comes from the hash suffix, so two symbols that sanitise alike
+stay distinct.
 
 `reqmd-code` also links a unit test to the code it tests. Put a `reqmd:trace`
 directive in the test's doc comment:
@@ -1191,6 +1253,11 @@ manual results; the previous run's results are discarded. Across all
 date-time, or a bare date read as midnight UTC). Run-to-run history lives
 in CI artifacts, not in reqmd.
 
+Two results for the same measure with the **same** `stop` merge fail-wins
+regardless of their order in `tests[]` (fail beats inconclusive, skipped, and
+pass), so a duplicated timestamp cannot hide a failure. `start`/`stop` may be
+fractional — a non-integer timestamp is accepted instead of aborting the run.
+
 ### Exporting results
 
 All export formats support `--results`:
@@ -1220,16 +1287,31 @@ reqmd init my-results/ --preset results --id-prefix REV
 
 This creates `schema.yaml` (with `level: verify-results`, required `x-reqmd.outcome`/`x-reqmd.verifier`/`x-reqmd.verified-at` attributes) and `results.md` (one example result). See the [Commands](#commands) table for all `init` flags.
 
+Every built-in preset scaffolds a tree that passes its own `reqmd check`,
+including under `--strict` and with any `--id-prefix`; schema values that
+interpolate the prefix are YAML-quoted. `--id-prefix` rejects whitespace and
+`:` (they would break the heading grammar). A built-in preset name always
+resolves to the built-in — a local directory called `generic/`, `aspice/` or
+`results/` in the working directory does not shadow it; pass `--preset ./results/`
+to use the directory.
+
 ### Custom presets
 
 `reqmd init` accepts a directory path for `--preset` in addition to the
 built-in names. A custom preset is a directory containing:
 
-- `schema.yaml.tmpl` + `example.md.tmpl` (Go template files, preferred), or
-- `schema.yaml` + any `.md` file (plain files, used verbatim)
+- `schema.yaml.tmpl` + `example.md.tmpl` (Go template files, rendered), or
+- `schema.yaml` + any `.md` file (plain files, used **verbatim** — only `*.tmpl`
+  is rendered)
 
 Templates support Go `text/template` syntax with four variables:
 `{{ .ID }}`, `{{ .Title }}`, `{{ .Level }}`, `{{ .IDPrefix }}`.
+
+`example.md` is preferred when the preset holds several `.md` files, and a
+preset with no example document at all is an error (`custom preset: no
+example.md.tmpl or .md file in …`) rather than an empty scaffold. The generated
+tree is validated before `init` reports success, so a preset that would produce
+an invalid document fails there instead of handing you a broken tree.
 
 ```sh
 reqmd init my-project/ --preset ./my-preset/ --id-prefix MY
@@ -1242,8 +1324,19 @@ reqmd init my-project/ --preset ./my-preset/ --id-prefix MY
 | Code | Meaning |
 |------|---------|
 | 0 | All valid |
-| 1 | Validation errors, an ERROR-level trace check, any WARNING with `--strict`, or a file that cannot be read or parsed |
-| 2 | The schema does not compile: a `schema.yaml` that is not valid JSON Schema, or whose `x-reqmd` block has an unknown key or a wrong-typed field (reported as a per-document parse error) |
+| 1 | Validation errors, an ERROR-level trace check, or any WARNING with `--strict` |
+| 2 | A **parse error**: a file that cannot be read or parsed (broken `reqmd` YAML, an unclosed frontmatter block, a non-regular file such as a FIFO), or a `schema.yaml` that does not compile (not valid JSON Schema, or an unknown or wrong-typed `x-reqmd` key) |
+
+A parse error is a **row in the report**, not an abort. Every tree-reading
+command — `check`, `ls`, `stats`, `export csv|html|json`, `repin` — still
+prints its normal output over the files that did parse, lists the failure as
+`PARSE ERROR` (a `parse_errors[]` entry in JSON), and exits 2. A parse error
+outranks a validation error: a tree with both exits 2, not 1. `check --json`
+always emits its JSON object, with `parse_errors` populated and
+`"exit_code": 2`; `repin --json` likewise always emits its envelope.
+`watch` and `serve` report a broken file at startup and keep running — a watch
+session never exits non-zero, it just shows the error on every cycle until the
+file is fixed.
 
 ---
 

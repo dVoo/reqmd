@@ -85,7 +85,7 @@ The expression language is `expr-lang`, evaluated against each requirement's att
 
 ## Filter-aware coverage checking
 
-Coverage is evaluated *within* the filtered subset, not across the whole tree. A requirement excluded by the filter can neither require nor provide coverage — so a Base requirement doesn't falsely appear under-covered because its only provider is a Premium test that was never meant to cover it.
+Coverage is evaluated *within* the filtered subset, not across the whole tree, and in both directions. A requirement excluded by the filter can neither require nor provide coverage — so a Base requirement whose only implementation is tagged Premium *is* reported uncovered in the Base view: that is the check telling you the configuration has no implementation of its own, not a false positive. The pair below passes because each configuration ships its own implementation (`SW-002` for `SYS-002`, `SW-003` for `SYS-003`).
 
 ```sh
 # Base view: SYS-002 (Base) is covered by SW-002 (Base) — passes

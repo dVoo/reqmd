@@ -194,7 +194,7 @@ Many regulated teams use both: reqmd for the engineering spec developers read an
 {{< details summary="What is the schema.yaml for?" card="true" >}}
 Each document directory has a `schema.yaml` declaring the attributes a requirement there carries — names, types, and which are required. It is standard [JSON Schema 2020-12](https://json-schema.org/draft/2020-12/schema) in YAML, so validation, enums, and type checking come for free. The `x-reqmd` block adds reqmd-specific options: the document's `level`, `document-id`, `id-prefix`, `upstream`, coverage defaults, and check toggles.
 
-The `x-reqmd` block is validated strictly when the schema compiles: an unknown key (a typo such as `id_prefix`) or a wrong-typed field is an error and the run stops with exit 2. It is never silently dropped, because dropping it would also lose the document-id, level, id-prefix, and status settings in the same block.
+The `x-reqmd` block is validated strictly when the schema compiles: an unknown key (a typo such as `id_prefix`) or a wrong-typed field is a parse error for that document — it appears as a `PARSE ERROR` row, the rest of the tree is still checked, the document's requirements are reported as unvalidated, and the run exits 2. It is never silently dropped, because dropping it would also lose the document-id, level, id-prefix, and status settings in the same block.
 
 One schema per directory lets each team or V-model layer define its own attributes independently. See the [cheat sheet](/cheat-sheet/) for the full `x-reqmd` reference.
 {{< /details >}}
@@ -282,7 +282,7 @@ Use the bare form when you want only that configuration's specific requirements.
 {{< /details >}}
 
 {{< details summary="Is coverage checking variant-aware?" card="true" >}}
-Yes. With `--filter` active, coverage is evaluated within the filtered subset only: a filtered-out requirement can neither require nor provide coverage. A Base-only requirement is not reported under-covered just because its only provider is a Premium test. Without `--filter`, coverage is computed across the whole tree.
+Yes. With `--filter` active, coverage is evaluated within the filtered subset only, in both directions: a filtered-out requirement can neither require nor provide coverage. A Base-only requirement therefore needs a Base implementation or test — if its only provider is a Premium-only requirement, that provider is filtered out of the Base view and the Base requirement is reported uncovered, which is the check telling you the configuration has no implementation of its own. Note the bare `"Base" in variant` view keeps only Base-specific requirements; add `or variant == nil` to keep the common-to-all ones too. Without `--filter`, coverage is computed across the whole tree.
 {{< /details >}}
 
 {{< details summary="How do I catch a trace link between incompatible variants?" card="true" >}}

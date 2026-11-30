@@ -48,7 +48,9 @@ Example output (illustrative — there is no tag pair with a usable diff in the 
 Summary: 1 added, 1 removed, 2 modified, 1 unchanged
 ```
 
-One block per document directory (`--- <dir>/ ---`), one line per changed requirement, then indented lines for each attribute delta: `key: old → new`, or `key: value (new)` / `key: value (removed)` when the attribute appeared or vanished. A `parent:` delta means the requirement now lives under a different section even though its attributes did not change.
+One block per document directory (`--- <dir>/ ---`), one line per changed requirement, then indented lines for each attribute delta: `key: old → new`, or `key: value (new)` / `key: value (removed)` when the attribute appeared or vanished. A `parent:` delta means the requirement now lives under a different section even though its attributes did not change. A changed heading title is a `title:` delta on a modified requirement, and an array-element change is keyed by path — `variant[1]: "Sport" (new)` — so you can tell which element moved.
+
+With `--filter`, the expression is compiled **once** over both snapshots' schemas, so filtering on an attribute that only the newer ref declares works; `--relaxed-filter` warns a single time when no snapshot declares it.
 
 ## JSON output for CI
 
