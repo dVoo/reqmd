@@ -28,6 +28,12 @@ type extractFlags struct {
 func NewRootCmd(version string) *cobra.Command {
 	f := &extractFlags{}
 
+	if version == "" {
+		// A dev build sets no -ldflags, and cobra omits --version entirely
+		// when Version is empty.
+		version = "(devel)"
+	}
+
 	cmd := &cobra.Command{
 		Use:     "reqmd-code <source-dir>",
 		Short:   "Extract source-code symbols into a reqmd-import/v1 exchange bundle",
@@ -40,28 +46,61 @@ func NewRootCmd(version string) *cobra.Command {
 each file via tree-sitter, groups symbols by package, and emits a
 reqmd-import/v1 JSON bundle on stdout (or to -o <file>).
 
+The format is documented at https://reqmd.dev/exchange/v1/ and its JSON
+Schema lives at https://reqmd.dev/exchange/v1/schema.json.
+
 The bundle is rendered into reqmd documents by reqmd-import:
 
-  reqmd-code ./internal | reqmd-import - -o spec/03-software/imported
+  reqmd-code ./internal | reqmd-import -o spec/03-software/imported
   reqmd check spec/
+
+Exit status: 0 the bundle was written, 1 the source's trace directives are
+wrong, 2 the source tree could not be read, the bundle could not be written, or
+the command line itself was wrong.
 
 Examples:
   reqmd-code ./internal
   reqmd-code --lang go --heuristic-traces ./pkg -o imported.json
-  reqmd-code --id-prefix MY- ./src | reqmd-import - -o spec/mine`,
+  reqmd-code --id-prefix MY- ./src | reqmd-import -o spec/mine`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runExtract(cmd, args, f)
 		},
 	}
+	usageOnArgError(cmd)
+	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
+		return usageError(c, err)
+	})
 
 	cmd.Flags().StringVar(&f.lang, "lang", "", "restrict to one language (e.g. 'c', 'cpp', 'go', 'python', 'rust'); default: all registered")
 	cmd.Flags().BoolVar(&f.heuristicTraces, "heuristic-traces", false, "also extract bare requirement IDs from prose (not just explicit reqmd:trace markers)")
 	cmd.Flags().BoolVar(&f.linkTests, "link-tests", false, "link unit tests to the symbols their names refer to (TestParse/test_parse); explicit reqmd:trace markers win")
-	cmd.Flags().StringVar(&f.idPrefix, "id-prefix", "IMP-", "prefix for generated requirement IDs")
-	cmd.Flags().StringVarP(&f.output, "output", "o", "", "write the JSON bundle to this file instead of stdout")
+	cmd.Flags().StringVar(&f.idPrefix, "id-prefix", "IMP-", "prefix of every generated requirement ID: the effective ID is <prefix><package>-<key>")
+	cmd.Flags().StringVarP(&f.output, "output", "o", "", "write the bundle to this file instead of stdout: one JSON document, \"-\" means stdout")
 
 	return cmd
+}
+
+// usageOnArgError makes an argument-count failure print the command's usage
+// line and exit 2. Root sets SilenceUsage, so cobra's bare "accepts 1 arg(s)"
+// would otherwise leave the caller without the command's syntax.
+func usageOnArgError(cmd *cobra.Command) {
+	if inner := cmd.Args; inner != nil {
+		cmd.Args = func(c *cobra.Command, args []string) error {
+			if err := inner(c, args); err != nil {
+				return usageError(c, err)
+			}
+			return nil
+		}
+	}
+}
+
+// usageError marks an invocation the command cannot act on — a wrong argument
+// count, an unparsable flag — as exit code 2 and appends the usage line
+// SilenceUsage suppressed. A data error never takes this path: its message stays
+// one line.
+func usageError(c *cobra.Command, err error) error {
+	return &extract.EnvError{Err: fmt.Errorf("%w\n\nUsage:\n  %s", err, c.UseLine())}
 }
 
 // reqmd:trace SW-IMP-001
@@ -90,10 +129,10 @@ func runExtract(cmd *cobra.Command, args []string, f *extractFlags) error {
 
 	if f.output == "" || f.output == "-" {
 		if _, err := cmd.OutOrStdout().Write(out); err != nil {
-			return fmt.Errorf("write bundle: %w", err)
+			return &extract.EnvError{Err: fmt.Errorf("write bundle: %w", err)}
 		}
 	} else if err := os.WriteFile(f.output, out, 0o644); err != nil {
-		return fmt.Errorf("write bundle to %s: %w", f.output, err)
+		return &extract.EnvError{Err: fmt.Errorf("write bundle to %s: %w", f.output, err)}
 	}
 
 	// Summary goes to stderr so stdout stays a clean JSON stream.

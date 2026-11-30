@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1113,5 +1114,42 @@ func TestRunExtract_RootDocumentHasNoUpstream(t *testing.T) {
 	}
 	if !strings.Contains(files["alpha/schema.yaml"], "upstream") {
 		t.Errorf("alpha schema.yaml lost its upstream:\n%s", files["alpha/schema.yaml"])
+	}
+}
+
+// TestRootCmdArgCountIsInvocationError pins the exit-code contract for a wrong
+// invocation: the usage line comes with it, so SilenceUsage cannot hide the
+// command's syntax, and it is not a verdict about the data (2, not 1).
+func TestRootCmdArgCountIsInvocationError(t *testing.T) {
+	cmd := NewRootCmd("")
+	cmd.SetOut(&bytes.Buffer{})
+	cmd.SetErr(&bytes.Buffer{})
+	cmd.SetArgs(nil)
+	err := cmd.Execute()
+	if err == nil {
+		t.Fatal("expected an argument-count error")
+	}
+	var coder interface{ ExitCode() int }
+	if !errors.As(err, &coder) || coder.ExitCode() != 2 {
+		t.Errorf("error %v should carry exit code 2", err)
+	}
+	if !strings.Contains(err.Error(), "Usage:") {
+		t.Errorf("an argument-count failure should print the usage line; got:\n%s", err)
+	}
+}
+
+// TestRootCmdReportsVersion pins the dev-build fallback: with no ldflags there
+// is no version string, and cobra would otherwise omit --version entirely.
+func TestRootCmdReportsVersion(t *testing.T) {
+	var outBuf bytes.Buffer
+	cmd := NewRootCmd("")
+	cmd.SetOut(&outBuf)
+	cmd.SetErr(&bytes.Buffer{})
+	cmd.SetArgs([]string{"--version"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if !strings.Contains(outBuf.String(), "(devel)") {
+		t.Errorf("--version = %q, want the (devel) fallback", outBuf.String())
 	}
 }

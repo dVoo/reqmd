@@ -22,6 +22,21 @@ import (
 	"github.com/dVoo/reqmd/reqmd-import/exchange"
 )
 
+// EnvError reports a failure that is not a verdict about the data: the source
+// tree could not be read, the invocation named a language that does not exist
+// or could not be understood, or the bundle could not be written. main maps it
+// to exit code 2, so a caller can tell "your source is unreadable" (2) apart
+// from "your trace directives are wrong" (1).
+type EnvError struct {
+	Err error
+}
+
+func (e *EnvError) Error() string { return e.Err.Error() }
+
+func (e *EnvError) Unwrap() error { return e.Err }
+
+func (e *EnvError) ExitCode() int { return 2 }
+
 // Options is one extraction run's configuration. It mirrors the CLI flags.
 type Options struct {
 	Dir             string
@@ -56,12 +71,12 @@ func Run(opt Options) (*exchange.Bundle, Report, error) {
 	srcInfo, err := os.Stat(opt.Dir)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil, rep, fmt.Errorf("source directory %q does not exist", opt.Dir)
+			return nil, rep, &EnvError{Err: fmt.Errorf("source directory %q does not exist", opt.Dir)}
 		}
-		return nil, rep, fmt.Errorf("stat source directory %q: %w", opt.Dir, err)
+		return nil, rep, &EnvError{Err: fmt.Errorf("stat source directory %q: %w", opt.Dir, err)}
 	}
 	if !srcInfo.IsDir() {
-		return nil, rep, fmt.Errorf("source path %q is not a directory", opt.Dir)
+		return nil, rep, &EnvError{Err: fmt.Errorf("source path %q is not a directory", opt.Dir)}
 	}
 
 	restrictTo := func(*lang.Spec) bool { return true }
@@ -73,7 +88,7 @@ func Run(opt Options) (*exchange.Bundle, Report, error) {
 				names = append(names, l.Name())
 			}
 			sort.Strings(names)
-			return nil, rep, fmt.Errorf("unknown --lang %q (registered: %s)", opt.Lang, strings.Join(names, ", "))
+			return nil, rep, &EnvError{Err: fmt.Errorf("unknown --lang %q (registered: %s)", opt.Lang, strings.Join(names, ", "))}
 		}
 		want := plug.Extensions()
 		restrictTo = func(l *lang.Spec) bool {
@@ -131,7 +146,7 @@ func Run(opt Options) (*exchange.Bundle, Report, error) {
 		return nil
 	})
 	if walkErr != nil {
-		return nil, rep, fmt.Errorf("walk source directory: %w", walkErr)
+		return nil, rep, &EnvError{Err: fmt.Errorf("walk source directory: %w", walkErr)}
 	}
 
 	// Stable order over jobs so the output is byte-deterministic across
@@ -199,7 +214,7 @@ func Run(opt Options) (*exchange.Bundle, Report, error) {
 	// location, title and ID prefix differ per package.
 	base, err := schema.Document()
 	if err != nil {
-		return nil, rep, fmt.Errorf("load standard schema: %w", err)
+		return nil, rep, &EnvError{Err: fmt.Errorf("load standard schema: %w", err)}
 	}
 	base.XReqmd.IDPrefix = opt.IDPrefix
 
