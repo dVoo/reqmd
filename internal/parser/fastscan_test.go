@@ -368,8 +368,8 @@ func proseDocument(n int) []byte {
 
 // TestAttrBlockRanges pins the fence scanner a source rewrite (repin) uses: it
 // must return the inner YAML of every block the parse reads as a requirement's
-// reqmd block — an indented fence and a `~~~` fence included — and nothing
-// else.
+// reqmd block — an indented fence, a `~~~` fence and an unclosed fence that runs
+// to EOF included — and nothing else.
 func TestAttrBlockRanges(t *testing.T) {
 	cases := []struct {
 		name string
@@ -409,8 +409,9 @@ func TestAttrBlockRanges(t *testing.T) {
 			src:  "## REQ-001\n````markdown\n```reqmd\na: 1\n```\n````\n",
 		},
 		{
-			name: "unclosed block yields no range",
+			name: "unclosed block yields a range to EOF",
 			src:  "## REQ-001\n```reqmd\na: 1\n",
+			want: []string{"a: 1\n"},
 		},
 	}
 	for _, c := range cases {

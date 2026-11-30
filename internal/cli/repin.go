@@ -51,7 +51,9 @@ null when nothing was written.
 
 Predated findings (pin > upstream.version) are surfaced in the
 output but never auto-fixed — they indicate a data integrity error
-that requires manual review.
+that requires manual review. The count in the confirmation prompt
+and the "applied" count in the summary cover pins that are actually
+written, so a predated finding never appears in either.
 
 Pass --promote-unpinned to also propose pins for trace refs that
 have no ~N suffix against a versioned upstream. This converts
@@ -123,13 +125,18 @@ func runRepin(cmd *cobra.Command, root string, opt repinOptions) error {
 	// prompts, because a machine caller cannot answer one, so it stays a dry
 	// run unless --yes is also given. Otherwise stdin decides: a TTY prompts,
 	// and a non-TTY leaves the run a dry run.
-	apply := opt.yes
+	//
+	// The prompt counts the pins that will actually be written: predated findings
+	// are listed but never auto-fixed, so asking to apply them would promise work
+	// the run cannot do.
+	nChanges, nFiles := repin.Applicable(res.Deltas)
+	apply := opt.yes && nChanges > 0
 	dryRun := false
 	if !apply && !opt.jsonOutput {
-		if !isTerminal(os.Stdin) {
+		if !isTerminal(os.Stdin) || nChanges == 0 {
 			dryRun = true
 		} else {
-			ok, err := promptYes(cmd.ErrOrStderr(), os.Stdin, len(res.Deltas), len(res.ByFile))
+			ok, err := promptYes(cmd.ErrOrStderr(), os.Stdin, nChanges, nFiles)
 			if err != nil {
 				return err
 			}
@@ -149,7 +156,9 @@ func runRepin(cmd *cobra.Command, root string, opt repinOptions) error {
 		if _, err := fmt.Fprint(cmd.OutOrStdout(), repin.FormatText(res)); err != nil {
 			return fmt.Errorf("writing output: %w", err)
 		}
-		if dryRun {
+		if nChanges == 0 {
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "no pins to rewrite: %d predated findings need manual review.\n", res.Predated)
+		} else if dryRun {
 			_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "hint: pass --yes to apply (stdin is not a TTY).")
 		}
 		return nil

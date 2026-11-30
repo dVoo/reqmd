@@ -100,3 +100,36 @@ func TestRepinJSON_YesAppliesWithSameEnvelope(t *testing.T) {
 		t.Errorf("file still carries the stale pin:\n%s", src)
 	}
 }
+
+// TestRepinPredatedOnlyNeverPromisesAWrite covers a tree whose only finding is a
+// predated pin: repin surfaces it, counts it as nothing to apply, and writes
+// nothing even with --yes. Counting predated deltas in the prompt promised
+// changes the run silently refused to make.
+func TestRepinPredatedOnlyNeverPromisesAWrite(t *testing.T) {
+	root := t.TempDir()
+	schema := "type: object\n"
+	writeFile(t, root, "upstream/schema.yaml", schema)
+	writeFile(t, root, "upstream/up.md", "# Upstream\n\n"+mdReq("UP-001", "Up", "status: approved\nversion: 3\n"))
+	writeFile(t, root, "downstream/schema.yaml", schema)
+	downPath := filepath.Join(root, "downstream", "dn.md")
+	before := "# Downstream\n\n" + mdReq("DN-001", "Down", "status: approved\ntrace: [UP-001~9]\n")
+	writeFile(t, root, "downstream/dn.md", before)
+
+	out, err := runCmd(t, newRepinCmd(), "--yes", root)
+	if err != nil {
+		t.Fatalf("repin --yes: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "0 outdated, 0 unpinned, 1 predated") {
+		t.Errorf("predated finding not surfaced:\n%s", out)
+	}
+	if !strings.Contains(out, "no pins to rewrite") {
+		t.Errorf("no explanation for writing nothing:\n%s", out)
+	}
+	src, err := os.ReadFile(downPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(src) != before {
+		t.Errorf("predated pin was rewritten:\n%s", src)
+	}
+}

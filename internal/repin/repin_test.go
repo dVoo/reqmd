@@ -557,3 +557,226 @@ func TestApply_PreservesFileMode(t *testing.T) {
 		t.Errorf("file mode = %o, want %o", got, want)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// Rewrite scope: a pin lives in the trace attribute and nowhere else
+// ---------------------------------------------------------------------------
+
+// TestApply_RewritesOnlyTheTraceValue pins that a ref string repeated inside the
+// same reqmd block — in disposition-reason, in a custom attribute — is authored
+// prose and survives byte for byte, and that a pin repeated inside the trace
+// value counts once. Rewriting every textual occurrence turned one outdated pin
+// into "applied 3 changes".
+func TestApply_RewritesOnlyTheTraceValue(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "upstream/schema.yaml", minimalSchema)
+	writeFile(t, root, "upstream/up.md", "## UP-001\n```reqmd\nversion: 5\n```\n")
+	writeFile(t, root, "downstream/schema.yaml", minimalSchema)
+	block := strings.Join([]string{
+		"trace: [UP-001~3]",
+		"disposition: deferred",
+		"disposition-reason: seen in UP-001~3 discussion, revisit later",
+		"note: UP-001~3 covers this in prose",
+		"",
+	}, "\n")
+	writeFile(t, root, "downstream/dn.md", "## DN-001\n```reqmd\n"+block+"```\n")
+
+	res, err := Build(root, false)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if len(res.Deltas) != 1 {
+		t.Fatalf("Build = %+v, want 1 delta", res)
+	}
+	rep, err := Apply(root, res.Deltas)
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if rep.Applied != 1 {
+		t.Errorf("Applied = %d, want 1 (one pin, not three text replacements)", rep.Applied)
+	}
+	got, err := os.ReadFile(filepath.Join(root, "downstream/dn.md"))
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	want := "## DN-001\n```reqmd\n" + strings.Join([]string{
+		"trace: [UP-001~5]",
+		"disposition: deferred",
+		"disposition-reason: seen in UP-001~3 discussion, revisit later",
+		"note: UP-001~3 covers this in prose",
+		"",
+	}, "\n") + "```\n"
+	if string(got) != want {
+		t.Errorf("rewrite touched more than the trace value:\ngot:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// TestApply_CountsOneDuplicatePinOnce covers a trace that spells the same pin
+// twice: both occurrences are the same claim (the check compares the last one),
+// so both are rewritten and the apply report says one.
+func TestApply_CountsOneDuplicatePinOnce(t *testing.T) {
+	root := makeTree(t, 5, "UP-001~3, UP-001~3")
+	res, err := Build(root, false)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if len(res.Deltas) != 1 {
+		t.Fatalf("Build = %+v, want 1 delta (last pinned occurrence wins)", res)
+	}
+	rep, err := Apply(root, res.Deltas)
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if rep.Applied != 1 {
+		t.Errorf("Applied = %d, want 1", rep.Applied)
+	}
+	got, _ := os.ReadFile(filepath.Join(root, "downstream/dn.md"))
+	if !strings.Contains(string(got), "trace: [UP-001~5, UP-001~5]") {
+		t.Errorf("duplicate pin not rewritten in place, got:\n%s", got)
+	}
+}
+
+// TestApply_SkipsVersionPinSuppressedBlock pins that a block opting out of the
+// version-pin check is never rewritten. The graph proposes no change for it, so
+// rewriting it deleted the suppression's reason without a trace.
+func TestApply_SkipsVersionPinSuppressedBlock(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "upstream/schema.yaml", minimalSchema)
+	writeFile(t, root, "upstream/up.md", "## UP-001\n```reqmd\nversion: 5\n```\n")
+	writeFile(t, root, "downstream/schema.yaml", minimalSchema)
+	writeFile(t, root, "downstream/dn.md",
+		"# Downstream\n\n"+
+			mdBlock("DN-100", "trace: [UP-001~3]\n")+
+			mdBlock("DN-200", "trace: [UP-001~3]\nreqmd-suppress: [version-pin]\n"))
+
+	res, err := Build(root, false)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if len(res.Deltas) != 1 || res.Deltas[0].ReqID != "DN-100" {
+		t.Fatalf("Build = %+v, want the single unsuppressed delta", res)
+	}
+	rep, err := Apply(root, res.Deltas)
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if rep.Applied != 1 {
+		t.Errorf("Applied = %d, want 1", rep.Applied)
+	}
+	got, _ := os.ReadFile(filepath.Join(root, "downstream/dn.md"))
+	s := string(got)
+	if !strings.Contains(s, "trace: [UP-001~5]\n```\n\n## DN-200") {
+		t.Errorf("unsuppressed pin not rewritten, got:\n%s", s)
+	}
+	if !strings.Contains(s, "trace: [UP-001~3]\nreqmd-suppress: [version-pin]") {
+		t.Errorf("suppressed block was rewritten, got:\n%s", s)
+	}
+
+	res2, err := Build(root, false)
+	if err != nil {
+		t.Fatalf("Build (post-apply): %v", err)
+	}
+	if len(res2.Deltas) != 0 {
+		t.Errorf("Build after apply = %+v, want empty (suppression still honoured)", res2.Deltas)
+	}
+}
+
+// TestApply_RewritesQuotedRefs pins that a quoted trace item is the same pin as
+// an unquoted one. A quote was not a ref boundary, so check kept proposing the
+// delta and Apply kept finding nothing to write — forever.
+func TestApply_RewritesQuotedRefs(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "upstream/schema.yaml", minimalSchema)
+	writeFile(t, root, "upstream/up.md", "## UP-001\n```reqmd\nversion: 5\n```\n")
+	writeFile(t, root, "downstream/schema.yaml", minimalSchema)
+	writeFile(t, root, "downstream/dn.md",
+		"# Downstream\n\n"+
+			mdBlock("DN-010", "trace: [\"UP-001~3\"]\n")+
+			mdBlock("DN-020", "trace: ['UP-001~3']\n"))
+
+	res, err := Build(root, false)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if len(res.Deltas) != 2 {
+		t.Fatalf("Build = %+v, want 2 deltas", res)
+	}
+	rep, err := Apply(root, res.Deltas)
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if rep.Applied != 2 {
+		t.Errorf("Applied = %d, want 2", rep.Applied)
+	}
+	got, _ := os.ReadFile(filepath.Join(root, "downstream/dn.md"))
+	s := string(got)
+	if !strings.Contains(s, `trace: ["UP-001~5"]`) || !strings.Contains(s, `trace: ['UP-001~5']`) {
+		t.Errorf("quoted refs not rewritten, got:\n%s", s)
+	}
+}
+
+// TestApply_UnclosedFenceAtEOF pins that a reqmd fence left open at EOF is still
+// rewritten: the parse reads it as the requirement's attributes to the end of
+// the file, so the rewrite must see the same range. Yielding no range left the
+// delta permanently unapplied.
+func TestApply_UnclosedFenceAtEOF(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "upstream/schema.yaml", minimalSchema)
+	writeFile(t, root, "upstream/up.md", "## UP-001\n```reqmd\nversion: 5\n```\n")
+	writeFile(t, root, "downstream/schema.yaml", minimalSchema)
+	writeFile(t, root, "downstream/dn.md", "## DN-010\n```reqmd\ntrace: [UP-001~3]\n")
+
+	res, err := Build(root, false)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if len(res.Deltas) != 1 {
+		t.Fatalf("Build = %+v, want 1 delta", res)
+	}
+	rep, err := Apply(root, res.Deltas)
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if rep.Applied != 1 {
+		t.Errorf("Applied = %d, want 1", rep.Applied)
+	}
+	got, _ := os.ReadFile(filepath.Join(root, "downstream/dn.md"))
+	if string(got) != "## DN-010\n```reqmd\ntrace: [UP-001~5]\n" {
+		t.Errorf("unclosed block not rewritten in place, got:\n%s", got)
+	}
+	res2, err := Build(root, false)
+	if err != nil {
+		t.Fatalf("Build (post-apply): %v", err)
+	}
+	if len(res2.Deltas) != 0 {
+		t.Errorf("Build after apply = %+v, want empty (idempotent)", res2.Deltas)
+	}
+}
+
+// mdBlock renders a requirement heading plus its raw ```reqmd block body.
+func mdBlock(id, attrs string) string {
+	return "## " + id + "\n```reqmd\n" + attrs + "```\n\n"
+}
+
+// ---------------------------------------------------------------------------
+// Applicable: the count the prompt and the summary may promise
+// ---------------------------------------------------------------------------
+
+// TestApplicable_ExcludesPredated pins that the prompt's count is the number of
+// pins Apply will write. Predated findings are surfaced in the change list and
+// skipped, so counting them promised work the run could not do.
+func TestApplicable_ExcludesPredated(t *testing.T) {
+	deltas := []graph.RepinDelta{
+		{Kind: "outdated", File: "/x/a.md", SourceRef: "UP-001~1", NewPin: 3},
+		{Kind: "predated", File: "/x/b.md", SourceRef: "UP-002~9", NewPin: 3},
+		{Kind: "unpinned", File: "/x/a.md", SourceRef: "UP-003", NewPin: 3},
+		{Kind: "predated", File: "/x/a.md", SourceRef: "UP-004~9", NewPin: 1},
+	}
+	changes, files := Applicable(deltas)
+	if changes != 2 || files != 1 {
+		t.Errorf("Applicable = (%d, %d), want (2, 1)", changes, files)
+	}
+	if changes, files := Applicable(nil); changes != 0 || files != 0 {
+		t.Errorf("Applicable(nil) = (%d, %d), want (0, 0)", changes, files)
+	}
+}

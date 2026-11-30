@@ -770,7 +770,8 @@ type AttrRange struct{ Start, End int }
 // It applies the fence rules the parse applies (openFence, closesFence,
 // isAttrFenceInfo), so a block `reqmd check` read as a requirement's attributes
 // is the same block a source rewrite sees — including a fence indented by up to
-// three columns or opened with `~~~`, which a plain "```" scan would miss.
+// three columns or opened with `~~~`, which a plain "```" scan would miss. An
+// unclosed block extends to EOF, which is where the block parser ends it.
 func AttrBlockRanges(src []byte) []AttrRange {
 	var ranges []AttrRange
 	// An open fence owns its following lines whether or not it is a reqmd
@@ -811,9 +812,13 @@ func AttrBlockRanges(src []byte) []AttrRange {
 			inner += len(innerLine)
 		}
 		if end < 0 {
-			// An unclosed reqmd block is a parse error, never a range a rewrite
-			// may touch: everything after the opening fence is its content.
-			break
+			// An unclosed reqmd fence runs to EOF: the block parser closes it at
+			// the end of the file and reads everything after the opening fence as
+			// the block's attributes, so a source rewrite must see that same
+			// range. Yielding none left such a block's stale pin unrewritable —
+			// check kept proposing it and repin never wrote it.
+			end = len(src)
+			pos = end
 		}
 		ranges = append(ranges, AttrRange{Start: start, End: end})
 	}
