@@ -100,63 +100,88 @@ func writeAttr(b *strings.Builder, it renderedItem) error {
 	return nil
 }
 
-func writeAttrValue(b *strings.Builder, key string, v any) error {
+// valueKind is the shape of an attribute value: reqmd blocks hold one scalar or
+// a flat list of scalars, and nothing else.
+type valueKind int
+
+const (
+	// kindScalar: v is one scalar, formatted in texts[0].
+	kindScalar valueKind = iota
+	// kindList: v is a list, and texts holds its items.
+	kindList
+	// kindBadValue: v itself is not a scalar.
+	kindBadValue
+	// kindBadListItem: bad is the list item that is not a scalar.
+	kindBadListItem
+)
+
+// kindOf classifies an attribute value for both the rules and the writer, so
+// validation cannot accept a value the writer cannot write. Scalars come back
+// formatted as YAML text. A null is never a scalar: the writer cannot emit it,
+// so accepting one would drop the attribute silently.
+func kindOf(v any) (kind valueKind, texts []string, bad any) {
 	switch val := v.(type) {
-	case nil:
-		return nil
-	case string:
-		fmt.Fprintf(b, "%s: %s\n", key, quoteIfNeeded(val))
-		return nil
-	case bool:
-		fmt.Fprintf(b, "%s: %t\n", key, val)
-		return nil
-	case json.Number:
-		fmt.Fprintf(b, "%s: %s\n", key, val.String())
-		return nil
-	case int, int64, float64:
-		fmt.Fprintf(b, "%s: %v\n", key, val)
-		return nil
 	case []any:
-		return writeList(b, key, val)
-	case []string:
-		items := make([]any, len(val))
-		for i, s := range val {
-			items[i] = s
+		texts = make([]string, 0, len(val))
+		for _, item := range val {
+			s, ok := scalarText(item)
+			if !ok {
+				return kindBadListItem, nil, item
+			}
+			texts = append(texts, s)
 		}
-		return writeList(b, key, items)
-	default:
-		return fmt.Errorf("attribute %q: unsupported value type %T", key, v)
+		return kindList, texts, nil
+	case []string:
+		texts = make([]string, 0, len(val))
+		for _, item := range val {
+			texts = append(texts, quoteIfNeeded(item))
+		}
+		return kindList, texts, nil
 	}
+	if s, ok := scalarText(v); ok {
+		return kindScalar, []string{s}, nil
+	}
+	return kindBadValue, nil, v
 }
 
-func writeList(b *strings.Builder, key string, items []any) error {
-	if len(items) == 0 {
-		fmt.Fprintf(b, "%s: []\n", key)
-		return nil
+// scalarText formats one scalar value as a YAML scalar. ok is false for anything
+// that is not a scalar a reqmd block can carry, null included.
+func scalarText(v any) (text string, ok bool) {
+	switch val := v.(type) {
+	case string:
+		return quoteIfNeeded(val), true
+	case bool:
+		return strconv.FormatBool(val), true
+	case json.Number:
+		return val.String(), true
+	case int, int64, float64:
+		return fmt.Sprintf("%v", val), true
 	}
-	fmt.Fprintf(b, "%s:\n", key)
-	for _, it := range items {
-		s, err := scalar(it)
-		if err != nil {
-			return fmt.Errorf("attribute %q: %w", key, err)
-		}
-		fmt.Fprintf(b, "  - %s\n", s)
+	return "", false
+}
+
+func writeAttrValue(b *strings.Builder, key string, v any) error {
+	switch kind, texts, bad := kindOf(v); kind {
+	case kindScalar:
+		fmt.Fprintf(b, "%s: %s\n", key, texts[0])
+	case kindList:
+		writeList(b, key, texts)
+	case kindBadListItem:
+		return fmt.Errorf("attribute %q: unsupported list item type %T", key, bad)
+	default:
+		return fmt.Errorf("attribute %q: unsupported value type %T", key, bad)
 	}
 	return nil
 }
 
-func scalar(v any) (string, error) {
-	switch val := v.(type) {
-	case string:
-		return quoteIfNeeded(val), nil
-	case bool:
-		return strconv.FormatBool(val), nil
-	case json.Number:
-		return val.String(), nil
-	case int, int64, float64:
-		return fmt.Sprintf("%v", val), nil
-	default:
-		return "", fmt.Errorf("unsupported list item type %T", v)
+func writeList(b *strings.Builder, key string, texts []string) {
+	if len(texts) == 0 {
+		fmt.Fprintf(b, "%s: []\n", key)
+		return
+	}
+	fmt.Fprintf(b, "%s:\n", key)
+	for _, s := range texts {
+		fmt.Fprintf(b, "  - %s\n", s)
 	}
 }
 

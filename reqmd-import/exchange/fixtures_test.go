@@ -44,6 +44,8 @@ var invalidFixtures = []string{
 	"reserved-properties.json",
 	"fields-without-properties.json",
 	"nested-field-value.json",
+	"null-field-value.json",
+	"null-list-item.json",
 	"bad-attribute-name.json",
 	"title-line-break.json",
 	"body-heading.json",

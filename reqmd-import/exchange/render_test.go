@@ -1,6 +1,7 @@
 package exchange
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -114,6 +115,23 @@ func TestRenderItemFieldsDeterministic(t *testing.T) {
 	}
 	if !strings.Contains(first, "zeta: 1\n") {
 		t.Errorf("numeric attr not rendered verbatim:\n%s", first)
+	}
+}
+
+// TestKindOfAgreesWithValidation pins the shared classifier: every value the
+// rules accept, the writer renders, and every value they reject, it rejects too.
+func TestKindOfAgreesWithValidation(t *testing.T) {
+	values := []any{
+		nil, "s", true, 1, int64(2), 1.5, json.Number("3"),
+		[]any{}, []any{"a", 1}, []string{"b"}, []any{nil},
+		map[string]any{"a": 1}, []any{[]any{"nested"}},
+	}
+	for _, v := range values {
+		_, renderErr := renderItem(renderedItem{ID: "X-1", Title: "T", Fields: map[string]any{"a": v}})
+		validateErr := checkScalarValue("a", v)
+		if (renderErr == nil) != (validateErr == nil) {
+			t.Errorf("%#v: validation error = %v, render error = %v; they must agree", v, validateErr, renderErr)
+		}
 	}
 }
 

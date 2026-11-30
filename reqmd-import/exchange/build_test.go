@@ -333,6 +333,45 @@ func TestBuild_RequiredAcceptsWriterOwnedAttributes(t *testing.T) {
 	}
 }
 
+// TestBuild_RequiredRejectsConditionallyWrittenAttribute pins the attribute
+// table's `written` column: x-reqmd.source-status is written only for a
+// requirement whose status fell back to a mapped value, so requiring it still
+// fails for the rest of the document.
+func TestBuild_RequiredRejectsConditionallyWrittenAttribute(t *testing.T) {
+	got := renderErr(t, bundle(Document{
+		Key:      "d",
+		Title:    "D",
+		Required: []string{provenanceAttr},
+		Items:    []Item{{Kind: KindRequirement, Key: "1", Title: "R", Status: "Obsolete"}},
+	}))
+	wantProblems(t, got, `missing required attribute "x-reqmd.source-status"`)
+}
+
+// TestBuild_RejectsNullValues pins the null rule: the writer cannot emit a null,
+// so a null value or list item is a problem instead of a silently dropped one.
+func TestBuild_RejectsNullValues(t *testing.T) {
+	tests := []struct {
+		name     string
+		value    any
+		contains string
+	}{
+		{name: "null value", value: nil, contains: `attribute "a": null is not a valid value`},
+		{name: "null list item", value: []any{"x", nil}, contains: `attribute "a": list items must not be null`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := renderErr(t, bundle(Document{
+				Key:        "d",
+				Title:      "D",
+				Properties: map[string]any{"a": map[string]any{"type": "string"}},
+				Items: []Item{{Kind: KindRequirement, Key: "1", Title: "R",
+					Fields: map[string]any{"a": tc.value}}},
+			}))
+			wantProblems(t, got, tc.contains)
+		})
+	}
+}
+
 // TestBuild_ReportsTruncation pins the cap's notice: a producer must learn that
 // the list it got is incomplete.
 func TestBuild_ReportsTruncation(t *testing.T) {

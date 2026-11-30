@@ -1,0 +1,20 @@
+{
+  "$schema": "https://reqmd.dev/exchange/v1/schema.json",
+  "documents": [
+    {
+      "key": "d",
+      "title": "D",
+      "properties": {
+        "a": { "type": "string" }
+      },
+      "items": [
+        {
+          "kind": "requirement",
+          "key": "1",
+          "title": "A",
+          "fields": { "a": null }
+        }
+      ]
+    }
+  ]
+}

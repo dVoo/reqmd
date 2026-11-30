@@ -1,10 +1,10 @@
 package exchange
 
 import (
-	"encoding/json"
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -32,33 +32,61 @@ type Options struct {
 	Warn func(string)
 }
 
-// reservedAttrs are the reqmd-block entries a producer may not set through
-// fields: the renderer owns two of them, and reqmd reserves the rest as
-// built-ins that a schema.yaml cannot redeclare (so a generated block could
-// never declare them either).
-var reservedAttrs = map[string]string{
-	"disposition":           "reqmd built-in attribute",
-	"disposition-reason":    "reqmd built-in attribute",
-	"requires-trace-from":   "reqmd built-in attribute",
-	"status":                "the renderer writes it from the item's status",
-	"trace":                 "the renderer writes it from links and refs",
-	"version":               "reqmd built-in attribute",
-	"x-reqmd.source-status": "the renderer writes it when a status has no mapping",
+// provenanceAttr carries a source status that had no reqmd equivalent. The
+// renderer writes it, so it is reserved for producers and declared in the
+// generated schema when it appears.
+const provenanceAttr = "x-reqmd.source-status"
+
+// writtenAttr says when the renderer emits a reserved attribute.
+type writtenAttr int
+
+const (
+	notWritten writtenAttr = iota
+	// writtenAlways: every requirement renders it, so `required` can never fail
+	// on it.
+	writtenAlways
+	// writtenOnFallback: only a requirement whose status had no mapping renders
+	// it, so `required` would not hold for the rest of the document.
+	writtenOnFallback
+)
+
+// attrSpec is everything the renderer knows about one reqmd-block name that is
+// not a producer's to set.
+type attrSpec struct {
+	// reason is what the report says when a producer sets it through fields.
+	reason string
+	// builtin marks a name reqmd reserves in every schema it compiles, so a
+	// document may not redeclare it in properties either.
+	builtin bool
+	// written is when the renderer emits it.
+	written writtenAttr
+}
+
+// attrSpecs is the one table of reqmd-block entries a producer may not set
+// through fields: the renderer owns the three it writes, and reqmd reserves the
+// rest as built-ins that a schema.yaml cannot redeclare (so a generated block
+// could never declare them either).
+var attrSpecs = map[string]attrSpec{
+	"disposition":         {reason: "reqmd built-in attribute", builtin: true},
+	"disposition-reason":  {reason: "reqmd built-in attribute", builtin: true},
+	"requires-trace-from": {reason: "reqmd built-in attribute", builtin: true},
+	"status":              {reason: "the renderer writes it from the item's status", builtin: true, written: writtenAlways},
+	"trace":               {reason: "the renderer writes it from links and refs", builtin: true, written: writtenAlways},
+	"version":             {reason: "reqmd built-in attribute", builtin: true},
+	provenanceAttr:        {reason: "the renderer writes it when a status has no mapping", written: writtenOnFallback},
 }
 
 // writerOwned reports whether the renderer always emits the attribute, so a
 // document may require it without any producer field backing it.
 func writerOwned(name string) bool {
-	return name == "status" || name == "trace"
+	return attrSpecs[name].written == writtenAlways
 }
 
 // reqmdBuiltin reports whether reqmd reserves the attribute in every schema it
-// compiles, so a document may not redeclare it in properties either.
-// x-reqmd.source-status is renderer-owned but not a reqmd built-in, so it is the
-// one reserved name a document may declare.
+// compiles. x-reqmd.source-status is renderer-owned but not a reqmd built-in, so
+// it is the one reserved name a document may declare.
 func reqmdBuiltin(name string) bool {
-	_, reserved := reservedAttrs[name]
-	return reserved && name != provenanceAttr
+	return attrSpecs[name].builtin
 }
 
 // ValidationError reports every violation found in one pass. Producers fix a
@@ -80,10 +108,9 @@ func (e *ValidationError) Error() string {
 // statusAdditionPattern matches x-reqmd.additional-status-values entries.
 var statusAdditionPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 
-// provenanceAttr carries a source status that had no reqmd equivalent. The
-// renderer writes it, so it is reserved for producers and declared in the
-// generated schema when it appears.
-const provenanceAttr = "x-reqmd.source-status"
+// builtinStatuses are reqmd's built-in status values, in the order the rendered
+// schema enumerates them.
+var builtinStatuses = []string{"draft", "approved", "rejected", "deferred"}
 
 // Build validates the bundle and renders every document to output files. A
 // document without items produces only its schema.yaml; one with items also
@@ -350,8 +377,8 @@ func (v *validator) checkFields(d *Document, it *Item, where string) {
 	// different subset on each run.
 	for _, name := range sortedKeys(it.Fields) {
 		val := it.Fields[name]
-		if reason, reserved := reservedAttrs[name]; reserved {
-			v.addf("document %q: %q: attribute %q is reserved: %s", docName(d), where, name, reason)
+		if spec, reserved := attrSpecs[name]; reserved {
+			v.addf("document %q: %q: attribute %q is reserved: %s", docName(d), where, name, spec.reason)
 			continue
 		}
 		if err := checkAttrKey(name); err != nil {
@@ -477,13 +504,7 @@ func renderFields(fields map[string]any, sourceStatus string) map[string]any {
 }
 
 // isBuiltinStatus reports whether a status is one of reqmd's built-ins.
-func isBuiltinStatus(s string) bool {
-	switch s {
-	case "draft", "approved", "rejected", "deferred":
-		return true
-	}
-	return false
-}
+func isBuiltinStatus(s string) bool { return slices.Contains(builtinStatuses, s) }
 
 // isReqmdStatus reports whether a value is a status reqmd can carry: a built-in
 // or a valid x-reqmd.additional-status-values token.
@@ -541,7 +562,10 @@ func renderSchema(d *Document, st *docState) (string, error) {
 		}
 	}
 	if len(st.additions) > 0 {
-		seen := map[string]struct{}{"draft": {}, "approved": {}, "rejected": {}, "deferred": {}}
+		seen := make(map[string]struct{}, len(builtinStatuses))
+		for _, s := range builtinStatuses {
+			seen[s] = struct{}{}
+		}
 		out := make([]string, 0, len(st.additions))
 		for _, s := range st.additions {
 			if _, dup := seen[s]; dup {
@@ -799,25 +823,23 @@ func checkAttrKey(name string) error {
 }
 
 // checkScalarValue rejects an attribute value the renderer cannot write: reqmd
-// reqmd blocks hold scalars and flat lists of scalars, never nested structures.
+// reqmd blocks hold scalars and flat lists of scalars, never nested structures
+// and never null (which the writer cannot emit, so it would drop the attribute
+// silently).
 func checkScalarValue(name string, v any) error {
-	switch val := v.(type) {
-	case nil, string, bool, int, int64, float64, json.Number:
-		return nil
-	case []any:
-		for _, item := range val {
-			switch item.(type) {
-			case nil, string, bool, int, int64, float64, json.Number:
-			default:
-				return fmt.Errorf("attribute %q: list items must be scalars, got %T", name, item)
-			}
+	switch kind, _, bad := kindOf(v); kind {
+	case kindBadValue:
+		if bad == nil {
+			return fmt.Errorf("attribute %q: null is not a valid value; a reqmd block holds scalars and flat lists of scalars", name)
 		}
-		return nil
-	case []string:
-		return nil
-	default:
-		return fmt.Errorf("attribute %q: nested %T values are not supported", name, v)
+		return fmt.Errorf("attribute %q: nested %T values are not supported", name, bad)
+	case kindBadListItem:
+		if bad == nil {
+			return fmt.Errorf("attribute %q: list items must not be null", name)
+		}
+		return fmt.Errorf("attribute %q: list items must be scalars, got %T", name, bad)
 	}
+	return nil
 }
 
 // cleanRelDir normalizes a document directory and rejects paths that escape the
