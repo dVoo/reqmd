@@ -1,0 +1,7 @@
+<!-- reqmd: generated -->
+$schema: https://json-schema.org/draft/2020-12/schema
+additionalProperties: false
+properties:
+    x-reqmd.source-status:
+        type: string
+type: object

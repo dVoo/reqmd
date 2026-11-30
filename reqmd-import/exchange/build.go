@@ -8,8 +8,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/dVoo/reqmd/reqmd-import/internal/writer"
-
 	"gopkg.in/yaml.v3"
 )
 
@@ -94,12 +92,12 @@ var traceRefGrammar = TraceRefPattern.String()
 // document without items produces only its schema.yaml; one with items also
 // produces its .md file. Items keep the order they were given in, at every
 // level — the renderer never reorders, normalizes or drops anything.
-func (b *Bundle) Build() ([]writer.File, error) {
+func (b *Bundle) Build() ([]File, error) {
 	return b.BuildWith(Options{})
 }
 
 // BuildWith is Build with renderer options (status mapping).
-func (b *Bundle) BuildWith(opts Options) ([]writer.File, error) {
+func (b *Bundle) BuildWith(opts Options) ([]File, error) {
 	v := &validator{opts: opts, warned: map[string]bool{}, provenance: map[int]bool{}}
 	v.validate(b)
 	if len(v.problems) > 0 {
@@ -562,8 +560,8 @@ func isReqmdStatus(s string) bool {
 	return isBuiltinStatus(s) || statusAdditionPattern.MatchString(s)
 }
 
-func (v *validator) render(b *Bundle) ([]writer.File, error) {
-	var files []writer.File
+func (v *validator) render(b *Bundle) ([]File, error) {
+	var files []File
 	written := make(map[string]string)
 
 	for i := range b.Documents {
@@ -581,7 +579,7 @@ func (v *validator) render(b *Bundle) ([]writer.File, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := add(&files, written, dir, "schema.yaml", []byte(writer.GeneratedMarker+"\n"+schema)); err != nil {
+		if err := add(&files, written, dir, "schema.yaml", []byte(GeneratedMarker+"\n"+schema)); err != nil {
 			return nil, err
 		}
 		if len(d.Items) == 0 {
@@ -591,7 +589,7 @@ func (v *validator) render(b *Bundle) ([]writer.File, error) {
 		if err != nil {
 			return nil, err
 		}
-		md, err := writer.RenderDocument(d.Title, d.Body, items)
+		md, err := renderDocument(d.Title, d.Body, items)
 		if err != nil {
 			return nil, err
 		}
@@ -604,11 +602,11 @@ func (v *validator) render(b *Bundle) ([]writer.File, error) {
 
 // renderItems flattens the item tree into render order, resolving IDs, links,
 // the status mapping and each item's heading depth.
-func (v *validator) renderItems(idx int, d *Document, items []Item, depth int) ([]writer.Item, error) {
-	out := make([]writer.Item, 0, len(items))
+func (v *validator) renderItems(idx int, d *Document, items []Item, depth int) ([]renderedItem, error) {
+	out := make([]renderedItem, 0, len(items))
 	for i := range items {
 		it := &items[i]
-		wi := writer.Item{
+		wi := renderedItem{
 			Kind:  it.Kind,
 			Title: it.Title,
 			Body:  it.Body,
@@ -771,13 +769,13 @@ func (v *validator) renderSchema(idx int, d *Document) (string, error) {
 
 // add appends a rendered file, rejecting a second document claiming the same
 // output path.
-func add(files *[]writer.File, written map[string]string, dir, name string, data []byte) error {
+func add(files *[]File, written map[string]string, dir, name string, data []byte) error {
 	rel := path.Join(dir, name)
 	if prev, dup := written[rel]; dup {
 		return fmt.Errorf("output path %q is claimed by both %q and %q", rel, prev, dir)
 	}
 	written[rel] = dir
-	*files = append(*files, writer.File{Path: rel, Data: data})
+	*files = append(*files, File{Path: rel, Data: data})
 	return nil
 }
 

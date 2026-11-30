@@ -41,6 +41,18 @@ const (
 	KindSection     = "section"
 )
 
+// GeneratedMarker is the HTML-comment sentinel embedded in the header of every
+// generated file. The write path uses it to distinguish generated content from
+// hand-authored content in the same tree, so a hand-authored file is never
+// clobbered.
+const GeneratedMarker = "<!-- reqmd: generated -->"
+
+// File is one rendered output file, relative to the output root.
+type File struct {
+	Path string
+	Data []byte
+}
+
 // maxDepth bounds bundle nesting at decode time. The renderer separately
 // rejects anything deeper than six heading levels; this guard only keeps a
 // hostile bundle from exhausting the stack.

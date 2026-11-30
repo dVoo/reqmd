@@ -1,0 +1,16 @@
+<!-- reqmd: generated -->
+$schema: https://json-schema.org/draft/2020-12/schema
+additionalProperties: false
+properties:
+    priority:
+        enum:
+            - High
+            - Low
+        type: string
+required:
+    - priority
+type: object
+x-reqmd:
+    external: true
+    id-prefix: DOORS-
+    level: stakeholder-requirements

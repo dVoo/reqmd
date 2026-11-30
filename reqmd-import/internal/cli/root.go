@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/dVoo/reqmd/reqmd-import/exchange"
-	"github.com/dVoo/reqmd/reqmd-import/internal/writer"
 
 	"github.com/spf13/cobra"
 )
@@ -114,9 +113,26 @@ func run(cmd *cobra.Command, opts runOptions) error {
 			len(bundle.Documents), len(files))
 		return nil
 	}
-	if err := writer.Write(outDir, files); err != nil {
+	if err := write(outDir, files, cmd); err != nil {
 		return err
 	}
-	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "reqmd-import: wrote %d file(s) to %s\n", len(files), outDir)
+	return nil
+}
+
+// write applies the rendered files and reports what changed. The count is the
+// files this run actually wrote: an unchanged rerun or a skipped hand-authored
+// file is not a write.
+func write(outDir string, files []exchange.File, cmd *cobra.Command) error {
+	outcomes, err := Write(outDir, files)
+	if err != nil {
+		return err
+	}
+	wrote := 0
+	for _, o := range outcomes {
+		if o.Wrote() {
+			wrote++
+		}
+	}
+	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "reqmd-import: wrote %d file(s) to %s\n", wrote, outDir)
 	return nil
 }

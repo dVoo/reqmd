@@ -1,43 +1,17 @@
-// Package writer renders reqmd markdown from resolved items and writes
-// generated files idempotently. It is the single renderer for every importer:
-// producers emit the reqmd exchange format, reqmd-import turns it into .md +
-// schema.yaml here.
-package writer
+package exchange
 
 import (
-	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 )
 
-// GeneratedMarker is the HTML-comment sentinel embedded in the header of
-// every generated file. The idempotent write path uses it to distinguish
-// generated content from hand-authored content in the same tree.
-const GeneratedMarker = "<!-- reqmd: generated -->"
-
-// legacyMarker is the pre-rename marker emitted by reqmd-code before the
-// renderer moved to reqmd-import. It is still recognized so a re-run
-// overwrites an existing generated tree instead of mistaking it for
-// hand-authored content.
-const legacyMarker = "<!-- reqmd-code: generated -->"
-
-// Kind discriminates a rendered item. A requirement gets a reqmd block; a
-// section never does, which is the only difference reqmd cares about.
-const (
-	KindRequirement = "requirement"
-	KindSection     = "section"
-)
-
-// Item is one resolved content item to render: its heading depth, its final
-// reqmd ID (requirements only), the trace refs, and the remaining reqmd-block
-// entries.
-type Item struct {
+// renderedItem is one resolved item, ready to render: its heading depth, its
+// final reqmd ID (requirements only), the trace refs, and the remaining
+// reqmd-block entries.
+type renderedItem struct {
 	Fields map[string]any
 	Kind   string
 	ID     string
@@ -48,62 +22,16 @@ type Item struct {
 	Depth  int
 }
 
-// IsRequirement reports whether the item renders a reqmd block. Only an
+// isRequirement reports whether the item renders a reqmd block. Only an
 // explicit KindSection makes a section: the zero value is a requirement, so an
 // item built without a kind can never silently lose its reqmd block.
-func (i Item) IsRequirement() bool {
-	return i.Kind != KindSection
-}
-
-// File is one rendered output file, relative to the output root.
-type File struct {
-	Path string
-	Data []byte
-}
-
-// IsGenerated reports whether content carries the generated marker.
-func IsGenerated(content []byte) bool {
-	return bytes.Contains(content, []byte(GeneratedMarker)) || bytes.Contains(content, []byte(legacyMarker))
-}
-
-// Write writes every file under outDir, creating directories as needed. A
-// file is only rewritten when its content changed; existing content without
-// the generated marker is left untouched so hand-authored files are never
-// clobbered.
-func Write(outDir string, files []File) error {
-	for _, f := range files {
-		if err := writeIfChanged(filepath.Join(outDir, f.Path), f.Data); err != nil {
-			return fmt.Errorf("write %s: %w", f.Path, err)
-		}
-	}
-	return nil
-}
-
-func writeIfChanged(path string, data []byte) error {
-	existing, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return err
-		}
-		return os.WriteFile(path, data, 0o644)
-	}
-	if err != nil {
-		return err
-	}
-	if !IsGenerated(existing) {
-		return nil
-	}
-	if bytes.Equal(existing, data) {
-		return nil
-	}
-	return os.WriteFile(path, data, 0o644)
-}
+func (i renderedItem) isRequirement() bool { return i.Kind != KindSection }
 
 // reqmd:trace SW-IMP-005
-// RenderDocument renders a document: title, generated marker, optional
+// renderDocument renders a document: title, generated marker, optional
 // preamble prose, then the items in the order given. Depth is carried per item,
 // so a section's children must follow it in the slice.
-func RenderDocument(title, preamble string, items []Item) (string, error) {
+func renderDocument(title, preamble string, items []renderedItem) (string, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s\n\n", escapeHeading(title))
 	b.WriteString(GeneratedMarker)
@@ -113,7 +41,7 @@ func RenderDocument(title, preamble string, items []Item) (string, error) {
 		b.WriteString("\n\n")
 	}
 	for _, it := range items {
-		s, err := RenderItem(it)
+		s, err := renderItem(it)
 		if err != nil {
 			return "", err
 		}
@@ -122,7 +50,7 @@ func RenderDocument(title, preamble string, items []Item) (string, error) {
 	return b.String(), nil
 }
 
-// RenderItem renders one item: heading, then (for a requirement) the reqmd
+// renderItem renders one item: heading, then (for a requirement) the reqmd
 // block, then the body. Depth is the nesting level: 0 renders "##", 1 renders
 // "###", and so on (reqmd accepts any heading level from h2 down). An item
 // without a title renders as a plain prose block, which is how the headingless
@@ -130,39 +58,17 @@ func RenderDocument(title, preamble string, items []Item) (string, error) {
 //
 // The block opens with ```yaml reqmd so editors and GitHub highlight the YAML;
 // the parser accepts that variant and the bare ```reqmd alike.
-// headingEscaper escapes the characters that would start inline Markdown
-// inside a generated heading. A symbol or package named `__init__` would
-// otherwise parse as emphasis and vanish from the ID (`IMP-init-…`), breaking
-// the document's id-prefix. A backslash before an ASCII punctuation character
-// is a CommonMark escape, so the parsed heading text is identical to the
-// authored one.
-var headingEscaper = strings.NewReplacer(
-	`\`, `\\`,
-	"`", "\\`",
-	"*", "\\*",
-	"_", "\\_",
-	"[", "\\[",
-	"]", "\\]",
-	"<", "\\<",
-	">", "\\>",
-	"&", "\\&",
-	"!", "\\!",
-	"~", "\\~",
-)
-
-func escapeHeading(s string) string { return headingEscaper.Replace(s) }
-
-func RenderItem(it Item) (string, error) {
+func renderItem(it renderedItem) (string, error) {
 	var b strings.Builder
 	heading := strings.Repeat("#", 2+it.Depth)
 	if it.Title != "" {
-		if it.IsRequirement() && it.ID != "" {
+		if it.isRequirement() && it.ID != "" {
 			fmt.Fprintf(&b, "%s %s: %s\n", heading, escapeHeading(it.ID), escapeHeading(it.Title))
 		} else {
 			fmt.Fprintf(&b, "%s %s\n", heading, escapeHeading(it.Title))
 		}
 	}
-	if it.IsRequirement() {
+	if it.isRequirement() {
 		b.WriteString("```yaml reqmd\n")
 		if err := writeAttr(&b, it); err != nil {
 			return "", fmt.Errorf("requirement %s: %w", it.ID, err)
@@ -185,7 +91,7 @@ func RenderItem(it Item) (string, error) {
 
 // writeAttr writes the reqmd-block body: status first, then the remaining
 // attributes in sorted key order (deterministic output), then the trace list.
-func writeAttr(b *strings.Builder, it Item) error {
+func writeAttr(b *strings.Builder, it renderedItem) error {
 	if it.Status != "" {
 		fmt.Fprintf(b, "status: %s\n", quoteIfNeeded(it.Status))
 	}
@@ -326,8 +232,30 @@ func plainScalarSafe(s string) bool {
 		"true", "True", "TRUE", "false", "False", "FALSE":
 		return false
 	}
-	if _, err := strconv.Atoi(s); err == nil {
-		return false
+	if _, err := strconv.Atoi(s); err != nil {
+		return true
 	}
-	return true
+	return false
 }
+
+// headingEscaper escapes the characters that would start inline Markdown
+// inside a generated heading. A symbol or package named `__init__` would
+// otherwise parse as emphasis and vanish from the ID (`IMP-init-…`), breaking
+// the document's id-prefix. A backslash before an ASCII punctuation character
+// is a CommonMark escape, so the parsed heading text is identical to the
+// authored one.
+var headingEscaper = strings.NewReplacer(
+	`\`, `\\`,
+	"`", "\\`",
+	"*", "\\*",
+	"_", "\\_",
+	"[", "\\[",
+	"]", "\\]",
+	"<", "\\<",
+	">", "\\>",
+	"&", "\\&",
+	"!", "\\!",
+	"~", "\\~",
+)
+
+func escapeHeading(s string) string { return headingEscaper.Replace(s) }

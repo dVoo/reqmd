@@ -1,11 +1,6 @@
-package writer
+package exchange
 
 import (
-	"bytes"
-	"io/fs"
-	"os"
-	"path/filepath"
-	"sort"
 	"strings"
 	"testing"
 
@@ -18,7 +13,7 @@ func firstLine(s string) string {
 }
 
 func TestRenderDocument(t *testing.T) {
-	items := []Item{
+	items := []renderedItem{
 		{
 			ID:     "IMP-foo-StructA-abc1234",
 			Title:  "StructA",
@@ -38,9 +33,9 @@ func TestRenderDocument(t *testing.T) {
 			Body:   "Method1 description.",
 		},
 	}
-	out, err := RenderDocument("Package: foo", "This file is auto-generated. Do not edit by hand.", items)
+	out, err := renderDocument("Package: foo", "This file is auto-generated. Do not edit by hand.", items)
 	if err != nil {
-		t.Fatalf("RenderDocument: %v", err)
+		t.Fatalf("renderDocument: %v", err)
 	}
 
 	checks := []string{
@@ -70,14 +65,14 @@ func TestRenderDocument(t *testing.T) {
 }
 
 func TestRenderItemHeadingDepth(t *testing.T) {
-	top, err := RenderItem(Item{ID: "IMP-bar-Const-c0nst", Title: "Const", Status: "approved"})
+	top, err := renderItem(renderedItem{ID: "IMP-bar-Const-c0nst", Title: "Const", Status: "approved"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(top, "## IMP-bar-Const-c0nst") {
 		t.Errorf("top-level requirement should use ##, got: %q", firstLine(top))
 	}
-	child, err := RenderItem(Item{ID: "IMP-bar-Sub-sub0", Title: "Sub", Status: "approved", Depth: 1})
+	child, err := renderItem(renderedItem{ID: "IMP-bar-Sub-sub0", Title: "Sub", Status: "approved", Depth: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,21 +83,21 @@ func TestRenderItemHeadingDepth(t *testing.T) {
 
 func TestRenderItemFieldsDeterministic(t *testing.T) {
 	// Attrs render in sorted key order regardless of map iteration order.
-	r := Item{ID: "IMP-x-Y-0000000", Title: "Y", Status: "approved", Fields: map[string]any{
+	r := renderedItem{ID: "IMP-x-Y-0000000", Title: "Y", Status: "approved", Fields: map[string]any{
 		"zeta":  1,
 		"alpha": "a",
 		"mid":   []any{"p", "q"},
 	}}
-	first, err := RenderItem(r)
+	first, err := renderItem(r)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := RenderItem(r)
+	second, err := renderItem(r)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if first != second {
-		t.Error("RenderItem must be deterministic across calls")
+		t.Error("renderItem must be deterministic across calls")
 	}
 	alpha, mid, zeta := strings.Index(first, "alpha:"), strings.Index(first, "mid:"), strings.Index(first, "zeta:")
 	if alpha >= mid || mid >= zeta {
@@ -117,7 +112,7 @@ func TestRenderItemFieldsDeterministic(t *testing.T) {
 }
 
 func TestRenderItemUnsupportedFieldType(t *testing.T) {
-	_, err := RenderItem(Item{ID: "IMP-x-Y-0000000", Fields: map[string]any{
+	_, err := renderItem(renderedItem{ID: "IMP-x-Y-0000000", Fields: map[string]any{
 		"nested": map[string]any{"a": "b"},
 	}})
 	if err == nil {
@@ -128,96 +123,13 @@ func TestRenderItemUnsupportedFieldType(t *testing.T) {
 	}
 }
 
-func TestIsGenerated(t *testing.T) {
-	if !IsGenerated([]byte("# hi\n" + GeneratedMarker + "\nbody")) {
-		t.Error("expected IsGenerated=true for content with marker")
-	}
-	// Trees generated before the renderer moved to reqmd-import carry the
-	// pre-rename marker; a re-run must still recognize them as generated
-	// instead of treating them as hand-authored and refusing to update them.
-	if !IsGenerated([]byte("# hi\n" + legacyMarker + "\nbody")) {
-		t.Error("expected IsGenerated=true for content with the legacy marker")
-	}
-	if IsGenerated([]byte("# hi\nno marker here")) {
-		t.Error("expected IsGenerated=false for content without marker")
-	}
-	if IsGenerated(nil) {
-		t.Error("expected IsGenerated=false for nil content")
-	}
-}
-
-// TestWriteIdempotent verifies a second Write produces byte-identical files.
-func TestWriteIdempotent(t *testing.T) {
-	dir := t.TempDir()
-	files := []File{
-		{Path: "schema.yaml", Data: []byte(GeneratedMarker + "\nschema: 1\n")},
-		{Path: "p/package.md", Data: []byte("# Package: p\n" + GeneratedMarker + "\n")},
-	}
-	if err := Write(dir, files); err != nil {
-		t.Fatalf("first Write: %v", err)
-	}
-	first := readAll(t, dir)
-	if err := Write(dir, files); err != nil {
-		t.Fatalf("second Write: %v", err)
-	}
-	if second := readAll(t, dir); !bytes.Equal(first, second) {
-		t.Errorf("Write not idempotent:\nfirst:\n%s\nsecond:\n%s", first, second)
-	}
-}
-
-// TestWriteDoesNotClobberHandAuthored verifies a hand-authored file (no
-// generated marker) is left untouched.
-func TestWriteDoesNotClobberHandAuthored(t *testing.T) {
-	dir := t.TempDir()
-	handAuthored := "# hand-authored\nstatus: draft\n"
-	if err := os.WriteFile(filepath.Join(dir, "schema.yaml"), []byte(handAuthored), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := Write(dir, []File{{Path: "schema.yaml", Data: []byte(GeneratedMarker + "\ngenerated\n")}}); err != nil {
-		t.Fatalf("Write: %v", err)
-	}
-	got, err := os.ReadFile(filepath.Join(dir, "schema.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(got) != handAuthored {
-		t.Errorf("hand-authored file was clobbered:\nwant:\n%s\ngot:\n%s", handAuthored, got)
-	}
-}
-
-func readAll(t *testing.T, dir string) []byte {
-	t.Helper()
-	var paths []string
-	if err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if !d.IsDir() {
-			paths = append(paths, path)
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	sort.Strings(paths)
-	var out []byte
-	for _, p := range paths {
-		data, err := os.ReadFile(p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		out = append(out, data...)
-	}
-	return out
-}
-
 // TestRenderSection covers the two section shapes: a titled section renders a
 // heading with no reqmd block, and an untitled section renders as a plain prose
 // block (the document preamble and untitled sections use the same form).
 func TestRenderSection(t *testing.T) {
-	titled, err := RenderItem(Item{Kind: KindSection, Title: "Hydraulics", Body: "Prose."})
+	titled, err := renderItem(renderedItem{Kind: KindSection, Title: "Hydraulics", Body: "Prose."})
 	if err != nil {
-		t.Fatalf("RenderItem: %v", err)
+		t.Fatalf("renderItem: %v", err)
 	}
 	want := "## Hydraulics\nProse.\n\n"
 	if titled != want {
@@ -227,9 +139,9 @@ func TestRenderSection(t *testing.T) {
 		t.Error("a section must never render a reqmd block")
 	}
 
-	untitled, err := RenderItem(Item{Kind: KindSection, Body: "Preamble."})
+	untitled, err := renderItem(renderedItem{Kind: KindSection, Body: "Preamble."})
 	if err != nil {
-		t.Fatalf("RenderItem: %v", err)
+		t.Fatalf("renderItem: %v", err)
 	}
 	if untitled != "Preamble.\n\n" {
 		t.Errorf("untitled section = %q, want plain prose", untitled)
@@ -314,7 +226,7 @@ func TestQuoteIfNeededRoundTrip(t *testing.T) {
 // Markdown metacharacters stays literal, so a package or symbol named
 // `__init__` keeps its underscores in the parsed ID and title.
 func TestRenderItemEscapesHeadingMarkdown(t *testing.T) {
-	out, err := RenderItem(Item{
+	out, err := renderItem(renderedItem{
 		ID:     "IMP-__init__-Parse-1234567",
 		Title:  "__init__ *x*",
 		Status: "approved",
@@ -326,7 +238,7 @@ func TestRenderItemEscapesHeadingMarkdown(t *testing.T) {
 	if got := firstLine(out); got != want {
 		t.Errorf("heading = %q, want %q", got, want)
 	}
-	sec, err := RenderItem(Item{Kind: KindSection, Title: "a_b"})
+	sec, err := renderItem(renderedItem{Kind: KindSection, Title: "a_b"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -341,7 +253,7 @@ func TestRenderItemEscapesHeadingMarkdown(t *testing.T) {
 // and must leave a bare colon inside the ID alone (escaping it, or cutting at
 // the first ':', would silently change the ID reqmd reads back).
 func TestRenderItemHeadingSplitsOnTheFirstColonSpace(t *testing.T) {
-	out, err := RenderItem(Item{ID: "A:B-1", Title: "T: sub", Status: "approved"})
+	out, err := renderItem(renderedItem{ID: "A:B-1", Title: "T: sub", Status: "approved"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,7 +269,7 @@ func TestRenderItemHeadingSplitsOnTheFirstColonSpace(t *testing.T) {
 // TestRenderDocumentEscapesTitle pins the document h1 escaping: an
 // emphasis-like title must not lose its underscores.
 func TestRenderDocumentEscapesTitle(t *testing.T) {
-	out, err := RenderDocument("Package: __init__", "", nil)
+	out, err := renderDocument("Package: __init__", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

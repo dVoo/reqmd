@@ -6,8 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dVoo/reqmd/reqmd-import/internal/writer"
-
 	"gopkg.in/yaml.v3"
 )
 
@@ -75,7 +73,7 @@ func TestBuild_RendersDocument(t *testing.T) {
 	}))
 
 	md := got["docs/requirements.md"]
-	if !strings.Contains(md, writer.GeneratedMarker) {
+	if !strings.Contains(md, GeneratedMarker) {
 		t.Error("rendered document is missing the generated marker")
 	}
 	h := heading(t, md, "Brakes")
