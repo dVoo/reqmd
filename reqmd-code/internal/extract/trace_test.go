@@ -1,4 +1,4 @@
-package extractor
+package extract
 
 import (
 	"reflect"
@@ -160,21 +160,21 @@ func TestExtractTraces(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := ExtractTraces(tc.text, tc.useHeuristic)
-			if !reflect.DeepEqual(got.ReqIDs, tc.wantReqIDs) {
-				t.Errorf("ReqIDs: got %v, want %v", got.ReqIDs, tc.wantReqIDs)
+			got := extractTraces(tc.text, tc.useHeuristic)
+			if !reflect.DeepEqual(got.reqIDs, tc.wantReqIDs) {
+				t.Errorf("ReqIDs: got %v, want %v", got.reqIDs, tc.wantReqIDs)
 			}
-			if !reflect.DeepEqual(got.SymbolRefs, tc.wantSymbols) {
-				t.Errorf("SymbolRefs: got %v, want %v", got.SymbolRefs, tc.wantSymbols)
+			if !reflect.DeepEqual(got.symbolRefs, tc.wantSymbols) {
+				t.Errorf("SymbolRefs: got %v, want %v", got.symbolRefs, tc.wantSymbols)
 			}
-			if !reflect.DeepEqual(got.Malformed, tc.wantMalformed) {
-				t.Errorf("Malformed: got %v, want %v", got.Malformed, tc.wantMalformed)
+			if !reflect.DeepEqual(got.malformed, tc.wantMalformed) {
+				t.Errorf("Malformed: got %v, want %v", got.malformed, tc.wantMalformed)
 			}
-			if got.OptOut != tc.wantOptOut {
-				t.Errorf("OptOut: got %v, want %v", got.OptOut, tc.wantOptOut)
+			if got.optOut != tc.wantOptOut {
+				t.Errorf("OptOut: got %v, want %v", got.optOut, tc.wantOptOut)
 			}
-			if !reflect.DeepEqual(got.Heuristic, tc.wantHeuristic) {
-				t.Errorf("Heuristic: got %v, want %v", got.Heuristic, tc.wantHeuristic)
+			if !reflect.DeepEqual(got.heuristic, tc.wantHeuristic) {
+				t.Errorf("Heuristic: got %v, want %v", got.heuristic, tc.wantHeuristic)
 			}
 		})
 	}

@@ -1,8 +1,4 @@
-// Package extractor holds language-agnostic logic that operates on the
-// output of language plugins. Its only responsibility is trace extraction:
-// pulling explicit `reqmd:trace` targets and bare requirement IDs out of
-// source-code comments and docstrings.
-package extractor
+package extract
 
 import (
 	"regexp"
@@ -44,38 +40,43 @@ var traceRe = regexp.MustCompile(`(?m)^ ?reqmd:trace[ \t]+(.+?)\r?$`)
 // short-numbered prose tokens like UTF-8 or HTTP-2.
 var heuristicRe = regexp.MustCompile(`\b([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-\d{3,}(?:~\d+)?)\b`)
 
-// TraceRefs is the classified result of scanning one item's doc text.
-type TraceRefs struct {
-	// ReqIDs are tokens shaped like requirement IDs. They pass through as
+// traceRefs is the classified result of scanning one item's doc text.
+type traceRefs struct {
+	// reqIDs are tokens shaped like requirement IDs. They pass through as
 	// exchange Item.Refs and are validated by `reqmd check`.
-	ReqIDs []string
-	// SymbolRefs are explicit `reqmd:trace <symbol>` targets. reqmd-code
+	reqIDs []string
+	// symbolRefs are explicit `reqmd:trace <symbol>` targets. reqmd-code
 	// resolves them exactly (no prefix matching) and reports an error when
 	// one is unknown or ambiguous.
-	SymbolRefs []string
-	// Malformed are directive targets that cannot be a symbol or an ID
+	symbolRefs []string
+	// malformed are directive targets that cannot be a symbol or an ID
 	// (for example a raw sentence with spaces). They are always an error.
-	Malformed []string
-	// Heuristic are bare requirement IDs found by the opt-in scan. They are
+	malformed []string
+	// heuristic are bare requirement IDs found by the opt-in scan. They are
 	// untrusted and never satisfy coverage.
-	Heuristic []string
-	// OptOut records an explicit `reqmd:trace none`, which disables
+	heuristic []string
+	// optOut records an explicit `reqmd:trace none`, which disables
 	// convention-based test linking for this item.
-	OptOut bool
+	optOut bool
 }
 
-// ExtractTraces classifies the `reqmd:trace` directives in the given source
+// extractTraces classifies the `reqmd:trace` directives in the given source
 // text. The text is expected to be the BindDoc-cleaned comment/docstring of
 // a symbol, but the function is language-agnostic.
 //
 // Returned slices are stable, deduplicated, and preserve first-seen order.
-// A token found as a requirement ID never appears in SymbolRefs, and a
+// A token found as a requirement ID never appears in symbolRefs, and a
 // heuristic match never repeats an explicit requirement ID.
 //
 // useHeuristic enables the broader bare-ID scan (driven by the CLI flag
 // `--heuristic-traces`).
-func ExtractTraces(text string, useHeuristic bool) TraceRefs {
-	var out TraceRefs
+func extractTraces(text string, useHeuristic bool) traceRefs {
+	var out traceRefs
+	// Most comments carry no directive at all; skip the three dedupe maps
+	// (and both regex scans) for them.
+	if !useHeuristic && !strings.Contains(text, "reqmd:trace") {
+		return out
+	}
 	seenID := make(map[string]bool)
 	seenSym := make(map[string]bool)
 	seenBad := make(map[string]bool)
@@ -92,19 +93,19 @@ func ExtractTraces(text string, useHeuristic bool) TraceRefs {
 				// is almost always a prose sentence left on the directive.
 				if !seenBad[tok] {
 					seenBad[tok] = true
-					out.Malformed = append(out.Malformed, tok)
+					out.malformed = append(out.malformed, tok)
 				}
 			case tok == "none":
-				out.OptOut = true
+				out.optOut = true
 			case idShapeRe.MatchString(tok):
 				if !seenID[tok] {
 					seenID[tok] = true
-					out.ReqIDs = append(out.ReqIDs, tok)
+					out.reqIDs = append(out.reqIDs, tok)
 				}
 			default:
 				if !seenSym[tok] {
 					seenSym[tok] = true
-					out.SymbolRefs = append(out.SymbolRefs, tok)
+					out.symbolRefs = append(out.symbolRefs, tok)
 				}
 			}
 		}
@@ -117,7 +118,7 @@ func ExtractTraces(text string, useHeuristic bool) TraceRefs {
 				continue
 			}
 			seenID[id] = true
-			out.Heuristic = append(out.Heuristic, id)
+			out.heuristic = append(out.heuristic, id)
 		}
 	}
 
