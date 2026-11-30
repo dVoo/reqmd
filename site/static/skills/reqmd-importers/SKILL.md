@@ -41,16 +41,18 @@ cheap; cross-document links need a `document-id`.
 ### 2. Choose the document shape
 
 ```python
+from reqmd_io import Document, XReqmd
+
 doc = Document(
     key="brakes",                      # bundle-internal identity, unique, no "/"
     title="Brakes Module",             # required
-    x_reqmd={                          # everything reqmd-specific
-        "id-prefix": "DOORS-",
-        "level": "stakeholder-requirements",
-        "document-id": "brakes",       # how trace refs qualify this document
-        "external": True,              # a mirror of content authored elsewhere
-        "dir": "brakes",               # output directory; omit to use the key
-    },
+    x_reqmd=XReqmd(                    # everything reqmd-specific
+        id_prefix="DOORS-",
+        level="stakeholder-requirements",
+        document_id="brakes",          # how trace refs qualify this document
+        external=True,                 # a mirror of content authored elsewhere
+        dir="brakes",                  # output directory; omit to use the key
+    ),
     properties={"priority": {"type": "string"}},   # reqmd-block JSON Schema
     required=["priority"],
 )

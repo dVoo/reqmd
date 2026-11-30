@@ -115,12 +115,16 @@ Use the `reqmd_io` helper ([`python/` in the repo](https://github.com/dVoo/reqmd
 exchange JSON, no YAML or Markdown:
 
 ```python
-from reqmd_io import Bundle, Document, Requirement, Section
+from reqmd_io import Bundle, Document, Requirement, Section, XReqmd
 
 doc = Document(
     key="codebeamer",
     title="codeBeamer Requirements",
-    x_reqmd={"id-prefix": "CB-", "level": "stakeholder-requirements", "external": True},
+    x_reqmd=XReqmd(
+        id_prefix="CB-",
+        level="stakeholder-requirements",
+        external=True,
+    ),
     properties={"priority": {"type": "string"}},
 )
 
@@ -161,8 +165,10 @@ Key rules of the format:
   `trace:` list, so both must be real reqmd IDs (`DOORS-17`, not `17`): pick an
   `id-prefix` that makes your ids fit.
 - **`children`** nest items, in document order. A child cannot reference a
-  missing parent, cannot come before it, and cannot form a cycle — the shape
-  makes it unrepresentable.
+  missing parent and cannot form a cycle — the shape makes it unrepresentable.
+  With `reqmd_io` the parent may be added before or after its children: `add`
+  records the request and the document resolves it when rendered, raising
+  `KeyError` for a key nothing declared.
 - **`fields`** are the reqmd-block attributes (requirements only; a section with
   `fields` is rejected). Values are scalars or flat lists. Names may contain
   only letters, digits, `_`, `-` and `.`, and reqmd's built-ins (`status`,

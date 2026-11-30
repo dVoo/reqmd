@@ -41,8 +41,8 @@ workspace "ReqMD" "Specification authoring, validation, export, source-code and 
 
             extractCli = container "Extraction CLI" "Walks the source tree, dispatches each file to the plugin claiming its extension, parses in parallel, binds doc comments, groups symbols per package, and writes one reqmd-import/v1 bundle to stdout or -o" "Go / cobra" "CLI"
 
-            languages = container "Language Plugins" "Self-registering Tree-sitter plugins: the Language interface plus C, C++, Go, Python, and Rust grammars, queries, and capture-to-symbol mappings" "Go / tree-sitter" {
-                registry     = component "Plugin Registry"          "Resolves the plugin for a file extension; plugins self-register via blank imports, so adding a language needs no change to the extractor" "Go"
+            languages = container "Language Extractors" "Table-driven Tree-sitter extraction: one Spec per language (grammar, embedded query, capture-to-symbol rules, doc spec) walked by a single Parse" "Go / tree-sitter" {
+                registry     = component "Spec Registry"          "The `all` table of language specs plus `byName`/`ForExtension` lookup; adding a language is a new `<name>.go` spec appended to `all`" "Go"
                 symbolMapper = component "Capture to Symbol Mapper" "Maps language-specific captures to the shared symbol model, populating method receivers from the enclosing type and excluding function-local declarations" "Go / tree-sitter query"
             }
 

@@ -542,9 +542,9 @@ priority: High
 trace:
   - SYS-IMP-001
 ```
-The `internal/lang` registry shall define the `Language` interface (name, extensions, tree-sitter grammar, embedded query, doc binding, parse) and host self-registering plugins for C, C++, Go, Python, and Rust, blank-imported from the binary's entrypoint. Each plugin shall map its tree-sitter captures to the shared symbol model, populate method receivers from the enclosing type, and emit only top-level symbols (function-local declarations are excluded so same-named locals cannot collide on one ID).
+The `internal/lang` registry shall be one table of `Spec` values — one per supported language (C, C++, Go, Python, Rust), each holding its tree-sitter grammar, its embedded `queries/<name>.scm`, its capture-to-kind rules (with ancestor rejection, receiver and primary-rule flags), its package rule and its doc-comment spec — walked by a single `Parse`. Each language shall map its tree-sitter captures to the shared symbol model, populate method receivers from the enclosing type, and emit only top-level symbols (function-local declarations are excluded so same-named locals cannot collide on one ID).
 
-*Rationale:* The registry lets a new language land as a single self-registering package with no changes to the extractor or exchange emitter; scope rules keep generated IDs unique within a package.
+*Rationale:* One `Parse` over declarative per-language tables means a grammar rule is data, not a fifth copy of the walk; scope rules keep generated IDs unique within a package.
 
 ### SW-IMP-003: Exchange bundle emitter
 ```reqmd
@@ -584,7 +584,7 @@ flowchart LR
     PY["reqmd_io: Python dataclasses for other producers"]
     BND["exchange/v1 Bundle: documents, nested items, links, refs"]
     VAL["exchange.Build: one-pass validation of the whole bundle"]
-    WRT["writer: schema.yaml plus markdown, write if changed"]
+    WRT["exchange renderer: schema.yaml plus markdown; internal/cli writes if changed"]
     OUT["rendered reqmd tree"]
 
     SRC --> PLUG
@@ -601,7 +601,7 @@ flowchart LR
 ### SW-IMP-005: Document renderer
 ```reqmd
 status: approved
-package: writer
+package: exchange
 priority: High
 trace:
   - SYS-IMP-002
@@ -613,7 +613,7 @@ The renderer shall resolve each requirement's ID to `<id-prefix><key>`, rewrite 
 ### SW-IMP-006: Document schema writer
 ```reqmd
 status: approved
-package: writer
+package: exchange
 priority: High
 trace:
   - SYS-IMP-002

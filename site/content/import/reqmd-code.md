@@ -166,11 +166,12 @@ functions can link.
 | **C++** | `tree-sitter-cpp` | Functions, class/struct member functions (inline and declared), types, `using` aliases, typedefs, globals, macros. Method receivers carry the enclosing class; out-of-line `Class::method` definitions and namespaces are not captured. |
 | **Rust** | `tree-sitter-rust` | Functions, `impl`/`trait` methods, struct/enum/trait/union types, type aliases, constants, statics. Inline `#[test]` functions are marked as tests. |
 
-To add a language: implement the `lang.Language` interface in a new package
-under `reqmd-code/internal/lang/<lang>/` and self-register it via
-`lang.Register(&impl{})` in an `init()` block. The blank import in
-`cmd/reqmd-code/main.go` pulls all plugins into the binary. Test-file
-conventions live in one place (`lang.IsTestFile`).
+To add a language: write `reqmd-code/internal/lang/<name>.go` holding a
+`newSpec(...)` call — name, extensions, grammar, query file, kind rules, package
+rule, doc spec — add `reqmd-code/internal/lang/queries/<name>.scm` and pass
+`"queries/<name>.scm"` as the query file, then append the spec to `all` in
+`registry.go`. `cmd/reqmd-code/main.go` needs no import. Test-file conventions
+live in one place (`lang.IsTestFile`).
 
 ## What it doesn't do
 
