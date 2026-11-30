@@ -976,6 +976,57 @@ func TestApply_FuzzMatchesColdCheck(t *testing.T) {
 	}
 }
 
+// TestOpen_FilterScopesDuplicateIDSurvivor pins the resident session to the same
+// filtered view a cold `check` computes. DUP-001 is declared twice — doc a's
+// High declaration first, doc b's Low one second — so the graph analyses doc a's
+// declaration only and the view is derived from that survivor, not from the
+// union of matching declarations. A filter matching only doc b drops the ID from
+// the graph's view entirely; a filter matching doc a keeps it and its findings.
+// Deriving the view from the union reported doc a's duplicate-id finding under a
+// row drawn from doc b, and made `reqmd watch` disagree with `reqmd check`.
+func TestOpen_FilterScopesDuplicateIDSurvivor(t *testing.T) {
+	root := t.TempDir()
+	for _, doc := range []struct{ dir, priority string }{{"a", "High"}, {"b", "Low"}} {
+		write(t, root, doc.dir+"/schema.yaml", testSchema+"x-reqmd:\n  document-id: "+doc.dir+"\n  level: software\n  id-prefix: DUP-\n  requires-trace-from: []\n")
+		write(t, root, doc.dir+"/"+doc.dir+".md", "# "+doc.dir+"\n\n## DUP-001: dup\n```reqmd\npriority: "+doc.priority+"\n```\nProse.\n")
+	}
+
+	// Only the dropped declaration matches: the ID leaves the graph's view, so
+	// there is nothing to report — including the duplicate-id finding, which
+	// would describe the surviving declaration the filter excluded.
+	dropped, _, err := Open(Options{Root: root, FilterExpr: `priority == "Low"`})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if got := dropped.Report().TotalReqs; got != 1 {
+		t.Errorf("filtered requirements = %d, want 1 (%v)", got, dropped.Report().DocHeaders)
+	}
+	for _, c := range dropped.CheckResults() {
+		if c.ReqID == "DUP-001" {
+			t.Errorf("filtered-out declaration leaked a finding: %+v", c)
+		}
+	}
+
+	// Only the surviving declaration matches: the ID stays in the graph's view
+	// and carries its findings.
+	survivor, _, err := Open(Options{Root: root, FilterExpr: `priority == "High"`})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if got := survivor.Report().TotalReqs; got != 1 {
+		t.Errorf("filtered requirements = %d, want 1 (%v)", got, survivor.Report().DocHeaders)
+	}
+	var codes []string
+	for _, c := range survivor.CheckResults() {
+		if c.ReqID == "DUP-001" {
+			codes = append(codes, c.Code)
+		}
+	}
+	if !slices.Contains(codes, graph.CodeDuplicateID) {
+		t.Errorf("findings for the surviving declaration = %v, want the duplicate-id finding", codes)
+	}
+}
+
 // TestOpen_FilterParity pins the --filter contract of the resident session: the
 // expression runs per requirement while its attribute map is still alive, the
 // relaxed warnings come out exactly as a cold whole-tree compile produces them,

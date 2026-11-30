@@ -32,6 +32,7 @@ import (
 	"github.com/dVoo/reqmd/internal/parser"
 	"github.com/dVoo/reqmd/internal/reporter"
 	"github.com/dVoo/reqmd/internal/schema"
+	"github.com/dVoo/reqmd/internal/spec"
 	"github.com/dVoo/reqmd/internal/verify"
 )
 
@@ -127,7 +128,7 @@ type Result struct {
 // Workspace is a resident spec tree plus its last check result.
 type Workspace struct {
 	docs           map[string]*DocEntry
-	filterSet      map[string]struct{}
+	filterView     spec.FilterView
 	compiledFilter *filter.Filter
 	resultDoc      model.Document
 	parseErrors    map[string]string
@@ -729,34 +730,21 @@ func (w *Workspace) isResultPath(path string) bool {
 // never drift from a cold `check` run.
 func (w *Workspace) refresh(start time.Time, cold bool) (Result, error) {
 	// --filter scoping: the expression already ran per requirement while its
-	// attribute map was alive, so the ID set is one walk over resident facts. A
-	// nil set means no filter is active; an empty non-nil set means the filter
-	// matched nothing.
-	var filterSet map[string]struct{}
+	// attribute map was alive, so the view is one walk over resident facts. It
+	// is the same fold a cold `check` runs, so a resident session can never
+	// report a different filtered view than the CLI.
+	var view spec.FilterView
 	if w.opts.FilterExpr != "" {
-		filterSet = make(map[string]struct{})
-		for _, entry := range w.allDocs() {
-			for _, path := range entry.Ordered {
-				fe := entry.Files[path]
-				if fe == nil {
-					continue
-				}
-				for i := range fe.Facts.Reqs {
-					if fe.Facts.Reqs[i].FilteredIn {
-						filterSet[fe.Facts.Reqs[i].ID] = struct{}{}
-					}
-				}
-			}
-		}
+		view = spec.ViewFromFacts(w.docFacts())
 	}
-	w.filterSet = filterSet
+	w.filterView = view
 
 	g, err := w.buildGraph()
 	if err != nil {
 		return Result{}, fmt.Errorf("building trace graph: %w", err)
 	}
-	if filterSet != nil {
-		g.SetFilter(filterSet)
+	if view.Graph != nil {
+		g.SetFilter(view.Graph)
 	}
 	checks := g.CheckResults()
 	for _, finding := range w.resultWarnings {
@@ -765,7 +753,7 @@ func (w *Workspace) refresh(start time.Time, cold bool) (Result, error) {
 	checks = graph.FilterCodes(checks, w.opts.IgnoreCodes)
 	w.graph = g
 	w.checks = checks
-	w.report = reporter.Build(w.docFacts(), w.parseErrorList(), w.opts.FilterExpr, w.filterSet, checks, w.opts.Strict)
+	w.report = reporter.Build(w.reportFacts(), w.parseErrorList(), w.opts.FilterExpr, w.filterView.Matched, checks, w.opts.Strict)
 
 	res := Result{Duration: time.Since(start), Cold: cold}
 	for _, gc := range checks {
@@ -805,6 +793,9 @@ func (w *Workspace) buildGraph() (*graph.Graph, error) {
 // docFacts projects the resident entries onto the graph's input form. The
 // per-file fact slices are shared, never copied: only the small document
 // records are assembled per refresh.
+// docFacts assembles the resident facts one document at a time. The slices are
+// fresh, so a caller may rewrite a file's requirement list without touching the
+// resident facts the graph is built from.
 func (w *Workspace) docFacts() []model.DocFacts {
 	facts := make([]model.DocFacts, 0, len(w.dirs))
 	for _, entry := range w.allDocs() {
@@ -824,6 +815,31 @@ func (w *Workspace) docFacts() []model.DocFacts {
 			doc.SchemaErr = entry.CompileErr.Error()
 		}
 		facts = append(facts, doc)
+	}
+	return facts
+}
+
+// reportFacts returns the facts the report is built from: the resident facts
+// with every declaration the --filter expression excluded dropped. That is the
+// view `check` reports from — it prunes the streamed facts the same way — so a
+// resident session renders the same rows as a cold run: a requirement row needs
+// a matching declaration in that document, not merely a matching ID somewhere.
+// The resident facts keep every declaration, because the graph resolves trace
+// references against the whole tree and detects duplicate IDs from it, so a
+// filtered session copies the matching declarations instead of pruning its own.
+func (w *Workspace) reportFacts() []model.DocFacts {
+	facts := w.docFacts()
+	if w.filterView.Matched == nil {
+		return facts
+	}
+	for i := range facts {
+		for j := range facts[i].Files {
+			reqs := facts[i].Files[j].Reqs
+			if !slices.ContainsFunc(reqs, func(r model.ReqFact) bool { return !r.FilteredIn }) {
+				continue
+			}
+			facts[i].Files[j].Reqs = slices.DeleteFunc(slices.Clone(reqs), func(r model.ReqFact) bool { return !r.FilteredIn })
+		}
 	}
 	return facts
 }

@@ -27,8 +27,11 @@ func TestLoad_Filter(t *testing.T) {
 	if got := reqIDs(res.ExportDocs[0].Requirements()); len(got) != 1 || got[0] != "SW-002" {
 		t.Fatalf("ExportDocs requirements = %v, want [SW-002]", got)
 	}
-	if _, ok := res.MatchedIDs["SW-002"]; !ok || len(res.MatchedIDs) != 1 {
-		t.Fatalf("MatchedIDs = %v, want only SW-002", res.MatchedIDs)
+	if _, ok := res.View.Matched["SW-002"]; !ok || len(res.View.Matched) != 1 {
+		t.Fatalf("View.Matched = %v, want only SW-002", res.View.Matched)
+	}
+	if _, ok := res.View.Graph["SW-002"]; !ok || len(res.View.Graph) != 1 {
+		t.Fatalf("View.Graph = %v, want only SW-002", res.View.Graph)
 	}
 	if res.Graph == nil {
 		t.Fatal("Graph is nil")
@@ -44,8 +47,8 @@ func TestLoad_NoFilter(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if res.MatchedIDs != nil {
-		t.Fatalf("MatchedIDs = %v, want nil", res.MatchedIDs)
+	if res.View.Matched != nil || res.View.Graph != nil {
+		t.Fatalf("View = %+v, want the zero view", res.View)
 	}
 	if len(res.ExportDocs) != len(res.Docs) {
 		t.Fatalf("ExportDocs = %d, Docs = %d, want equal", len(res.ExportDocs), len(res.Docs))

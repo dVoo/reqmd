@@ -13,6 +13,7 @@ import (
 	"github.com/dVoo/reqmd/internal/model"
 	"github.com/dVoo/reqmd/internal/parser"
 	"github.com/dVoo/reqmd/internal/reporter"
+	"github.com/dVoo/reqmd/internal/spec"
 	"github.com/dVoo/reqmd/internal/verify"
 
 	"github.com/spf13/cobra"
@@ -106,47 +107,16 @@ type checkOptions struct {
 func runFactsPipeline(facts *parser.Facts, fileParseErrors parser.ParseErrors, opts checkOptions, w io.Writer) error {
 	// --filter scoping. The stream evaluated the expression once per
 	// requirement, while its attribute map was alive, and recorded the match.
-	// Two ID sets come out of that record, because the report lists declarations
-	// while the graph analyses survivors:
-	//
-	//   - matched: every ID with at least one matching declaration. With the
-	//     facts pruned to the matched declarations (below) this is exactly the
-	//     view ls, stats and the exports select, one row per (document, ID).
-	//   - filterSet (the graph's view): the IDs whose *surviving* declaration
-	//     matched. The graph keeps the first declaration of a duplicated ID and
-	//     drops the rest, so an ID whose only match is a dropped declaration has
-	//     to leave the graph's view: analysing the surviving declaration would
-	//     report findings from a declaration the filter excluded. The graph is
-	//     scoped by ID set; it resolves every trace ref against the whole tree.
-	//
-	// Synthesized result pseudo-requirements are in neither set: the filter
-	// scopes authored requirements, and the verdict checks read result→measure
-	// edges directly.
-	var filterSet, matched map[string]struct{}
+	// spec.ViewFromFacts folds that record into the one view every command
+	// reports from: View.Matched is one row per (document, ID) — the facts are
+	// pruned to the same declarations below, which is exactly the view ls, stats
+	// and the exports select — and View.Graph is the ID set the graph may
+	// analyse, the IDs whose *surviving* declaration matched. Synthesized result
+	// pseudo-requirements are in neither set: the filter scopes authored
+	// requirements, and the verdict checks read result→measure edges directly.
+	var view spec.FilterView
 	if opts.filterExpr != "" {
-		filterSet = make(map[string]struct{})
-		matched = make(map[string]struct{})
-		seen := make(map[string]struct{})
-		for i := range facts.Docs {
-			doc := &facts.Docs[i]
-			if doc.Synthetic {
-				continue
-			}
-			for j := range doc.Files {
-				for k := range doc.Files[j].Reqs {
-					req := &doc.Files[j].Reqs[k]
-					_, decided := seen[req.ID]
-					seen[req.ID] = struct{}{}
-					if !req.FilteredIn {
-						continue
-					}
-					matched[req.ID] = struct{}{}
-					if !decided {
-						filterSet[req.ID] = struct{}{}
-					}
-				}
-			}
-		}
+		view = spec.ViewFromFacts(facts.Docs)
 	}
 
 	// Load ephemeral verification results (CTRF / manual) when --results is
@@ -182,8 +152,8 @@ func runFactsPipeline(facts *parser.Facts, fileParseErrors parser.ParseErrors, o
 			Message: fmt.Sprintf("building trace graph: %v", err),
 		})
 	} else {
-		if filterSet != nil {
-			g.SetFilter(filterSet)
+		if view.Graph != nil {
+			g.SetFilter(view.Graph)
 		}
 		// Surface result-loader findings as WARNING graph checks so they
 		// appear in both text and JSON output. --ignore drops findings of any
@@ -191,7 +161,7 @@ func runFactsPipeline(facts *parser.Facts, fileParseErrors parser.ParseErrors, o
 		checks = graph.FilterCodes(append(g.CheckResults(), resultWarnings...), opts.ignoreCodes)
 	}
 
-	if matched != nil {
+	if view.Matched != nil {
 		// The report renders one requirement row per (document, ID), so the
 		// facts keep exactly the declarations the filter matched — the same view
 		// ls, stats and the exports select from the pruned tree. The graph is
@@ -208,7 +178,7 @@ func runFactsPipeline(facts *parser.Facts, fileParseErrors parser.ParseErrors, o
 		}
 	}
 
-	report := reporter.Build(facts.Docs, parseErrors, opts.filterExpr, matched, checks, opts.strict)
+	report := reporter.Build(facts.Docs, parseErrors, opts.filterExpr, view.Matched, checks, opts.strict)
 	// Every report entry is a value copy (IDs, file paths, messages), so the
 	// facts are finished with once the report exists: dropping the
 	// per-requirement records here keeps a second requirement set from staying
