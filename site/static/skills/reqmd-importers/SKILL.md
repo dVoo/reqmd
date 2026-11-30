@@ -28,7 +28,7 @@ by hand (that is the authoring quickstart).
 5. **Validate before you render.** `reqmd-import bundle.json --validate-only`
    reports every violation in one run and writes nothing.
 6. The authoritative contract is `/exchange/v1/` (source:
-   `site/content/exchange/v1.md`) plus `schema.json` next to it. Read it before
+   `site/content/exchange.md`) plus `schema.json` next to it. Read it before
    inventing a field.
 
 ## Procedure
@@ -82,8 +82,8 @@ for obj in doors_module.objects:
 ```
 
 `doc.add(item, parent=key)` nests by key, so a flat table stays a flat loop.
-The parent must already have been added — add parents before children, or
-collect rows and nest in a second pass.
+Parents are resolved when the bundle is rendered, so a child may be added
+before its parent; a `parent` no item claims raises `KeyError` at render time.
 
 ### 4. `links` versus `refs`
 

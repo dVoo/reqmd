@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -90,22 +89,7 @@ func Run(opt Options) (*exchange.Bundle, Report, error) {
 			sort.Strings(names)
 			return nil, rep, &EnvError{Err: fmt.Errorf("unknown --lang %q (registered: %s)", opt.Lang, strings.Join(names, ", "))}
 		}
-		want := plug.Extensions()
-		restrictTo = func(l *lang.Spec) bool {
-			if l.Name() == plug.Name() {
-				return true
-			}
-			// Also allow a different plugin if it shares at least one
-			// extension with the requested plugin — this keeps a
-			// hypothetical future ".go" support in another language
-			// usable. In practice, only the Go plugin claims ".go".
-			for _, e := range l.Extensions() {
-				if slices.Contains(want, e) {
-					return true
-				}
-			}
-			return false
-		}
+		restrictTo = func(l *lang.Spec) bool { return l == plug }
 	}
 
 	// Walk the source tree. We collect (file, plugin) pairs first, then

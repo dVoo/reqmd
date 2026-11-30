@@ -321,7 +321,7 @@ run with problems discards them.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/build.go
-x-reqmd.source-line: 251
+x-reqmd.source-line: 267
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -336,7 +336,7 @@ rule is folded in here — it is a per-item rule, not a second walk over the tre
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/build.go
-x-reqmd.source-line: 344
+x-reqmd.source-line: 360
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -350,7 +350,7 @@ treated as a repeated claim.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/build.go
-x-reqmd.source-line: 358
+x-reqmd.source-line: 374
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -364,7 +364,7 @@ always writes them.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/build.go
-x-reqmd.source-line: 370
+x-reqmd.source-line: 386
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -374,7 +374,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/build.go
-x-reqmd.source-line: 403
+x-reqmd.source-line: 419
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -388,7 +388,7 @@ carries exactly what these rules accepted.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/build.go
-x-reqmd.source-line: 441
+x-reqmd.source-line: 457
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -402,7 +402,7 @@ the document fail `reqmd check` after a successful import.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/build.go
-x-reqmd.source-line: 453
+x-reqmd.source-line: 469
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -411,12 +411,26 @@ checkStatus validates a requirement's status and returns the value to render
 plus, when the source vocabulary could not be mapped, the original to keep as
 provenance. It also records what the rendered schema has to declare.
 
+### IMP-exchange-docState-ade6959: docState
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-import/exchange/build.go
+x-reqmd.source-line: 250
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+docState is one document's content pass: the Markdown being rendered and what
+the rules accumulate on the way. It is created per document and dropped, so the
+validator keeps no per-document render state.
+
 ### IMP-exchange-recordAddition-8e3c1d3: recordAddition
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/build.go
-x-reqmd.source-line: 483
+x-reqmd.source-line: 499
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -428,7 +442,7 @@ recordAddition extends a document's status enum for a non-built-in status.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/build.go
-x-reqmd.source-line: 494
+x-reqmd.source-line: 510
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -443,7 +457,7 @@ the same value would otherwise report it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/build.go
-x-reqmd.source-line: 507
+x-reqmd.source-line: 523
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -455,7 +469,7 @@ isBuiltinStatus reports whether a status is one of reqmd's built-ins.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/build.go
-x-reqmd.source-line: 511
+x-reqmd.source-line: 527
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -468,7 +482,7 @@ or a valid x-reqmd.additional-status-values token.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/build.go
-x-reqmd.source-line: 519
+x-reqmd.source-line: 535
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -483,7 +497,7 @@ declare both.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/build.go
-x-reqmd.source-line: 593
+x-reqmd.source-line: 609
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -496,7 +510,7 @@ it has none.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/build.go
-x-reqmd.source-line: 602
+x-reqmd.source-line: 618
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -509,7 +523,7 @@ to the document key so a neutral producer needs no layout knowledge.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/build.go
-x-reqmd.source-line: 610
+x-reqmd.source-line: 626
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -521,7 +535,7 @@ fileName is the .md filename, defaulting to requirements.md.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/build.go
-x-reqmd.source-line: 620
+x-reqmd.source-line: 636
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -535,7 +549,7 @@ a placeholder for a headingless block.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/build.go
-x-reqmd.source-line: 631
+x-reqmd.source-line: 647
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -547,7 +561,7 @@ cutDocRef splits a "doc-key/key" link. A bare key is document-local.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/build.go
-x-reqmd.source-line: 642
+x-reqmd.source-line: 658
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -561,7 +575,7 @@ lines and can steal the reqmd block of the next item.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/build.go
-x-reqmd.source-line: 653
+x-reqmd.source-line: 669
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -576,7 +590,7 @@ qualifier separator (a key containing it would be indistinguishable from
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/build.go
-x-reqmd.source-line: 669
+x-reqmd.source-line: 685
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -596,7 +610,7 @@ non-ASCII one included — is accepted.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/build.go
-x-reqmd.source-line: 684
+x-reqmd.source-line: 700
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -612,7 +626,7 @@ fence only closes on a run at least as long as the one that opened it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/build.go
-x-reqmd.source-line: 719
+x-reqmd.source-line: 735
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -624,7 +638,7 @@ fenceState is the open code fence: its character and run length.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/build.go
-x-reqmd.source-line: 726
+x-reqmd.source-line: 742
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -637,7 +651,7 @@ fence delimiter.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/build.go
-x-reqmd.source-line: 741
+x-reqmd.source-line: 757
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -649,7 +663,7 @@ isATXHeading reports whether a line is an ATX heading ("## Title").
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/build.go
-x-reqmd.source-line: 750
+x-reqmd.source-line: 766
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -661,7 +675,7 @@ isSetextUnderline reports whether a line underlines the line above it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/build.go
-x-reqmd.source-line: 770
+x-reqmd.source-line: 786
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -675,7 +689,7 @@ the underline is a thematic break, which is legal prose.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/build.go
-x-reqmd.source-line: 795
+x-reqmd.source-line: 811
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -688,7 +702,7 @@ map iteration order.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/build.go
-x-reqmd.source-line: 808
+x-reqmd.source-line: 824
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -703,7 +717,7 @@ name ("a:b: v" is read as attribute "a").
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/build.go
-x-reqmd.source-line: 829
+x-reqmd.source-line: 845
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -718,7 +732,7 @@ silently).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/build.go
-x-reqmd.source-line: 847
+x-reqmd.source-line: 863
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -731,7 +745,7 @@ output root.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/build.go
-x-reqmd.source-line: 863
+x-reqmd.source-line: 879
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1618,20 +1632,6 @@ indexItems is the item walk of the identity pass: it records each key's kind,
 rendered ID and path, so a link resolves to the exact ref it renders as and a
 duplicate rendered ID is caught before anything is written. A requirement ID is
 the document prefix joined with the key, here and nowhere else.
-
-### IMP-exchange-docState-ade6959: docState
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-import/exchange/index.go
-x-reqmd.source-line: 248
-x-reqmd.symbol-kind: type
-trace: []
-```
-
-docState is one document's content pass: the Markdown being rendered and what
-the rules accumulate on the way. It is created per document and dropped, so the
-validator keeps no per-document render state.
 
 ## reqmd-import/exchange/outline\_test.go
 ### IMP-exchange-outlineHeading-a41963a: outlineHeading

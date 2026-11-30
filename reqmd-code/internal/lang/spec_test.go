@@ -1,6 +1,7 @@
 package lang
 
 import (
+	"strings"
 	"sync"
 	"testing"
 )
@@ -43,6 +44,19 @@ func TestRegistry(t *testing.T) {
 	if _, ok := Get("cobol"); ok {
 		t.Error(`Get("cobol") unexpectedly succeeded`)
 	}
+}
+
+// TestNewSpecRejectsMissingClassify pins the init-time guard: a docSpec with no
+// classifier would panic later, on a nil call, so newSpec must reject it up
+// front, the way it rejects an unknown capture.
+func TestNewSpecRejectsMissingClassify(t *testing.T) {
+	spec := getSpec(t, "go")
+	defer func() {
+		if got, _ := recover().(string); !strings.Contains(got, "no classify") {
+			t.Fatalf("panic = %v, want a missing-classify message", got)
+		}
+	}()
+	newSpec("broken", nil, spec.grammar(), "queries/go.scm", nil, pkgRule{fromFile: true}, docSpec{}, nil)
 }
 
 // TestParseConcurrent proves the shared compiled query is safe to use from

@@ -20,7 +20,7 @@ go build -o reqmd-code ./reqmd-code/cmd/reqmd-code
 reqmd-code ./internal                        # bundle to stdout
 reqmd-code ./internal -o imported.json       # bundle to a file
 reqmd-code --link-tests ./internal \
-  | reqmd-import - -o spec/03-software/imported
+  | reqmd-import -o spec/03-software/imported
 ```
 
 ## Output anatomy

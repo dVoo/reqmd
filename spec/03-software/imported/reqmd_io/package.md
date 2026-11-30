@@ -269,7 +269,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/reqmd_io/__init__.py
-x-reqmd.source-line: 280
+x-reqmd.source-line: 282
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -281,7 +281,7 @@ A list of documents: the root of the exchange format.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/reqmd_io/__init__.py
-x-reqmd.source-line: 285
+x-reqmd.source-line: 287
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -293,7 +293,7 @@ Append a document. Returns self so calls can be chained.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/reqmd_io/__init__.py
-x-reqmd.source-line: 290
+x-reqmd.source-line: 292
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -303,7 +303,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/reqmd_io/__init__.py
-x-reqmd.source-line: 296
+x-reqmd.source-line: 298
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -313,7 +313,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/reqmd_io/__init__.py
-x-reqmd.source-line: 299
+x-reqmd.source-line: 301
 x-reqmd.symbol-kind: method
 trace: []
 ```

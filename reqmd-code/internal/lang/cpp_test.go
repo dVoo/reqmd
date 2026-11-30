@@ -6,9 +6,9 @@ import (
 	"github.com/dVoo/reqmd/reqmd-code/internal/model"
 )
 
-// TestCppLanguageRegisters verifies that CppLanguage self-registered
-// itself with the global lang.Registry on package init.
-func TestCppLanguageRegisters(t *testing.T) {
+// TestCppSpecRegistered verifies that the C++ spec is in the language table and
+// reaches its spec by name.
+func TestCppSpecRegistered(t *testing.T) {
 	l, ok := Get("cpp")
 	if !ok {
 		t.Fatal("cpp language not registered")
@@ -18,7 +18,7 @@ func TestCppLanguageRegisters(t *testing.T) {
 	}
 }
 
-// TestParseSample verifies that Parse correctly identifies and classifies
+// TestCppParseSample verifies that Parse correctly identifies and classifies
 // symbols in a representative C++ file: a class with an inline method and
 // a declared method, a struct with a method, and a free function. The
 // inline method must not be double-counted as a free function, and the
@@ -91,7 +91,7 @@ int multiply(int a, int b) {
 	}
 }
 
-// TestParseTypedefDedup verifies that a `typedef struct Foo { ... } Foo;`
+// TestCppParseTypedefDedup verifies that a `typedef struct Foo { ... } Foo;`
 // emits exactly one type symbol (the typedef alias), not two.
 func TestCppParseTypedefDedup(t *testing.T) {
 	const src = `typedef struct Wrapper {
@@ -137,7 +137,7 @@ enum Status { OK, FAIL };
 	}
 }
 
-// TestParseLocalDeclarationsSkipped verifies that declarations inside
+// TestCppParseLocalDeclarationsSkipped verifies that declarations inside
 // function bodies (local structs, local variables) are not emitted as
 // top-level symbols.
 func TestCppParseLocalDeclarationsSkipped(t *testing.T) {
@@ -174,7 +174,7 @@ static int second() {
 	}
 }
 
-// TestParseEmpty handles zero-byte input gracefully.
+// TestCppParseEmpty handles zero-byte input gracefully.
 func TestCppParseEmpty(t *testing.T) {
 	l := getSpec(t, "cpp")
 	syms, err := l.Parse("empty.cpp", []byte(""))
@@ -186,7 +186,7 @@ func TestCppParseEmpty(t *testing.T) {
 	}
 }
 
-// TestCleanComment covers both `//` line comments and `/* ... */` block
+// TestCppCleanComment covers both `//` line comments and `/* ... */` block
 // comments, including multi-line blocks.
 func TestCppCleanComment(t *testing.T) {
 	cases := []struct {
@@ -204,7 +204,7 @@ func TestCppCleanComment(t *testing.T) {
 	}
 }
 
-// TestBindDocIncludesDoc verifies that BindDoc attaches the full comment
+// TestCppBindDocIncludesDoc verifies that BindDoc attaches the full comment
 // block (including a reqmd:trace marker) to the following declaration.
 func TestCppBindDocIncludesDoc(t *testing.T) {
 	const src = `// Computes the result.

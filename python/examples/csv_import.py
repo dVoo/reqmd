@@ -9,7 +9,7 @@ Example:
 
     python examples/csv_import.py doors-brakes.csv -o brakes.json \\
         --dir brakes --id-prefix DOORS- --title "Brakes Module" \\
-        --level stakeholder-requirements --tool doors \\
+        --level stakeholder-requirements \\
         --id-column "Absolute Number" --title-column "Object Heading" \\
         --body-column "Object Text" --parent-column Parent \\
         --trace-column Links --attr priority=Priority

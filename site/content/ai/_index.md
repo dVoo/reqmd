@@ -368,7 +368,7 @@ Run the source-code extractor, render its bundle into per-package `IMP-...`
 requirements, then re-check:
 
 ```sh
-reqmd-code ./internal | reqmd-import - -o spec/03-software/imported
+reqmd-code ./internal | reqmd-import -o spec/03-software/imported
 reqmd check spec/                              # pass
 ```
 

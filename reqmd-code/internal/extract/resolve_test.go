@@ -7,6 +7,9 @@ import (
 	"github.com/dVoo/reqmd/reqmd-import/exchange"
 )
 
+// TestDocSections covers moving doc comments out of requirement bodies: the
+// intro becomes an untitled section, every heading becomes a section, and a
+// heading inside a fenced block is left alone as prose.
 func TestDocSections(t *testing.T) {
 	doc := "Foo does foo.\n\nUsage:\n\n## Options\n\n- fast\n\n```\n## not a heading\n```\n\n## Notes\n\nCareful."
 	got := docSections(doc)
@@ -42,10 +45,9 @@ func TestDocSections(t *testing.T) {
 	}
 }
 
-// TestRunExtract_DocCommentBecomesSection verifies the wiring end to end: the
-// symbol keeps the reqmd block and its doc prose moves into a child section, and
-// a Markdown heading in the doc does not break the rendered nesting.
-
+// TestDocSections_GodocSeparator guards against a decorative rule becoming a
+// setext heading: "-----" under a text line renders as an h2, which would turn
+// a Godoc separator into a section that swallows the symbols after it.
 func TestDocSections_GodocSeparator(t *testing.T) {
 	doc := "First paragraph.\n\n" +
 		"---------------------------------------------------------------------------\n" +
@@ -70,8 +72,7 @@ func TestDocSections_GodocSeparator(t *testing.T) {
 	}
 }
 
-// runTestExtractErr runs an extraction that is expected to fail.
-
+// TestFormatTraceRefErrors pins deterministic sort order and the cap.
 func TestFormatTraceRefErrors(t *testing.T) {
 	var errs []traceRefError
 	for i := 0; i < 22; i++ {
@@ -100,5 +101,3 @@ func TestFormatTraceRefErrors(t *testing.T) {
 		t.Errorf("missing cap notice:\n%s", msg)
 	}
 }
-
-// testLinks returns an item's links for assertions.

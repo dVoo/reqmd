@@ -109,275 +109,12 @@ nestMethods attaches collected methods to their type, preserving source order.
 A method whose type lives in another file stays at its own file's level: the
 file section is the authoritative grouping.
 
-## reqmd-code/internal/extract/resolve.go
-### IMP-extract-packagedSymbol-748d71c: packagedSymbol
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
-x-reqmd.source-line: 17
-x-reqmd.symbol-kind: type
-trace: []
-```
-
-packagedSymbol is a symbol that survived per-package deduplication, with
-its stable native ID.
-
-### IMP-extract-traceRefError-d076634: traceRefError
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
-x-reqmd.source-line: 24
-x-reqmd.symbol-kind: type
-trace: []
-```
-
-traceRefError is one explicit `reqmd:trace` failure, addressed to the
-declaring symbol.
-
-### IMP-extract-formatTraceRefErrors-8318a8a: formatTraceRefErrors
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
-x-reqmd.source-line: 32
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-formatTraceRefErrors renders the batched failures deterministically.
-
-### IMP-extract-sortSymbols-276b525: sortSymbols
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
-x-reqmd.source-line: 57
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-sortSymbols orders a package's symbols deterministically: by file, then
-start line, then name. Methods therefore follow their parent type.
-
-### IMP-extract-nativeID-d3afa92: nativeID
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
-x-reqmd.source-line: 73
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-nativeID returns a symbol's native key inside its package and its stable
-item key. The item key is `<refSegment(Name)>-<hash(pkg, key)>`: line-free,
-so edits above the symbol do not churn IDs, and ASCII-only, so every ref
-derived from it matches reqmd's trace-ref grammar.
-
-### IMP-extract-nativeKey-0f65fe6: nativeKey
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
-x-reqmd.source-line: 81
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-nativeKey is a symbol's disambiguation key inside its package. Methods are
-keyed "Receiver.Name" so a method and a same-named top-level function don't
-collapse into one requirement ID; everything else is keyed by name.
-
-### IMP-extract-symbolTarget-35a5b09: symbolTarget
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
-x-reqmd.source-line: 89
-x-reqmd.symbol-kind: type
-trace: []
-```
-
-symbolTarget is a resolved explicit reference.
-
-### IMP-extract-symbolIndex-5383b5c: symbolIndex
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
-x-reqmd.source-line: 97
-x-reqmd.symbol-kind: type
-trace: []
-```
-
-symbolIndex indexes deduplicated symbols by package and by the exact name
-a `reqmd:trace` target can use: the bare name for non-methods, and
-"Type.Name" for methods.
-
-#### IMP-extract-resolve-3de5c4c: resolve
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
-x-reqmd.source-line: 122
-x-reqmd.symbol-kind: method
-trace: []
-```
-
-resolve matches an explicit symbol trace exactly: case-sensitive, no prefix
-matching. `pkg/Name` and `pkg/Type.Name` search only that package; an
-unqualified reference tries the same package, the base package of a test
-package (`foo_test` -> `foo`, `test_foo` -> `foo`), then a globally unique
-match. On ambiguity it returns the candidate names.
-
-### IMP-extract-newSymbolIndex-c3fd7c6: newSymbolIndex
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
-x-reqmd.source-line: 101
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-### IMP-extract-basePackage-4a4beef: basePackage
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
-x-reqmd.source-line: 182
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-basePackage returns the non-test package a test package belongs to, or ""
-when the name is not a test package.
-
-### IMP-extract-conventionTarget-d1f124e: conventionTarget
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
-x-reqmd.source-line: 193
-x-reqmd.symbol-kind: type
-trace: []
-```
-
-conventionTarget is a symbol a test name may refer to by convention.
-
-### IMP-extract-buildConventionPool-65d7699: buildConventionPool
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
-x-reqmd.source-line: 210
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-buildConventionPool collects the symbols convention matching may link to:
-production functions, methods, and types. Constants, variables, and tests
-(including symbols in test files and inline `#[test]` items) are excluded so
-a test can never link to another test or to a constant.
-
-### IMP-extract-hasExplicitDirective-9446865: hasExplicitDirective
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
-x-reqmd.source-line: 239
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-hasExplicitDirective reports whether an item already carries an explicit
-trace directive. Convention linking only fills the gap when nothing was
-written by hand.
-
-### IMP-extract-conventionLink-c7108cf: conventionLink
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
-x-reqmd.source-line: 246
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-conventionLink resolves a test symbol to the production symbol its name
-refers to. Lookup is scoped to the same package, then the base package of a
-test package — never globally, so unrelated packages cannot produce a link.
-
-### IMP-extract-testStem-9bdb731: testStem
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
-x-reqmd.source-line: 277
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-testStem returns the part of a test name that names its target, and whether
-the language uses CamelCase (`TestParse`) or snake_case (`test_parse`).
-Symbol kinds other than functions/methods never yield a stem.
-
-### IMP-extract-matchConvention-ea331ca: matchConvention
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
-x-reqmd.source-line: 301
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-matchConvention finds the longest candidate key that the test stem starts
-with at a valid boundary. A tie across distinct targets is ambiguous and
-returns the candidate names.
-
-### IMP-extract-boundaryOK-e27f37c: boundaryOK
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
-x-reqmd.source-line: 357
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-boundaryOK reports whether the text after a matched candidate is a valid
-word boundary: end of name or an underscore for both styles, and a
-CamelCase boundary for CamelCase names.
-
-### IMP-extract-isUpperByte-1c7616a: isUpperByte
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
-x-reqmd.source-line: 377
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-### IMP-extract-isLowerByte-c6faaf3: isLowerByte
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
-x-reqmd.source-line: 378
-x-reqmd.symbol-kind: function
-trace: []
-```
-
 ### IMP-extract-docSections-11cfb92: docSections
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
-x-reqmd.source-line: 387
+x-reqmd.source-file: reqmd-code/internal/extract/emit.go
+x-reqmd.source-line: 262
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -394,8 +131,8 @@ mistaken for a heading.
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
-x-reqmd.source-line: 446
+x-reqmd.source-file: reqmd-code/internal/extract/emit.go
+x-reqmd.source-line: 321
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -406,8 +143,8 @@ atxHeading parses "## Title" into its level and text.
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
-x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
-x-reqmd.source-line: 459
+x-reqmd.source-file: reqmd-code/internal/extract/emit.go
+x-reqmd.source-line: 334
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -415,42 +152,309 @@ trace: []
 isRuleLine reports whether a line is a decorative rule: three or more of the
 same Markdown rule character, nothing else.
 
+## reqmd-code/internal/extract/resolve.go
+### IMP-extract-packagedSymbol-748d71c: packagedSymbol
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
+x-reqmd.source-line: 16
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+packagedSymbol is a symbol that survived per-package deduplication, with
+its stable native ID.
+
+### IMP-extract-traceRefError-d076634: traceRefError
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
+x-reqmd.source-line: 23
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+traceRefError is one explicit `reqmd:trace` failure, addressed to the
+declaring symbol.
+
+### IMP-extract-formatTraceRefErrors-8318a8a: formatTraceRefErrors
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
+x-reqmd.source-line: 31
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+formatTraceRefErrors renders the batched failures deterministically.
+
+### IMP-extract-sortSymbols-276b525: sortSymbols
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
+x-reqmd.source-line: 56
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+sortSymbols orders a package's symbols deterministically: by file, then
+start line, then name. Methods therefore follow their parent type.
+
+### IMP-extract-nativeID-d3afa92: nativeID
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
+x-reqmd.source-line: 72
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+nativeID returns a symbol's native key inside its package and its stable
+item key. The item key is `<refSegment(Name)>-<hash(pkg, key)>`: line-free,
+so edits above the symbol do not churn IDs, and ASCII-only, so every ref
+derived from it matches reqmd's trace-ref grammar.
+
+### IMP-extract-nativeKey-0f65fe6: nativeKey
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
+x-reqmd.source-line: 80
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+nativeKey is a symbol's disambiguation key inside its package. Methods are
+keyed "Receiver.Name" so a method and a same-named top-level function don't
+collapse into one requirement ID; everything else is keyed by name.
+
+### IMP-extract-symbolTarget-35a5b09: symbolTarget
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
+x-reqmd.source-line: 88
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+symbolTarget is a resolved explicit reference.
+
+### IMP-extract-symbolIndex-5383b5c: symbolIndex
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
+x-reqmd.source-line: 96
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+symbolIndex indexes deduplicated symbols by package and by the exact name
+a `reqmd:trace` target can use: the bare name for non-methods, and
+"Type.Name" for methods.
+
+#### IMP-extract-resolve-3de5c4c: resolve
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
+x-reqmd.source-line: 121
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+resolve matches an explicit symbol trace exactly: case-sensitive, no prefix
+matching. `pkg/Name` and `pkg/Type.Name` search only that package; an
+unqualified reference tries the same package, the base package of a test
+package (`foo_test` -> `foo`, `test_foo` -> `foo`), then a globally unique
+match. On ambiguity it returns the candidate names.
+
+### IMP-extract-newSymbolIndex-c3fd7c6: newSymbolIndex
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
+x-reqmd.source-line: 100
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-extract-basePackage-4a4beef: basePackage
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
+x-reqmd.source-line: 181
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+basePackage returns the non-test package a test package belongs to, or ""
+when the name is not a test package.
+
+### IMP-extract-conventionTarget-d1f124e: conventionTarget
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
+x-reqmd.source-line: 192
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+conventionTarget is a symbol a test name may refer to by convention.
+
+### IMP-extract-buildConventionPool-65d7699: buildConventionPool
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
+x-reqmd.source-line: 209
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+buildConventionPool collects the symbols convention matching may link to:
+production functions, methods, and types. Constants, variables, and tests
+(including symbols in test files and inline `#[test]` items) are excluded so
+a test can never link to another test or to a constant.
+
+### IMP-extract-hasExplicitDirective-9446865: hasExplicitDirective
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
+x-reqmd.source-line: 238
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+hasExplicitDirective reports whether an item already carries an explicit
+trace directive. Convention linking only fills the gap when nothing was
+written by hand.
+
+### IMP-extract-conventionLink-c7108cf: conventionLink
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
+x-reqmd.source-line: 245
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+conventionLink resolves a test symbol to the production symbol its name
+refers to. Lookup is scoped to the same package, then the base package of a
+test package — never globally, so unrelated packages cannot produce a link.
+
+### IMP-extract-testStem-9bdb731: testStem
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
+x-reqmd.source-line: 276
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+testStem returns the part of a test name that names its target, and whether
+the language uses CamelCase (`TestParse`) or snake_case (`test_parse`).
+Symbol kinds other than functions/methods never yield a stem.
+
+### IMP-extract-matchConvention-ea331ca: matchConvention
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
+x-reqmd.source-line: 300
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+matchConvention finds the longest candidate key that the test stem starts
+with at a valid boundary. A tie across distinct targets is ambiguous and
+returns the candidate names.
+
+### IMP-extract-boundaryOK-e27f37c: boundaryOK
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
+x-reqmd.source-line: 356
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+boundaryOK reports whether the text after a matched candidate is a valid
+word boundary: end of name or an underscore for both styles, and a
+CamelCase boundary for CamelCase names.
+
+### IMP-extract-isUpperByte-1c7616a: isUpperByte
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
+x-reqmd.source-line: 376
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-extract-isLowerByte-c6faaf3: isLowerByte
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-code/internal/extract/resolve.go
+x-reqmd.source-line: 377
+x-reqmd.symbol-kind: function
+trace: []
+```
+
 ## reqmd-code/internal/extract/resolve\_test.go
 ### IMP-extract-TestDocSections-df7e0a6: TestDocSections
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/extract/resolve_test.go
-x-reqmd.source-line: 10
+x-reqmd.source-line: 13
 x-reqmd.symbol-kind: function
 trace: []
 ```
+
+TestDocSections covers moving doc comments out of requirement bodies: the
+intro becomes an untitled section, every heading becomes a section, and a
+heading inside a fenced block is left alone as prose.
 
 ### IMP-extract-TestDocSections\_GodocSeparator-644c890: TestDocSections\_GodocSeparator
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/extract/resolve_test.go
-x-reqmd.source-line: 49
+x-reqmd.source-line: 51
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestRunExtract_DocCommentBecomesSection verifies the wiring end to end: the
-symbol keeps the reqmd block and its doc prose moves into a child section, and
-a Markdown heading in the doc does not break the rendered nesting.
+TestDocSections_GodocSeparator guards against a decorative rule becoming a
+setext heading: "-----" under a text line renders as an h2, which would turn
+a Godoc separator into a section that swallows the symbols after it.
 
 ### IMP-extract-TestFormatTraceRefErrors-815e356: TestFormatTraceRefErrors
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/extract/resolve_test.go
-x-reqmd.source-line: 75
+x-reqmd.source-line: 76
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-runTestExtractErr runs an extraction that is expected to fail.
+TestFormatTraceRefErrors pins deterministic sort order and the cap.
 
 ## reqmd-code/internal/extract/run.go
 ### IMP-extract-EnvError-f2fa08b: EnvError
@@ -458,7 +462,7 @@ runTestExtractErr runs an extraction that is expected to fail.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/extract/run.go
-x-reqmd.source-line: 30
+x-reqmd.source-line: 29
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -474,7 +478,7 @@ from "your trace directives are wrong" (1).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/extract/run.go
-x-reqmd.source-line: 34
+x-reqmd.source-line: 33
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -484,7 +488,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/extract/run.go
-x-reqmd.source-line: 36
+x-reqmd.source-line: 35
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -494,7 +498,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/extract/run.go
-x-reqmd.source-line: 38
+x-reqmd.source-line: 37
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -504,7 +508,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/extract/run.go
-x-reqmd.source-line: 41
+x-reqmd.source-line: 40
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -516,7 +520,7 @@ Options is one extraction run's configuration. It mirrors the CLI flags.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/extract/run.go
-x-reqmd.source-line: 51
+x-reqmd.source-line: 50
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -529,7 +533,7 @@ so every diagnostic that is not fatal is collected here in emission order.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/extract/run.go
-x-reqmd.source-line: 65
+x-reqmd.source-line: 64
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -543,7 +547,7 @@ must not emit a partial bundle from it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/extract/run.go
-x-reqmd.source-line: 114
+x-reqmd.source-line: 98
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -557,7 +561,7 @@ sitter parsing and keeps the loop body small.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/extract/run.go
-x-reqmd.source-line: 165
+x-reqmd.source-line: 149
 x-reqmd.symbol-kind: type
 trace: []
 ```

@@ -103,7 +103,7 @@ x-reqmd.symbol-kind: method
 trace: []
 ```
 
-#### IMP-test\_reqmd\_io-test\_x\_reqmd\_is\_namespaced-8bc23a5: test\_x\_reqmd\_is\_namespaced
+#### IMP-test\_reqmd\_io-test\_matches\_the\_go\_encoder\_for\_an\_empty\_body-cecdbea: test\_matches\_the\_go\_encoder\_for\_an\_empty\_body
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
@@ -113,12 +113,43 @@ x-reqmd.symbol-kind: method
 trace: []
 ```
 
+The wire shape is pinned against the Go encoder's own output.
+
+The expected string is what `json.Marshal` writes for
+`exchange.Document{Key: "d", Title: "D", Items: []exchange.Item{
+{Kind: "section", Title: "S"}}}` — Go's Document has no `omitempty` on
+`key`/`title` and drops the empty `body`, and Item drops its empty
+`key`. A tag change on either side of the contract fails here.
+
+#### IMP-test\_reqmd\_io-test\_key\_and\_title\_survive\_when\_empty-0875264: test\_key\_and\_title\_survive\_when\_empty
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: python/tests/test_reqmd_io.py
+x-reqmd.source-line: 87
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+Go's Document declares neither field `omitempty`, so an empty one is
+still emitted; dropping it here would make the two encoders differ.
+
+#### IMP-test\_reqmd\_io-test\_x\_reqmd\_is\_namespaced-8bc23a5: test\_x\_reqmd\_is\_namespaced
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: python/tests/test_reqmd_io.py
+x-reqmd.source-line: 94
+x-reqmd.symbol-kind: method
+trace: []
+```
+
 #### IMP-test\_reqmd\_io-test\_absent\_x\_reqmd\_is\_omitted-c8ed2e4: test\_absent\_x\_reqmd\_is\_omitted
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 84
+x-reqmd.source-line: 104
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -128,7 +159,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 87
+x-reqmd.source-line: 107
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -141,7 +172,7 @@ must not be dropped like the other empty values.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 94
+x-reqmd.source-line: 114
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -151,7 +182,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 98
+x-reqmd.source-line: 118
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -161,7 +192,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 103
+x-reqmd.source-line: 123
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -171,7 +202,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 113
+x-reqmd.source-line: 133
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -183,7 +214,7 @@ A flat source table may list a child before its parent.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 122
+x-reqmd.source-line: 142
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -193,7 +224,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 130
+x-reqmd.source-line: 150
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -203,7 +234,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 136
+x-reqmd.source-line: 156
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -215,7 +246,7 @@ Parent lookup walks the whole tree, not just the top level.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 146
+x-reqmd.source-line: 166
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -225,7 +256,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 147
+x-reqmd.source-line: 167
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -235,7 +266,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 151
+x-reqmd.source-line: 171
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -245,7 +276,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 155
+x-reqmd.source-line: 175
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -255,7 +286,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 161
+x-reqmd.source-line: 181
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -265,7 +296,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 168
+x-reqmd.source-line: 188
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -279,7 +310,7 @@ closes the third copy.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 173
+x-reqmd.source-line: 193
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -289,7 +320,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 177
+x-reqmd.source-line: 197
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -299,7 +330,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 185
+x-reqmd.source-line: 205
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -309,7 +340,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 195
+x-reqmd.source-line: 215
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -324,7 +355,7 @@ here.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 201
+x-reqmd.source-line: 221
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -334,7 +365,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 205
+x-reqmd.source-line: 225
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -344,7 +375,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 213
+x-reqmd.source-line: 233
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -354,7 +385,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 221
+x-reqmd.source-line: 241
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -364,7 +395,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 233
+x-reqmd.source-line: 253
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -374,7 +405,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 259
+x-reqmd.source-line: 279
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -384,7 +415,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 266
+x-reqmd.source-line: 286
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -397,7 +428,7 @@ published-schema walk above is the dependency-free gate).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 270
+x-reqmd.source-line: 290
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -407,7 +438,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: python/tests/test_reqmd_io.py
-x-reqmd.source-line: 276
+x-reqmd.source-line: 296
 x-reqmd.symbol-kind: method
 trace: []
 ```

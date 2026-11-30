@@ -7,9 +7,9 @@ import (
 	"github.com/dVoo/reqmd/reqmd-code/internal/model"
 )
 
-// TestRustLanguageRegisters verifies that RustLanguage self-registered
-// itself with the global lang.Registry on package init.
-func TestRustLanguageRegisters(t *testing.T) {
+// TestRustSpecRegistered verifies that the Rust spec is in the language table
+// and reaches its spec by name.
+func TestRustSpecRegistered(t *testing.T) {
 	l, ok := Get("rust")
 	if !ok {
 		t.Fatal("rust language not registered")
@@ -90,7 +90,7 @@ fn first() {}
 	t.Fatalf("first not extracted: %+v", syms)
 }
 
-// TestParseSample verifies that Parse correctly identifies and classifies
+// TestRustParseSample verifies that Parse correctly identifies and classifies
 // all top-level symbols in a representative Rust file: a const, a struct,
 // an enum, a free function, a trait with a method signature, a static,
 // and an impl block method. The impl method must not be double-counted as
@@ -329,7 +329,7 @@ fn b() {
 	}
 }
 
-// TestParseEmpty handles zero-byte input gracefully.
+// TestRustParseEmpty handles zero-byte input gracefully.
 func TestRustParseEmpty(t *testing.T) {
 	l := getSpec(t, "rust")
 	syms, err := l.Parse("empty.rs", []byte(""))
@@ -341,7 +341,7 @@ func TestRustParseEmpty(t *testing.T) {
 	}
 }
 
-// TestCleanComment covers `//`, `///`, `//!`, `/* */`, `/** */` and
+// TestRustCleanComment covers `//`, `///`, `//!`, `/* */`, `/** */` and
 // `/*! */` comment forms.
 func TestRustCleanComment(t *testing.T) {
 	cases := []struct {
@@ -362,7 +362,7 @@ func TestRustCleanComment(t *testing.T) {
 	}
 }
 
-// TestBindDocIncludesDoc verifies that BindDoc attaches the full doc
+// TestRustBindDocIncludesDoc verifies that BindDoc attaches the full doc
 // comment block (including a reqmd:trace marker) to the following item.
 func TestRustBindDocIncludesDoc(t *testing.T) {
 	const src = `/// Computes the result.

@@ -344,9 +344,9 @@ func keys(m map[string]string) []string {
 	return out
 }
 
-// TestDocSections covers moving doc comments out of requirement bodies: the
-// intro becomes an untitled section, every heading becomes a section, and a
-// heading inside a fenced block is left alone as prose.
+// TestRunExtract_DocCommentBecomesSection verifies the wiring end to end: the
+// symbol keeps the reqmd block and its doc prose moves into a child section, and
+// a Markdown heading in the doc does not break the rendered nesting.
 func TestRunExtract_DocCommentBecomesSection(t *testing.T) {
 	src := t.TempDir()
 	writeFile(t, src, "a.go", `package alpha
@@ -386,9 +386,7 @@ func Foo() {}
 	}
 }
 
-// TestDocSections_GodocSeparator guards against a decorative rule becoming a
-// setext heading: "-----" under a text line renders as an h2, which would turn
-// a Godoc separator into a section that swallows the symbols after it.
+// runTestExtractErr runs an extraction that is expected to fail.
 func runTestExtractErr(t *testing.T, args []string, f *extractFlags) (string, string, error) {
 	t.Helper()
 	var outBuf, errBuf bytes.Buffer
@@ -725,7 +723,7 @@ func TestParse() {}
 	}
 }
 
-// TestFormatTraceRefErrors pins deterministic sort order and the cap.
+// testLinks returns an item's links for assertions.
 func testLinks(t *testing.T, items []exchange.Item, title string) []string {
 	t.Helper()
 	return itemByTitle(t, items, title).Links

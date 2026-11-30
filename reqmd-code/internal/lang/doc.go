@@ -57,7 +57,6 @@ func trimBlankEnds(lines []string) []string {
 	return lines
 }
 
-// commentNode classifies a plain `//`-or-block comment sibling.
 // goDoc is the Go comment classifier: `//` and `/* */` siblings.
 func goDoc(n *sitter.Node, src []byte) (docKind, string) {
 	kind := n.Kind()

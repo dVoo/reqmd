@@ -2798,7 +2798,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan_test.go
-x-reqmd.source-line: 260
+x-reqmd.source-line: 264
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2811,7 +2811,7 @@ shapes a random mutation is most likely to expose.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan_test.go
-x-reqmd.source-line: 316
+x-reqmd.source-line: 320
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2824,7 +2824,7 @@ either declines the input or extracts exactly what the block parser does.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan_test.go
-x-reqmd.source-line: 330
+x-reqmd.source-line: 334
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2838,7 +2838,7 @@ the same bytes, and it must not allocate a builder per line.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan_test.go
-x-reqmd.source-line: 354
+x-reqmd.source-line: 358
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2851,7 +2851,7 @@ requirements with reqmd blocks, prose, lists, tables, fences, block quotes.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan_test.go
-x-reqmd.source-line: 373
+x-reqmd.source-line: 377
 x-reqmd.symbol-kind: function
 trace: []
 ```

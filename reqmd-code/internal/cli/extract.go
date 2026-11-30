@@ -42,7 +42,7 @@ func NewRootCmd(version string) *cobra.Command {
 		// or dump usage for a data error.
 		SilenceErrors: true,
 		SilenceUsage:  true,
-		Long: `Walks <source-dir> for files matching any registered language plugin, parses
+		Long: `Walks <source-dir> for files matching any registered language, parses
 each file via tree-sitter, groups symbols by package, and emits a
 reqmd-import/v1 JSON bundle on stdout (or to -o <file>).
 
@@ -141,7 +141,7 @@ func runExtract(cmd *cobra.Command, args []string, f *extractFlags) error {
 		dest = f.output
 	}
 	_, _ = fmt.Fprintf(cmd.ErrOrStderr(),
-		"reqmd-code: extracted %d requirement(s) across %d package(s) to %s (skipped %d file(s) with no language plugin, %d file(s) filtered by --lang",
+		"reqmd-code: extracted %d requirement(s) across %d package(s) to %s (skipped %d file(s) with no language, %d file(s) filtered by --lang",
 		rep.Requirements, rep.Packages, dest, rep.NoPlugin, rep.FilteredByLang)
 	if rep.ParseFailures > 0 {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), ", %d parse failure(s)", rep.ParseFailures)

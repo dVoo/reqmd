@@ -162,6 +162,9 @@ func newSpec(name string, exts []string, grammar *sitter.Language, queryFile str
 	if s.caps > maxCaptures {
 		panic(fmt.Sprintf("lang %s: %d captures exceeds maxCaptures (%d)", name, s.caps, maxCaptures))
 	}
+	if s.doc.classify == nil {
+		panic(fmt.Sprintf("lang %s: docSpec has no classify", name))
+	}
 	idx := make(map[string]int, s.caps)
 	for i, n := range q.CaptureNames() {
 		idx[n] = i

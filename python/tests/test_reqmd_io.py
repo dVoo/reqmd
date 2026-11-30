@@ -71,6 +71,26 @@ class DocumentTest(unittest.TestCase):
         self.assertEqual(got["key"], "brakes")
         self.assertEqual(got["title"], "Brakes Module")
 
+    def test_matches_the_go_encoder_for_an_empty_body(self):
+        """The wire shape is pinned against the Go encoder's own output.
+
+        The expected string is what `json.Marshal` writes for
+        `exchange.Document{Key: "d", Title: "D", Items: []exchange.Item{
+        {Kind: "section", Title: "S"}}}` — Go's Document has no `omitempty` on
+        `key`/`title` and drops the empty `body`, and Item drops its empty
+        `key`. A tag change on either side of the contract fails here.
+        """
+        doc = Document(key="d", title="D", body="", items=[Section(title="S")])
+        want = '{"key":"d","title":"D","items":[{"kind":"section","title":"S"}]}'
+        self.assertEqual(json.dumps(doc.to_dict(), separators=(",", ":"), ensure_ascii=False), want)
+
+    def test_key_and_title_survive_when_empty(self):
+        """Go's Document declares neither field `omitempty`, so an empty one is
+        still emitted; dropping it here would make the two encoders differ."""
+        got = Document().to_dict()
+        self.assertEqual(list(got), ["key", "title"])
+        self.assertEqual(json.dumps(got, separators=(",", ":")), '{"key":"","title":""}')
+
     def test_x_reqmd_is_namespaced(self):
         doc = Document(
             key="brakes",

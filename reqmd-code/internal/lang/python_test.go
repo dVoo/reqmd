@@ -10,10 +10,9 @@ import (
 	tree_sitter_python "github.com/tree-sitter/tree-sitter-python/bindings/go"
 )
 
-// TestPythonLanguageRegisters verifies that PythonLanguage self-registered
-// itself with the global lang.Registry on package init, and that its
-// Name/Extensions surface the expected values.
-func TestPythonLanguageRegisters(t *testing.T) {
+// TestPythonSpecRegistered verifies that the Python spec is in the language
+// table and that its Name/Extensions surface the expected values.
+func TestPythonSpecRegistered(t *testing.T) {
 	l, ok := Get("python")
 	if !ok {
 		t.Fatal("python language not registered")

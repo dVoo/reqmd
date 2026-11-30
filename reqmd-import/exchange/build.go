@@ -244,6 +244,22 @@ func (v *validator) checkDocument(d *Document, di *docIndex) []File {
 	return files
 }
 
+// docState is one document's content pass: the Markdown being rendered and what
+// the rules accumulate on the way. It is created per document and dropped, so the
+// validator keeps no per-document render state.
+type docState struct {
+	// md is the .md file being rendered while the items are checked.
+	md strings.Builder
+	// seen maps an item key to the item that first claimed it, so a duplicate is
+	// reported against both items.
+	seen map[string]string
+	// additions holds statuses that extend the document's status enum.
+	additions []string
+	// provenance records a status that fell back to the default: the rendered
+	// schema must then declare the attribute the requirement carries.
+	provenance bool
+}
+
 // checkItems applies the content rules to an item tree and writes each item's
 // rendered block into the document as it goes: a block is exactly what the rules
 // just accepted, so the rules and the writer cannot drift apart. The `required`

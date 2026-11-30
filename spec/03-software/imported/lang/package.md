@@ -19,7 +19,7 @@ specifier nested in a typedef; function-local types and variables are
 rejected through their enclosing function.
 
 ## reqmd-code/internal/lang/c\_test.go
-### IMP-lang-TestCLanguageRegisters-89ad2e8: TestCLanguageRegisters
+### IMP-lang-TestCSpecRegistered-1acfd97: TestCSpecRegistered
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
@@ -29,8 +29,8 @@ x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestCLanguageRegisters verifies that CLanguage self-registered itself
-with the global lang.Registry on package init.
+TestCSpecRegistered verifies that the C spec is in the language table and
+reaches its spec by name.
 
 ### IMP-lang-TestCParseSample-970fef5: TestCParseSample
 ```yaml reqmd
@@ -42,7 +42,7 @@ x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestParseSample verifies that Parse correctly identifies and classifies
+TestCParseSample verifies that Parse correctly identifies and classifies
 all top-level symbols in a representative C file: a macro, a typedef'd
 struct, a standalone struct, an enum, a global variable, and two
 functions. Doc comments must be attached to the right symbol.
@@ -57,7 +57,7 @@ x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestParseTypedefDedup verifies that a `typedef struct Foo { ... } Foo;`
+TestCParseTypedefDedup verifies that a `typedef struct Foo { ... } Foo;`
 emits exactly one type symbol (the typedef alias), not two: both the
 inner struct_specifier and the outer type_definition match the query.
 
@@ -98,7 +98,7 @@ x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestParseLocalDeclarationsSkipped verifies that declarations inside
+TestCParseLocalDeclarationsSkipped verifies that declarations inside
 function bodies (local structs, local variables) are not emitted as
 top-level symbols. Two same-named locals in different functions would
 otherwise collide on the same requirement ID.
@@ -113,7 +113,7 @@ x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestParseEmpty handles zero-byte input gracefully.
+TestCParseEmpty handles zero-byte input gracefully.
 
 ### IMP-lang-TestCCleanComment-6cd92b2: TestCCleanComment
 ```yaml reqmd
@@ -125,7 +125,7 @@ x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestCleanComment covers both `//` line comments and `/* ... */` block
+TestCCleanComment covers both `//` line comments and `/* ... */` block
 comments, including multi-line blocks.
 
 ### IMP-lang-TestCBindDocIncludesDoc-968f510: TestCBindDocIncludesDoc
@@ -138,7 +138,7 @@ x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestBindDocIncludesDoc verifies that BindDoc attaches the full comment
+TestCBindDocIncludesDoc verifies that BindDoc attaches the full comment
 block (including a reqmd:trace marker) to the following declaration.
 
 ### IMP-lang-TestCParseFromDisk-01543f2: TestCParseFromDisk
@@ -151,7 +151,7 @@ x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestParseFromDisk reads a real .c file from disk and verifies the
+TestCParseFromDisk reads a real .c file from disk and verifies the
 embed + filesystem round-trip.
 
 ## reqmd-code/internal/lang/cpp.go
@@ -170,7 +170,7 @@ so extension dispatch is unambiguous. A member function's owner is its
 enclosing class/struct, which is also the method's Receiver.
 
 ## reqmd-code/internal/lang/cpp\_test.go
-### IMP-lang-TestCppLanguageRegisters-2c1da28: TestCppLanguageRegisters
+### IMP-lang-TestCppSpecRegistered-73ed0d7: TestCppSpecRegistered
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
@@ -180,8 +180,8 @@ x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestCppLanguageRegisters verifies that CppLanguage self-registered
-itself with the global lang.Registry on package init.
+TestCppSpecRegistered verifies that the C++ spec is in the language table and
+reaches its spec by name.
 
 ### IMP-lang-TestCppParseSample-d118a35: TestCppParseSample
 ```yaml reqmd
@@ -193,7 +193,7 @@ x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestParseSample verifies that Parse correctly identifies and classifies
+TestCppParseSample verifies that Parse correctly identifies and classifies
 symbols in a representative C++ file: a class with an inline method and
 a declared method, a struct with a method, and a free function. The
 inline method must not be double-counted as a free function, and the
@@ -209,7 +209,7 @@ x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestParseTypedefDedup verifies that a `typedef struct Foo { ... } Foo;`
+TestCppParseTypedefDedup verifies that a `typedef struct Foo { ... } Foo;`
 emits exactly one type symbol (the typedef alias), not two.
 
 ### IMP-lang-TestParseAliasAndMacro-f138f71: TestParseAliasAndMacro
@@ -235,7 +235,7 @@ x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestParseLocalDeclarationsSkipped verifies that declarations inside
+TestCppParseLocalDeclarationsSkipped verifies that declarations inside
 function bodies (local structs, local variables) are not emitted as
 top-level symbols.
 
@@ -249,7 +249,7 @@ x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestParseEmpty handles zero-byte input gracefully.
+TestCppParseEmpty handles zero-byte input gracefully.
 
 ### IMP-lang-TestCppCleanComment-096d0f2: TestCppCleanComment
 ```yaml reqmd
@@ -261,7 +261,7 @@ x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestCleanComment covers both `//` line comments and `/* ... */` block
+TestCppCleanComment covers both `//` line comments and `/* ... */` block
 comments, including multi-line blocks.
 
 ### IMP-lang-TestCppBindDocIncludesDoc-2666b50: TestCppBindDocIncludesDoc
@@ -274,7 +274,7 @@ x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestBindDocIncludesDoc verifies that BindDoc attaches the full comment
+TestCppBindDocIncludesDoc verifies that BindDoc attaches the full comment
 block (including a reqmd:trace marker) to the following declaration.
 
 ## reqmd-code/internal/lang/doc.go
@@ -309,12 +309,11 @@ trimBlankEnds drops blank lines at the start and end of lines.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/doc.go
-x-reqmd.source-line: 62
+x-reqmd.source-line: 61
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-commentNode classifies a plain `//`-or-block comment sibling.
 goDoc is the Go comment classifier: `//` and `/* */` siblings.
 
 ### IMP-lang-cleanGoComment-b73b90f: cleanGoComment
@@ -322,7 +321,7 @@ goDoc is the Go comment classifier: `//` and `/* */` siblings.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/doc.go
-x-reqmd.source-line: 73
+x-reqmd.source-line: 72
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -336,7 +335,7 @@ to know about that distinction.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/doc.go
-x-reqmd.source-line: 106
+x-reqmd.source-line: 105
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -349,7 +348,7 @@ cDoc is the C/C++ comment classifier: block comments arrive as a single
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/doc.go
-x-reqmd.source-line: 117
+x-reqmd.source-line: 116
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -364,7 +363,7 @@ as is per-line indentation inside block comments.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/doc.go
-x-reqmd.source-line: 141
+x-reqmd.source-line: 140
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -379,7 +378,7 @@ boundary.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/doc.go
-x-reqmd.source-line: 161
+x-reqmd.source-line: 160
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -393,7 +392,7 @@ accepted; the conventional single space after the marker is dropped.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/doc.go
-x-reqmd.source-line: 190
+x-reqmd.source-line: 189
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -405,7 +404,7 @@ pythonDoc is the Python comment classifier: a `#` line comment.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/doc.go
-x-reqmd.source-line: 199
+x-reqmd.source-line: 198
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -418,7 +417,7 @@ comment grammar produces one node per line, so this is a thin per-line pass.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/doc.go
-x-reqmd.source-line: 213
+x-reqmd.source-line: 212
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -432,7 +431,7 @@ definition's).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/doc.go
-x-reqmd.source-line: 229
+x-reqmd.source-line: 228
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -452,7 +451,7 @@ Any unexpected AST shape returns "" rather than panicking.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/doc.go
-x-reqmd.source-line: 258
+x-reqmd.source-line: 257
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -499,16 +498,11 @@ goReceiver returns a Go method's receiver type text (e.g. `*Foo`) from the
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/go_test.go
-x-reqmd.source-line: 17
+x-reqmd.source-line: 12
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestParseSample verifies that Parse correctly identifies and classifies
-all top-level symbols in a representative Go file: a function, two
-types (struct + interface), two methods (pointer + value receiver),
-a constant, and two variables. Doc comments must be attached to the
-right symbol. The test runs entirely in-memory; no external fixture.
 TestCleanCommentMarkerSpacing pins the space handling that makes
 `// reqmd:trace ...` markers extractable while keeping gofmt's indented
 doc code blocks intact.
@@ -522,6 +516,12 @@ x-reqmd.source-line: 35
 x-reqmd.symbol-kind: function
 trace: []
 ```
+
+TestGoParseSample verifies that Parse correctly identifies and classifies
+all top-level symbols in a representative Go file: a function, two
+types (struct + interface), two methods (pointer + value receiver),
+a constant, and two variables. Doc comments must be attached to the
+right symbol. The test runs entirely in-memory; no external fixture.
 
 ### IMP-lang-TestParseLocalConstVarSkipped-851a787: TestParseLocalConstVarSkipped
 ```yaml reqmd
@@ -549,7 +549,7 @@ x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestParseEmpty handles zero-byte and unparseable input gracefully.
+TestGoParseEmpty handles zero-byte and unparseable input gracefully.
 
 ### IMP-lang-TestParseNoSymbols-c1f61fe: TestParseNoSymbols
 ```yaml reqmd
@@ -575,7 +575,7 @@ x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestParseFromDisk reads a real .go file from disk and prints the
+TestGoParseFromDisk reads a real .go file from disk and prints the
 results. Smoke test for the embed + filesystem round-trip.
 
 ## reqmd-code/internal/lang/golden\_test.go
@@ -873,26 +873,25 @@ an empty receiver. Only module-level bindings are symbols, so class
 attributes and function locals are rejected.
 
 ## reqmd-code/internal/lang/python\_test.go
-### IMP-lang-TestPythonLanguageRegisters-f35335f: TestPythonLanguageRegisters
+### IMP-lang-TestPythonSpecRegistered-c905c8e: TestPythonSpecRegistered
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/python_test.go
-x-reqmd.source-line: 16
+x-reqmd.source-line: 15
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestPythonLanguageRegisters verifies that PythonLanguage self-registered
-itself with the global lang.Registry on package init, and that its
-Name/Extensions surface the expected values.
+TestPythonSpecRegistered verifies that the Python spec is in the language
+table and that its Name/Extensions surface the expected values.
 
 ### IMP-lang-TestPythonGrammarLoads-3ce5e7f: TestPythonGrammarLoads
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/python_test.go
-x-reqmd.source-line: 33
+x-reqmd.source-line: 32
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -907,7 +906,7 @@ link or a missing grammar dynamic library.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/python_test.go
-x-reqmd.source-line: 45
+x-reqmd.source-line: 44
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -922,7 +921,7 @@ with a one-line comment.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/python_test.go
-x-reqmd.source-line: 55
+x-reqmd.source-line: 54
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -935,7 +934,7 @@ used by BindDoc for module-level # comments.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/python_test.go
-x-reqmd.source-line: 73
+x-reqmd.source-line: 72
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -948,7 +947,7 @@ return the empty string rather than panicking.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/python_test.go
-x-reqmd.source-line: 84
+x-reqmd.source-line: 83
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -963,7 +962,7 @@ method. Verifies symbol count, kinds, and the method's Receiver
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/python_test.go
-x-reqmd.source-line: 143
+x-reqmd.source-line: 142
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -979,7 +978,7 @@ Go-side parent-chain walk must drop class-body matches.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/python_test.go
-x-reqmd.source-line: 179
+x-reqmd.source-line: 178
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -993,7 +992,7 @@ the walk must start at the decorated_definition wrapper).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/python_test.go
-x-reqmd.source-line: 204
+x-reqmd.source-line: 203
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1008,7 +1007,7 @@ pattern matches the inner `class_definition` itself, so the
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/python_test.go
-x-reqmd.source-line: 228
+x-reqmd.source-line: 227
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1024,7 +1023,7 @@ function with no receiver.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/python_test.go
-x-reqmd.source-line: 274
+x-reqmd.source-line: 273
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1040,7 +1039,7 @@ a specific node; the public Parse path is exercised elsewhere.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/python_test.go
-x-reqmd.source-line: 306
+x-reqmd.source-line: 305
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1054,7 +1053,7 @@ per-line whitespace trimmed.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/python_test.go
-x-reqmd.source-line: 323
+x-reqmd.source-line: 322
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1068,7 +1067,7 @@ leading newline trimmed, and per-line whitespace trimmed.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/python_test.go
-x-reqmd.source-line: 342
+x-reqmd.source-line: 341
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1081,7 +1080,7 @@ TestExtractDocstringSingleTripleQuote verifies that `”'...”'`
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/python_test.go
-x-reqmd.source-line: 358
+x-reqmd.source-line: 357
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1094,7 +1093,7 @@ docstring returns the empty string.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/python_test.go
-x-reqmd.source-line: 373
+x-reqmd.source-line: 372
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1109,7 +1108,7 @@ before locating the triple-quote delimiters.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/python_test.go
-x-reqmd.source-line: 392
+x-reqmd.source-line: 391
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1125,7 +1124,7 @@ references in the docstring are both picked up.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/python_test.go
-x-reqmd.source-line: 413
+x-reqmd.source-line: 412
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1140,7 +1139,7 @@ heuristic-trace test to fail.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/python_test.go
-x-reqmd.source-line: 430
+x-reqmd.source-line: 429
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1280,7 +1279,7 @@ enclosingNamedType returns a receiver resolver: walk up to the nearest
 ancestor of one of the given kinds and return its `name` field.
 
 ## reqmd-code/internal/lang/rust\_test.go
-### IMP-lang-TestRustLanguageRegisters-e99237f: TestRustLanguageRegisters
+### IMP-lang-TestRustSpecRegistered-cb28f2e: TestRustSpecRegistered
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
@@ -1290,8 +1289,8 @@ x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestRustLanguageRegisters verifies that RustLanguage self-registered
-itself with the global lang.Registry on package init.
+TestRustSpecRegistered verifies that the Rust spec is in the language table
+and reaches its spec by name.
 
 ### IMP-lang-TestBindDocAboveTestAttribute-6a2f665: TestBindDocAboveTestAttribute
 ```yaml reqmd
@@ -1343,7 +1342,7 @@ x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestParseSample verifies that Parse correctly identifies and classifies
+TestRustParseSample verifies that Parse correctly identifies and classifies
 all top-level symbols in a representative Rust file: a const, a struct,
 an enum, a free function, a trait with a method signature, a static,
 and an impl block method. The impl method must not be double-counted as
@@ -1429,7 +1428,7 @@ x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestParseEmpty handles zero-byte input gracefully.
+TestRustParseEmpty handles zero-byte input gracefully.
 
 ### IMP-lang-TestRustCleanComment-506869b: TestRustCleanComment
 ```yaml reqmd
@@ -1441,7 +1440,7 @@ x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestCleanComment covers `//`, `///`, `//!`, `/* */`, `/** */` and
+TestRustCleanComment covers `//`, `///`, `//!`, `/* */`, `/** */` and
 `/*! */` comment forms.
 
 ### IMP-lang-TestRustBindDocIncludesDoc-7413e8d: TestRustBindDocIncludesDoc
@@ -1454,7 +1453,7 @@ x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestBindDocIncludesDoc verifies that BindDoc attaches the full doc
+TestRustBindDocIncludesDoc verifies that BindDoc attaches the full doc
 comment block (including a reqmd:trace marker) to the following item.
 
 ### IMP-lang-TestParseMarksTestAttributes-064b3b9: TestParseMarksTestAttributes
@@ -1514,7 +1513,7 @@ query match into a model.Symbol.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/spec.go
-x-reqmd.source-line: 188
+x-reqmd.source-line: 191
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1526,7 +1525,7 @@ Name returns the canonical language identifier.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/spec.go
-x-reqmd.source-line: 191
+x-reqmd.source-line: 194
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1538,7 +1537,7 @@ Extensions returns the file extensions this language claims.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/spec.go
-x-reqmd.source-line: 194
+x-reqmd.source-line: 197
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1550,7 +1549,7 @@ grammar returns the compiled tree-sitter language.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/spec.go
-x-reqmd.source-line: 197
+x-reqmd.source-line: 200
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1562,7 +1561,7 @@ queryText returns the embedded query source. Only tests use it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/spec.go
-x-reqmd.source-line: 206
+x-reqmd.source-line: 209
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1574,7 +1573,7 @@ bindDoc returns the cleaned doc comment immediately preceding node.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/spec.go
-x-reqmd.source-line: 213
+x-reqmd.source-line: 216
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1588,7 +1587,7 @@ init, and every call gets its own parser and cursor.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/spec.go
-x-reqmd.source-line: 288
+x-reqmd.source-line: 291
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1745,7 +1744,7 @@ query cannot capture (Rust's `#[test]` attribute).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/spec_test.go
-x-reqmd.source-line: 9
+x-reqmd.source-line: 10
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1757,7 +1756,7 @@ getSpec returns a language's Spec, failing the test when it is unsupported.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/spec_test.go
-x-reqmd.source-line: 20
+x-reqmd.source-line: 21
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1765,12 +1764,26 @@ trace: []
 TestRegistry pins the table: every language is reachable by name and by
 extension, All is sorted, and every query compiles against its grammar.
 
+### IMP-lang-TestNewSpecRejectsMissingClassify-d85eb9e: TestNewSpecRejectsMissingClassify
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-code/internal/lang/spec_test.go
+x-reqmd.source-line: 52
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestNewSpecRejectsMissingClassify pins the init-time guard: a docSpec with no
+classifier would panic later, on a nil call, so newSpec must reject it up
+front, the way it rejects an unknown capture.
+
 ### IMP-lang-TestParseConcurrent-dd8f4e3: TestParseConcurrent
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/spec_test.go
-x-reqmd.source-line: 50
+x-reqmd.source-line: 64
 x-reqmd.symbol-kind: function
 trace: []
 ```

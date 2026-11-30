@@ -3786,30 +3786,28 @@ x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestDocSections covers moving doc comments out of requirement bodies: the
-intro becomes an untitled section, every heading becomes a section, and a
-heading inside a fenced block is left alone as prose.
+TestRunExtract_DocCommentBecomesSection verifies the wiring end to end: the
+symbol keeps the reqmd block and its doc prose moves into a child section, and
+a Markdown heading in the doc does not break the rendered nesting.
 
 ### IMP-cli-runTestExtractErr-5ee29d8: runTestExtractErr
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 392
+x-reqmd.source-line: 390
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestDocSections_GodocSeparator guards against a decorative rule becoming a
-setext heading: "-----" under a text line renders as an h2, which would turn
-a Godoc separator into a section that swallows the symbols after it.
+runTestExtractErr runs an extraction that is expected to fail.
 
 ### IMP-cli-itemByTitle-26f19cd: itemByTitle
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 403
+x-reqmd.source-line: 401
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3821,7 +3819,7 @@ itemByTitle finds one item in a document tree by its title.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 416
+x-reqmd.source-line: 414
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3834,7 +3832,7 @@ traces to a same-package function by name, and the link survives rendering.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 444
+x-reqmd.source-line: 442
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3847,7 +3845,7 @@ C++ `::` spelling.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 474
+x-reqmd.source-line: 472
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3860,7 +3858,7 @@ the test lives in a different document from the symbol it tests.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 499
+x-reqmd.source-line: 497
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3873,7 +3871,7 @@ bundle, no stdout, and an existing -o file is left untouched.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 539
+x-reqmd.source-line: 537
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3886,7 +3884,7 @@ same name in two packages.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 566
+x-reqmd.source-line: 564
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3898,7 +3896,7 @@ TestRunExtract_MalformedMarkerIsFatal covers prose left on the directive.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 584
+x-reqmd.source-line: 582
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3911,7 +3909,7 @@ the `none` opt-out, which must not create a link or an error.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 614
+x-reqmd.source-line: 612
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3924,7 +3922,7 @@ document reaching back to the module it tests.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 636
+x-reqmd.source-line: 634
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3937,7 +3935,7 @@ ID-shaped marker becomes a ref, not a symbol lookup, and renders into trace.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 659
+x-reqmd.source-line: 657
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3950,7 +3948,7 @@ case-sensitive: a near-miss is an error, not a silent skip.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 678
+x-reqmd.source-line: 676
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3963,7 +3961,7 @@ deduplicated before indexing, so a reference to them resolves once.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 708
+x-reqmd.source-line: 706
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3976,19 +3974,19 @@ target produce one link.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 729
+x-reqmd.source-line: 727
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestFormatTraceRefErrors pins deterministic sort order and the cap.
+testLinks returns an item's links for assertions.
 
 ### IMP-cli-TestRunExtract\_LinkTestsOffByDefault-b997766: TestRunExtract\_LinkTestsOffByDefault
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 735
+x-reqmd.source-line: 733
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4000,7 +3998,7 @@ TestRunExtract_LinkTestsOffByDefault pins that conventions are opt-in.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 755
+x-reqmd.source-line: 753
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4014,7 +4012,7 @@ pool exclusions.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 817
+x-reqmd.source-line: 815
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4027,7 +4025,7 @@ basePackage: a test in package alpha_test links to package alpha.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 837
+x-reqmd.source-line: 835
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4039,7 +4037,7 @@ TestRunExtract_ConventionPython covers snake_case across test documents.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 855
+x-reqmd.source-line: 853
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4051,7 +4049,7 @@ TestRunExtract_ConventionRustInline covers an inline #[test] module.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 874
+x-reqmd.source-line: 872
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4064,7 +4062,7 @@ TestRunExtract_ConventionExplicitWins pins that any explicit directive
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 902
+x-reqmd.source-line: 900
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4076,7 +4074,7 @@ TestRunExtract_ConventionAmbiguousWarns pins non-fatal tie handling.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 928
+x-reqmd.source-line: 926
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4089,7 +4087,7 @@ cannot link to a same-named symbol in an unrelated package.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 947
+x-reqmd.source-line: 945
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4102,7 +4100,7 @@ to a method when the test names the method without its receiver.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 972
+x-reqmd.source-line: 970
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4115,7 +4113,7 @@ function wins over a bare method name at the same match length.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 999
+x-reqmd.source-line: 997
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4128,7 +4126,7 @@ with the same bare name cannot be chosen between.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 1026
+x-reqmd.source-line: 1024
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4142,7 +4140,7 @@ instead of being dropped during nesting.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 1062
+x-reqmd.source-line: 1060
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4158,7 +4156,7 @@ documented `reqmd-code | reqmd-import` pipeline fails on ordinary source.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 1098
+x-reqmd.source-line: 1096
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4173,7 +4171,7 @@ dangling-upstream warning (and fail `reqmd check --strict`).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 1123
+x-reqmd.source-line: 1121
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4187,7 +4185,7 @@ command's syntax, and it is not a verdict about the data (2, not 1).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/cli/extract_test.go
-x-reqmd.source-line: 1143
+x-reqmd.source-line: 1141
 x-reqmd.symbol-kind: function
 trace: []
 ```

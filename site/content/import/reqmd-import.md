@@ -36,7 +36,9 @@ Why one renderer: a second Markdown writer in Python (or Java, or DXL) would
 drift from the quoting, heading, and schema rules. The JSON format is the
 stable contract; the renderer is the only code that knows the file syntax.
 Writes are guarded by `<!-- reqmd: generated -->`: hand-authored files are never
-overwritten, and unchanged output is not rewritten.
+overwritten, and unchanged output is not rewritten. The renderer only writes the
+documents the bundle still contains, so a package or document that disappears
+from the bundle leaves its old directory behind and has to be removed by hand.
 
 ## Bundle rules
 

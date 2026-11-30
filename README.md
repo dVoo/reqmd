@@ -1034,7 +1034,7 @@ renders it as generated proxy documents, so traces from authored requirements
 resolve down to the code that implements them:
 
 ```sh
-reqmd-code ./internal | reqmd-import - -o spec/03-software/imported
+reqmd-code ./internal | reqmd-import -o spec/03-software/imported
 reqmd check spec/
 ```
 

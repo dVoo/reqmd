@@ -264,16 +264,18 @@ class Document:
         return self.items
 
     def to_dict(self) -> dict[str, Any]:
-        data = {
-            "key": self.key,
-            "title": self.title,
+        # `key` and `title` are emitted even when empty: the Go encoder declares
+        # no `omitempty` on either, so a bundle built here stays byte-identical
+        # to the extractor's for the same input. (Item's `key`/`title` do carry
+        # `omitempty`, which is why Item.to_dict cleans them.)
+        data: dict[str, Any] = {
             "body": self.body,
             "items": [i.to_dict() for i in self._resolve()],
             "properties": self.properties,
             "required": self.required,
             "x-reqmd": self.x_reqmd.to_dict() if self.x_reqmd is not None else None,
         }
-        return _clean(data)
+        return {"key": self.key, "title": self.title, **_clean(data)}
 
 
 @dataclass

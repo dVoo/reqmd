@@ -8,9 +8,9 @@ import (
 	"github.com/dVoo/reqmd/reqmd-code/internal/model"
 )
 
-// TestCLanguageRegisters verifies that CLanguage self-registered itself
-// with the global lang.Registry on package init.
-func TestCLanguageRegisters(t *testing.T) {
+// TestCSpecRegistered verifies that the C spec is in the language table and
+// reaches its spec by name.
+func TestCSpecRegistered(t *testing.T) {
 	l, ok := Get("c")
 	if !ok {
 		t.Fatal("c language not registered")
@@ -20,7 +20,7 @@ func TestCLanguageRegisters(t *testing.T) {
 	}
 }
 
-// TestParseSample verifies that Parse correctly identifies and classifies
+// TestCParseSample verifies that Parse correctly identifies and classifies
 // all top-level symbols in a representative C file: a macro, a typedef'd
 // struct, a standalone struct, an enum, a global variable, and two
 // functions. Doc comments must be attached to the right symbol.
@@ -92,7 +92,7 @@ static void helper(void) {}
 	}
 }
 
-// TestParseTypedefDedup verifies that a `typedef struct Foo { ... } Foo;`
+// TestCParseTypedefDedup verifies that a `typedef struct Foo { ... } Foo;`
 // emits exactly one type symbol (the typedef alias), not two: both the
 // inner struct_specifier and the outer type_definition match the query.
 func TestCParseTypedefDedup(t *testing.T) {
@@ -152,7 +152,7 @@ int foo(int x) {
 	}
 }
 
-// TestParseLocalDeclarationsSkipped verifies that declarations inside
+// TestCParseLocalDeclarationsSkipped verifies that declarations inside
 // function bodies (local structs, local variables) are not emitted as
 // top-level symbols. Two same-named locals in different functions would
 // otherwise collide on the same requirement ID.
@@ -194,7 +194,7 @@ static int second(void) {
 	}
 }
 
-// TestParseEmpty handles zero-byte input gracefully.
+// TestCParseEmpty handles zero-byte input gracefully.
 func TestCParseEmpty(t *testing.T) {
 	l := getSpec(t, "c")
 	syms, err := l.Parse("empty.c", []byte(""))
@@ -206,7 +206,7 @@ func TestCParseEmpty(t *testing.T) {
 	}
 }
 
-// TestCleanComment covers both `//` line comments and `/* ... */` block
+// TestCCleanComment covers both `//` line comments and `/* ... */` block
 // comments, including multi-line blocks.
 func TestCCleanComment(t *testing.T) {
 	cases := []struct {
@@ -225,7 +225,7 @@ func TestCCleanComment(t *testing.T) {
 	}
 }
 
-// TestBindDocIncludesDoc verifies that BindDoc attaches the full comment
+// TestCBindDocIncludesDoc verifies that BindDoc attaches the full comment
 // block (including a reqmd:trace marker) to the following declaration.
 func TestCBindDocIncludesDoc(t *testing.T) {
 	const src = `// Computes the result.
@@ -247,7 +247,7 @@ int compute(void) {
 	}
 }
 
-// TestParseFromDisk reads a real .c file from disk and verifies the
+// TestCParseFromDisk reads a real .c file from disk and verifies the
 // embed + filesystem round-trip.
 func TestCParseFromDisk(t *testing.T) {
 	dir := t.TempDir()

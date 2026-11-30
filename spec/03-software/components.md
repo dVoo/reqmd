@@ -521,7 +521,7 @@ Source extraction, the neutral exchange format, and the single renderer every pr
 ### SW-IMP-001: Source-code extraction pipeline
 ```reqmd
 status: approved
-package: extractor
+package: extract
 priority: High
 trace:
   - SYS-IMP-001
@@ -534,7 +534,7 @@ The extractor shall classify `reqmd:trace` targets into requirement IDs, symbol 
 
 *Rationale:* Decoupling the walk from parsing (and parsing from emitting) keeps the pipeline independently testable and lets the worker pool absorb per-file tree-sitter cost.
 
-### SW-IMP-002: Language plugin registry
+### SW-IMP-002: Language spec registry
 ```reqmd
 status: approved
 package: lang
@@ -549,7 +549,7 @@ The `internal/lang` registry shall be one table of `Spec` values — one per sup
 ### SW-IMP-003: Exchange bundle emitter
 ```reqmd
 status: approved
-package: extractor
+package: extract
 priority: High
 trace:
   - SYS-IMP-001
@@ -579,7 +579,7 @@ The following diagram shows the bundle as the pipeline's only shared contract: b
 ```mermaid
 flowchart LR
     SRC["source tree to scan"]
-    PLUG["lang plugins: tree-sitter parse per file"]
+    SPECS["lang specs: tree-sitter parse per file"]
     CODE["reqmd-code: symbols into package documents"]
     PY["reqmd_io: Python dataclasses for other producers"]
     BND["exchange/v1 Bundle: documents, nested items, links, refs"]
@@ -587,8 +587,8 @@ flowchart LR
     WRT["exchange renderer: schema.yaml plus markdown; internal/cli writes if changed"]
     OUT["rendered reqmd tree"]
 
-    SRC --> PLUG
-    PLUG --> CODE
+    SRC --> SPECS
+    SPECS --> CODE
     CODE -->|"JSON on stdout"| BND
     PY -->|"JSON on stdout"| BND
     BND --> VAL
@@ -625,7 +625,7 @@ For every document in a bundle the renderer shall emit a `schema.yaml` built fro
 ### SW-IMP-007: Python exchange helper
 ```reqmd
 status: approved
-package: python
+package: reqmd_io
 priority: Medium
 trace:
   - SYS-IMP-002

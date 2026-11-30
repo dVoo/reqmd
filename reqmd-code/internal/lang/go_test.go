@@ -6,11 +6,6 @@ import (
 	"testing"
 )
 
-// TestParseSample verifies that Parse correctly identifies and classifies
-// all top-level symbols in a representative Go file: a function, two
-// types (struct + interface), two methods (pointer + value receiver),
-// a constant, and two variables. Doc comments must be attached to the
-// right symbol. The test runs entirely in-memory; no external fixture.
 // TestCleanCommentMarkerSpacing pins the space handling that makes
 // `// reqmd:trace ...` markers extractable while keeping gofmt's indented
 // doc code blocks intact.
@@ -32,6 +27,11 @@ func TestCleanCommentMarkerSpacing(t *testing.T) {
 	}
 }
 
+// TestGoParseSample verifies that Parse correctly identifies and classifies
+// all top-level symbols in a representative Go file: a function, two
+// types (struct + interface), two methods (pointer + value receiver),
+// a constant, and two variables. Doc comments must be attached to the
+// right symbol. The test runs entirely in-memory; no external fixture.
 func TestGoParseSample(t *testing.T) {
 	const src = `// Package samplepkg is a small fixture.
 package samplepkg
@@ -166,7 +166,7 @@ func helperTwo() {
 	}
 }
 
-// TestParseEmpty handles zero-byte and unparseable input gracefully.
+// TestGoParseEmpty handles zero-byte and unparseable input gracefully.
 func TestGoParseEmpty(t *testing.T) {
 	l := getSpec(t, "go")
 	syms, err := l.Parse("empty.go", []byte(""))
@@ -194,7 +194,7 @@ func TestParseNoSymbols(t *testing.T) {
 	}
 }
 
-// TestParseFromDisk reads a real .go file from disk and prints the
+// TestGoParseFromDisk reads a real .go file from disk and prints the
 // results. Smoke test for the embed + filesystem round-trip.
 func TestGoParseFromDisk(t *testing.T) {
 	dir := t.TempDir()

@@ -10,7 +10,8 @@ properties:
     type: string
     enum:
       [parser, schema, graph, reporter, exporter, filter, verify, repin,
-       diff, model, cli, spec, workspace, extractor, lang, writer, exchange, python]
+       diff, model, cli, spec, workspace, extract, lang, exchange, main,
+       reqmd_io, csv_import]
   priority:
     type: string
     enum: [Critical, High, Medium]

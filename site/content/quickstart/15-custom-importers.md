@@ -50,7 +50,7 @@ to the symbol it tests (`reqmd:trace`, or `--link-tests` by convention).
 
 ```sh
 # reqmd-code extracts code symbols, reqmd-import renders them as reqmd docs
-reqmd-code ./internal --lang go | reqmd-import - -o spec/03-software/imported
+reqmd-code ./internal --lang go | reqmd-import -o spec/03-software/imported
 reqmd check spec/
 ```
 

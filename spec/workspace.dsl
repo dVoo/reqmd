@@ -39,7 +39,7 @@ workspace "ReqMD" "Specification authoring, validation, export, source-code and 
         // reqmd-code: source-code requirement trace extraction tool
         extractionTool = softwareSystem "Extraction Tool" "Parses source code with Tree-sitter (C, C++, Go, Python, Rust grammars), extracts symbols, requirement IDs, and explicit or convention-based test links, and emits a reqmd-import/v1 exchange bundle (JSON) for the Import Tool to render as proxy requirements" {
 
-            extractCli = container "Extraction CLI" "Walks the source tree, dispatches each file to the plugin claiming its extension, parses in parallel, binds doc comments, groups symbols per package, and writes one reqmd-import/v1 bundle to stdout or -o" "Go / cobra" "CLI"
+            extractCli = container "Extraction CLI" "Walks the source tree, dispatches each file to the spec claiming its extension, parses in parallel, binds doc comments, groups symbols per package, and writes one reqmd-import/v1 bundle to stdout or -o" "Go / cobra" "CLI"
 
             languages = container "Language Extractors" "Table-driven Tree-sitter extraction: one Spec per language (grammar, embedded query, capture-to-symbol rules, doc spec) walked by a single Parse" "Go / tree-sitter" {
                 registry     = component "Spec Registry"          "The `all` table of language specs plus `byName`/`ForExtension` lookup; adding a language is a new `<name>.go` spec appended to `all`" "Go"
@@ -127,7 +127,7 @@ workspace "ReqMD" "Specification authoring, validation, export, source-code and 
         filter       -> exporter      "Scopes CSV/HTML export to matching requirements"
 
         // --- Extraction tool internal flow ---
-        extractionTool.extractCli -> extractionTool.languages   "Asks for the plugin owning each file extension"
+        extractionTool.extractCli -> extractionTool.languages   "Asks for the spec owning each file extension"
         extractionTool.extractCli -> extractionTool.traceEngine "Sends bound doc comments for trace classification"
         extractionTool.extractCli -> extractionTool.symbolModel "Builds stable item keys from"
         extractionTool.extractCli -> extractionTool.attrSchema  "Projects each document's property set from"
