@@ -1,0 +1,57 @@
+[
+  {
+    "File": "golden/c/catalog.c",
+    "Kind": "const",
+    "Name": "CATALOG_MAX",
+    "Receiver": "",
+    "Package": "catalog",
+    "IsTest": false,
+    "Doc": "Catalog storage.\n* One entry per part, sized ahead of time.",
+    "StartLine": 4,
+    "EndLine": 5
+  },
+  {
+    "File": "golden/c/catalog.c",
+    "Kind": "type",
+    "Name": "CatalogEntry",
+    "Receiver": "",
+    "Package": "catalog",
+    "IsTest": false,
+    "Doc": "CatalogEntry keeps one part.",
+    "StartLine": 7,
+    "EndLine": 9
+  },
+  {
+    "File": "golden/c/catalog.c",
+    "Kind": "function",
+    "Name": "catalog_count",
+    "Receiver": "",
+    "Package": "catalog",
+    "IsTest": false,
+    "Doc": "CatalogCount returns the number of live entries.\nTwo `//` lines bind as one doc comment.",
+    "StartLine": 19,
+    "EndLine": 27
+  },
+  {
+    "File": "golden/c/catalog.c",
+    "Kind": "const",
+    "Name": "CATALOG_NAME",
+    "Receiver": "",
+    "Package": "catalog",
+    "IsTest": false,
+    "Doc": "",
+    "StartLine": 29,
+    "EndLine": 30
+  },
+  {
+    "File": "golden/c/catalog.c",
+    "Kind": "var",
+    "Name": "catalog_capacity",
+    "Receiver": "",
+    "Package": "catalog",
+    "IsTest": false,
+    "Doc": "",
+    "StartLine": 30,
+    "EndLine": 30
+  }
+]

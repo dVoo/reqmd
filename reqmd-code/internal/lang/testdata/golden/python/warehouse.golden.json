@@ -1,0 +1,123 @@
+[
+  {
+    "File": "golden/python/warehouse.py",
+    "Kind": "const",
+    "Name": "MAX_PALLETS",
+    "Receiver": "",
+    "Package": "warehouse",
+    "IsTest": false,
+    "Doc": "Module-level constants are symbols.",
+    "StartLine": 7,
+    "EndLine": 7
+  },
+  {
+    "File": "golden/python/warehouse.py",
+    "Kind": "function",
+    "Name": "fetch",
+    "Receiver": "",
+    "Package": "warehouse",
+    "IsTest": false,
+    "Doc": "Fetch one order; locals are not constants.",
+    "StartLine": 10,
+    "EndLine": 13
+  },
+  {
+    "File": "golden/python/warehouse.py",
+    "Kind": "function",
+    "Name": "ship",
+    "Receiver": "",
+    "Package": "warehouse",
+    "IsTest": false,
+    "Doc": "",
+    "StartLine": 16,
+    "EndLine": 17
+  },
+  {
+    "File": "golden/python/warehouse.py",
+    "Kind": "function",
+    "Name": "cache",
+    "Receiver": "",
+    "Package": "warehouse",
+    "IsTest": false,
+    "Doc": "Decorators are defined in-file so the fixture is valid Python; each one\nreturns its argument, so decoration changes nothing observable.",
+    "StartLine": 22,
+    "EndLine": 23
+  },
+  {
+    "File": "golden/python/warehouse.py",
+    "Kind": "function",
+    "Name": "register",
+    "Receiver": "",
+    "Package": "warehouse",
+    "IsTest": false,
+    "Doc": "",
+    "StartLine": 26,
+    "EndLine": 27
+  },
+  {
+    "File": "golden/python/warehouse.py",
+    "Kind": "function",
+    "Name": "cached_fetch",
+    "Receiver": "",
+    "Package": "warehouse",
+    "IsTest": false,
+    "Doc": "A decorated function binds its doc above the decorator.",
+    "StartLine": 32,
+    "EndLine": 33
+  },
+  {
+    "File": "golden/python/warehouse.py",
+    "Kind": "type",
+    "Name": "Warehouse",
+    "Receiver": "",
+    "Package": "warehouse",
+    "IsTest": false,
+    "Doc": "A decorated class is a single type symbol, not two.\n\nA storage location.",
+    "StartLine": 38,
+    "EndLine": 54
+  },
+  {
+    "File": "golden/python/warehouse.py",
+    "Kind": "method",
+    "Name": "store",
+    "Receiver": "Warehouse",
+    "Package": "warehouse",
+    "IsTest": false,
+    "Doc": "",
+    "StartLine": 43,
+    "EndLine": 47
+  },
+  {
+    "File": "golden/python/warehouse.py",
+    "Kind": "function",
+    "Name": "audit",
+    "Receiver": "",
+    "Package": "warehouse",
+    "IsTest": false,
+    "Doc": "",
+    "StartLine": 44,
+    "EndLine": 45
+  },
+  {
+    "File": "golden/python/warehouse.py",
+    "Kind": "function",
+    "Name": "label",
+    "Receiver": "",
+    "Package": "warehouse",
+    "IsTest": false,
+    "Doc": "",
+    "StartLine": 50,
+    "EndLine": 51
+  },
+  {
+    "File": "golden/python/warehouse.py",
+    "Kind": "method",
+    "Name": "flush",
+    "Receiver": "Warehouse",
+    "Package": "warehouse",
+    "IsTest": false,
+    "Doc": "",
+    "StartLine": 53,
+    "EndLine": 54
+  }
+]

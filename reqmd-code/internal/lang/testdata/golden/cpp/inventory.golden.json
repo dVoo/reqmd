@@ -1,0 +1,79 @@
+[
+  {
+    "File": "golden/cpp/inventory.cpp",
+    "Kind": "type",
+    "Name": "StockItem",
+    "Receiver": "",
+    "Package": "inventory",
+    "IsTest": false,
+    "Doc": "Inventory tracks stock levels.\nStockItem is a plain record.",
+    "StartLine": 4,
+    "EndLine": 7
+  },
+  {
+    "File": "golden/cpp/inventory.cpp",
+    "Kind": "const",
+    "Name": "MAX_ITEMS",
+    "Receiver": "",
+    "Package": "inventory",
+    "IsTest": false,
+    "Doc": "",
+    "StartLine": 9,
+    "EndLine": 10
+  },
+  {
+    "File": "golden/cpp/inventory.cpp",
+    "Kind": "type",
+    "Name": "ItemAlias",
+    "Receiver": "",
+    "Package": "inventory",
+    "IsTest": false,
+    "Doc": "",
+    "StartLine": 11,
+    "EndLine": 11
+  },
+  {
+    "File": "golden/cpp/inventory.cpp",
+    "Kind": "type",
+    "Name": "Inventory",
+    "Receiver": "",
+    "Package": "inventory",
+    "IsTest": false,
+    "Doc": "",
+    "StartLine": 13,
+    "EndLine": 23
+  },
+  {
+    "File": "golden/cpp/inventory.cpp",
+    "Kind": "method",
+    "Name": "add",
+    "Receiver": "Inventory",
+    "Package": "inventory",
+    "IsTest": false,
+    "Doc": "In-class member declaration.",
+    "StartLine": 16,
+    "EndLine": 16
+  },
+  {
+    "File": "golden/cpp/inventory.cpp",
+    "Kind": "method",
+    "Name": "total",
+    "Receiver": "Inventory",
+    "Package": "inventory",
+    "IsTest": false,
+    "Doc": "Inline member definition.",
+    "StartLine": 19,
+    "EndLine": 19
+  },
+  {
+    "File": "golden/cpp/inventory.cpp",
+    "Kind": "function",
+    "Name": "clamp",
+    "Receiver": "",
+    "Package": "inventory",
+    "IsTest": false,
+    "Doc": "A free function, not a method.",
+    "StartLine": 32,
+    "EndLine": 35
+  }
+]

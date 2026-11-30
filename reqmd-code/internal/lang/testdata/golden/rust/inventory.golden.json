@@ -1,0 +1,123 @@
+[
+  {
+    "File": "golden/rust/inventory.rs",
+    "Kind": "type",
+    "Name": "Inventory",
+    "Receiver": "",
+    "Package": "inventory",
+    "IsTest": false,
+    "Doc": "Inventory holds stock of items of type T.\nThe generic parameter is the item type.",
+    "StartLine": 8,
+    "EndLine": 10
+  },
+  {
+    "File": "golden/rust/inventory.rs",
+    "Kind": "type",
+    "Name": "Countable",
+    "Receiver": "",
+    "Package": "inventory",
+    "IsTest": false,
+    "Doc": "Countable items expose their size.",
+    "StartLine": 13,
+    "EndLine": 21
+  },
+  {
+    "File": "golden/rust/inventory.rs",
+    "Kind": "method",
+    "Name": "count",
+    "Receiver": "Countable",
+    "Package": "inventory",
+    "IsTest": false,
+    "Doc": "Signature only: no body, so this is a declaration.",
+    "StartLine": 15,
+    "EndLine": 15
+  },
+  {
+    "File": "golden/rust/inventory.rs",
+    "Kind": "method",
+    "Name": "is_empty",
+    "Receiver": "Countable",
+    "Package": "inventory",
+    "IsTest": false,
+    "Doc": "Default method: has a body, but is still a trait method.",
+    "StartLine": 18,
+    "EndLine": 20
+  },
+  {
+    "File": "golden/rust/inventory.rs",
+    "Kind": "method",
+    "Name": "count",
+    "Receiver": "Inventory",
+    "Package": "inventory",
+    "IsTest": false,
+    "Doc": "",
+    "StartLine": 24,
+    "EndLine": 26
+  },
+  {
+    "File": "golden/rust/inventory.rs",
+    "Kind": "method",
+    "Name": "peek",
+    "Receiver": "Inventory",
+    "Package": "inventory",
+    "IsTest": false,
+    "Doc": "Peek returns the first item without consuming it.",
+    "StartLine": 32,
+    "EndLine": 34
+  },
+  {
+    "File": "golden/rust/inventory.rs",
+    "Kind": "function",
+    "Name": "sum",
+    "Receiver": "",
+    "Package": "inventory",
+    "IsTest": false,
+    "Doc": "A free function, not a method.",
+    "StartLine": 38,
+    "EndLine": 45
+  },
+  {
+    "File": "golden/rust/inventory.rs",
+    "Kind": "function",
+    "Name": "test_only_limit",
+    "Receiver": "",
+    "Package": "inventory",
+    "IsTest": false,
+    "Doc": "`#[cfg(test)]` alone does not mark a symbol as a test.",
+    "StartLine": 49,
+    "EndLine": 51
+  },
+  {
+    "File": "golden/rust/inventory.rs",
+    "Kind": "function",
+    "Name": "empty_inventory_counts_nothing",
+    "Receiver": "",
+    "Package": "inventory",
+    "IsTest": true,
+    "Doc": "A test attribute marks a symbol as a test.",
+    "StartLine": 55,
+    "EndLine": 58
+  },
+  {
+    "File": "golden/rust/inventory.rs",
+    "Kind": "function",
+    "Name": "async_round_trip",
+    "Receiver": "",
+    "Package": "inventory",
+    "IsTest": true,
+    "Doc": "",
+    "StartLine": 66,
+    "EndLine": 68
+  },
+  {
+    "File": "golden/rust/inventory.rs",
+    "Kind": "function",
+    "Name": "counts_items",
+    "Receiver": "",
+    "Package": "inventory",
+    "IsTest": true,
+    "Doc": "",
+    "StartLine": 71,
+    "EndLine": 74
+  }
+]

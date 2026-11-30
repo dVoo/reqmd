@@ -1,0 +1,57 @@
+[
+  {
+    "File": "golden/go/handlers.go",
+    "Kind": "const",
+    "Name": "Title",
+    "Receiver": "",
+    "Package": "catalogui",
+    "IsTest": false,
+    "Doc": "Titles and row limits for the table.",
+    "StartLine": 5,
+    "EndLine": 10
+  },
+  {
+    "File": "golden/go/handlers.go",
+    "Kind": "const",
+    "Name": "maxRows",
+    "Receiver": "",
+    "Package": "catalogui",
+    "IsTest": false,
+    "Doc": "Titles and row limits for the table.",
+    "StartLine": 5,
+    "EndLine": 10
+  },
+  {
+    "File": "golden/go/handlers.go",
+    "Kind": "type",
+    "Name": "Handler",
+    "Receiver": "",
+    "Package": "catalogui",
+    "IsTest": false,
+    "Doc": "Handler renders catalog rows.",
+    "StartLine": 20,
+    "EndLine": 22
+  },
+  {
+    "File": "golden/go/handlers.go",
+    "Kind": "method",
+    "Name": "Render",
+    "Receiver": "*Handler",
+    "Package": "catalogui",
+    "IsTest": false,
+    "Doc": "Render writes the rows; the receiver is the pointer type.",
+    "StartLine": 28,
+    "EndLine": 34
+  },
+  {
+    "File": "golden/go/handlers.go",
+    "Kind": "function",
+    "Name": "NewHandler",
+    "Receiver": "",
+    "Package": "catalogui",
+    "IsTest": false,
+    "Doc": "NewHandler builds a Handler with no rows.",
+    "StartLine": 37,
+    "EndLine": 39
+  }
+]
