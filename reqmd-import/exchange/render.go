@@ -28,26 +28,17 @@ type renderedItem struct {
 func (i renderedItem) isRequirement() bool { return i.Kind != KindSection }
 
 // reqmd:trace SW-IMP-005
-// renderDocument renders a document: title, generated marker, optional
-// preamble prose, then the items in the order given. Depth is carried per item,
-// so a section's children must follow it in the slice.
-func renderDocument(title, preamble string, items []renderedItem) (string, error) {
-	var b strings.Builder
-	fmt.Fprintf(&b, "# %s\n\n", escapeHeading(title))
+// writeDocumentHead writes the document header: the title, the generated marker,
+// then the optional preamble prose. The items follow, each rendered by renderItem
+// as the rules accept it.
+func writeDocumentHead(b *strings.Builder, title, preamble string) {
+	fmt.Fprintf(b, "# %s\n\n", escapeHeading(title))
 	b.WriteString(GeneratedMarker)
 	b.WriteString("\n\n")
 	if preamble != "" {
 		b.WriteString(preamble)
 		b.WriteString("\n\n")
 	}
-	for _, it := range items {
-		s, err := renderItem(it)
-		if err != nil {
-			return "", err
-		}
-		b.WriteString(s)
-	}
-	return b.String(), nil
 }
 
 // renderItem renders one item: heading, then (for a requirement) the reqmd

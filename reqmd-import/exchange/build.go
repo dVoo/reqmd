@@ -85,9 +85,6 @@ var statusAdditionPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 // generated schema when it appears.
 const provenanceAttr = "x-reqmd.source-status"
 
-// traceRefGrammar renders the accepted trace-ref grammar for error messages.
-var traceRefGrammar = TraceRefPattern.String()
-
 // Build validates the bundle and renders every document to output files. A
 // document without items produces only its schema.yaml; one with items also
 // produces its .md file. Items keep the order they were given in, at every
@@ -98,37 +95,36 @@ func (b *Bundle) Build() ([]File, error) {
 
 // BuildWith is Build with renderer options (status mapping).
 func (b *Bundle) BuildWith(opts Options) ([]File, error) {
-	v := &validator{opts: opts, warned: map[string]bool{}, provenance: map[int]bool{}}
-	v.validate(b)
+	v := &validator{opts: opts, warned: map[string]bool{}}
+	files := v.validate(b)
 	if len(v.problems) > 0 {
 		return nil, &ValidationError{Problems: v.problems}
 	}
+	if v.renderErr != nil {
+		return nil, v.renderErr
+	}
 	v.emitWarnings()
-	return v.render(b)
+	return files, nil
 }
 
-// validator accumulates violations and the per-document render state.
+// validator accumulates one run's violations and warnings. Everything a rule
+// needs to know about another document comes from index, so the validator keeps
+// no second copy of the bundle and no per-document render state.
 type validator struct {
 	opts     Options
 	problems []string
-	// documents is the bundle being validated, kept for cross-document link
-	// resolution and for rendering after validation succeeds.
-	documents []Document
-	// docKeys maps a document key to its index, for cross-document links.
-	docKeys map[string]int
-	// kinds maps a document index to key -> item kind, so link targets can be
-	// checked without re-walking the tree.
-	kinds map[int]map[string]string
-	// additions holds mapped statuses that extend a document's enum, keyed by
-	// document index.
-	additions map[int][]string
-	// ids maps a document index to key -> rendered requirement ID, so links can
-	// be resolved to the exact ref they become.
-	ids map[int]map[string]string
-	// provenance records the documents where a status had to fall back to the
-	// default, keyed by document index: the rendered schema must declare the
-	// x-reqmd.source-status attribute it then carries.
-	provenance map[int]bool
+	// index holds each document's identity: where it writes, how its IDs are
+	// formed, what qualifies a ref to it, and every item key it defines. It is
+	// complete before the first content rule runs, because a content rule may
+	// reference another document.
+	index []docIndex
+	// byDocKey maps a document key to its entry in index, for cross-document
+	// links.
+	byDocKey map[string]int
+	// renderErr is the first thing the writer refused to render. Items are
+	// rendered while they are checked, so a render failure can only surface on a
+	// bundle that passed every rule, where it is a real error.
+	renderErr error
 	// total counts every violation, including the ones dropped by the cap.
 	total int
 	// warnings holds producer advisories, emitted only when the bundle is valid.
@@ -165,140 +161,28 @@ func (v *validator) emitWarnings() {
 	}
 }
 
-func (v *validator) validate(b *Bundle) {
-	v.documents = b.Documents
-	v.docKeys = make(map[string]int, len(b.Documents))
-	v.additions = make(map[int][]string, len(b.Documents))
-
-	if b.Schema != SchemaURL {
-		v.addf("bundle $schema is %q, want %q", b.Schema, SchemaURL)
-	}
-	if len(b.Documents) == 0 {
-		v.addf("bundle has no documents")
-		return
-	}
-
-	// Pass 1: document identity, so cross-document links can resolve.
-	for i := range b.Documents {
-		d := &b.Documents[i]
-		if d.Key == "" {
-			v.addf("document %d has no key", i)
-			continue
-		}
-		if strings.ContainsAny(d.Key, "/") || strings.ContainsAny(d.Key, " \t\n\r\v\f") {
-			v.addf("document %q: key must not contain '/' or whitespace", d.Key)
-			continue
-		}
-		if prev, dup := v.docKeys[d.Key]; dup {
-			v.addf("document key %q is used by both document %d and %d", d.Key, prev+1, i+1)
-			continue
-		}
-		v.docKeys[d.Key] = i
-	}
-
-	// Pass 1b: key -> kind and key -> rendered ID per document, so a link can be
-	// resolved to the exact trace ref it becomes while the content pass walks
-	// the tree.
-	v.kinds = make(map[int]map[string]string, len(b.Documents))
-	v.ids = make(map[int]map[string]string, len(b.Documents))
-	for i := range b.Documents {
-		v.kinds[i] = map[string]string{}
-		v.ids[i] = map[string]string{}
-		var walk func(items []Item)
-		walk = func(items []Item) {
-			for j := range items {
-				if k := items[j].Key; k != "" {
-					v.kinds[i][k] = items[j].Kind
-					if items[j].Kind == KindRequirement {
-						v.ids[i][k] = b.Documents[i].itemID(k)
-					}
-				}
-				walk(items[j].Children)
-			}
-		}
-		walk(b.Documents[i].Items)
-	}
-
-	// Pass 1c: identity the renderer derives, which reqmd constrains tree-wide.
-	v.validateDerivedIdentity()
-
-	// Pass 2: per-document content.
-	for i := range b.Documents {
-		v.validateDocument(i, &b.Documents[i])
-	}
-
-	if v.total > len(v.problems) {
-		v.problems = append(v.problems, fmt.Sprintf("… and %d more (only the first %d violations are shown)",
-			v.total-len(v.problems), maxProblems))
+// noteRenderErr keeps the first render failure. The writer and the rules must
+// not drift apart silently: an item the rules accepted has to render.
+func (v *validator) noteRenderErr(err error) {
+	if err != nil && v.renderErr == nil {
+		v.renderErr = err
 	}
 }
 
-// known reports whether a document passed the identity pass, so the rules that
-// depend on its key should run for it.
-func (v *validator) known(idx int) bool {
-	d := &v.documents[idx]
-	return d.Key != "" && v.docKeys[d.Key] == idx
-}
-
-// validateDerivedIdentity rejects a bundle whose rendered tree cannot be valid,
-// even though the bundle itself is well-formed: reqmd rejects two documents
-// sharing an id-prefix, resolves cross-document refs through the document-id,
-// and requires requirement IDs to be unique across the whole tree. Every check
-// here is on a value the renderer computes, not on one the producer wrote.
-func (v *validator) validateDerivedIdentity() {
-	prefixes := make(map[string]int, len(v.documents))
-	documentIDs := make(map[string]int, len(v.documents))
-	ids := make(map[string]string, len(v.documents))
-
-	for i := range v.documents {
-		d := &v.documents[i]
-		if !v.known(i) {
-			continue
-		}
-		if p := d.prefix(); p != "" {
-			if prev, dup := prefixes[p]; dup {
-				v.addf("document %q: id-prefix %q is also used by document %q; reqmd rejects a prefix shared by two documents",
-					docName(d), p, docName(&v.documents[prev]))
-			} else {
-				prefixes[p] = i
-			}
-		}
-		if d.XReqmd != nil && d.XReqmd.DocumentID != "" {
-			if prev, dup := documentIDs[d.XReqmd.DocumentID]; dup {
-				v.addf("document %q: document-id %q is also used by document %q; cross-document refs would be ambiguous",
-					docName(d), d.XReqmd.DocumentID, docName(&v.documents[prev]))
-			} else {
-				documentIDs[d.XReqmd.DocumentID] = i
-			}
-		}
-
-		local := make(map[string]string, len(d.Items))
-		var walk func(items []Item, path []string)
-		walk = func(items []Item, path []string) {
-			for j := range items {
-				it := &items[j]
-				here := append(append([]string(nil), path...), itemLabel(it))
-				if it.Kind == KindRequirement && it.Key != "" {
-					id := d.itemID(it.Key)
-					where := docName(d) + "/" + strings.Join(here, "/")
-					if _, dup := local[id]; !dup {
-						local[id] = where
-						if prev, taken := ids[id]; taken {
-							v.addf("document %q: requirement %q produces the ID %q, which %q already produces",
-								docName(d), strings.Join(here, "/"), id, prev)
-						} else {
-							ids[id] = where
-						}
-					}
-				}
-				walk(it.Children, here)
-			}
-		}
-		walk(d.Items, nil)
+// itemRef is one indexed item: what a link resolves to, and how an error message
+// names it.
+func (v *validator) checkDocuments(b *Bundle) []File {
+	files := make([]File, 0, 2*len(b.Documents))
+	for i := range b.Documents {
+		files = append(files, v.checkDocument(&b.Documents[i], &v.index[i])...)
 	}
+	return files
 }
 
-func (v *validator) validateDocument(idx int, d *Document) {
+// checkDocument applies the document-level rules, then checks and renders the
+// items in one walk. The files come back even when the document has problems: a
+// run with problems discards them.
+func (v *validator) checkDocument(d *Document, di *docIndex) []File {
 	if err := checkSingleLine("document title", d.Title); err != nil {
 		v.addf("document %q: %v", docName(d), err)
 	}
@@ -315,44 +199,34 @@ func (v *validator) validateDocument(idx int, d *Document) {
 			v.addf("document %q: properties must not declare the reqmd built-in attribute %q", docName(d), name)
 		}
 	}
-	// Keys are document-local, so uniqueness is checked per document.
-	seen := make(map[string]string, len(d.Items))
-	v.validateItems(idx, d, d.Items, nil, 0, seen)
 
-	// `required` must actually be satisfied by every requirement.
-	requiredSet := make(map[string]struct{}, len(d.Required))
-	for _, name := range d.Required {
-		requiredSet[name] = struct{}{}
+	st := &docState{seen: make(map[string]string, len(d.Items))}
+	writeDocumentHead(&st.md, d.Title, d.Body)
+	v.checkItems(d, di, st, d.Items, nil, 0)
+
+	schema, err := renderSchema(d, st)
+	if err != nil {
+		v.noteRenderErr(err)
+		return nil
 	}
-	if len(requiredSet) > 0 {
-		var walk func(items []Item, path []string)
-		walk = func(items []Item, itemPath []string) {
-			for i := range items {
-				it := &items[i]
-				here := append(append([]string(nil), itemPath...), itemLabel(it))
-				if it.Kind == KindRequirement {
-					for _, name := range d.Required {
-						if writerOwned(name) {
-							continue
-						}
-						if _, ok := it.Fields[name]; !ok {
-							v.addf("document %q: requirement %q is missing required attribute %q",
-								docName(d), strings.Join(here, "/"), name)
-						}
-					}
-				}
-				walk(it.Children, here)
-			}
-		}
-		walk(d.Items, []string{docName(d)})
+	files := make([]File, 0, 2)
+	files = append(files, File{Path: path.Join(di.dir, "schema.yaml"), Data: []byte(GeneratedMarker + "\n" + schema)})
+	if len(d.Items) > 0 {
+		files = append(files, File{Path: di.rel, Data: []byte(st.md.String())})
 	}
+	return files
 }
 
-func (v *validator) validateItems(idx int, d *Document, items []Item, itemPath []string, depth int, seen map[string]string) {
+// checkItems applies the content rules to an item tree and writes each item's
+// rendered block into the document as it goes: a block is exactly what the rules
+// just accepted, so the rules and the writer cannot drift apart. The `required`
+// rule is folded in here — it is a per-item rule, not a second walk over the tree.
+func (v *validator) checkItems(d *Document, di *docIndex, st *docState, items []Item, itemPath []string, depth int) {
 	for i := range items {
 		it := &items[i]
 		here := append(append([]string(nil), itemPath...), itemLabel(it))
 		where := strings.Join(here, "/")
+		ri := renderedItem{Kind: it.Kind, Title: it.Title, Body: it.Body, Depth: depth}
 
 		switch it.Kind {
 		case KindRequirement:
@@ -369,19 +243,28 @@ func (v *validator) validateItems(idx int, d *Document, items []Item, itemPath [
 			if err := checkBody("requirement body", it.Body); err != nil {
 				v.addf("document %q: %q: %v", docName(d), where, err)
 			}
-			if it.Key != "" {
-				if err := checkRenderedID(d.itemID(it.Key)); err != nil {
-					v.addf("document %q: %q (key %q): %v", docName(d), where, it.Key, err)
-				}
-			}
-			if prev, dup := seen[it.Key]; dup && it.Key != "" {
-				v.addf("document %q: key %q is used by both %q and %q", docName(d), it.Key, prev, where)
-			}
-			seen[it.Key] = where
+			v.checkKeyUnique(d, st.seen, it.Key, where)
 			if err := checkSingleLine("requirement title", it.Title); err != nil {
 				v.addf("document %q: %q: %v", docName(d), where, err)
 			}
-			v.validateFields(d, it, where)
+			v.checkFields(d, it, where)
+			v.checkRequired(d, it, where)
+
+			// The ID is the indexed one: the document prefix is joined there.
+			if ref, ok := di.item(it.Key); ok {
+				ri.ID = ref.id
+			}
+			// Links, then refs, then status: the order the report has always
+			// used. The rendered trace is the refs the producer wrote, followed
+			// by one ref per link.
+			links := v.checkLinks(d, di, it, where)
+			v.checkRefs(d, it, where)
+			ri.Trace = make([]string, 0, len(it.Refs)+len(links))
+			ri.Trace = append(ri.Trace, it.Refs...)
+			ri.Trace = append(ri.Trace, links...)
+			status, sourceStatus := v.checkStatus(d, st, it, where)
+			ri.Status = status
+			ri.Fields = renderFields(it.Fields, sourceStatus)
 		case KindSection:
 			if len(it.Fields) > 0 {
 				v.addf("document %q: %q is a section and must not carry fields", docName(d), where)
@@ -401,11 +284,8 @@ func (v *validator) validateItems(idx int, d *Document, items []Item, itemPath [
 				if err := checkKeyChars("section key", it.Key); err != nil {
 					v.addf("document %q: %q: %v", docName(d), where, err)
 				}
-				if prev, dup := seen[it.Key]; dup {
-					v.addf("document %q: key %q is used by both %q and %q", docName(d), it.Key, prev, where)
-				}
-				seen[it.Key] = where
 			}
+			v.checkKeyUnique(d, st.seen, it.Key, where)
 			if err := checkSingleLine("section title", it.Title); err != nil {
 				v.addf("document %q: %q: %v", docName(d), where, err)
 			}
@@ -417,21 +297,50 @@ func (v *validator) validateItems(idx int, d *Document, items []Item, itemPath [
 				docName(d), where, it.Kind, KindRequirement, KindSection)
 		}
 
-		if it.Kind == KindRequirement {
-			v.validateLinks(idx, d, it, where)
-			v.validateRefs(d, it, where)
-			v.validateStatus(idx, d, it, where)
-		}
-
 		if depth > maxRenderDepth {
 			v.addf("document %q: %q would render heading level %d; Markdown allows six (flatten in the producer)",
 				docName(d), where, 2+depth)
 		}
-		v.validateItems(idx, d, it.Children, here, depth+1, seen)
+		s, err := renderItem(ri)
+		if err != nil {
+			v.noteRenderErr(err)
+		} else {
+			st.md.WriteString(s)
+		}
+		v.checkItems(d, di, st, it.Children, here, depth+1)
 	}
 }
 
-func (v *validator) validateFields(d *Document, it *Item, where string) {
+// checkKeyUnique records where a key was claimed and reports a second item
+// claiming it. Keys are optional, so an empty key is skipped instead of being
+// treated as a repeated claim.
+func (v *validator) checkKeyUnique(d *Document, seen map[string]string, key, where string) {
+	if key == "" {
+		return
+	}
+	if prev, dup := seen[key]; dup {
+		v.addf("document %q: key %q is used by both %q and %q", docName(d), key, prev, where)
+		return
+	}
+	seen[key] = where
+}
+
+// checkRequired reports every attribute the document declares as required that
+// this requirement does not carry. status and trace are exempt: the renderer
+// always writes them.
+func (v *validator) checkRequired(d *Document, it *Item, where string) {
+	for _, name := range d.Required {
+		if writerOwned(name) {
+			continue
+		}
+		if _, ok := it.Fields[name]; !ok {
+			v.addf("document %q: requirement %q is missing required attribute %q",
+				docName(d), docName(d)+"/"+where, name)
+		}
+	}
+}
+
+func (v *validator) checkFields(d *Document, it *Item, where string) {
 	// A document that declares no properties renders a closed schema, so every
 	// attribute it writes would be rejected downstream.
 	if len(it.Fields) > 0 && len(d.Properties) == 0 {
@@ -461,88 +370,110 @@ func (v *validator) validateFields(d *Document, it *Item, where string) {
 	}
 }
 
-func (v *validator) validateLinks(idx int, d *Document, it *Item, where string) {
+// checkLinks validates a requirement's links and returns the trace refs they
+// render to, in link order: a link is resolved once, here, and the rendered block
+// carries exactly what these rules accepted.
+func (v *validator) checkLinks(d *Document, di *docIndex, it *Item, where string) []string {
+	refs := make([]string, 0, len(it.Links))
 	for _, link := range it.Links {
-		targetDoc, targetKey := idx, link
-		if docKey, key, qualified := cutDocRef(link); qualified {
-			j, ok := v.docKeys[docKey]
-			if !ok {
+		target, key := di, link
+		qualified := false
+		if docKey, bare, ok := cutDocRef(link); ok {
+			j, found := v.byDocKey[docKey]
+			if !found {
 				v.addf("document %q: %q links to unknown document %q", docName(d), where, docKey)
 				continue
 			}
-			targetDoc, targetKey = j, key
+			target, key, qualified = &v.index[j], bare, true
 		}
-		kind, found := v.lookup(targetDoc, targetKey)
+		ref, found := target.item(key)
 		switch {
 		case !found:
 			v.addf("document %q: %q links to %q, which is not in the bundle", docName(d), where, link)
-		case kind != KindRequirement:
+		case ref.kind != KindRequirement:
 			v.addf("document %q: %q links to %q, which is a section; links may only target requirements",
 				docName(d), where, link)
 		default:
-			ref, err := v.resolveLink(idx, link)
-			if err != nil {
-				v.addf("document %q: %q: %v", docName(d), where, err)
-			} else if !IsTraceRef(ref) {
-				v.addf("document %q: %q links to %q, which renders the trace ref %q; reqmd requires %s",
-					docName(d), where, link, ref, traceRefGrammar)
+			rendered := ref.id
+			if qualified && target.qualifier != "" {
+				rendered = target.qualifier + "/" + ref.id
 			}
+			if !IsTraceRef(rendered) {
+				v.addf("document %q: %q links to %q, which renders the trace ref %q; reqmd requires %s",
+					docName(d), where, link, rendered, TraceRefPattern.String())
+			}
+			refs = append(refs, rendered)
 		}
 	}
+	return refs
 }
 
-// validateRefs rejects an external ref the rendered trace list cannot carry.
+// checkRefs rejects an external ref the rendered trace list cannot carry.
 // The ref is passed through verbatim, so a wording outside reqmd's grammar makes
 // the document fail `reqmd check` after a successful import.
-func (v *validator) validateRefs(d *Document, it *Item, where string) {
+func (v *validator) checkRefs(d *Document, it *Item, where string) {
 	for _, ref := range it.Refs {
 		if !IsTraceRef(ref) {
 			v.addf("document %q: %q refs %q, which is not a reqmd requirement ID; reqmd requires %s",
-				docName(d), where, ref, traceRefGrammar)
+				docName(d), where, ref, TraceRefPattern.String())
 		}
 	}
 }
 
-// lookup finds an item by key in a document and returns its kind.
-func (v *validator) lookup(idx int, key string) (string, bool) {
-	kind, ok := v.kinds[idx][key]
-	return kind, ok
-}
-
-func (v *validator) validateStatus(idx int, d *Document, it *Item, where string) {
+// checkStatus validates a requirement's status and returns the value to render
+// plus, when the source vocabulary could not be mapped, the original to keep as
+// provenance. It also records what the rendered schema has to declare.
+func (v *validator) checkStatus(d *Document, st *docState, it *Item, where string) (status, sourceStatus string) {
 	if it.Status == "" {
-		return
+		return "approved", ""
 	}
 	mapped, ok := v.opts.StatusMap[it.Status]
 	if !ok {
 		// No mapping: a value that already looks like a reqmd status passes
 		// through (and extends the enum when it is not a built-in).
-		if !isReqmdStatus(it.Status) {
-			// A foreign word ("In Review"): the renderer falls back to the
-			// default and keeps the original as provenance, rather than
-			// rejecting a producer for using its own vocabulary.
-			v.provenance[idx] = true
-			v.warnf("document %q: status %q is not a reqmd status; rendered as approved and kept as x-reqmd.source-status (map it with --status-map %q=<status>)",
-				docName(d), it.Status, it.Status)
-			return
+		if isReqmdStatus(it.Status) {
+			recordAddition(st, it.Status)
+			return it.Status, ""
 		}
-		v.recordAddition(idx, it.Status)
-		return
+		// A foreign word ("In Review"): the renderer falls back to the default
+		// and keeps the original as provenance, rather than rejecting a producer
+		// for using its own vocabulary.
+		st.provenance = true
+		v.warnf("document %q: status %q is not a reqmd status; rendered as approved and kept as x-reqmd.source-status (map it with --status-map %q=<status>)",
+			docName(d), it.Status, it.Status)
+		return "approved", it.Status
 	}
 	if !isReqmdStatus(mapped) {
 		v.addf("document %q: %q maps status %q to %q, which is not a valid reqmd status value",
 			docName(d), where, it.Status, mapped)
-		return
+		return "approved", ""
 	}
-	v.recordAddition(idx, mapped)
+	recordAddition(st, mapped)
+	return mapped, ""
 }
 
 // recordAddition extends a document's status enum for a non-built-in status.
-func (v *validator) recordAddition(idx int, status string) {
+func recordAddition(st *docState, status string) {
 	if isBuiltinStatus(status) {
 		return
 	}
-	v.additions[idx] = append(v.additions[idx], status)
+	st.additions = append(st.additions, status)
+}
+
+// renderFields returns the reqmd-block entries to write, with the source status
+// appended when the status had no mapping. The copy keeps the injection out of
+// the caller's bundle: the name is reserved for producers, so a second Build of
+// the same value would otherwise report it.
+func renderFields(fields map[string]any, sourceStatus string) map[string]any {
+	if sourceStatus == "" {
+		return fields
+	}
+	out := make(map[string]any, len(fields)+1)
+	for k, val := range fields {
+		out[k] = val
+	}
+	out[provenanceAttr] = sourceStatus
+	return out
 }
 
 // isBuiltinStatus reports whether a status is one of reqmd's built-ins.
@@ -560,152 +491,18 @@ func isReqmdStatus(s string) bool {
 	return isBuiltinStatus(s) || statusAdditionPattern.MatchString(s)
 }
 
-func (v *validator) render(b *Bundle) ([]File, error) {
-	var files []File
-	written := make(map[string]string)
-
-	for i := range b.Documents {
-		d := &b.Documents[i]
-		dir, err := cleanRelDir(d.Dir())
-		if err != nil {
-			return nil, fmt.Errorf("document %q: %w", docName(d), err)
-		}
-		name, err := cleanFileName(d.FileName())
-		if err != nil {
-			return nil, fmt.Errorf("document %q: %w", docName(d), err)
-		}
-
-		schema, err := v.renderSchema(i, d)
-		if err != nil {
-			return nil, err
-		}
-		if err := add(&files, written, dir, "schema.yaml", []byte(GeneratedMarker+"\n"+schema)); err != nil {
-			return nil, err
-		}
-		if len(d.Items) == 0 {
-			continue
-		}
-		items, err := v.renderItems(i, d, d.Items, 0)
-		if err != nil {
-			return nil, err
-		}
-		md, err := renderDocument(d.Title, d.Body, items)
-		if err != nil {
-			return nil, err
-		}
-		if err := add(&files, written, dir, name, []byte(md)); err != nil {
-			return nil, err
-		}
-	}
-	return files, nil
-}
-
-// renderItems flattens the item tree into render order, resolving IDs, links,
-// the status mapping and each item's heading depth.
-func (v *validator) renderItems(idx int, d *Document, items []Item, depth int) ([]renderedItem, error) {
-	out := make([]renderedItem, 0, len(items))
-	for i := range items {
-		it := &items[i]
-		wi := renderedItem{
-			Kind:  it.Kind,
-			Title: it.Title,
-			Body:  it.Body,
-			Depth: depth,
-		}
-		if it.Kind == KindRequirement {
-			wi.ID = d.itemID(it.Key)
-			wi.Trace = append(wi.Trace, it.Refs...)
-			for _, link := range it.Links {
-				resolved, err := v.resolveLink(idx, link)
-				if err != nil {
-					return nil, fmt.Errorf("document %q: %w", docName(d), err)
-				}
-				wi.Trace = append(wi.Trace, resolved)
-			}
-			status, original := v.mapStatus(it.Status)
-			wi.Status = status
-			wi.Fields = it.Fields
-			if original != "" {
-				// Copy: the injection must not leak back into the caller's
-				// bundle, which would make a second Build of the same value fail
-				// now that the name is reserved for producers.
-				wi.Fields = make(map[string]any, len(it.Fields)+1)
-				for k, val := range it.Fields {
-					wi.Fields[k] = val
-				}
-				wi.Fields[provenanceAttr] = original
-			}
-		}
-		out = append(out, wi)
-		children, err := v.renderItems(idx, d, it.Children, depth+1)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, children...)
-	}
-	return out, nil
-}
-
-// mapStatus returns the reqmd status to render and, when the source value could
-// not be mapped, the original value to preserve as provenance.
-func (v *validator) mapStatus(status string) (mapped, original string) {
-	if status == "" {
-		return "approved", ""
-	}
-	if m, ok := v.opts.StatusMap[status]; ok {
-		return m, ""
-	}
-	if isReqmdStatus(status) {
-		return status, ""
-	}
-	return "approved", status
-}
-
-// resolveLink renders a link as the trace ref it becomes: the target's prefixed
-// ID, qualified by its document-id (or directory) when the link crosses
-// documents.
-func (v *validator) resolveLink(sourceDoc int, link string) (string, error) {
-	docKey, key, qualified := cutDocRef(link)
-	if !qualified {
-		if ref, ok := v.ids[sourceDoc][link]; ok {
-			return ref, nil
-		}
-		return "", fmt.Errorf("link %q does not resolve", link)
-	}
-	j, ok := v.docKeys[docKey]
-	if !ok {
-		return "", fmt.Errorf("link %q names unknown document %q", link, docKey)
-	}
-	ref, ok := v.ids[j][key]
-	if !ok {
-		return "", fmt.Errorf("link %q does not resolve", link)
-	}
-	return qualifyRef(&v.documents[j], ref), nil
-}
-
-// qualifyRef renders a cross-document trace ref. reqmd resolves
-// "<document-id>/<id>", falling back to "<dir>/<id>", so the emitted ref uses
-// the target's document-id when it has one and its directory otherwise.
-func qualifyRef(target *Document, id string) string {
-	if target.XReqmd != nil && target.XReqmd.DocumentID != "" {
-		return target.XReqmd.DocumentID + "/" + id
-	}
-	if dir := target.Dir(); dir != "" {
-		return dir + "/" + id
-	}
-	return id
-}
-
-func (v *validator) renderSchema(idx int, d *Document) (string, error) {
+// renderSchema renders one document's schema.yaml. It reads the content pass's
+// accumulators: a fallback status leaves x-reqmd.source-status on requirements and
+// a mapped status extends the enum, and the schema is closed-world, so it has to
+// declare both.
+func renderSchema(d *Document, st *docState) (string, error) {
 	m := map[string]any{
 		"$schema":              "https://json-schema.org/draft/2020-12/schema",
 		"type":                 "object",
 		"additionalProperties": false,
 	}
-	// A fallback status leaves x-reqmd.source-status on the requirement, so the
-	// generated schema must declare it: the schema is closed-world.
 	props := d.Properties
-	if v.provenance[idx] {
+	if st.provenance {
 		props = make(map[string]any, len(d.Properties)+1)
 		for k, val := range d.Properties {
 			props[k] = val
@@ -743,10 +540,10 @@ func (v *validator) renderSchema(idx int, d *Document) (string, error) {
 			x["upstream"] = map[string]any{"sources": xr.Upstream.Sources}
 		}
 	}
-	if extra := v.additions[idx]; len(extra) > 0 {
+	if len(st.additions) > 0 {
 		seen := map[string]struct{}{"draft": {}, "approved": {}, "rejected": {}, "deferred": {}}
-		out := make([]string, 0, len(extra))
-		for _, s := range extra {
+		out := make([]string, 0, len(st.additions))
+		for _, s := range st.additions {
 			if _, dup := seen[s]; dup {
 				continue
 			}
@@ -767,18 +564,8 @@ func (v *validator) renderSchema(idx int, d *Document) (string, error) {
 	return string(out), nil
 }
 
-// add appends a rendered file, rejecting a second document claiming the same
-// output path.
-func add(files *[]File, written map[string]string, dir, name string, data []byte) error {
-	rel := path.Join(dir, name)
-	if prev, dup := written[rel]; dup {
-		return fmt.Errorf("output path %q is claimed by both %q and %q", rel, prev, dir)
-	}
-	written[rel] = dir
-	*files = append(*files, File{Path: rel, Data: data})
-	return nil
-}
-
+// docName is how a document is named in a report: its key, or a placeholder when
+// it has none.
 func docName(d *Document) string {
 	if d.Key == "" {
 		return "(unnamed)"
@@ -795,25 +582,13 @@ func (d *Document) Dir() string {
 	return d.Key
 }
 
-// FileName is the .md filename, defaulting to requirements.md.
-func (d *Document) FileName() string {
+// fileName is the .md filename, defaulting to requirements.md.
+func (d *Document) fileName() string {
 	if d.XReqmd != nil && d.XReqmd.File != "" {
 		return d.XReqmd.File
 	}
 	return "requirements.md"
 }
-
-// prefix is the ID prefix, empty for a document without x-reqmd.
-func (d *Document) prefix() string {
-	if d.XReqmd == nil {
-		return ""
-	}
-	return d.XReqmd.IDPrefix
-}
-
-// itemID is the reqmd ID a requirement key renders to. It is the only place
-// that joins the document prefix and the key.
-func (d *Document) itemID(key string) string { return d.prefix() + key }
 
 // itemLabel is how an item is addressed in an error message: its title when it
 // has one (that is what a producer or reviewer recognises), else its key, else

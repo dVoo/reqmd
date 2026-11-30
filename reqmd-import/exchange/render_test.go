@@ -33,10 +33,16 @@ func TestRenderDocument(t *testing.T) {
 			Body:   "Method1 description.",
 		},
 	}
-	out, err := renderDocument("Package: foo", "This file is auto-generated. Do not edit by hand.", items)
-	if err != nil {
-		t.Fatalf("renderDocument: %v", err)
+	var out strings.Builder
+	writeDocumentHead(&out, "Package: foo", "This file is auto-generated. Do not edit by hand.")
+	for _, it := range items {
+		s, err := renderItem(it)
+		if err != nil {
+			t.Fatalf("renderItem: %v", err)
+		}
+		out.WriteString(s)
 	}
+	got := out.String()
 
 	checks := []string{
 		"# Package: foo",
@@ -53,13 +59,13 @@ func TestRenderDocument(t *testing.T) {
 		"StructA description.",
 	}
 	for _, want := range checks {
-		if !strings.Contains(out, want) {
-			t.Errorf("missing %q in rendered output:\n%s", want, out)
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in rendered output:\n%s", want, got)
 		}
 	}
 
 	// Parent heading must come before the child heading.
-	if strings.Index(out, "## IMP-foo-StructA-abc1234") > strings.Index(out, "### IMP-foo-StructA-Method1") {
+	if strings.Index(got, "## IMP-foo-StructA-abc1234") > strings.Index(got, "### IMP-foo-StructA-Method1") {
 		t.Error("parent heading should come before child heading")
 	}
 }
@@ -266,14 +272,12 @@ func TestRenderItemHeadingSplitsOnTheFirstColonSpace(t *testing.T) {
 	}
 }
 
-// TestRenderDocumentEscapesTitle pins the document h1 escaping: an
+// TestWriteDocumentHeadEscapesTitle pins the document h1 escaping: an
 // emphasis-like title must not lose its underscores.
-func TestRenderDocumentEscapesTitle(t *testing.T) {
-	out, err := renderDocument("Package: __init__", "", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasPrefix(out, "# Package: \\_\\_init\\_\\_\n") {
-		t.Errorf("title = %q, want escaped underscores", firstLine(out))
+func TestWriteDocumentHeadEscapesTitle(t *testing.T) {
+	var out strings.Builder
+	writeDocumentHead(&out, "Package: __init__", "")
+	if got := firstLine(out.String()); got != "# Package: \\_\\_init\\_\\_" {
+		t.Errorf("title = %q, want escaped underscores", got)
 	}
 }
