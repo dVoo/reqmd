@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"sync"
 
 	"github.com/dVoo/reqmd/reqmd-code/internal/model"
 
@@ -30,12 +31,18 @@ type Spec struct {
 	name   string
 	exts   []string
 	built  *sitter.Language
-	query  *sitter.Query
-	caps   int // capture count of query
+	text   string // embedded query source
 	rules  []kindRule
 	pkg    pkgRule
 	doc    docSpec
 	isTest func(n *sitter.Node, src []byte) bool // marks inline tests no query captures
+
+	// The query is compiled on first use, not at init: compiling one costs
+	// milliseconds, and a run that extracts only Go should not pay for C,
+	// C++, Python and Rust. It is still compiled once per process.
+	once  sync.Once
+	query *sitter.Query
+	caps  int // capture count of query
 }
 
 // kindRule maps one `@X.decl` / `@X.name` capture pair to a symbol kind. Rules
@@ -139,52 +146,63 @@ const (
 // index, so Parse never looks a name up. Any mismatch is a programming error
 // and panics at init. isTest, when non-nil, marks symbols whose test status the
 // query cannot capture (Rust's `#[test]` attribute).
+// newSpec describes a language. It reads the embedded query and checks the
+// parts that are cheap to check; the query itself is compiled on first use, so
+// a run that touches one language does not pay for the other four. A bad query
+// or an unknown capture is a programming error and panics on first use.
 func newSpec(name string, exts []string, grammar *sitter.Language, queryFile string, rules []kindRule, pkg pkgRule, doc docSpec, isTest func(n *sitter.Node, src []byte) bool) *Spec {
-	text, err := queryFS.ReadFile(queryFile)
+	raw, err := queryFS.ReadFile(queryFile)
 	if err != nil {
 		panic(fmt.Sprintf("lang %s: read query: %v", name, err))
 	}
-	q, qerr := sitter.NewQuery(grammar, string(text))
-	if qerr != nil {
-		panic(fmt.Sprintf("lang %s: compile query: %v", name, qerr))
+	if len(raw) == 0 || doc.classify == nil {
+		panic(fmt.Sprintf("lang %s: query is empty or docSpec has no classify", name))
 	}
-	s := &Spec{
+	return &Spec{
 		name:   name,
 		exts:   exts,
 		built:  grammar,
-		query:  q,
-		caps:   len(q.CaptureNames()),
+		text:   string(raw),
 		rules:  rules,
 		pkg:    pkg,
 		doc:    doc,
 		isTest: isTest,
 	}
-	if s.caps > maxCaptures {
-		panic(fmt.Sprintf("lang %s: %d captures exceeds maxCaptures (%d)", name, s.caps, maxCaptures))
-	}
-	if s.doc.classify == nil {
-		panic(fmt.Sprintf("lang %s: docSpec has no classify", name))
-	}
-	idx := make(map[string]int, s.caps)
-	for i, n := range q.CaptureNames() {
-		idx[n] = i
-	}
-	lookup := func(capture string) int {
-		i, ok := idx[capture]
-		if !ok {
-			panic(fmt.Sprintf("lang %s: query has no capture %q", name, capture))
+}
+
+// prepare compiles the query and resolves every capture name to its index, once
+// per process. Parse calls it; nothing else needs to.
+func (s *Spec) prepare() {
+	s.once.Do(func() {
+		q, qerr := sitter.NewQuery(s.built, s.text)
+		if qerr != nil {
+			panic(fmt.Sprintf("lang %s: compile query: %v", s.name, qerr))
 		}
-		return i
-	}
-	for i := range s.rules {
-		s.rules[i].declIdx = lookup(s.rules[i].decl)
-		s.rules[i].nameIdx = lookup(s.rules[i].name)
-	}
-	s.pkg.capIdx = -1
-	if s.pkg.capture != "" {
-		s.pkg.capIdx = lookup(s.pkg.capture)
-	}
-	return s
+		s.query = q
+		s.caps = len(q.CaptureNames())
+		if s.caps > maxCaptures {
+			panic(fmt.Sprintf("lang %s: %d captures exceeds maxCaptures (%d)", s.name, s.caps, maxCaptures))
+		}
+		idx := make(map[string]int, s.caps)
+		for i, n := range q.CaptureNames() {
+			idx[n] = i
+		}
+		lookup := func(capture string) int {
+			i, ok := idx[capture]
+			if !ok {
+				panic(fmt.Sprintf("lang %s: query has no capture %q", s.name, capture))
+			}
+			return i
+		}
+		for i := range s.rules {
+			s.rules[i].declIdx = lookup(s.rules[i].decl)
+			s.rules[i].nameIdx = lookup(s.rules[i].name)
+		}
+		s.pkg.capIdx = -1
+		if s.pkg.capture != "" {
+			s.pkg.capIdx = lookup(s.pkg.capture)
+		}
+	})
 }
 
 // Name returns the canonical language identifier.
@@ -198,11 +216,7 @@ func (s *Spec) grammar() *sitter.Language { return s.built }
 
 // queryText returns the embedded query source. Only tests use it.
 func (s *Spec) queryText() string {
-	text, err := queryFS.ReadFile("queries/" + s.name + ".scm")
-	if err != nil {
-		return ""
-	}
-	return string(text)
+	return s.text
 }
 
 // bindDoc returns the cleaned doc comment immediately preceding node.
@@ -214,6 +228,7 @@ func (s *Spec) bindDoc(node *sitter.Node, src []byte) string {
 // It is safe to call concurrently: the grammar and query are read-only after
 // init, and every call gets its own parser and cursor.
 func (s *Spec) Parse(file string, src []byte) ([]model.Symbol, error) {
+	s.prepare()
 	parser := sitter.NewParser()
 	defer parser.Close()
 	if err := parser.SetLanguage(s.built); err != nil {
