@@ -534,6 +534,29 @@ func TestOpen_ParseErrorDoesNotAbortColdStart(t *testing.T) {
 	}
 }
 
+// TestOpen_ParseErrorPerDocument checks that every document reports its own
+// unparsable file: the per-directory workers run in parallel and write into the
+// same error set, so a lost or torn update would drop one document's row.
+func TestOpen_ParseErrorPerDocument(t *testing.T) {
+	root := writeSpec(t)
+	broken := "# Broken\n\n## SW-001: Client\n```reqmd\npriority: [unclosed\n```\n"
+	write(t, root, "sys/sys.md", broken)
+	write(t, root, "sw/sw.md", broken)
+
+	ws, _, err := Open(Options{Root: root})
+	if err != nil {
+		t.Fatalf("Open returned an error for parse failures: %v", err)
+	}
+	var files []string
+	for _, pe := range ws.Report().ParseErrors {
+		files = append(files, pe.File)
+	}
+	want := []string{filepath.Join(root, "sw", "sw.md"), filepath.Join(root, "sys", "sys.md")}
+	if !slices.Equal(files, want) {
+		t.Errorf("parse error files = %v, want %v", files, want)
+	}
+}
+
 // --- randomized edit fuzz ------------------------------------------------
 //
 // The fuzz tree is an in-memory model rendered to disk, so a random edit is one

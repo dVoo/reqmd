@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -15,7 +16,7 @@ import (
 // array bounds, numeric bounds and items.
 func fastTestSchema() map[string]any {
 	return map[string]any{
-		"$schema": fastDraft,
+		"$schema": Draft2020Schema,
 		"$id":     "fast-parity",
 		"title":   "Fast parity",
 		"type":    "object",
@@ -56,25 +57,23 @@ func compileFast(t *testing.T, raw map[string]any) *Compiled {
 	return c
 }
 
-// libraryAccepts runs the library itself. A panic counts as a rejection so the
-// differential tests keep running for values the library cannot model.
-func libraryAccepts(c *Compiled, attrs map[string]any) (accepted bool) {
-	defer func() {
-		if p := recover(); p != nil {
-			accepted = false
-		}
-	}()
-	return c.resolved.Validate(attrs) == nil
+// verdicts runs both engines on the instance Validate would hand them. A value
+// Normalize rejects never reaches either, so both reject it.
+func verdicts(c *Compiled, attrs map[string]any) (fast, lib bool) {
+	norm, err := normalizeAttrs(attrs)
+	if err != nil {
+		return false, false
+	}
+	return c.fast.accept(norm), c.sch.Validate(norm) == nil
 }
 
 // assertParity asserts the fast path agrees with the library, and optionally
 // that both reach want (so a case cannot pass because both sides said no).
 func assertParity(t *testing.T, c *Compiled, attrs map[string]any, want *bool) {
 	t.Helper()
-	got := c.fast.accept(attrs)
-	lib := libraryAccepts(c, attrs)
-	if got != lib {
-		t.Errorf("parity violation: attrs=%#v fast.accept=%v library=%v", attrs, got, lib)
+	fast, lib := verdicts(c, attrs)
+	if fast != lib {
+		t.Errorf("parity violation: attrs=%#v fast.accept=%v library=%v", attrs, fast, lib)
 	}
 	if want != nil && lib != *want {
 		t.Errorf("case is not meaningful: attrs=%#v library=%v want=%v", attrs, lib, *want)
@@ -170,20 +169,17 @@ func TestFastValidatorParityCases(t *testing.T) {
 		{"builtin version bad", map[string]any{"req": "High", "version": "2"}, false},
 		{"builtin disposition bad", map[string]any{"req": "High", "disposition": "maybe"}, false},
 
-		// The library converts numbers to big.Rats, where a non-finite float
-		// stays at the zero Rat — so NaN and ±Inf compare as 0.
-		{"nan in number range", map[string]any{"req": "High", "wide": math.NaN()}, true},
+		// A non-finite number is not JSON: the library rejects it as an invalid
+		// value (its rational comparison would panic), and Normalize rejects it
+		// before either engine runs.
+		{"nan in number range", map[string]any{"req": "High", "wide": math.NaN()}, false},
 		{"nan fails integer type", map[string]any{"req": "High", "i": math.NaN()}, false},
-		{"nan fails exclusive minimum", map[string]any{"req": "High", "n": math.NaN()}, false},
-		{"inf in number range", map[string]any{"req": "High", "wide": math.Inf(1)}, true},
-		{"-inf in number range", map[string]any{"req": "High", "wide": math.Inf(-1)}, true},
-		{"nan in empty subschema", map[string]any{"req": "High", "u": math.NaN()}, true},
+		{"inf in number range", map[string]any{"req": "High", "wide": math.Inf(1)}, false},
+		{"-inf in number range", map[string]any{"req": "High", "wide": math.Inf(-1)}, false},
 
-		// Kinds the fast path does not model fall back to the library, which
-		// rejects every struct instance outright.
+		// Kinds outside the JSON value set are rejected, not silently dropped.
 		{"struct value", map[string]any{"req": "High", "u": struct{}{}}, false},
-		{"json.Number is a string", map[string]any{"req": "High", "u": json.Number("1")}, true},
-		{"json.Number fails integer", map[string]any{"req": "High", "i": json.Number("5")}, false},
+		{"json.Number value", map[string]any{"req": "High", "u": json.Number("1")}, false},
 		{"map with non-string keys", map[string]any{"req": "High", "u": map[int]any{1: 2}}, false},
 	}
 	for _, tc := range cases {
@@ -193,11 +189,14 @@ func TestFastValidatorParityCases(t *testing.T) {
 	}
 }
 
-// TestFastValidatorErrorCorpus replays the error corpus: every requirement the
-// CLI flags must also be rejected by the fast path, and the clean ones accepted.
+// TestFastValidatorErrorCorpus is the rule matrix of the *rejected* requirement
+// shapes a spec tree produces: one case per rule the fast path must also reject
+// (missing required, bad enum, wrong type, bounds, pattern, undeclared
+// attribute, array bounds and item type, bad status, float-for-integer) plus the
+// twins that must still pass.
 func TestFastValidatorErrorCorpus(t *testing.T) {
 	raw := map[string]any{
-		"$schema": fastDraft,
+		"$schema": Draft2020Schema,
 		"$id":     "err-corpus",
 		"title":   "Error Corpus",
 		"type":    "object",
@@ -219,7 +218,7 @@ func TestFastValidatorErrorCorpus(t *testing.T) {
 	c := compileFast(t, raw)
 
 	cases := []struct {
-		name  string // ERR-001 .. ERR-014 from /tmp/errcorpus/doc/cases.md
+		name  string // ERR-0NN: the case ids of the reject matrix below
 		attrs map[string]any
 		want  bool
 	}{
@@ -244,7 +243,7 @@ func TestFastValidatorErrorCorpus(t *testing.T) {
 		})
 	}
 
-	// The hint path stays the library's: a rejected status still gets it.
+	// The hint path stays: a rejected status still gets it.
 	err := c.Validate(map[string]any{"priority": "High", "status": "Bogus"})
 	if err == nil || !strings.Contains(err.Error(), "hint: did you mean") {
 		t.Fatalf("Validate should keep the status hint, got %v", err)
@@ -292,7 +291,7 @@ func TestFastValidatorRandomParity(t *testing.T) {
 	r := rand.New(rand.NewSource(20260101))
 	for i := range 20000 {
 		attrs := randomAttrs(r, keys)
-		got, lib := c.fast.accept(attrs), libraryAccepts(c, attrs)
+		got, lib := verdicts(c, attrs)
 		if got != lib {
 			t.Fatalf("parity violation #%d: attrs=%#v fast=%v library=%v", i, attrs, got, lib)
 		}
@@ -308,7 +307,7 @@ func TestFastValidatorRandomParityNumericFuzz(t *testing.T) {
 	for range 2000 {
 		bound := bounds[r.Intn(len(bounds))]
 		c, err := Compile(map[string]any{
-			"$schema": fastDraft, "type": "object",
+			"$schema": Draft2020Schema, "type": "object",
 			"properties": map[string]any{
 				"v": map[string]any{"type": "integer", "minimum": bound, "maximum": bound},
 			},
@@ -322,15 +321,15 @@ func TestFastValidatorRandomParityNumericFuzz(t *testing.T) {
 		var attrs map[string]any
 		switch r.Intn(4) {
 		case 0:
-			attrs = map[string]any{"v": int64(r.Int63())}
+			attrs = map[string]any{"v": r.Int63()}
 		case 1:
-			attrs = map[string]any{"v": uint64(r.Uint64())}
+			attrs = map[string]any{"v": r.Uint64()}
 		case 2:
 			attrs = map[string]any{"v": (r.Float64() - 0.5) * bound * 2}
 		default:
 			attrs = map[string]any{"v": bound}
 		}
-		got, want := c.fast.accept(attrs), libraryAccepts(c, attrs)
+		got, want := verdicts(c, attrs)
 		if got != want {
 			t.Fatalf("parity violation: bound=%v value=%#v fast=%v library=%v", bound, attrs["v"], got, want)
 		}
@@ -343,7 +342,7 @@ func TestFastValidatorRandomParityNumericFuzz(t *testing.T) {
 func TestFastValidatorEligibility(t *testing.T) {
 	base := func() map[string]any {
 		return map[string]any{
-			"$schema": fastDraft,
+			"$schema": Draft2020Schema,
 			"type":    "object",
 			"properties": map[string]any{
 				"v": map[string]any{"type": "string"},
@@ -354,20 +353,26 @@ func TestFastValidatorEligibility(t *testing.T) {
 		name       string
 		mutate     func(map[string]any)
 		fast       bool
-		compileErr bool // the shape cannot even be marshaled
+		compileErr bool // the shape cannot even be compiled
 	}{
 		{"plain", func(map[string]any) {}, true, false},
 		{"additionalProperties true", func(m map[string]any) { m["additionalProperties"] = true }, true, false},
 		{"additionalProperties false", func(m map[string]any) { m["additionalProperties"] = false }, true, false},
 		{"root without type", func(m map[string]any) { delete(m, "type") }, false, false},
-		{"draft-07", func(m map[string]any) { m["$schema"] = "http://json-schema.org/draft-07/schema#" }, false, false},
 		{"allOf", func(m map[string]any) { m["allOf"] = []any{map[string]any{"type": "object"}} }, false, false},
+		{"anyOf", func(m map[string]any) { m["anyOf"] = []any{map[string]any{"type": "object"}} }, false, false},
+		{"oneOf", func(m map[string]any) { m["oneOf"] = []any{map[string]any{"type": "object"}} }, false, false},
+		{"not", func(m map[string]any) { m["not"] = map[string]any{"required": []any{"v"}} }, false, false},
 		{"if", func(m map[string]any) { m["if"] = map[string]any{"required": []any{"v"}} }, false, false},
+		{"if/then/else", func(m map[string]any) {
+			m["if"] = map[string]any{"required": []any{"v"}}
+			m["then"] = map[string]any{"required": []any{"v"}}
+			m["else"] = map[string]any{"required": []any{"v"}}
+		}, false, false},
 		{"minProperties", func(m map[string]any) { m["minProperties"] = 1 }, false, false},
 		{"propertyNames", func(m map[string]any) { m["propertyNames"] = map[string]any{"pattern": "^v$"} }, false, false},
 		{"patternProperties", func(m map[string]any) { m["patternProperties"] = map[string]any{"^v$": map[string]any{}} }, false, false},
 		{"unevaluatedProperties", func(m map[string]any) { m["unevaluatedProperties"] = false }, false, false},
-		{"$defs", func(m map[string]any) { m["$defs"] = map[string]any{"x": map[string]any{}} }, false, false},
 		{"additionalProperties subschema", func(m map[string]any) {
 			m["additionalProperties"] = map[string]any{"type": "string"}
 		}, false, false},
@@ -380,6 +385,11 @@ func TestFastValidatorEligibility(t *testing.T) {
 		{"format", func(m map[string]any) {
 			m["properties"] = map[string]any{"v": map[string]any{"type": "string", "format": "date"}}
 		}, false, false},
+		{"format with a name the library does not know", func(m map[string]any) {
+			// The compiler leaves Format nil for an unknown name, so only the
+			// `format` key scan can keep this out of the fast path.
+			m["properties"] = map[string]any{"v": map[string]any{"type": "string", "format": "reqmd-no-such-format"}}
+		}, false, false},
 		{"uniqueItems", func(m map[string]any) {
 			m["properties"] = map[string]any{"v": map[string]any{"type": "array", "uniqueItems": true}}
 		}, false, false},
@@ -389,12 +399,12 @@ func TestFastValidatorEligibility(t *testing.T) {
 		{"prefixItems", func(m map[string]any) {
 			m["properties"] = map[string]any{"v": map[string]any{"type": "array", "prefixItems": []any{map[string]any{"type": "string"}}}}
 		}, false, false},
-		{"items tuple", func(m map[string]any) {
-			m["properties"] = map[string]any{"v": map[string]any{"type": "array", "items": []any{map[string]any{"type": "string"}}}}
-		}, false, false},
 		{"array of arrays", func(m map[string]any) {
 			m["properties"] = map[string]any{"v": map[string]any{"type": "array", "items": map[string]any{"type": "array"}}}
 		}, true, false},
+		{"items tuple", func(m map[string]any) {
+			m["properties"] = map[string]any{"v": map[string]any{"type": "array", "items": []any{map[string]any{"type": "string"}}}}
+		}, false, true},
 		{"array of arrays with items", func(m map[string]any) {
 			m["properties"] = map[string]any{"v": map[string]any{"type": "array", "items": map[string]any{"type": "array", "items": map[string]any{"type": "string"}}}}
 		}, false, false},
@@ -410,6 +420,10 @@ func TestFastValidatorEligibility(t *testing.T) {
 		{"$ref", func(m map[string]any) {
 			m["$defs"] = map[string]any{"x": map[string]any{"type": "string"}}
 			m["properties"] = map[string]any{"v": map[string]any{"$ref": "#/$defs/x"}}
+		}, false, false},
+		{"$dynamicRef", func(m map[string]any) {
+			m["$defs"] = map[string]any{"x": map[string]any{"$dynamicAnchor": "x", "type": "string"}}
+			m["properties"] = map[string]any{"v": map[string]any{"$dynamicRef": "#x"}}
 		}, false, false},
 		{"non-finite bound", func(m map[string]any) {
 			m["properties"] = map[string]any{"v": map[string]any{"type": "number", "maximum": math.Inf(1)}}
@@ -436,10 +450,45 @@ func TestFastValidatorEligibility(t *testing.T) {
 	}
 }
 
+// TestFastSchemaRejectsNestedDialect: a subschema may switch dialects, so the
+// 2020-12 guard is repeated for property subschemas and a nested resource can
+// never be fast-pathed.
+func TestFastSchemaRejectsNestedDialect(t *testing.T) {
+	// A draft-07 resource at the root stands in for a nested dialect switch: the
+	// property subschema inherits draft 7 and sets nothing the whitelist
+	// rejects, so only the draft guard can disqualify it.
+	compiler := newCompiler()
+	const uri = "file:///schema.yaml"
+	if err := compiler.AddResource(uri, map[string]any{
+		"$schema":    "http://json-schema.org/draft-07/schema#",
+		"type":       "object",
+		"properties": map[string]any{"v": map[string]any{"type": "string"}},
+	}); err != nil {
+		t.Fatalf("AddResource: %v", err)
+	}
+	root, err := compiler.Compile(uri)
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	sub := root.Properties["v"]
+	if sub.DraftVersion == draft2020 {
+		t.Fatalf("the subschema kept draft %d; the case proves nothing", sub.DraftVersion)
+	}
+	if _, ok := buildFastSchema(sub, true); ok {
+		t.Error("a non-2020 subschema was fast-pathed")
+	}
+	// The same subschema projects on draft 2020, so the guard is the only
+	// reason it was refused.
+	sub.DraftVersion = draft2020
+	if _, ok := buildFastSchema(sub, true); !ok {
+		t.Error("the draft guard is not what disqualified the subschema")
+	}
+}
+
 // fuzzSchema is a small eligible schema whose keywords the fuzzer exercises.
 func fuzzSchema() map[string]any {
 	return map[string]any{
-		"$schema":  fastDraft,
+		"$schema":  Draft2020Schema,
 		"type":     "object",
 		"required": []any{"s"},
 		"properties": map[string]any{
@@ -500,7 +549,7 @@ func FuzzFastValidatorParity(f *testing.F) {
 			}
 			attrs[key] = fuzzValue(r)
 		}
-		got, want := c.fast.accept(attrs), libraryAccepts(c, attrs)
+		got, want := verdicts(c, attrs)
 		if got != want {
 			t.Fatalf("parity violation: attrs=%#v fast=%v library=%v", attrs, got, want)
 		}
@@ -508,7 +557,7 @@ func FuzzFastValidatorParity(f *testing.F) {
 }
 
 // TestCompileDedupesIdenticalSchemas: a tree repeats the same schema.yaml
-// across directories, so identical bytes must share one compilation.
+// across directories, so identical schemas must share one compilation.
 func TestCompileDedupesIdenticalSchemas(t *testing.T) {
 	raw := func() map[string]any {
 		m := fastTestSchema()
@@ -533,7 +582,7 @@ func TestCompileDedupesIdenticalSchemas(t *testing.T) {
 func TestCompileDoesNotDedupeRefSchemas(t *testing.T) {
 	raw := func() map[string]any {
 		return map[string]any{
-			"$schema": fastDraft,
+			"$schema": Draft2020Schema,
 			"type":    "object",
 			"$defs":   map[string]any{"p": map[string]any{"type": "string", "enum": []any{"a"}}},
 			"properties": map[string]any{
@@ -578,7 +627,7 @@ func TestCompileDoesNotMutateInputOrSharedState(t *testing.T) {
 
 	withAdditions := func() map[string]any {
 		return map[string]any{
-			"$schema":    fastDraft,
+			"$schema":    Draft2020Schema,
 			"type":       "object",
 			"properties": map[string]any{"v": map[string]any{"type": "string"}},
 			"x-reqmd": map[string]any{
@@ -595,7 +644,7 @@ func TestCompileDoesNotMutateInputOrSharedState(t *testing.T) {
 	}
 
 	plainRaw := map[string]any{
-		"$schema":    fastDraft,
+		"$schema":    Draft2020Schema,
 		"type":       "object",
 		"properties": map[string]any{"v": map[string]any{"type": "string"}},
 	}
@@ -625,8 +674,30 @@ func TestCompileDoesNotMutateInputOrSharedState(t *testing.T) {
 	}
 }
 
-// TestValidateFastPathIsUsed proves the wiring: a clean corpus skips the
-// library, and a rejected one still produces the library's message.
+// TestValidateConsultsFastPath proves Validate really routes through the
+// compiled fast validator: Validate skips the library only when the fast path
+// has proven acceptance, so a corrupted fast validator that accepts everything
+// must make an invalid instance pass. Nothing else can explain a nil here.
+func TestValidateConsultsFastPath(t *testing.T) {
+	raw := fastTestSchema()
+	raw["$id"] = "fast-wiring" // unique, so the compiled schema is not shared
+	c := compileFast(t, raw)
+	invalid := map[string]any{"req": "Low"}
+	if err := c.Validate(invalid); err == nil {
+		t.Fatal("invalid attrs accepted before the fast path was touched")
+	}
+	// The compiled schema is cached, so the swap is undone for the next run.
+	original := c.fast
+	t.Cleanup(func() { c.fast = original })
+	c.fast = &fastValidator{} // accepts everything
+	if err := c.Validate(invalid); err != nil {
+		t.Fatalf("Validate ignored c.fast: %v", err)
+	}
+}
+
+// TestValidateFastPathIsUsed pins the message a rejected attribute produces
+// through Validate (the fast path proves acceptance only, so the library renders
+// every rejection).
 func TestValidateFastPathIsUsed(t *testing.T) {
 	c := compileFast(t, fastTestSchema())
 	if err := c.Validate(map[string]any{"req": "High", "i": 5}); err != nil {
@@ -636,10 +707,85 @@ func TestValidateFastPathIsUsed(t *testing.T) {
 	if err == nil {
 		t.Fatal("invalid attrs accepted")
 	}
-	const want = `validating attributes: validating fast-parity: validating /properties/i: type: 1.5 has type "number", want "integer"`
+	const want = "validating attributes: i: got number, want integer"
 	if err.Error() != want {
-		t.Errorf("error text drifted from the library's:\n got: %s\nwant: %s", err, want)
+		t.Errorf("validation message drifted:\n got: %s\nwant: %s", err, want)
 	}
+}
+
+// TestValidateViolationPaths pins the attribute path of every leaf violation
+// shape reqmd relies on: a missing required property at the root, a property,
+// an array item, a nested object property and an undeclared attribute.
+func TestValidateViolationPaths(t *testing.T) {
+	raw := map[string]any{
+		"$schema":  Draft2020Schema,
+		"type":     "object",
+		"required": []any{"prio"},
+		"properties": map[string]any{
+			"prio":  map[string]any{"type": "string", "enum": []any{"draft", "approved"}},
+			"items": map[string]any{"type": "array", "items": map[string]any{"type": "string", "minLength": 3}},
+			"meta": map[string]any{
+				"type":       "object",
+				"properties": map[string]any{"owner": map[string]any{"type": "string", "minLength": 2}},
+			},
+		},
+		"additionalProperties": false,
+	}
+	c, err := Compile(raw, ".")
+	if err != nil {
+		t.Fatalf("Compile failed: %v", err)
+	}
+
+	cases := []struct {
+		name  string
+		attrs map[string]any
+		want  string
+	}{
+		{"root property", map[string]any{"prio": "Draft"}, "prio: value must be one of 'draft', 'approved'"},
+		{"required at root", map[string]any{}, "missing property 'prio'"},
+		{"array item", map[string]any{"prio": "draft", "items": []any{"AB-1", "x"}}, "items[1]: minLength: got 1, want 3"},
+		{"nested property", map[string]any{"prio": "draft", "meta": map[string]any{"owner": "a"}}, "meta.owner: minLength: got 1, want 2"},
+		{"undeclared attribute", map[string]any{"prio": "draft", "nope": 1}, "additional properties 'nope' not allowed"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := c.Validate(tc.attrs)
+			if err == nil {
+				t.Fatalf("Validate accepted %#v", tc.attrs)
+			}
+			if got, want := err.Error(), "validating attributes: "+tc.want; got != want {
+				t.Errorf("Validate message:\n got: %s\nwant: %s", got, want)
+			}
+		})
+	}
+}
+
+// TestValidateConcurrentUnderRace proves one compiled schema serves the parallel
+// per-directory validation of `reqmd check`: the library keeps no state between
+// calls, so a shared *Compiled is safe.
+func TestValidateConcurrentUnderRace(t *testing.T) {
+	c := compileFast(t, fastTestSchema())
+	valid := map[string]any{"req": "High", "i": 5, "a": []any{"x"}}
+	invalid := map[string]any{"req": "Low"}
+
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 100 {
+				if err := c.Validate(valid); err != nil {
+					t.Errorf("concurrent valid attrs rejected: %v", err)
+					return
+				}
+				if err := c.Validate(invalid); err == nil {
+					t.Error("concurrent invalid attrs accepted")
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 // benchSchema mirrors the shape `reqmd check` validates in bulk: required
@@ -647,7 +793,7 @@ func TestValidateFastPathIsUsed(t *testing.T) {
 // (trace's ID pattern is the expensive one).
 func benchSchema() map[string]any {
 	return map[string]any{
-		"$schema":              fastDraft,
+		"$schema":              Draft2020Schema,
 		"$id":                  "bench-system-requirements",
 		"title":                "Bench System Requirements",
 		"type":                 "object",
@@ -672,13 +818,17 @@ func BenchmarkValidateLibrary(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	attrs := benchAttrs()
+	attrs, err := normalizeAttrs(benchAttrs())
+	if err != nil {
+		b.Fatal(err)
+	}
 	for b.Loop() {
-		_ = c.resolved.Validate(attrs)
+		_ = c.sch.Validate(attrs)
 	}
 }
 
-// BenchmarkValidateFast is the fast path alone.
+// BenchmarkValidateFast is the fast path alone, on the instance Validate hands
+// it.
 func BenchmarkValidateFast(b *testing.B) {
 	c, err := Compile(benchSchema(), ".")
 	if err != nil {
@@ -687,7 +837,10 @@ func BenchmarkValidateFast(b *testing.B) {
 	if c.fast == nil {
 		b.Fatal("schema is not fast-path eligible")
 	}
-	attrs := benchAttrs()
+	attrs, err := normalizeAttrs(benchAttrs())
+	if err != nil {
+		b.Fatal(err)
+	}
 	for b.Loop() {
 		c.fast.accept(attrs)
 	}
@@ -710,7 +863,7 @@ func BenchmarkValidateCompiled(b *testing.B) {
 func TestFastValidatorAdditionalProperties(t *testing.T) {
 	build := func(addl any, with bool) map[string]any {
 		m := map[string]any{
-			"$schema":    fastDraft,
+			"$schema":    Draft2020Schema,
 			"type":       "object",
 			"properties": map[string]any{"v": map[string]any{"type": "string"}},
 		}
@@ -746,5 +899,28 @@ func TestFastValidatorAdditionalProperties(t *testing.T) {
 				assertParity(t, c, a, nil)
 			}
 		})
+	}
+}
+
+// TestValidate_FalseSubschema pins the message for a schema that holds a false
+// subschema: the library reports only "false schema", so reqmd names the
+// keyword the author has to look at.
+func TestValidate_FalseSubschema(t *testing.T) {
+	c, err := Compile(map[string]any{
+		"$schema":               Draft2020Schema,
+		"type":                  "object",
+		"properties":            map[string]any{"prio": map[string]any{"type": "string"}},
+		"unevaluatedProperties": false,
+	}, ".")
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	err = c.Validate(map[string]any{"prio": "draft", "nope": 1})
+	if err == nil {
+		t.Fatal("an unevaluated attribute validated clean")
+	}
+	const want = "validating attributes: nope: unevaluatedProperties: not allowed"
+	if err.Error() != want {
+		t.Errorf("validation message:\n got: %s\nwant: %s", err, want)
 	}
 }

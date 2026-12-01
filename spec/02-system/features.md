@@ -44,7 +44,7 @@ trace:
   - ASP-SR-009
   - ASP-SR-015
 ```
-Each document directory shall contain exactly one `schema.yaml` that defines project-specific attributes using JSON Schema 2020-12 (YAML-serialized). An optional `x-reqmd` extension block provides directory-level metadata (level, document-id, upstream, id-prefix, external, mandatory-disposition, requires-trace-from, ignore-status, additional-status-values, disjoint-check).
+Each document directory shall contain exactly one `schema.yaml` that defines project-specific attributes using JSON Schema 2020-12 (YAML-serialized). The `$schema` key shall be the exact URI `https://json-schema.org/draft/2020-12/schema` (an optional trailing `#`), or absent — an absent or empty `$schema` means Draft 2020-12. Any other dialect (`http://`, draft-07, 2019-09, an unknown or a custom meta-schema) shall be a compile error, because validating a document against the wrong dialect silently changes what its keywords mean. An optional `x-reqmd` extension block provides directory-level metadata (level, document-id, upstream, id-prefix, external, mandatory-disposition, requires-trace-from, ignore-status, additional-status-values, disjoint-check).
 
 The `external: true` flag marks a directory as a proxy for artefacts originating outside authored reqmd specs (standards, architecture tools, test frameworks). Proxy directories suppress the untraced WARNING globally.
 

@@ -214,7 +214,7 @@ reports the malformed shape instead.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast.go
-x-reqmd.source-line: 27
+x-reqmd.source-line: 31
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -226,7 +226,7 @@ fastValidator is a compiled accept-only projection of one schema.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast.go
-x-reqmd.source-line: 221
+x-reqmd.source-line: 253
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -238,7 +238,7 @@ accept reports true only when the schema certainly accepts attrs.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast.go
-x-reqmd.source-line: 35
+x-reqmd.source-line: 39
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -251,98 +251,114 @@ of scalars.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast.go
-x-reqmd.source-line: 244
+x-reqmd.source-line: 275
 x-reqmd.symbol-kind: method
 trace: []
 ```
 
-accept reports true only when p certainly accepts v, which must already be
-unwrapped.
+accept reports true only when p certainly accepts v.
 
 #### IMP-schema-acceptString-aa6872e: acceptString
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast.go
-x-reqmd.source-line: 294
+x-reqmd.source-line: 311
 x-reqmd.symbol-kind: method
 trace: []
 ```
 
-acceptString applies the string keywords, which the library only consults
-for string instances. Length is counted in runes, as there.
+acceptString applies the string keywords, which the library only consults for
+string instances. Length is counted in runes, as there.
 
 #### IMP-schema-acceptNumber-b03cf2a: acceptNumber
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast.go
-x-reqmd.source-line: 306
+x-reqmd.source-line: 322
 x-reqmd.symbol-kind: method
 trace: []
 ```
 
-acceptNumber applies the numeric keywords, which the library only consults
-for number instances.
+acceptNumber applies the numeric keywords, which the library only consults for
+number instances.
+
+#### IMP-schema-acceptArray-d7e4160: acceptArray
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/fast.go
+x-reqmd.source-line: 347
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+acceptArray applies the array keywords, which the library only consults for
+array instances.
 
 ### IMP-schema-fastRootFields-6a6debb: fastRootFields
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast.go
-x-reqmd.source-line: 51
+x-reqmd.source-line: 55
 x-reqmd.symbol-kind: var
 trace: []
 ```
 
-fastRootFields are the only jsonschema.Schema fields the root may set.
-Anything else (a validation keyword the fast path does not implement, or a
-field added by a future library version) disqualifies the schema.
+fastRootFields are the only schema fields the root may set. Anything else (a
+validation keyword the fast path does not implement, or a keyword field added
+by a future library version) disqualifies the schema.
 
 ### IMP-schema-fastPropFields-f28fc8a: fastPropFields
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast.go
-x-reqmd.source-line: 58
+x-reqmd.source-line: 63
 x-reqmd.symbol-kind: var
 trace: []
 ```
 
 fastPropFields are the only fields a property subschema may set.
 
-### IMP-schema-fastDraft-1b81479: fastDraft
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/schema/fast.go
-x-reqmd.source-line: 69
-x-reqmd.symbol-kind: const
-trace: []
-```
-
-fastDraft is the only $schema the fast path models: draft-07 differs for
-items/additionalItems, and an absent $schema means the library's default.
-
 ### IMP-schema-buildFastValidator-7559240: buildFastValidator
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast.go
-x-reqmd.source-line: 73
+x-reqmd.source-line: 78
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-buildFastValidator projects a resolved schema, or returns nil when any part
-of it is outside the whitelist. A nil result means "always use the library".
+buildFastValidator projects a compiled schema, or returns nil when any part of
+it is outside the whitelist. A nil result means "always use the library".
+raw is the normalized schema the compiled one came from, read only for the
+`format` key: the compiler leaves Format nil for a format name it does not
+know, so the compiled tree alone cannot tell that the keyword is there.
+
+### IMP-schema-hasFormatKeyword-68e8412: hasFormatKeyword
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/fast.go
+x-reqmd.source-line: 110
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+hasFormatKeyword reports whether a `format` key appears anywhere in the
+schema. Format assertions are the library's business, so a schema that asks
+for one is never fast-pathed — whatever the format name.
 
 ### IMP-schema-fastAdditionalProperties-b6b9a66: fastAdditionalProperties
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast.go
-x-reqmd.source-line: 101
+x-reqmd.source-line: 133
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -355,7 +371,7 @@ fastAdditionalProperties classifies additionalProperties. Only the absent,
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast.go
-x-reqmd.source-line: 117
+x-reqmd.source-line: 145
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -368,119 +384,121 @@ item schema itself, so arrays of scalars stay the only nesting.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast.go
-x-reqmd.source-line: 194
+x-reqmd.source-line: 202
 x-reqmd.symbol-kind: var
 trace: []
 ```
 
 fastScalarTypes are the type names a property subschema may declare.
 
+### IMP-schema-fastTypeName-404e351: fastTypeName
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/fast.go
+x-reqmd.source-line: 209
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+fastTypeName returns the single declared type, "" when the keyword is absent.
+ok is false for a multi-type schema, which the fast path does not model.
+
+### IMP-schema-fastScalarValue-43a1403: fastScalarValue
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/fast.go
+x-reqmd.source-line: 221
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+fastScalarValue reports whether a schema literal is a scalar the fast path can
+compare on its own.
+
 ### IMP-schema-fastFieldsOK-96931f9: fastFieldsOK
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast.go
-x-reqmd.source-line: 202
+x-reqmd.source-line: 234
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-fastFieldsOK reports whether s sets no field outside allowed. `Extra` is
-skipped: the library only carries it through marshal/unmarshal and never
-validates it, which is what makes `x-reqmd` inert.
-
-### IMP-schema-unwrap-3d4e517: unwrap
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/schema/fast.go
-x-reqmd.source-line: 329
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-unwrap follows pointers and interfaces exactly as the library's validator
-does before inspecting a value.
+fastFieldsOK reports whether sch sets no exported field outside allowed.
+Unexported fields are the compiler's own bookkeeping — the resource a schema
+belongs to, the evaluated-flags — and are never keywords, so they are skipped.
 
 ### IMP-schema-jsonTypeOf-51a1e4f: jsonTypeOf
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast.go
-x-reqmd.source-line: 339
+x-reqmd.source-line: 364
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-jsonTypeOf mirrors the library's jsonType. ok is false for the kinds the
-fast path does not model (structs, funcs, channels, complex, unsafe
-pointers): those values go through the library instead.
+jsonTypeOf names the JSON type of v exactly as the library's typeOf does. ok
+is false for the values it treats as invalid JSON — NaN, ±Inf and every Go
+type outside the JSON set — so the fast path never accepts one.
 
 ### IMP-schema-typeMatches-043e801: typeMatches
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast.go
-x-reqmd.source-line: 370
+x-reqmd.source-line: 394
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-typeMatches mirrors the library's type check, where "number" subsumes
-"integer".
+typeMatches mirrors the library's type check: every number is a "number", and
+an "integer" additionally requires a mathematically integral value.
+
+### IMP-schema-isInteger-018eece: isInteger
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/fast.go
+x-reqmd.source-line: 404
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+isInteger reports whether v is a number with no fractional part, decided the
+way the library decides it: through an exact rational built from the decimal
+form of the value.
+
+### IMP-schema-numberRat-49fc740: numberRat
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/fast.go
+x-reqmd.source-line: 412
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+numberRat converts an instance or schema number to the exact rational the
+library compares with, built from its decimal form as there. ok is false for a
+non-number, which leaves the numeric keywords inapplicable.
 
 ### IMP-schema-jsonEqual-3203492: jsonEqual
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast.go
-x-reqmd.source-line: 377
+x-reqmd.source-line: 426
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 jsonEqual reports whether v equals the schema literal, in the library's
-equality sense: numbers compare by mathematical value (1, 1.0, int64(1) and
-uint64(1) are one value), everything else by kind and value.
-
-### IMP-schema-compareNumber-25ed21a: compareNumber
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/schema/fast.go
-x-reqmd.source-line: 395
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-compareNumber returns the sign of the instance number in v minus bound, as
-the library computes it: exactly, through a big.Rat on both sides. ok is
-false when v is not a number, so the keyword does not apply.
-
-### IMP-schema-compareIntFloat-2d3d5c6: compareIntFloat
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/schema/fast.go
-x-reqmd.source-line: 421
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-compareIntFloat returns the sign of i - f exactly. Going through float64(i)
-would round above 2^53 and disagree with the library's rational comparison.
-
-### IMP-schema-compareUintFloat-d4e7977: compareUintFloat
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/schema/fast.go
-x-reqmd.source-line: 446
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-compareUintFloat returns the sign of u - f exactly, for the same reason.
+equality sense: numbers compare by mathematical value (1, 1.0 and int64(1) are
+one value), everything else by type and value.
 
 ## internal/schema/fast\_test.go
 ### IMP-schema-fastTestSchema-c684655: fastTestSchema
@@ -488,7 +506,7 @@ compareUintFloat returns the sign of u - f exactly, for the same reason.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 16
+x-reqmd.source-line: 17
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -502,7 +520,7 @@ array bounds, numeric bounds and items.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 47
+x-reqmd.source-line: 48
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -510,18 +528,18 @@ trace: []
 compileFast compiles a schema and fails when it is not fast-path eligible,
 so a parity test can never pass vacuously on the library's behalf.
 
-### IMP-schema-libraryAccepts-35068f8: libraryAccepts
+### IMP-schema-verdicts-9c3c51a: verdicts
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 61
+x-reqmd.source-line: 62
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-libraryAccepts runs the library itself. A panic counts as a rejection so the
-differential tests keep running for values the library cannot model.
+verdicts runs both engines on the instance Validate would hand them. A value
+Normalize rejects never reaches either, so both reject it.
 
 ### IMP-schema-assertParity-602036f: assertParity
 ```yaml reqmd
@@ -541,7 +559,7 @@ that both reach want (so a case cannot pass because both sides said no).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 86
+x-reqmd.source-line: 85
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -554,20 +572,23 @@ fast path implements, with a valid twin and an invalid twin.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 198
+x-reqmd.source-line: 197
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestFastValidatorErrorCorpus replays the error corpus: every requirement the
-CLI flags must also be rejected by the fast path, and the clean ones accepted.
+TestFastValidatorErrorCorpus is the rule matrix of the *rejected* requirement
+shapes a spec tree produces: one case per rule the fast path must also reject
+(missing required, bad enum, wrong type, bounds, pattern, undeclared
+attribute, array bounds and item type, bad status, float-for-integer) plus the
+twins that must still pass.
 
 ### IMP-schema-randomAttrs-fd207dd: randomAttrs
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 256
+x-reqmd.source-line: 255
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -580,7 +601,7 @@ unknown keys, with values spanning the Go types YAML and callers produce.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 280
+x-reqmd.source-line: 279
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -593,7 +614,7 @@ maps must agree with the library on every one.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 305
+x-reqmd.source-line: 304
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -607,7 +628,7 @@ float64 round-trip would disagree with the library's rationals.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 343
+x-reqmd.source-line: 342
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -616,12 +637,26 @@ TestFastValidatorEligibility asserts the disqualification rules: a schema
 using a keyword outside the whitelist must fall back to the library
 entirely.
 
+### IMP-schema-TestFastSchemaRejectsNestedDialect-a69b8b2: TestFastSchemaRejectsNestedDialect
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/fast_test.go
+x-reqmd.source-line: 456
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestFastSchemaRejectsNestedDialect: a subschema may switch dialects, so the
+2020-12 guard is repeated for property subschemas and a nested resource can
+never be fast-pathed.
+
 ### IMP-schema-fuzzSchema-248a2f2: fuzzSchema
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 440
+x-reqmd.source-line: 489
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -633,7 +668,7 @@ fuzzSchema is a small eligible schema whose keywords the fuzzer exercises.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 458
+x-reqmd.source-line: 507
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -645,7 +680,7 @@ fuzzValues decodes one attribute value out of fuzz bytes.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 473
+x-reqmd.source-line: 522
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -660,20 +695,20 @@ keywords plus unknown keys.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 512
+x-reqmd.source-line: 561
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 TestCompileDedupesIdenticalSchemas: a tree repeats the same schema.yaml
-across directories, so identical bytes must share one compilation.
+across directories, so identical schemas must share one compilation.
 
 ### IMP-schema-TestCompileDoesNotDedupeRefSchemas-e621575: TestCompileDoesNotDedupeRefSchemas
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 533
+x-reqmd.source-line: 582
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -686,7 +721,7 @@ its own base URI, so it must not be shared across directories.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 566
+x-reqmd.source-line: 615
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -695,25 +730,69 @@ TestCompileDoesNotMutateInputOrSharedState: injecting built-ins and appending
 x-reqmd.additional-status-values must not reach into the caller's map or the
 package-level builtin definitions.
 
+### IMP-schema-TestValidateConsultsFastPath-d9b36e6: TestValidateConsultsFastPath
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/fast_test.go
+x-reqmd.source-line: 681
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestValidateConsultsFastPath proves Validate really routes through the
+compiled fast validator: Validate skips the library only when the fast path
+has proven acceptance, so a corrupted fast validator that accepts everything
+must make an invalid instance pass. Nothing else can explain a nil here.
+
 ### IMP-schema-TestValidateFastPathIsUsed-ed8976e: TestValidateFastPathIsUsed
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 630
+x-reqmd.source-line: 701
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestValidateFastPathIsUsed proves the wiring: a clean corpus skips the
-library, and a rejected one still produces the library's message.
+TestValidateFastPathIsUsed pins the message a rejected attribute produces
+through Validate (the fast path proves acceptance only, so the library renders
+every rejection).
+
+### IMP-schema-TestValidateViolationPaths-f30425f: TestValidateViolationPaths
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/fast_test.go
+x-reqmd.source-line: 719
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestValidateViolationPaths pins the attribute path of every leaf violation
+shape reqmd relies on: a missing required property at the root, a property,
+an array item, a nested object property and an undeclared attribute.
+
+### IMP-schema-TestValidateConcurrentUnderRace-b8c32fa: TestValidateConcurrentUnderRace
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/fast_test.go
+x-reqmd.source-line: 766
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestValidateConcurrentUnderRace proves one compiled schema serves the parallel
+per-directory validation of `reqmd check`: the library keeps no state between
+calls, so a shared *Compiled is safe.
 
 ### IMP-schema-benchSchema-0a2a54d: benchSchema
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 648
+x-reqmd.source-line: 794
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -727,7 +806,7 @@ priority enum, additionalProperties: false, and the injected built-ins
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 660
+x-reqmd.source-line: 806
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -737,7 +816,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 670
+x-reqmd.source-line: 816
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -749,19 +828,20 @@ BenchmarkValidateLibrary is the reference: the library alone.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 682
+x-reqmd.source-line: 832
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-BenchmarkValidateFast is the fast path alone.
+BenchmarkValidateFast is the fast path alone, on the instance Validate hands
+it.
 
 ### IMP-schema-BenchmarkValidateCompiled-0f18c3e: BenchmarkValidateCompiled
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 697
+x-reqmd.source-line: 850
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -773,7 +853,7 @@ BenchmarkValidateCompiled is what Pass 1 actually calls.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 710
+x-reqmd.source-line: 863
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -781,13 +861,51 @@ trace: []
 TestFastValidatorAdditionalProperties parities the three additionalProperties
 forms the fast path accepts.
 
+### IMP-schema-TestValidate\_FalseSubschema-abe86db: TestValidate\_FalseSubschema
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/fast_test.go
+x-reqmd.source-line: 908
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestValidate_FalseSubschema pins the message for a schema that holds a false
+subschema: the library reports only "false schema", so reqmd names the
+keyword the author has to look at.
+
 ## internal/schema/schema.go
+### IMP-schema-Draft2020Schema-dab3000: Draft2020Schema
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/schema.go
+x-reqmd.source-line: 50
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+Draft2020Schema is the only $schema reqmd accepts.
+
+### IMP-schema-draft2020-dfb9b7f: draft2020
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/schema.go
+x-reqmd.source-line: 53
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+draft2020 is the DraftVersion the library reports for Draft 2020-12.
+
 ### IMP-schema-Compiled-e02bd77: Compiled
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 47
+x-reqmd.source-line: 56
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -799,7 +917,7 @@ Compiled holds a compiled schema ready for validation and property introspection
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 533
+x-reqmd.source-line: 530
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -811,7 +929,7 @@ Validate checks a requirement's attrs against the compiled schema.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 58
+x-reqmd.source-line: 67
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -820,42 +938,67 @@ Compile validates the schema, injects built-in attrs, and compiles it
 against JSON Schema 2020-12. schemaPath is the directory containing the
 schema file.
 
-### IMP-schema-schemaVersions-44f398e: schemaVersions
+### IMP-schema-newCompiler-5bdfe23: newCompiler
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 138
-x-reqmd.symbol-kind: var
+x-reqmd.source-line: 136
+x-reqmd.symbol-kind: function
 trace: []
 ```
 
-schemaVersions maps every accepted $schema URI (with any trailing '#' and
-either scheme) to the exact spelling the validator library recognises. The
-library rejects the other spellings at Validate time, which would turn a
-config mistake into a per-requirement error, so they are canonicalised here.
+newCompiler returns a compiler for reqmd's dialect: JSON Schema Draft
+2020-12, also the draft of a schema that omits $schema, with format
+assertions on. A compiler accumulates resources and is not safe for
+concurrent use, so every Compile gets its own.
+
+### IMP-schema-noExternalRefs-758b222: noExternalRefs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/schema.go
+x-reqmd.source-line: 147
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+noExternalRefs refuses to load any schema by URL. A document is validated
+against exactly one schema.yaml, so a $ref to another file is a configuration
+mistake; reading it would silently make a document depend on a neighbour.
+
+#### IMP-schema-Load-f4d0a68: Load
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/schema.go
+x-reqmd.source-line: 149
+x-reqmd.symbol-kind: method
+trace: []
+```
 
 ### IMP-schema-normalizeSchemaVersion-7423854: normalizeSchemaVersion
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 149
+x-reqmd.source-line: 158
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-normalizeSchemaVersion rejects a $schema outside the two supported drafts
-and rewrites an accepted one to the spelling the validator library expects.
-It edits the map it is given, so callers pass the injection copy. Normalize
-has already rejected a non-string $schema.
+normalizeSchemaVersion rejects any $schema that is not Draft 2020-12 and
+rewrites the accepted spelling, so the draft never depends on a library
+default. An absent or empty $schema means Draft 2020-12 and is written out.
+It edits the map it is given, which Normalize already copied; Normalize has
+also rejected a non-string $schema.
 
 ### IMP-schema-compiledCache-e77fd6b: compiledCache
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 162
+x-reqmd.source-line: 172
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -869,7 +1012,7 @@ the base URI, and Validate never mutates a Compiled.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 169
+x-reqmd.source-line: 179
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -882,7 +1025,7 @@ this drops it wholesale rather than growing without limit.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 171
+x-reqmd.source-line: 181
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -892,7 +1035,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 177
+x-reqmd.source-line: 187
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -902,7 +1045,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 188
+x-reqmd.source-line: 198
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -910,25 +1053,12 @@ trace: []
 hasRef reports whether the schema bytes contain a reference. The test is a
 substring scan on purpose: a false positive only skips the cache.
 
-### IMP-schema-copyForInjection-72aee6d: copyForInjection
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 195
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-copyForInjection returns a copy of a schema map with its own properties map,
-so injecting built-ins and status additions leaves the input untouched.
-
 ### IMP-schema-TokenPattern-a531635: TokenPattern
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 209
+x-reqmd.source-line: 206
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -942,7 +1072,7 @@ document defaults, which name document-ids or levels.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 214
+x-reqmd.source-line: 211
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -956,7 +1086,7 @@ underscore.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 224
+x-reqmd.source-line: 221
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -970,7 +1100,7 @@ understand, and would otherwise be dropped without a word.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 241
+x-reqmd.source-line: 238
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -985,7 +1115,7 @@ tokens) lives in the dedicated collectors.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 288
+x-reqmd.source-line: 285
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -997,7 +1127,7 @@ requireString accepts a non-empty string value. The caller names the field.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 301
+x-reqmd.source-line: 298
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1010,7 +1140,7 @@ pattern (it is used as a trace-ref prefix, so it must be predictable).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 314
+x-reqmd.source-line: 311
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1023,7 +1153,7 @@ strings (the shape used by disjoint-check).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 334
+x-reqmd.source-line: 331
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1036,7 +1166,7 @@ validateUpstream type-checks the upstream block: a map with a non-empty
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 372
+x-reqmd.source-line: 369
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1053,7 +1183,7 @@ Returns nil (no error) when the key is absent.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 424
+x-reqmd.source-line: 421
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1069,7 +1199,7 @@ additions are a no-op.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 474
+x-reqmd.source-line: 471
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1086,7 +1216,7 @@ must never leak into the next.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 501
+x-reqmd.source-line: 498
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1101,21 +1231,76 @@ listed. Used by ExtractProperties.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 561
+x-reqmd.source-line: 553
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-Normalize validates a schema and checks for built-in redefinition.
-The schema must be valid JSON Schema 2020-12 (in YAML map form).
-It is returned as-is; built-in attrs are injected later by Compile.
+Normalize validates a schema and returns a JSON-valued copy of it: YAML-only
+values (map[any]any, timestamps) are converted and a malformed keyword fails
+here rather than silently dropping out later. Built-in attrs are injected
+afterwards by Compile, into the returned copy.
+
+### IMP-schema-normalizeAttrs-ec44fe9: normalizeAttrs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/schema.go
+x-reqmd.source-line: 577
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+normalizeAttrs returns the JSON form of one requirement's attribute map.
+
+### IMP-schema-normalizeMap-0efa747: normalizeMap
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/schema.go
+x-reqmd.source-line: 586
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+normalizeMap copies m, converting every value with normalizeValue and naming
+the offending key in the error.
+
+### IMP-schema-normalizeValue-0487f7c: normalizeValue
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/schema.go
+x-reqmd.source-line: 603
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+normalizeValue returns a copy of v holding only JSON values. YAML decodes
+mappings with non-string keys and bare timestamps that no JSON encoder
+accepts, and the validator needs the JSON type set. time.Time becomes an
+RFC 3339 string, matching the parser's own attribute normalization, so the
+same literal means the same value in a schema and in a reqmd block.
+
+### IMP-schema-finiteNumber-c2461b2: finiteNumber
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/schema.go
+x-reqmd.source-line: 663
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+finiteNumber passes a number through, rejecting the values JSON cannot encode:
+the validator panics on them instead of reporting an error.
 
 ### IMP-schema-validateKeywordShapes-83fda13: validateKeywordShapes
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 591
+x-reqmd.source-line: 675
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1131,7 +1316,7 @@ run. Keywords are checked in a fixed order so the reported error is stable.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 645
+x-reqmd.source-line: 729
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1143,7 +1328,7 @@ requireStringArray enforces an array of strings. The caller names the field.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 661
+x-reqmd.source-line: 745
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1155,22 +1340,22 @@ jsonShape names the JSON type of a decoded YAML value for error messages.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 682
+x-reqmd.source-line: 766
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 ExtractProperties extracts property order from a raw JSON Schema map.
-Uses the google/jsonschema-go library to parse the schema struct.
-Required fields first (in schema's required order), then optional
-fields alphabetically, then built-in attributes at the end.
+Uses the schema map directly. Required fields first (in schema's required
+order), then optional fields alphabetically, then built-in attributes at the
+end.
 
 ### IMP-schema-Title-85fc48a: Title
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 710
+x-reqmd.source-line: 794
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1183,7 +1368,7 @@ Uses "$id — title", "$id", or "title" from the JSON Schema.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 731
+x-reqmd.source-line: 815
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1199,7 +1384,7 @@ x-reqmd.additional-status-values additions.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 749
+x-reqmd.source-line: 833
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1214,7 +1399,7 @@ pristine.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 11
+x-reqmd.source-line: 13
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1226,7 +1411,7 @@ validSchema is a valid JSON Schema 2020-12 in YAML map form.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 30
+x-reqmd.source-line: 32
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1236,7 +1421,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 41
+x-reqmd.source-line: 43
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1246,7 +1431,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 49
+x-reqmd.source-line: 51
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1256,7 +1441,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 67
+x-reqmd.source-line: 69
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1266,7 +1451,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 89
+x-reqmd.source-line: 91
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1276,7 +1461,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 108
+x-reqmd.source-line: 110
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1286,7 +1471,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 123
+x-reqmd.source-line: 125
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1296,7 +1481,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 130
+x-reqmd.source-line: 132
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1306,7 +1491,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 144
+x-reqmd.source-line: 146
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1316,7 +1501,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 169
+x-reqmd.source-line: 171
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1326,7 +1511,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 192
+x-reqmd.source-line: 194
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1336,7 +1521,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 221
+x-reqmd.source-line: 223
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1351,7 +1536,7 @@ T8 / T17: additional-status-values accepted and applied to the built-in
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 244
+x-reqmd.source-line: 246
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1361,7 +1546,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 259
+x-reqmd.source-line: 261
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1373,7 +1558,7 @@ T9: built-in collision rejected as config-error.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 276
+x-reqmd.source-line: 278
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1385,7 +1570,7 @@ T10: capitalized additions rejected (lowercase-only is config-error).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 297
+x-reqmd.source-line: 299
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1397,7 +1582,7 @@ T18: duplicate additions rejected.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 316
+x-reqmd.source-line: 318
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1410,7 +1595,7 @@ built-in redefinition check.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 337
+x-reqmd.source-line: 339
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1425,7 +1610,7 @@ so it's not flagged as an "additional" property.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 373
+x-reqmd.source-line: 375
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1437,7 +1622,7 @@ x-reqmd.requires-trace-from document default
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 384
+x-reqmd.source-line: 386
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1447,7 +1632,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 396
+x-reqmd.source-line: 398
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1457,7 +1642,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 420
+x-reqmd.source-line: 422
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1467,7 +1652,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 431
+x-reqmd.source-line: 433
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1477,7 +1662,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 445
+x-reqmd.source-line: 447
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1487,7 +1672,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 456
+x-reqmd.source-line: 458
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1497,7 +1682,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 472
+x-reqmd.source-line: 474
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1507,7 +1692,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 491
+x-reqmd.source-line: 493
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1524,7 +1709,7 @@ nothing declared validated clean (a typo silently disabled validation).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 570
+x-reqmd.source-line: 572
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1538,37 +1723,90 @@ used to report every attribute - including undeclared ones - as valid.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 586
+x-reqmd.source-line: 588
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestCompile_UnsupportedSchemaVersionRejected pins that a $schema outside the
-two supported drafts fails compilation. The library only rejects the version
-at Validate time, which turned a config mistake into one ERROR finding per
-requirement (exit 1) instead of a schema error (exit 2).
+TestCompile_UnsupportedSchemaVersionRejected pins that a $schema outside
+Draft 2020-12 fails compilation. Validating against the wrong dialect would
+accept schemas whose keywords mean something else, so it is a schema error
+(exit 2), never a per-requirement finding.
 
-### IMP-schema-TestCompile\_AcceptedSchemaVersionSpellings-e77ccd3: TestCompile\_AcceptedSchemaVersionSpellings
+### IMP-schema-TestCompile\_SchemaVersionAcceptance-50ecde8: TestCompile\_SchemaVersionAcceptance
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 608
+x-reqmd.source-line: 617
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestCompile_AcceptedSchemaVersionSpellings pins the accepted spellings: both
-drafts with either scheme and an optional trailing '#'. Each is canonicalised
-to the spelling the validator library recognises, so validation stays live
-instead of failing per requirement.
+TestCompile_SchemaVersionAcceptance pins the accepted spellings: the exact
+2020-12 URI with an optional trailing '#', and an absent or empty $schema,
+which means 2020-12 as well. Each compiles with validation live, so a
+canonicalisation regression cannot pass silently.
+
+### IMP-schema-TestCompile\_ExternalRefRejected-6d0faf0: TestCompile\_ExternalRefRejected
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/schema_test.go
+x-reqmd.source-line: 651
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_ExternalRefRejected pins that a $ref to another file is an error
+rather than a read: a document is validated against exactly one schema.yaml,
+so following the reference would silently make it depend on a neighbour.
+
+### IMP-schema-TestValidate\_FormatAssertions-bb9ae59: TestValidate\_FormatAssertions
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/schema_test.go
+x-reqmd.source-line: 665
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-schema-TestCompile\_YAMLOnlyValues-c88bb4d: TestCompile\_YAMLOnlyValues
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/schema_test.go
+x-reqmd.source-line: 713
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_YAMLOnlyValues pins the schema side of Normalize: an unquoted
+date becomes the same RFC 3339 string the parser gives the same literal in a
+reqmd block, and a non-finite number is a schema error (it cannot be encoded
+as JSON).
+
+### IMP-schema-TestValidate\_YAMLOnlyValues-4ae7504: TestValidate\_YAMLOnlyValues
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/schema_test.go
+x-reqmd.source-line: 745
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestValidate_YAMLOnlyValues pins the attribute side: a NaN attribute is
+reported, never a panic from the validator's rational comparison, and a map
+with non-string keys is named instead of silently dropped.
 
 ### IMP-schema-TestCompile\_SpecialCharactersInDirectoryName-7ccd702: TestCompile\_SpecialCharactersInDirectoryName
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 644
+x-reqmd.source-line: 773
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1594,6 +1832,213 @@ reqmd validates every trace ref against the built-in pattern, while the
 renderer rejects a ref before writing it, using its own copy (reqmd-import is
 a separate module and must not link reqmd core). Nothing but this test binds
 the two, so a change on either side fails here instead of in a user's tree.
+
+## internal/schema/violations.go
+### IMP-schema-violationPrinter-20b3b09: violationPrinter
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/violations.go
+x-reqmd.source-line: 26
+x-reqmd.symbol-kind: var
+trace: []
+```
+
+### IMP-schema-wrapValidationError-77f17a3: wrapValidationError
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/violations.go
+x-reqmd.source-line: 32
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+wrapValidationError renders the library's error tree and adds the status hint,
+so an author who wrote "Draft" or "Approved" sees the built-in values at once.
+The hint is gated on the attribute being present and on a violation line about
+that attribute, so a sibling such as "status_note" never draws it.
+
+### IMP-schema-isAbout-f863ef9: isAbout
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/violations.go
+x-reqmd.source-line: 43
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+isAbout reports whether one rendered violation line is about the named
+attribute. Lines are joined with "; " and each starts with its attribute path,
+so a prefix match on the whole token is exact.
+
+### IMP-schema-violationMessage-788e786: violationMessage
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/violations.go
+x-reqmd.source-line: 57
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+violationMessage joins one line per leaf violation, sorted so an instance with
+several violations always renders the same message (the library reports them
+in map iteration order). A wrapper with nothing beneath it ("allOf failed") is
+not a leaf: reporting it would name a keyword instead of what the author got
+wrong.
+
+### IMP-schema-collectLeaves-506b97a: collectLeaves
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/violations.go
+x-reqmd.source-line: 70
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+collectLeaves appends one line per leaf violation.
+
+### IMP-schema-isWrapper-903f5b7: isWrapper
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/violations.go
+x-reqmd.source-line: 95
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+isWrapper reports whether an error only groups the violations beneath it: the
+schema and group wrappers, a $ref hop (the library wraps every referenced
+failure in one), and allOf, whose subschemas are genuinely conjunctive.
+
+### IMP-schema-falseSchemaMessage-0780b17: falseSchemaMessage
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/violations.go
+x-reqmd.source-line: 106
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+falseSchemaMessage names the keyword that holds a false schema, read from the
+subschema's location ("…/schema.yaml#/unevaluatedProperties"). An author
+cannot act on the library's bare "false schema".
+
+### IMP-schema-attributePath-6181fcb: attributePath
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/violations.go
+x-reqmd.source-line: 116
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+attributePath renders the library's instance-location tokens as a reqmd
+attribute path: empty at the root, `priority` for a property, `trace[0]` for
+an array item, `meta.owner` for a nested object property.
+
+### IMP-schema-isIndexToken-954a395: isIndexToken
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/violations.go
+x-reqmd.source-line: 134
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+isIndexToken reports whether an instance-location token indexes an array. A
+numeric object key is rendered the same way; it is the JSON Pointer
+convention, not a guess about the value.
+
+## internal/schema/violations\_test.go
+### IMP-schema-violationsSchema-cd6da17: violationsSchema
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/violations_test.go
+x-reqmd.source-line: 15
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+violationsSchema is one schema covering the leaf shapes the renderer has to
+name: a flat property, an array item, a nested object, the three combinators
+and an undeclared attribute.
+
+### IMP-schema-renderMessage-a827c5b: renderMessage
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/violations_test.go
+x-reqmd.source-line: 46
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+renderMessage renders the failure Compile+Validate reports for attrs.
+
+### IMP-schema-TestViolationMessage-bc87352: TestViolationMessage
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/violations_test.go
+x-reqmd.source-line: 62
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestViolationMessage pins the rendered text of every leaf shape, and proves
+the line order does not depend on the library's map iteration order: each case
+is rendered many times and must always produce the same string.
+
+### IMP-schema-TestViolationWrappersAreNotLeaves-e02a138: TestViolationWrappersAreNotLeaves
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/violations_test.go
+x-reqmd.source-line: 124
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestViolationWrappersAreNotLeaves: a wrapper only groups the violations
+beneath it, and a wrapper with nothing beneath it renders nothing at all —
+"allOf failed" names a keyword instead of what the author got wrong.
+
+### IMP-schema-TestViolationFalseSchema-09e00a5: TestViolationFalseSchema
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/violations_test.go
+x-reqmd.source-line: 156
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestViolationFalseSchema: the library's bare "false schema" names no keyword,
+so reqmd reads it from the subschema location and falls back when the location
+carries no keyword pointer.
+
+### IMP-schema-TestViolationStatusHint-fddbe20: TestViolationStatusHint
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/violations_test.go
+x-reqmd.source-line: 180
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestViolationStatusHint: the hint is gated on both the status attribute and a
+violation line about it, so it never pollutes an unrelated failure — not even
+one of a sibling whose name starts with "status".
 
 ## internal/schema/xreqmd\_test.go
 ### IMP-schema-TestCompile\_XReqmdStrict-cc77a06: TestCompile\_XReqmdStrict

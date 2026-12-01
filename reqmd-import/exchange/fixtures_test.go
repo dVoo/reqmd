@@ -1,13 +1,14 @@
 package exchange
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
 // schemaPath is the published contract this format claims to implement. The
@@ -25,10 +26,12 @@ var validFixtures = []string{
 	"schema-only.json",
 }
 
-// invalidFixtures must be rejected. Which rule each one breaks, and with which
-// message, is asserted once in build_test.go: the corpus's job is that the
-// published schema and the renderer agree about what is legal, not to restate
-// the wording of every error.
+// invalidFixtures must be rejected, at decode time (unknown or reserved field,
+// nesting guard) or at build time (missing required field, bad grammar,
+// duplicate key). TestFixtures_InvalidBundlesAreRejected asserts only that: which
+// rule each one breaks, and the wording of its message, is the fixture's own
+// business — the corpus's job is that the published schema and the renderer
+// agree about what is legal, not to restate every error here.
 var invalidFixtures = []string{
 	"missing-kind.json",
 	"requirement-without-key.json",
@@ -70,13 +73,19 @@ func TestFixtures_SchemaAcceptsValidBundles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read published schema: %v", err)
 	}
-	var s jsonschema.Schema
-	if err := json.Unmarshal(raw, &s); err != nil {
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	if err != nil {
 		t.Fatalf("parse published schema: %v", err)
 	}
-	resolved, err := s.Resolve(&jsonschema.ResolveOptions{})
+	// The published schema declares Draft 2020-12 itself; no format assertions:
+	// the corpus's job is shape, and a producer's tooling decides about formats.
+	compiler := jsonschema.NewCompiler()
+	if err := compiler.AddResource(schemaPath, doc); err != nil {
+		t.Fatalf("add published schema: %v", err)
+	}
+	resolved, err := compiler.Compile(schemaPath)
 	if err != nil {
-		t.Fatalf("resolve published schema: %v", err)
+		t.Fatalf("compile published schema: %v", err)
 	}
 
 	for _, name := range validFixtures {

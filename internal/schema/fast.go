@@ -3,24 +3,28 @@ package schema
 // Accept-only fast path over the compiled JSON Schema.
 //
 // Pass 1 validation is a hot loop on a clean corpus: every requirement is
-// valid, and the library's reflect-based validator rebuilds its state per call.
+// valid, and the library rebuilds its validator state on every call.
 // fastValidator answers "does this schema certainly accept these attrs?" for a
 // strict subset of JSON Schema. accept returning true is a proof that the
 // library would return nil, so the caller may skip it; false only means "not
-// proven" and the library still runs, which keeps every rejection and its
-// message byte-identical.
+// proven" and the library still runs.
 //
-// Eligibility is a whitelist (see fastRootFields/fastPropFields): a schema
-// using any keyword outside it, or any Go value the fast path does not model,
-// is disqualified at Compile time and uses the library for every call.
+// Eligibility is a whitelist over the exported fields of jsonschema.Schema (see
+// fastRootFields/fastPropFields): a schema using any keyword outside it — $ref,
+// allOf, anyOf, oneOf, not, if/then/else, unevaluatedProperties,
+// patternProperties, a `format` key, … — is disqualified at Compile time and
+// uses the library for every call. The fast path only ever reads values
+// Normalize has already reduced to the JSON type set, so its type switch is
+// total.
 
 import (
+	"fmt"
 	"math"
+	"math/big"
 	"reflect"
-	"regexp"
 	"unicode/utf8"
 
-	jsonschema "github.com/google/jsonschema-go/jsonschema"
+	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
 )
 
 // fastValidator is a compiled accept-only projection of one schema.
@@ -35,58 +39,62 @@ type fastValidator struct {
 type fastSchema struct {
 	minItems, maxItems *int
 	minLen, maxLen     *int
-	minimum, maximum   *float64
-	exclMin, exclMax   *float64
+	minimum, maximum   *big.Rat
+	exclMin, exclMax   *big.Rat
 	items              *fastSchema
-	pattern            *regexp.Regexp
+	pattern            jsonschema.Regexp
 	typ                string // `type`, empty when the keyword is absent
 	enum               []any  // scalar members, nil when the keyword is absent
 	constVal           any
 	hasConst           bool
 }
 
-// fastRootFields are the only jsonschema.Schema fields the root may set.
-// Anything else (a validation keyword the fast path does not implement, or a
-// field added by a future library version) disqualifies the schema.
+// fastRootFields are the only schema fields the root may set. Anything else (a
+// validation keyword the fast path does not implement, or a keyword field added
+// by a future library version) disqualifies the schema.
 var fastRootFields = map[string]struct{}{
-	"ID": {}, "Schema": {}, "Comment": {},
-	"Title": {}, "Description": {}, "Deprecated": {}, "ReadOnly": {}, "WriteOnly": {}, "Examples": {},
-	"Type": {}, "Required": {}, "Properties": {}, "AdditionalProperties": {},
+	"ID": {}, "DraftVersion": {}, "Location": {},
+	"Title": {}, "Description": {}, "Comment": {},
+	"Deprecated": {}, "ReadOnly": {}, "WriteOnly": {}, "Examples": {},
+	"Types": {}, "Required": {}, "Properties": {}, "AdditionalProperties": {},
 }
 
 // fastPropFields are the only fields a property subschema may set.
 var fastPropFields = map[string]struct{}{
+	"DraftVersion": {}, "Location": {}, "Bool": {},
 	"Comment": {},
 	"Title":   {}, "Description": {}, "Deprecated": {}, "ReadOnly": {}, "WriteOnly": {}, "Examples": {},
-	"Type": {}, "Enum": {}, "Const": {},
+	"Types": {}, "Enum": {}, "Const": {},
 	"Minimum": {}, "Maximum": {}, "ExclusiveMinimum": {}, "ExclusiveMaximum": {},
 	"MinLength": {}, "MaxLength": {}, "Pattern": {},
-	"Items": {}, "MinItems": {}, "MaxItems": {},
+	"Items2020": {}, "MinItems": {}, "MaxItems": {},
 }
 
-// fastDraft is the only $schema the fast path models: draft-07 differs for
-// items/additionalItems, and an absent $schema means the library's default.
-const fastDraft = "https://json-schema.org/draft/2020-12/schema"
-
-// buildFastValidator projects a resolved schema, or returns nil when any part
-// of it is outside the whitelist. A nil result means "always use the library".
-func buildFastValidator(root *jsonschema.Schema) *fastValidator {
-	if root == nil || root.Type != "object" || !fastFieldsOK(root, fastRootFields) {
+// buildFastValidator projects a compiled schema, or returns nil when any part of
+// it is outside the whitelist. A nil result means "always use the library".
+// raw is the normalized schema the compiled one came from, read only for the
+// `format` key: the compiler leaves Format nil for a format name it does not
+// know, so the compiled tree alone cannot tell that the keyword is there.
+func buildFastValidator(sch *jsonschema.Schema, raw map[string]any) *fastValidator {
+	if sch == nil || sch.DraftVersion != draft2020 || !fastFieldsOK(sch, fastRootFields) {
 		return nil
 	}
-	if root.Schema != "" && root.Schema != fastDraft {
+	if hasFormatKeyword(raw) {
 		return nil
 	}
-	denyAddl, ok := fastAdditionalProperties(root.AdditionalProperties)
+	if typ, ok := fastTypeName(sch.Types); !ok || typ != "object" {
+		return nil
+	}
+	denyAddl, ok := fastAdditionalProperties(sch.AdditionalProperties)
 	if !ok {
 		return nil
 	}
 	f := &fastValidator{
-		required: root.Required,
+		required: sch.Required,
 		denyAddl: denyAddl,
-		props:    make(map[string]*fastSchema, len(root.Properties)),
+		props:    make(map[string]*fastSchema, len(sch.Properties)),
 	}
-	for name, sub := range root.Properties {
+	for name, sub := range sch.Properties {
 		fs, ok := buildFastSchema(sub, true)
 		if !ok {
 			return nil
@@ -96,92 +104,92 @@ func buildFastValidator(root *jsonschema.Schema) *fastValidator {
 	return f
 }
 
+// hasFormatKeyword reports whether a `format` key appears anywhere in the
+// schema. Format assertions are the library's business, so a schema that asks
+// for one is never fast-pathed — whatever the format name.
+func hasFormatKeyword(v any) bool {
+	switch v := v.(type) {
+	case map[string]any:
+		if _, ok := v["format"]; ok {
+			return true
+		}
+		for _, sub := range v {
+			if hasFormatKeyword(sub) {
+				return true
+			}
+		}
+	case []any:
+		for _, item := range v {
+			if hasFormatKeyword(item) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // fastAdditionalProperties classifies additionalProperties. Only the absent,
 // `true` and `false` forms are handled; a real subschema is out of scope.
-func fastAdditionalProperties(a *jsonschema.Schema) (deny, ok bool) {
-	switch {
-	case a == nil:
+func fastAdditionalProperties(addl any) (deny, ok bool) {
+	switch a := addl.(type) {
+	case nil:
 		return false, true
-	case a.Not != nil && reflect.ValueOf(*a.Not).IsZero():
-		// How the library unmarshals `additionalProperties: false`.
-		return true, true
-	case reflect.ValueOf(*a).IsZero():
-		// `additionalProperties: true`.
-		return false, true
+	case bool:
+		return !a, true
 	}
 	return false, false
 }
 
 // buildFastSchema projects one property subschema. allowItems is false for the
 // item schema itself, so arrays of scalars stay the only nesting.
-func buildFastSchema(s *jsonschema.Schema, allowItems bool) (*fastSchema, bool) {
-	if s == nil || !fastFieldsOK(s, fastPropFields) {
+func buildFastSchema(sch *jsonschema.Schema, allowItems bool) (*fastSchema, bool) {
+	// A subschema inherits the root's dialect, but a resource may switch
+	// dialects at any depth, so the property is checked as the root is.
+	if sch == nil || sch.DraftVersion != draft2020 || !fastFieldsOK(sch, fastPropFields) {
 		return nil, false
 	}
-	if s.Type == "object" {
+	if sch.Bool != nil {
+		// An empty subschema compiles to the boolean `true` schema, which
+		// accepts every instance. The `false` schema is not modelled.
+		return &fastSchema{}, *sch.Bool
+	}
+	typ, ok := fastTypeName(sch.Types)
+	if !ok || typ != "" && !fastScalarTypes[typ] {
 		return nil, false
 	}
-	if s.Type != "" && !fastScalarTypes[s.Type] {
-		return nil, false
-	}
-	if s.Items != nil && !allowItems {
+	if sch.Items2020 != nil && !allowItems {
 		return nil, false
 	}
 	fs := &fastSchema{
-		typ:      s.Type,
-		minLen:   s.MinLength,
-		maxLen:   s.MaxLength,
-		minItems: s.MinItems,
-		maxItems: s.MaxItems,
+		typ:      typ,
+		minLen:   sch.MinLength,
+		maxLen:   sch.MaxLength,
+		minItems: sch.MinItems,
+		maxItems: sch.MaxItems,
+		pattern:  sch.Pattern,
+		minimum:  sch.Minimum,
+		maximum:  sch.Maximum,
+		exclMin:  sch.ExclusiveMinimum,
+		exclMax:  sch.ExclusiveMaximum,
 	}
-	if s.Pattern != "" {
-		re, err := regexp.Compile(s.Pattern)
-		if err != nil {
-			return nil, false
-		}
-		fs.pattern = re
-	}
-	if s.Enum != nil {
+	if sch.Enum != nil {
 		// Only scalar members: array/object literals would need the library's
 		// structural equality.
-		for _, m := range s.Enum {
-			switch m.(type) {
-			case nil, string, bool, float64:
-			default:
+		for _, m := range sch.Enum.Values {
+			if !fastScalarValue(m) {
 				return nil, false
 			}
 		}
-		fs.enum = s.Enum
+		fs.enum = sch.Enum.Values
 	}
-	if s.Const != nil {
-		switch (*s.Const).(type) {
-		case nil, string, bool, float64:
-			fs.hasConst, fs.constVal = true, *s.Const
-		default:
+	if sch.Const != nil {
+		if !fastScalarValue(*sch.Const) {
 			return nil, false
 		}
+		fs.hasConst, fs.constVal = true, *sch.Const
 	}
-	for _, b := range []struct {
-		src **float64
-		dst **float64
-	}{
-		{&s.Minimum, &fs.minimum},
-		{&s.Maximum, &fs.maximum},
-		{&s.ExclusiveMinimum, &fs.exclMin},
-		{&s.ExclusiveMaximum, &fs.exclMax},
-	} {
-		if *b.src == nil {
-			continue
-		}
-		// The library compares against a big.Rat of the bound; a non-finite
-		// bound does not survive that conversion.
-		if v := **b.src; math.IsNaN(v) || math.IsInf(v, 0) {
-			return nil, false
-		}
-		*b.dst = *b.src
-	}
-	if s.Items != nil {
-		items, ok := buildFastSchema(s.Items, false)
+	if sch.Items2020 != nil {
+		items, ok := buildFastSchema(sch.Items2020, false)
 		if !ok {
 			return nil, false
 		}
@@ -196,18 +204,42 @@ var fastScalarTypes = map[string]bool{
 	"boolean": true, "array": true, "null": true,
 }
 
-// fastFieldsOK reports whether s sets no field outside allowed. `Extra` is
-// skipped: the library only carries it through marshal/unmarshal and never
-// validates it, which is what makes `x-reqmd` inert.
-func fastFieldsOK(s *jsonschema.Schema, allowed map[string]struct{}) bool {
-	v := reflect.ValueOf(s).Elem()
+// fastTypeName returns the single declared type, "" when the keyword is absent.
+// ok is false for a multi-type schema, which the fast path does not model.
+func fastTypeName(types *jsonschema.Types) (name string, ok bool) {
+	if types == nil || types.IsEmpty() {
+		return "", true
+	}
+	if names := types.ToStrings(); len(names) == 1 {
+		return names[0], true
+	}
+	return "", false
+}
+
+// fastScalarValue reports whether a schema literal is a scalar the fast path can
+// compare on its own.
+func fastScalarValue(v any) bool {
+	switch v.(type) {
+	case nil, string, bool,
+		float32, float64, int, int8, int16, int32, int64,
+		uint, uint8, uint16, uint32, uint64:
+		return true
+	}
+	return false
+}
+
+// fastFieldsOK reports whether sch sets no exported field outside allowed.
+// Unexported fields are the compiler's own bookkeeping — the resource a schema
+// belongs to, the evaluated-flags — and are never keywords, so they are skipped.
+func fastFieldsOK(sch *jsonschema.Schema, allowed map[string]struct{}) bool {
+	v := reflect.ValueOf(sch).Elem()
 	t := v.Type()
 	for i := range t.NumField() {
-		name := t.Field(i).Name
-		if name == "Extra" {
+		field := t.Field(i)
+		if field.PkgPath != "" { // unexported
 			continue
 		}
-		if _, ok := allowed[name]; ok {
+		if _, ok := allowed[field.Name]; ok {
 			continue
 		}
 		if !v.Field(i).IsZero() {
@@ -232,27 +264,24 @@ func (f *fastValidator) accept(attrs map[string]any) bool {
 			}
 			continue
 		}
-		if !p.accept(unwrap(reflect.ValueOf(val))) {
+		if !p.accept(val) {
 			return false
 		}
 	}
 	return true
 }
 
-// accept reports true only when p certainly accepts v, which must already be
-// unwrapped.
-func (p *fastSchema) accept(v reflect.Value) bool {
+// accept reports true only when p certainly accepts v.
+func (p *fastSchema) accept(v any) bool {
 	typ, ok := jsonTypeOf(v)
 	if !ok {
 		return false
 	}
-	if p.typ != "" && !typeMatches(typ, p.typ) {
+	if p.typ != "" && !typeMatches(v, typ, p.typ) {
 		return false
 	}
-	if p.hasConst {
-		if !jsonEqual(p.constVal, v) {
-			return false
-		}
+	if p.hasConst && !jsonEqual(p.constVal, v) {
+		return false
 	}
 	if p.enum != nil {
 		found := false
@@ -268,201 +297,147 @@ func (p *fastSchema) accept(v reflect.Value) bool {
 	}
 	switch typ {
 	case "string":
-		return p.acceptString(v.String())
-	case "integer", "number":
+		return p.acceptString(v.(string))
+	case "number":
 		return p.acceptNumber(v)
 	case "array":
-		if p.minItems != nil && v.Len() < *p.minItems {
+		return p.acceptArray(v.([]any))
+	}
+	return true
+}
+
+// acceptString applies the string keywords, which the library only consults for
+// string instances. Length is counted in runes, as there.
+func (p *fastSchema) acceptString(s string) bool {
+	if p.minLen != nil || p.maxLen != nil {
+		if n := utf8.RuneCountInString(s); p.minLen != nil && n < *p.minLen || p.maxLen != nil && n > *p.maxLen {
 			return false
 		}
-		if p.maxItems != nil && v.Len() > *p.maxItems {
-			return false
-		}
-		if p.items != nil {
-			for i := 0; i < v.Len(); i++ {
-				if !p.items.accept(unwrap(v.Index(i))) {
-					return false
-				}
+	}
+	return p.pattern == nil || p.pattern.MatchString(s)
+}
+
+// acceptNumber applies the numeric keywords, which the library only consults for
+// number instances.
+func (p *fastSchema) acceptNumber(v any) bool {
+	if p.minimum == nil && p.maximum == nil && p.exclMin == nil && p.exclMax == nil {
+		return true
+	}
+	rat, ok := numberRat(v)
+	if !ok {
+		return false
+	}
+	if p.minimum != nil && rat.Cmp(p.minimum) < 0 {
+		return false
+	}
+	if p.maximum != nil && rat.Cmp(p.maximum) > 0 {
+		return false
+	}
+	if p.exclMin != nil && rat.Cmp(p.exclMin) <= 0 {
+		return false
+	}
+	if p.exclMax != nil && rat.Cmp(p.exclMax) >= 0 {
+		return false
+	}
+	return true
+}
+
+// acceptArray applies the array keywords, which the library only consults for
+// array instances.
+func (p *fastSchema) acceptArray(items []any) bool {
+	if p.minItems != nil && len(items) < *p.minItems || p.maxItems != nil && len(items) > *p.maxItems {
+		return false
+	}
+	if p.items != nil {
+		for _, item := range items {
+			if !p.items.accept(item) {
+				return false
 			}
 		}
 	}
 	return true
 }
 
-// acceptString applies the string keywords, which the library only consults
-// for string instances. Length is counted in runes, as there.
-func (p *fastSchema) acceptString(s string) bool {
-	if p.minLen == nil && p.maxLen == nil && p.pattern == nil {
-		return true
-	}
-	if n := utf8.RuneCountInString(s); p.minLen != nil && n < *p.minLen || p.maxLen != nil && n > *p.maxLen {
-		return false
-	}
-	return p.pattern == nil || p.pattern.MatchString(s)
-}
-
-// acceptNumber applies the numeric keywords, which the library only consults
-// for number instances.
-func (p *fastSchema) acceptNumber(v reflect.Value) bool {
-	for _, b := range []struct {
-		bound *float64
-		cmp   func(int) bool
-	}{
-		{p.minimum, func(c int) bool { return c >= 0 }},
-		{p.maximum, func(c int) bool { return c <= 0 }},
-		{p.exclMin, func(c int) bool { return c > 0 }},
-		{p.exclMax, func(c int) bool { return c < 0 }},
-	} {
-		if b.bound == nil {
-			continue
-		}
-		c, ok := compareNumber(v, *b.bound)
-		if !ok || !b.cmp(c) {
-			return false
-		}
-	}
-	return true
-}
-
-// unwrap follows pointers and interfaces exactly as the library's validator
-// does before inspecting a value.
-func unwrap(v reflect.Value) reflect.Value {
-	for v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface {
-		v = v.Elem()
-	}
-	return v
-}
-
-// jsonTypeOf mirrors the library's jsonType. ok is false for the kinds the
-// fast path does not model (structs, funcs, channels, complex, unsafe
-// pointers): those values go through the library instead.
-func jsonTypeOf(v reflect.Value) (string, bool) {
-	if !v.IsValid() {
+// jsonTypeOf names the JSON type of v exactly as the library's typeOf does. ok
+// is false for the values it treats as invalid JSON — NaN, ±Inf and every Go
+// type outside the JSON set — so the fast path never accepts one.
+func jsonTypeOf(v any) (string, bool) {
+	switch n := v.(type) {
+	case nil:
 		return "null", true
-	}
-	switch {
-	case v.CanInt(), v.CanUint():
-		return "integer", true
-	case v.CanFloat():
-		if _, frac := math.Modf(v.Float()); frac == 0 {
-			return "integer", true
-		}
-		return "number", true
-	}
-	switch v.Kind() {
-	case reflect.Bool:
+	case bool:
 		return "boolean", true
-	case reflect.String:
+	case string:
 		return "string", true
-	case reflect.Slice, reflect.Array:
-		return "array", true
-	case reflect.Map:
-		if v.Type().Key().Kind() != reflect.String {
+	case float64:
+		if math.IsNaN(n) || math.IsInf(n, 0) {
 			return "", false
 		}
+		return "number", true
+	case float32:
+		if math.IsNaN(float64(n)) || math.IsInf(float64(n), 0) {
+			return "", false
+		}
+		return "number", true
+	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
+		return "number", true
+	case []any:
+		return "array", true
+	case map[string]any:
 		return "object", true
 	}
 	return "", false
 }
 
-// typeMatches mirrors the library's type check, where "number" subsumes
-// "integer".
-func typeMatches(got, want string) bool {
-	return got == want || got == "integer" && want == "number"
+// typeMatches mirrors the library's type check: every number is a "number", and
+// an "integer" additionally requires a mathematically integral value.
+func typeMatches(v any, got, want string) bool {
+	if got == want {
+		return true
+	}
+	return want == "integer" && got == "number" && isInteger(v)
+}
+
+// isInteger reports whether v is a number with no fractional part, decided the
+// way the library decides it: through an exact rational built from the decimal
+// form of the value.
+func isInteger(v any) bool {
+	rat, ok := numberRat(v)
+	return ok && rat.IsInt()
+}
+
+// numberRat converts an instance or schema number to the exact rational the
+// library compares with, built from its decimal form as there. ok is false for a
+// non-number, which leaves the numeric keywords inapplicable.
+func numberRat(v any) (*big.Rat, bool) {
+	switch v.(type) {
+	case float32, float64, int, int8, int16, int32, int64,
+		uint, uint8, uint16, uint32, uint64:
+	default:
+		return nil, false
+	}
+	rat, ok := new(big.Rat).SetString(fmt.Sprint(v))
+	return rat, ok
 }
 
 // jsonEqual reports whether v equals the schema literal, in the library's
-// equality sense: numbers compare by mathematical value (1, 1.0, int64(1) and
-// uint64(1) are one value), everything else by kind and value.
-func jsonEqual(literal any, v reflect.Value) bool {
+// equality sense: numbers compare by mathematical value (1, 1.0 and int64(1) are
+// one value), everything else by type and value.
+func jsonEqual(literal, v any) bool {
 	switch lit := literal.(type) {
 	case nil:
-		return !v.IsValid()
-	case string:
-		return v.Kind() == reflect.String && v.String() == lit
+		return v == nil
 	case bool:
-		return v.Kind() == reflect.Bool && v.Bool() == lit
-	case float64:
-		c, isNumber := compareNumber(v, lit)
-		return isNumber && c == 0
+		b, ok := v.(bool)
+		return ok && b == lit
+	case string:
+		s, ok := v.(string)
+		return ok && s == lit
 	}
-	return false
-}
-
-// compareNumber returns the sign of the instance number in v minus bound, as
-// the library computes it: exactly, through a big.Rat on both sides. ok is
-// false when v is not a number, so the keyword does not apply.
-func compareNumber(v reflect.Value, bound float64) (cmp int, ok bool) {
-	switch {
-	case v.CanInt():
-		return compareIntFloat(v.Int(), bound), true
-	case v.CanUint():
-		return compareUintFloat(v.Uint(), bound), true
-	case v.CanFloat():
-		f := v.Float()
-		if math.IsNaN(f) || math.IsInf(f, 0) {
-			// The library's big.Rat conversion leaves a non-finite float at the
-			// zero Rat, so NaN and ±Inf compare as 0 there.
-			f = 0
-		}
-		switch {
-		case f < bound:
-			return -1, true
-		case f > bound:
-			return 1, true
-		}
-		return 0, true
+	l, ok := numberRat(literal)
+	if !ok {
+		return false
 	}
-	return 0, false
-}
-
-// compareIntFloat returns the sign of i - f exactly. Going through float64(i)
-// would round above 2^53 and disagree with the library's rational comparison.
-func compareIntFloat(i int64, f float64) int {
-	const int64Bound = 9223372036854775808.0 // 2^63, the first float above every int64
-	switch {
-	case f >= int64Bound:
-		return -1
-	case f < -int64Bound:
-		return 1
-	}
-	ft := math.Trunc(f)
-	switch fi := int64(ft); {
-	case i < fi:
-		return -1
-	case i > fi:
-		return 1
-	}
-	switch {
-	case f > ft:
-		return -1
-	case f < ft:
-		return 1
-	}
-	return 0
-}
-
-// compareUintFloat returns the sign of u - f exactly, for the same reason.
-func compareUintFloat(u uint64, f float64) int {
-	const uint64Bound = 18446744073709551616.0 // 2^64, the first float above every uint64
-	switch {
-	case f >= uint64Bound:
-		return -1
-	case f < 0:
-		return 1
-	}
-	ft := math.Trunc(f)
-	switch fu := uint64(ft); {
-	case u < fu:
-		return -1
-	case u > fu:
-		return 1
-	}
-	switch {
-	case f > ft:
-		return -1
-	case f < ft:
-		return 1
-	}
-	return 0
+	r, ok := numberRat(v)
+	return ok && l.Cmp(r) == 0
 }

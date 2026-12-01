@@ -1313,7 +1313,7 @@ checkNesting rejects a bundle nested deeper than maxDepth.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/fixtures_test.go
-x-reqmd.source-line: 17
+x-reqmd.source-line: 18
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -1328,7 +1328,7 @@ every invalid bundle names the rule it breaks.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/fixtures_test.go
-x-reqmd.source-line: 20
+x-reqmd.source-line: 21
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -1340,22 +1340,24 @@ validFixtures must pass the schema and Build.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/fixtures_test.go
-x-reqmd.source-line: 32
+x-reqmd.source-line: 35
 x-reqmd.symbol-kind: var
 trace: []
 ```
 
-invalidFixtures must be rejected. Which rule each one breaks, and with which
-message, is asserted once in build_test.go: the corpus's job is that the
-published schema and the renderer agree about what is legal, not to restate
-the wording of every error.
+invalidFixtures must be rejected, at decode time (unknown or reserved field,
+nesting guard) or at build time (missing required field, bad grammar,
+duplicate key). TestFixtures_InvalidBundlesAreRejected asserts only that: which
+rule each one breaks, and the wording of its message, is the fixture's own
+business — the corpus's job is that the published schema and the renderer
+agree about what is legal, not to restate every error here.
 
 ### IMP-exchange-TestFixtures\_SchemaAcceptsValidBundles-86a7784: TestFixtures\_SchemaAcceptsValidBundles
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/fixtures_test.go
-x-reqmd.source-line: 68
+x-reqmd.source-line: 71
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1368,7 +1370,7 @@ schema alone accepts every well-formed bundle, with no Go-specific knowledge.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/fixtures_test.go
-x-reqmd.source-line: 96
+x-reqmd.source-line: 105
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1380,7 +1382,7 @@ TestFixtures_ValidBundlesBuild verifies every valid fixture renders.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/fixtures_test.go
-x-reqmd.source-line: 113
+x-reqmd.source-line: 122
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1394,7 +1396,7 @@ guard) counts the same as one at build time — both are loud.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/fixtures_test.go
-x-reqmd.source-line: 132
+x-reqmd.source-line: 141
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1410,7 +1412,7 @@ the opposite of what the renderer accepts.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-import/exchange/fixtures_test.go
-x-reqmd.source-line: 159
+x-reqmd.source-line: 168
 x-reqmd.symbol-kind: function
 trace: []
 ```

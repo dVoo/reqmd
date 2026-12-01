@@ -29,23 +29,32 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
 	"net/url"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/dVoo/reqmd/internal/model"
 
-	jsonschema "github.com/google/jsonschema-go/jsonschema"
+	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
 	"gopkg.in/yaml.v3"
 )
 
+// Draft2020Schema is the only $schema reqmd accepts.
+const Draft2020Schema = "https://json-schema.org/draft/2020-12/schema"
+
+// draft2020 is the DraftVersion the library reports for Draft 2020-12.
+const draft2020 = 2020
+
 // Compiled holds a compiled schema ready for validation and property introspection.
 type Compiled struct {
-	resolved *jsonschema.Resolved
+	sch *jsonschema.Schema
 	// fast is the accept-only fast path, nil when the schema is not eligible.
 	fast *fastValidator
 	// XReqmd is the decoded x-reqmd block, nil when the schema declares none.
@@ -56,15 +65,11 @@ type Compiled struct {
 // against JSON Schema 2020-12. schemaPath is the directory containing the
 // schema file.
 func Compile(schemaRaw any, schemaPath string) (*Compiled, error) {
+	// Normalize returns a JSON-valued copy, so the caller's map (also read by
+	// ExtractProperties and Title) never sees the injected built-ins below.
 	norm, err := Normalize(schemaRaw)
 	if err != nil {
 		return nil, fmt.Errorf("normalizing schema: %w", err)
-	}
-
-	// Inject built-in attribute definitions into every schema
-	normMap, ok := norm.(map[string]any)
-	if !ok {
-		return nil, fmt.Errorf("schema must be a map")
 	}
 
 	// Validate the x-reqmd extension block strictly before anything reads it,
@@ -73,40 +78,31 @@ func Compile(schemaRaw any, schemaPath string) (*Compiled, error) {
 	// `properties.status` is still rejected by Normalize (built-in
 	// redefinition), but the additions themselves are appended to the built-in's
 	// enum AFTER injection.
-	xr, additions, err := ParseXReqmd(normMap, schemaPath)
+	xr, additions, err := ParseXReqmd(norm, schemaPath)
 	if err != nil {
 		return nil, err
 	}
 
-	// Inject into a copy: the caller's map is also read by ExtractProperties
-	// and Title, which must not see the injected built-ins.
-	injected := copyForInjection(normMap)
-	if err := normalizeSchemaVersion(injected); err != nil {
+	if err := normalizeSchemaVersion(norm); err != nil {
 		return nil, err
 	}
-	InjectBuiltins(injected)
-	applyStatusAdditions(injected, additions)
-	norm = injected
+	InjectBuiltins(norm)
+	applyStatusAdditions(norm, additions)
 
+	// Schemas repeat verbatim across a tree (`reqmd check` compiles one per
+	// document directory), so identical schemas reuse one compilation. A schema
+	// with references is resolved against its own base URI and is never cached.
+	// The key is the JSON encoding because map iteration order is random.
 	schemaBytes, err := json.Marshal(norm)
 	if err != nil {
 		return nil, fmt.Errorf("marshaling schema to JSON: %w", err)
 	}
-
-	// Schemas repeat verbatim across a tree (`reqmd check` compiles one per
-	// document directory), so identical bytes reuse one compilation. A schema
-	// with references is resolved against its own base URI and is never cached.
 	key := sha256.Sum256(schemaBytes)
 	shared := !hasRef(schemaBytes)
 	if shared {
 		if c := lookupCompiled(key); c != nil {
 			return c, nil
 		}
-	}
-
-	var s jsonschema.Schema
-	if err = json.Unmarshal(schemaBytes, &s); err != nil {
-		return nil, fmt.Errorf("unmarshaling schema: %w", err)
 	}
 
 	absPath, err := filepath.Abs(schemaPath)
@@ -117,43 +113,57 @@ func Compile(schemaRaw any, schemaPath string) (*Compiled, error) {
 	// stay a path segment, never a fragment, escape or control character.
 	baseURI := (&url.URL{Scheme: "file", Path: filepath.ToSlash(filepath.Join(absPath, "schema.yaml"))}).String()
 
-	resolved, err := s.Resolve(&jsonschema.ResolveOptions{
-		BaseURI: baseURI,
-	})
+	compiler := newCompiler()
+	if err := compiler.AddResource(baseURI, norm); err != nil {
+		return nil, fmt.Errorf("loading schema %s: %w", baseURI, err)
+	}
+	sch, err := compiler.Compile(baseURI)
 	if err != nil {
-		return nil, fmt.Errorf("resolving schema: %w", err)
+		return nil, fmt.Errorf("invalid schema: %w", err)
 	}
 
-	c := &Compiled{resolved: resolved, fast: buildFastValidator(resolved.Schema()), XReqmd: xr}
+	compiled := &Compiled{sch: sch, fast: buildFastValidator(sch, norm), XReqmd: xr}
 	if shared {
-		storeCompiled(key, c)
+		storeCompiled(key, compiled)
 	}
-	return c, nil
+	return compiled, nil
 }
 
-// schemaVersions maps every accepted $schema URI (with any trailing '#' and
-// either scheme) to the exact spelling the validator library recognises. The
-// library rejects the other spellings at Validate time, which would turn a
-// config mistake into a per-requirement error, so they are canonicalised here.
-var schemaVersions = map[string]string{
-	"https://json-schema.org/draft/2020-12/schema": "https://json-schema.org/draft/2020-12/schema",
-	"http://json-schema.org/draft/2020-12/schema":  "https://json-schema.org/draft/2020-12/schema",
-	"https://json-schema.org/draft-07/schema":      "https://json-schema.org/draft-07/schema#",
-	"http://json-schema.org/draft-07/schema":       "http://json-schema.org/draft-07/schema#",
+// newCompiler returns a compiler for reqmd's dialect: JSON Schema Draft
+// 2020-12, also the draft of a schema that omits $schema, with format
+// assertions on. A compiler accumulates resources and is not safe for
+// concurrent use, so every Compile gets its own.
+func newCompiler() *jsonschema.Compiler {
+	c := jsonschema.NewCompiler()
+	c.DefaultDraft(jsonschema.Draft2020)
+	c.AssertFormat()
+	c.UseLoader(noExternalRefs{})
+	return c
 }
 
-// normalizeSchemaVersion rejects a $schema outside the two supported drafts
-// and rewrites an accepted one to the spelling the validator library expects.
-// It edits the map it is given, so callers pass the injection copy. Normalize
-// has already rejected a non-string $schema.
+// noExternalRefs refuses to load any schema by URL. A document is validated
+// against exactly one schema.yaml, so a $ref to another file is a configuration
+// mistake; reading it would silently make a document depend on a neighbour.
+type noExternalRefs struct{}
+
+func (noExternalRefs) Load(u string) (any, error) {
+	return nil, fmt.Errorf("external $ref %q: reqmd compiles one schema.yaml per document and loads no other file", u)
+}
+
+// normalizeSchemaVersion rejects any $schema that is not Draft 2020-12 and
+// rewrites the accepted spelling, so the draft never depends on a library
+// default. An absent or empty $schema means Draft 2020-12 and is written out.
+// It edits the map it is given, which Normalize already copied; Normalize has
+// also rejected a non-string $schema.
 func normalizeSchemaVersion(m map[string]any) error {
-	raw := m["$schema"].(string)
-	canonical, ok := schemaVersions[strings.TrimSuffix(strings.TrimSpace(raw), "#")]
-	if !ok {
-		return fmt.Errorf("unsupported $schema %q: must be the 2020-12 (https://json-schema.org/draft/2020-12/schema) or draft-07 (http://json-schema.org/draft-07/schema#) meta-schema", raw)
+	raw, _ := m["$schema"].(string)
+	switch version := strings.TrimSuffix(strings.TrimSpace(raw), "#"); version {
+	case "", Draft2020Schema:
+		m["$schema"] = Draft2020Schema
+		return nil
+	default:
+		return fmt.Errorf("unsupported $schema %q: reqmd requires JSON Schema Draft 2020-12", raw)
 	}
-	m["$schema"] = canonical
-	return nil
 }
 
 // compiledCache dedupes compiled schemas by the SHA-256 of their normalized
@@ -188,19 +198,6 @@ func storeCompiled(key [32]byte, c *Compiled) {
 func hasRef(schemaBytes []byte) bool {
 	return bytes.Contains(schemaBytes, []byte("$ref")) ||
 		bytes.Contains(schemaBytes, []byte("$dynamicRef"))
-}
-
-// copyForInjection returns a copy of a schema map with its own properties map,
-// so injecting built-ins and status additions leaves the input untouched.
-func copyForInjection(normMap map[string]any) map[string]any {
-	out := make(map[string]any, len(normMap))
-	maps.Copy(out, normMap)
-	if props, ok := normMap["properties"].(map[string]any); ok {
-		copied := make(map[string]any, len(props))
-		maps.Copy(copied, props)
-		out["properties"] = copied
-	}
-	return out
 }
 
 // TokenPattern is the lowercase token shape shared by document-id values,
@@ -531,56 +528,143 @@ func orderedPropertyNames(required []string, optional map[string]bool) []string 
 
 // Validate checks a requirement's attrs against the compiled schema.
 func (c *Compiled) Validate(attrs map[string]any) error {
-	if attrs == nil {
-		attrs = map[string]any{}
+	// The library models exactly the JSON type set: `[]string` is not an array
+	// to it, `map[any]any` and NaN are rejected outright. Normalizing here is
+	// what makes the fast path and the library agree on the same instance.
+	norm, err := normalizeAttrs(attrs)
+	if err != nil {
+		return fmt.Errorf("validating attributes: %w", err)
 	}
 	// A clean corpus has no validation errors, so proving acceptance here
-	// skips the library's reflective pass. Rejections still go through it,
-	// which keeps their messages byte-identical.
-	if c.fast != nil && c.fast.accept(attrs) {
+	// skips the library's per-call validator construction.
+	if c.fast != nil && c.fast.accept(norm) {
 		return nil
 	}
-	err := c.resolved.Validate(attrs)
-	if err == nil {
-		return nil
+	if err := c.sch.Validate(norm); err != nil {
+		return wrapValidationError(norm, err)
 	}
-	// Augment status-enum violations with a hint so authors immediately
-	// see the correct built-in values. Catches "Draft", "Approved",
-	// "Verified" — anything not in [draft, approved, ...additions].
-	// We gate on both: caller supplied a `status` attr AND the error
-	// message references `status` (so we don't pollute other failures).
-	if _, hasStatus := attrs[model.AttrStatus]; hasStatus && strings.Contains(err.Error(), "status") {
-		return fmt.Errorf("%w\n  → hint: did you mean \"draft\" or \"approved\"?", err)
-	}
-	return fmt.Errorf("validating attributes: %w", err)
+	return nil
 }
 
-// Normalize validates a schema and checks for built-in redefinition.
-// The schema must be valid JSON Schema 2020-12 (in YAML map form).
-// It is returned as-is; built-in attrs are injected later by Compile.
-func Normalize(raw any) (any, error) {
+// Normalize validates a schema and returns a JSON-valued copy of it: YAML-only
+// values (map[any]any, timestamps) are converted and a malformed keyword fails
+// here rather than silently dropping out later. Built-in attrs are injected
+// afterwards by Compile, into the returned copy.
+func Normalize(raw any) (map[string]any, error) {
 	m, ok := raw.(map[string]any)
 	if !ok {
-		return nil, fmt.Errorf("schema must be a YAML map with '$schema' key")
+		return nil, fmt.Errorf("schema must be a YAML map")
 	}
-
-	// Must have $schema to be valid JSON Schema
-	if _, has := m["$schema"]; !has {
-		return nil, fmt.Errorf("schema must have a '$schema' key (e.g. \"https://json-schema.org/draft/2020-12/schema\")")
+	norm, err := normalizeMap(m)
+	if err != nil {
+		return nil, err
 	}
-
-	if err := validateKeywordShapes(m); err != nil {
+	if err := validateKeywordShapes(norm); err != nil {
 		return nil, err
 	}
 
 	// Check for built-in redefinition in properties
-	if props, ok := m["properties"].(map[string]any); ok {
+	if props, ok := norm["properties"].(map[string]any); ok {
 		if err := RejectBuiltinRedefinition(props); err != nil {
 			return nil, err
 		}
 	}
 
-	return raw, nil
+	return norm, nil
+}
+
+// normalizeAttrs returns the JSON form of one requirement's attribute map.
+func normalizeAttrs(attrs map[string]any) (map[string]any, error) {
+	if attrs == nil {
+		return map[string]any{}, nil
+	}
+	return normalizeMap(attrs)
+}
+
+// normalizeMap copies m, converting every value with normalizeValue and naming
+// the offending key in the error.
+func normalizeMap(m map[string]any) (map[string]any, error) {
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		n, err := normalizeValue(v)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", k, err)
+		}
+		out[k] = n
+	}
+	return out, nil
+}
+
+// normalizeValue returns a copy of v holding only JSON values. YAML decodes
+// mappings with non-string keys and bare timestamps that no JSON encoder
+// accepts, and the validator needs the JSON type set. time.Time becomes an
+// RFC 3339 string, matching the parser's own attribute normalization, so the
+// same literal means the same value in a schema and in a reqmd block.
+func normalizeValue(v any) (any, error) {
+	switch t := v.(type) {
+	case nil, bool, string, int, int8, int16, int32, int64,
+		uint, uint8, uint16, uint32, uint64:
+		return t, nil
+	case float32:
+		return finiteNumber(t, float64(t))
+	case float64:
+		return finiteNumber(t, t)
+	case time.Time:
+		return t.Format(time.RFC3339Nano), nil
+	case []any:
+		out := make([]any, len(t))
+		for i, item := range t {
+			n, err := normalizeValue(item)
+			if err != nil {
+				return nil, fmt.Errorf("[%d]: %w", i, err)
+			}
+			out[i] = n
+		}
+		return out, nil
+	case map[string]any:
+		return normalizeMap(t)
+	}
+
+	// A named type carries JSON data in another Go type: []string, map[string]int,
+	// map[any]any. Convert those and reject everything else (structs, pointers,
+	// json.Number) rather than letting the validator misread it as invalid JSON.
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Slice, reflect.Array:
+		out := make([]any, rv.Len())
+		for i := range out {
+			n, err := normalizeValue(rv.Index(i).Interface())
+			if err != nil {
+				return nil, fmt.Errorf("[%d]: %w", i, err)
+			}
+			out[i] = n
+		}
+		return out, nil
+	case reflect.Map:
+		out := make(map[string]any, rv.Len())
+		for iter := rv.MapRange(); iter.Next(); {
+			key, ok := iter.Key().Interface().(string)
+			if !ok {
+				return nil, fmt.Errorf("object key %v is not a string", iter.Key().Interface())
+			}
+			n, err := normalizeValue(iter.Value().Interface())
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", key, err)
+			}
+			out[key] = n
+		}
+		return out, nil
+	}
+	return nil, fmt.Errorf("%T is not a JSON value", v)
+}
+
+// finiteNumber passes a number through, rejecting the values JSON cannot encode:
+// the validator panics on them instead of reporting an error.
+func finiteNumber(v any, f float64) (any, error) {
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		return nil, fmt.Errorf("%v is not a JSON number (NaN and infinity cannot be encoded)", v)
+	}
+	return v, nil
 }
 
 // validateKeywordShapes rejects a schema whose own keywords have the wrong
@@ -625,10 +709,10 @@ func validateKeywordShapes(m map[string]any) error {
 		}
 	}
 	if v, ok := m["items"]; ok {
-		switch v.(type) {
-		case map[string]any, []any: // 2020-12 schema, or draft-07 tuple form
-		default:
-			return fmt.Errorf("items must be an object or an array, got %s", jsonShape(v))
+		// Draft 2020-12 replaced the tuple form with prefixItems; the library's
+		// meta-validation rejects an array here, so say so up front.
+		if _, isObject := v.(map[string]any); !isObject {
+			return fmt.Errorf("items must be an object, got %s", jsonShape(v))
 		}
 	}
 	if v, ok := m["additionalProperties"]; ok {
@@ -676,9 +760,9 @@ func jsonShape(v any) string {
 }
 
 // ExtractProperties extracts property order from a raw JSON Schema map.
-// Uses the google/jsonschema-go library to parse the schema struct.
-// Required fields first (in schema's required order), then optional
-// fields alphabetically, then built-in attributes at the end.
+// Uses the schema map directly. Required fields first (in schema's required
+// order), then optional fields alphabetically, then built-in attributes at the
+// end.
 func ExtractProperties(schemaRaw any) (propNames []string) {
 	m, ok := schemaRaw.(map[string]any)
 	if !ok {

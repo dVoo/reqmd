@@ -263,7 +263,9 @@ requirement is beneath it, and a prose-only leaf section always survives.
 ### 2. Schema files (`schema.yaml`)
 
 Every directory with requirements needs a `schema.yaml` — standard JSON Schema 2020-12
-in YAML, defining which attributes are allowed, required, and their types.
+in YAML, defining which attributes are allowed, required, and their types. Draft
+2020-12 is the **only** accepted dialect: a schema declaring any other `$schema`
+(draft-07, 2019-09, …) is a parse error, not a validation error.
 
 ```yaml
 x-reqmd:
@@ -1329,7 +1331,7 @@ reqmd init my-project/ --preset ./my-preset/ --id-prefix MY
 |------|---------|
 | 0 | All valid |
 | 1 | Validation errors, an ERROR-level trace check, or any WARNING with `--strict` |
-| 2 | A **parse error**: a file that cannot be read or parsed (broken `reqmd` YAML, an unclosed frontmatter block, a non-regular file such as a FIFO), or a `schema.yaml` that does not compile (not valid JSON Schema, or an unknown or wrong-typed `x-reqmd` key) |
+| 2 | A **parse error**: a file that cannot be read or parsed (broken `reqmd` YAML, an unclosed frontmatter block, a non-regular file such as a FIFO), or a `schema.yaml` that does not compile (not valid JSON Schema, a `$schema` that is not Draft 2020-12 — the only accepted dialect — or an unknown or wrong-typed `x-reqmd` key) |
 
 A parse error is a **row in the report**, not an abort. Every tree-reading
 command — `check`, `ls`, `stats`, `export csv|html|json`, `repin` — still

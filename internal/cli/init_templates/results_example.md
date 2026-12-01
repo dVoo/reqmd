@@ -13,7 +13,7 @@ status: approved
 x-reqmd.outcome: pass
 x-reqmd.verifier: "A. Reviewer"
 x-reqmd.evidence: minutes/example-review.md
-x-reqmd.verified-at: "2026-07-21"
+x-reqmd.verified-at: "2026-07-21T00:00:00Z"
 ```
 The review confirmed the requirement is satisfied.
 

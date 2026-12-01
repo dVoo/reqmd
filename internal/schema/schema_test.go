@@ -1,10 +1,12 @@
 package schema
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // validSchema is a valid JSON Schema 2020-12 in YAML map form.
@@ -81,8 +83,8 @@ func TestValidate_MissingRequired(t *testing.T) {
 	if err == nil {
 		t.Fatal("Validate should have returned an error for missing required field")
 	}
-	if !strings.Contains(strings.ToLower(err.Error()), "required") {
-		t.Errorf("Validate error should mention 'required'; got: %v", err)
+	if !strings.Contains(err.Error(), "missing property 'asil'") {
+		t.Errorf("Validate error should name the missing property; got: %v", err)
 	}
 }
 
@@ -531,7 +533,7 @@ func TestCompile_RejectsMalformedKeywordShapes(t *testing.T) {
 		},
 		"items-as-string": {
 			map[string]any{"items": "string"},
-			"items must be an object or an array, got a string",
+			"items must be an object, got a string",
 		},
 		"additionalProperties-as-string": {
 			map[string]any{"additionalProperties": "false"},
@@ -579,61 +581,188 @@ func TestCompile_MalformedPropertiesStillValidatesNothing(t *testing.T) {
 	}
 }
 
-// TestCompile_UnsupportedSchemaVersionRejected pins that a $schema outside the
-// two supported drafts fails compilation. The library only rejects the version
-// at Validate time, which turned a config mistake into one ERROR finding per
-// requirement (exit 1) instead of a schema error (exit 2).
+// TestCompile_UnsupportedSchemaVersionRejected pins that a $schema outside
+// Draft 2020-12 fails compilation. Validating against the wrong dialect would
+// accept schemas whose keywords mean something else, so it is a schema error
+// (exit 2), never a per-requirement finding.
 func TestCompile_UnsupportedSchemaVersionRejected(t *testing.T) {
 	for _, version := range []string{
 		"urn:not-json-schema",
 		"https://example.com/my-meta-schema",
 		"https://json-schema.org/draft-04/schema",
 		"https://json-schema.org/draft-06/schema",
-		"",
+		"https://json-schema.org/draft-07/schema",
+		"https://json-schema.org/draft-07/schema#",
+		"http://json-schema.org/draft-07/schema",
+		"https://json-schema.org/draft/2019-09/schema",
+		"http://json-schema.org/draft/2020-12/schema",
 	} {
 		raw := map[string]any{"$schema": version, "type": "object"}
-		if _, err := Compile(raw, "."); err == nil {
+		_, err := Compile(raw, ".")
+		if err == nil {
 			t.Errorf("Compile accepted unsupported $schema %q", version)
 			continue
-		} else if !strings.Contains(err.Error(), "unsupported $schema") {
-			t.Errorf("$schema %q: error = %q, want an 'unsupported $schema' error", version, err)
+		}
+		if !strings.Contains(err.Error(), "unsupported $schema") ||
+			!strings.Contains(err.Error(), "reqmd requires JSON Schema Draft 2020-12") {
+			t.Errorf("$schema %q: error = %q, want an 'unsupported $schema' error naming Draft 2020-12", version, err)
 		}
 	}
 }
 
-// TestCompile_AcceptedSchemaVersionSpellings pins the accepted spellings: both
-// drafts with either scheme and an optional trailing '#'. Each is canonicalised
-// to the spelling the validator library recognises, so validation stays live
-// instead of failing per requirement.
-func TestCompile_AcceptedSchemaVersionSpellings(t *testing.T) {
-	for _, version := range []string{
-		"https://json-schema.org/draft/2020-12/schema",
-		"https://json-schema.org/draft/2020-12/schema#",
-		"http://json-schema.org/draft/2020-12/schema",
-		"https://json-schema.org/draft-07/schema",
-		"https://json-schema.org/draft-07/schema#",
-		"http://json-schema.org/draft-07/schema",
-		"http://json-schema.org/draft-07/schema#",
+// TestCompile_SchemaVersionAcceptance pins the accepted spellings: the exact
+// 2020-12 URI with an optional trailing '#', and an absent or empty $schema,
+// which means 2020-12 as well. Each compiles with validation live, so a
+// canonicalisation regression cannot pass silently.
+func TestCompile_SchemaVersionAcceptance(t *testing.T) {
+	cases := map[string]func(map[string]any){
+		"exact":        func(m map[string]any) { m["$schema"] = Draft2020Schema },
+		"exact with #": func(m map[string]any) { m["$schema"] = Draft2020Schema + "#" },
+		"empty":        func(m map[string]any) { m["$schema"] = "" },
+		"omitted":      func(m map[string]any) { delete(m, "$schema") },
+	}
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			raw := map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"asil": map[string]any{"type": "string", "enum": []any{"QM", "A"}},
+				},
+				"additionalProperties": false,
+			}
+			mutate(raw)
+			c, err := Compile(raw, ".")
+			if err != nil {
+				t.Fatalf("Compile: %v", err)
+			}
+			if err := c.Validate(map[string]any{"asil": "QM"}); err != nil {
+				t.Errorf("Validate(valid attrs): %v", err)
+			}
+			if err := c.Validate(map[string]any{"asil": "QM", "whoKnows": 42}); err == nil {
+				t.Error("undeclared attribute validated clean, schema is not in force")
+			}
+		})
+	}
+}
+
+// TestCompile_ExternalRefRejected pins that a $ref to another file is an error
+// rather than a read: a document is validated against exactly one schema.yaml,
+// so following the reference would silently make it depend on a neighbour.
+func TestCompile_ExternalRefRejected(t *testing.T) {
+	raw := map[string]any{
+		"$schema": Draft2020Schema,
+		"type":    "object",
+		"properties": map[string]any{
+			"v": map[string]any{"$ref": "neighbour.yaml#/$defs/x"},
+		},
+	}
+	_, err := Compile(raw, ".")
+	if err == nil || !strings.Contains(err.Error(), "external $ref") {
+		t.Fatalf("Compile error = %v, want it to refuse the external $ref", err)
+	}
+}
+
+func TestValidate_FormatAssertions(t *testing.T) {
+	raw := map[string]any{
+		"$schema": Draft2020Schema,
+		"type":    "object",
+		"properties": map[string]any{
+			"when":  map[string]any{"type": "string", "format": "date"},
+			"site":  map[string]any{"type": "string", "format": "uri"},
+			"owner": map[string]any{"type": "string", "format": "email"},
+		},
+	}
+	c, err := Compile(raw, ".")
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+
+	// A 2020-12 schema asserts formats only because reqmd turns assertions on;
+	// without it "format" would be an inert annotation and a typo like
+	// 2021-02-30 would validate clean.
+	good := map[string]any{"when": "2021-02-01", "site": "https://reqmd.dev", "owner": "dev@reqmd.dev"}
+	if err := c.Validate(good); err != nil {
+		t.Errorf("valid formats rejected: %v", err)
+	}
+	bad := []struct {
+		name  string
+		attrs map[string]any
+		want  string
+	}{
+		{"date", map[string]any{"when": "2021-02-30"}, "when: "},
+		{"uri", map[string]any{"site": "not a uri"}, "site: "},
+		{"email", map[string]any{"owner": "nope"}, "owner: "},
+	}
+	for _, tc := range bad {
+		t.Run(tc.name, func(t *testing.T) {
+			err := c.Validate(tc.attrs)
+			if err == nil {
+				t.Fatalf("Validate accepted %#v", tc.attrs)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("error = %q, want it to name the attribute (%q)", err, tc.want)
+			}
+		})
+	}
+}
+
+// TestCompile_YAMLOnlyValues pins the schema side of Normalize: an unquoted
+// date becomes the same RFC 3339 string the parser gives the same literal in a
+// reqmd block, and a non-finite number is a schema error (it cannot be encoded
+// as JSON).
+func TestCompile_YAMLOnlyValues(t *testing.T) {
+	date := time.Date(2021, 2, 1, 0, 0, 0, 0, time.UTC)
+	raw := map[string]any{
+		"$schema":    Draft2020Schema,
+		"type":       "object",
+		"properties": map[string]any{"when": map[string]any{"enum": []any{date}}},
+	}
+	c, err := Compile(raw, ".")
+	if err != nil {
+		t.Fatalf("Compile with an unquoted YAML date: %v", err)
+	}
+	if err := c.Validate(map[string]any{"when": date.Format(time.RFC3339Nano)}); err != nil {
+		t.Errorf("the same date as a string should match: %v", err)
+	}
+
+	for name, value := range map[string]float64{"NaN": math.NaN(), "+Inf": math.Inf(1), "-Inf": math.Inf(-1)} {
+		t.Run(name, func(t *testing.T) {
+			raw := map[string]any{
+				"$schema":    Draft2020Schema,
+				"type":       "object",
+				"properties": map[string]any{"v": map[string]any{"type": "number", "maximum": value}},
+			}
+			if _, err := Compile(raw, "."); err == nil || !strings.Contains(err.Error(), "not a JSON number") {
+				t.Fatalf("Compile error = %v, want a 'not a JSON number' error", err)
+			}
+		})
+	}
+}
+
+// TestValidate_YAMLOnlyValues pins the attribute side: a NaN attribute is
+// reported, never a panic from the validator's rational comparison, and a map
+// with non-string keys is named instead of silently dropped.
+func TestValidate_YAMLOnlyValues(t *testing.T) {
+	c, err := Compile(map[string]any{
+		"$schema":    Draft2020Schema,
+		"type":       "object",
+		"properties": map[string]any{"v": map[string]any{"type": "number"}},
+	}, ".")
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	for name, attrs := range map[string]map[string]any{
+		"NaN":                 {"v": math.NaN()},
+		"+Inf":                {"v": math.Inf(1)},
+		"nested NaN":          {"v": []any{1, math.NaN()}},
+		"non-string map keys": {"v": map[int]any{1: 2}},
+		"non-JSON Go value":   {"v": struct{ A int }{1}},
 	} {
-		raw := map[string]any{
-			"$schema": version,
-			"type":    "object",
-			"properties": map[string]any{
-				"asil": map[string]any{"type": "string", "enum": []any{"QM", "A"}},
-			},
-			"additionalProperties": false,
-		}
-		c, err := Compile(raw, ".")
-		if err != nil {
-			t.Errorf("$schema %q: Compile: %v", version, err)
-			continue
-		}
-		if err := c.Validate(map[string]any{"asil": "QM"}); err != nil {
-			t.Errorf("$schema %q: Validate(valid attrs): %v", version, err)
-		}
-		if err := c.Validate(map[string]any{"asil": "QM", "whoKnows": 42}); err == nil {
-			t.Errorf("$schema %q: undeclared attribute validated clean, schema is not in force", version)
-		}
+		t.Run(name, func(t *testing.T) {
+			if err := c.Validate(attrs); err == nil {
+				t.Fatalf("Validate accepted %#v", attrs)
+			}
+		})
 	}
 }
 

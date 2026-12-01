@@ -132,6 +132,9 @@ type Workspace struct {
 	compiledFilter *filter.Filter
 	resultDoc      model.Document
 	parseErrors    map[string]string
+	// parseErrorsMu guards parseErrors: the per-directory workers record their
+	// failures in parallel, so every access goes through the helpers below.
+	parseErrorsMu  sync.Mutex
 	filterWarnings []string
 	resultWarnings []graph.CheckResult
 	graph          *graph.Graph
@@ -382,7 +385,7 @@ func (w *Workspace) loadFiles(entry *DocEntry) error {
 	entry.drop()
 	w.dropParseErrors(entry.Dir)
 	for _, pe := range fileErrs {
-		w.parseErrors[pe.File] = pe.Message
+		w.setParseError(pe.File, pe.Message)
 	}
 	entry.Files = make(map[string]*FileEntry, len(files))
 	for _, path := range files {
@@ -402,22 +405,37 @@ func (w *Workspace) loadFiles(entry *DocEntry) error {
 func (w *Workspace) loadFile(entry *DocEntry, path string) (*FileEntry, error) {
 	src, err := os.ReadFile(path)
 	if err != nil {
-		pe := parser.FileError(path, "reading", err)
-		w.parseErrors[path] = pe.Message
+		w.setParseError(path, parser.FileError(path, "reading", err).Message)
 		return nil, err
 	}
 	fe := &FileEntry{Path: path, Hash: sha256.Sum256(src)}
 	if err := w.project(entry, fe, src); err != nil {
-		pe := parser.FileError(path, "parsing", err)
-		w.parseErrors[path] = pe.Message
+		w.setParseError(path, parser.FileError(path, "parsing", err).Message)
 		return nil, err
 	}
 	return fe, nil
 }
 
+// setParseError records one file's failure. loadFiles runs on the parallel
+// per-directory workers, so every access to parseErrors takes its mutex.
+func (w *Workspace) setParseError(path, msg string) {
+	w.parseErrorsMu.Lock()
+	defer w.parseErrorsMu.Unlock()
+	w.parseErrors[path] = msg
+}
+
+// dropParseError forgets one file's failure.
+func (w *Workspace) dropParseError(path string) {
+	w.parseErrorsMu.Lock()
+	defer w.parseErrorsMu.Unlock()
+	delete(w.parseErrors, path)
+}
+
 // dropParseErrors clears the recorded failures of one document directory, which
 // re-reading all of its files replaces.
 func (w *Workspace) dropParseErrors(dir string) {
+	w.parseErrorsMu.Lock()
+	defer w.parseErrorsMu.Unlock()
 	for path := range w.parseErrors {
 		if filepath.Dir(path) == dir {
 			delete(w.parseErrors, path)
@@ -591,11 +609,11 @@ func (w *Workspace) Apply(cs ChangeSet) (Result, error) {
 				continue // touched, content unchanged
 			}
 			if err := w.loadSchema(entry); err != nil {
-				w.parseErrors[path] = err.Error()
+				w.setParseError(path, err.Error())
 				changedDocs[dir] = true
 				continue
 			}
-			delete(w.parseErrors, path)
+			w.dropParseError(path)
 			changedDocs[dir] = true
 			if w.syncDisjoint() {
 				// The projection set moved, so no resident fact is trustworthy.
@@ -662,10 +680,10 @@ func (w *Workspace) reloadFile(entry *DocEntry, path string) bool {
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			w.removeFile(entry, path)
-			delete(w.parseErrors, path)
+			w.dropParseError(path)
 		default:
 			w.removeFile(entry, path)
-			w.parseErrors[path] = parser.FileError(path, "reading", err).Message
+			w.setParseError(path, parser.FileError(path, "reading", err).Message)
 		}
 		return true
 	}
@@ -679,10 +697,10 @@ func (w *Workspace) reloadFile(entry *DocEntry, path string) bool {
 		// unrepresentable) requirements and report the problem as a parse
 		// error, exactly as a cold run does.
 		w.removeFile(entry, path)
-		w.parseErrors[path] = parser.FileError(path, "parsing", err).Message
+		w.setParseError(path, parser.FileError(path, "parsing", err).Message)
 		return true
 	}
-	delete(w.parseErrors, path)
+	w.dropParseError(path)
 	if _, known := entry.Files[path]; !known {
 		entry.Ordered = append(entry.Ordered, path)
 		slices.Sort(entry.Ordered)
@@ -847,6 +865,8 @@ func (w *Workspace) reportFacts() []model.DocFacts {
 // parseErrorList lists the session's file-level parse errors in path order, so
 // the report is identical whatever order the edits arrived in.
 func (w *Workspace) parseErrorList() []reporter.ParseError {
+	w.parseErrorsMu.Lock()
+	defer w.parseErrorsMu.Unlock()
 	errs := make([]reporter.ParseError, 0, len(w.parseErrors))
 	for _, path := range slices.Sorted(maps.Keys(w.parseErrors)) {
 		errs = append(errs, reporter.ParseError{File: path, Message: w.parseErrors[path]})
