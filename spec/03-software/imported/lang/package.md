@@ -2,6 +2,30 @@
 
 <!-- reqmd: generated -->
 
+## reqmd-code/internal/lang/bench\_parse\_test.go
+### IMP-lang-benchSource-8b917de: benchSource
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-code/internal/lang/bench_parse_test.go
+x-reqmd.source-line: 11
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+benchSource builds a Python file of n plain module-level functions: the
+generic per-symbol path, with no classes, decorators or methods.
+
+### IMP-lang-BenchmarkParsePython-18a447b: BenchmarkParsePython
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-code/internal/lang/bench_parse_test.go
+x-reqmd.source-line: 19
+x-reqmd.symbol-kind: function
+trace: []
+```
+
 ## reqmd-code/internal/lang/c.go
 ### IMP-lang-specC-8cec861: specC
 ```yaml reqmd
@@ -1475,7 +1499,7 @@ test attributes and inline test modules.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/spec.go
-x-reqmd.source-line: 21
+x-reqmd.source-line: 22
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -1487,7 +1511,7 @@ go:embed queries/*.scm
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/spec.go
-x-reqmd.source-line: 25
+x-reqmd.source-line: 26
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -1500,7 +1524,7 @@ programming error in a query, caught at init.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/spec.go
-x-reqmd.source-line: 29
+x-reqmd.source-line: 30
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -1508,12 +1532,25 @@ trace: []
 Spec is one language: its grammar, its query, and the rules that turn a
 query match into a model.Symbol.
 
+#### IMP-lang-prepare-f9b03b9: prepare
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: reqmd-code/internal/lang/spec.go
+x-reqmd.source-line: 175
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+prepare compiles the query and resolves every capture name to its index, once
+per process. Parse calls it; nothing else needs to.
+
 #### IMP-lang-Name-b012eb9: Name
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/spec.go
-x-reqmd.source-line: 191
+x-reqmd.source-line: 209
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1525,7 +1562,7 @@ Name returns the canonical language identifier.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/spec.go
-x-reqmd.source-line: 194
+x-reqmd.source-line: 212
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1537,7 +1574,7 @@ Extensions returns the file extensions this language claims.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/spec.go
-x-reqmd.source-line: 197
+x-reqmd.source-line: 215
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1549,7 +1586,7 @@ grammar returns the compiled tree-sitter language.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/spec.go
-x-reqmd.source-line: 200
+x-reqmd.source-line: 218
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1561,7 +1598,7 @@ queryText returns the embedded query source. Only tests use it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/spec.go
-x-reqmd.source-line: 209
+x-reqmd.source-line: 223
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1573,7 +1610,7 @@ bindDoc returns the cleaned doc comment immediately preceding node.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/spec.go
-x-reqmd.source-line: 216
+x-reqmd.source-line: 230
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1587,7 +1624,7 @@ init, and every call gets its own parser and cursor.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/spec.go
-x-reqmd.source-line: 291
+x-reqmd.source-line: 306
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1599,7 +1636,7 @@ match returns the first rule whose decl capture is present in the match.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/spec.go
-x-reqmd.source-line: 45
+x-reqmd.source-line: 52
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -1614,7 +1651,7 @@ competes with another for the same node.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/spec.go
-x-reqmd.source-line: 94
+x-reqmd.source-line: 101
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1631,7 +1668,7 @@ the container and not the nested declaration.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/spec.go
-x-reqmd.source-line: 63
+x-reqmd.source-line: 70
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -1649,7 +1686,7 @@ body — or in any other nested body — keeps its plain kind.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/spec.go
-x-reqmd.source-line: 73
+x-reqmd.source-line: 80
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1662,7 +1699,7 @@ member rule's container bodies, or nil.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/spec.go
-x-reqmd.source-line: 116
+x-reqmd.source-line: 123
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -1675,7 +1712,7 @@ clause) or the file's basename (every other language).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/spec.go
-x-reqmd.source-line: 124
+x-reqmd.source-line: 131
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -1688,7 +1725,7 @@ them.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/spec.go
-x-reqmd.source-line: 130
+x-reqmd.source-line: 137
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -1698,7 +1735,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/spec.go
-x-reqmd.source-line: 132
+x-reqmd.source-line: 139
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -1708,7 +1745,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/spec.go
-x-reqmd.source-line: 132
+x-reqmd.source-line: 139
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -1718,7 +1755,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/spec.go
-x-reqmd.source-line: 132
+x-reqmd.source-line: 139
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -1728,7 +1765,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: reqmd-code/internal/lang/spec.go
-x-reqmd.source-line: 142
+x-reqmd.source-line: 153
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1737,6 +1774,10 @@ newSpec compiles a language's query and resolves every capture name to its
 index, so Parse never looks a name up. Any mismatch is a programming error
 and panics at init. isTest, when non-nil, marks symbols whose test status the
 query cannot capture (Rust's `#[test]` attribute).
+newSpec describes a language. It reads the embedded query and checks the
+parts that are cheap to check; the query itself is compiled on first use, so
+a run that touches one language does not pay for the other four. A bad query
+or an unknown capture is a programming error and panics on first use.
 
 ## reqmd-code/internal/lang/spec\_test.go
 ### IMP-lang-getSpec-ce2e0ea: getSpec

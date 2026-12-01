@@ -2152,20 +2152,21 @@ changes the run silently refused to make.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/root.go
-x-reqmd.source-line: 11
+x-reqmd.source-line: 12
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 NewRootCmd builds the root cobra command. version is injected at build time
-via -ldflags "-X main.version=..."; when empty, --version is omitted.
+via -ldflags "-X main.version=..."; a dev build reports "(devel)" so
+--version always exists.
 
 ### IMP-cli-usageOnArgError-ef08c9d: usageOnArgError
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/root.go
-x-reqmd.source-line: 49
+x-reqmd.source-line: 53
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3438,6 +3439,22 @@ trace: []
 
 gitHelper returns a closure that runs git commands in dir with a
 hermetic identity, failing the test on any error.
+
+## internal/cli/version\_test.go
+### IMP-cli-TestVersionFlagAlwaysExists-97ff59a: TestVersionFlagAlwaysExists
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/version_test.go
+x-reqmd.source-line: 12
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestVersionFlagAlwaysExists pins that --version is always available. cobra
+omits the flag when the version string is empty, which is exactly what a
+plain `go build` produces, so before this a dev build answered
+"unknown flag: --version".
 
 ## internal/cli/watch.go
 ### IMP-cli-watchEvent-d5da98e: watchEvent

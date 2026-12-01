@@ -7,8 +7,12 @@ import (
 )
 
 // NewRootCmd builds the root cobra command. version is injected at build time
-// via -ldflags "-X main.version=..."; when empty, --version is omitted.
+// via -ldflags "-X main.version=..."; a dev build reports "(devel)" so
+// --version always exists.
 func NewRootCmd(version string) *cobra.Command {
+	if version == "" {
+		version = "(devel)"
+	}
 	cmd := &cobra.Command{
 		Use:   "reqmd",
 		Short: "Requirement specification tool — check, watch, ls, stats, export, serve, baseline, repin, init",
