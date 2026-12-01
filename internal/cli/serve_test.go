@@ -51,7 +51,7 @@ func servedIDs(srv *serveData) map[string]bool {
 func TestServeDiscover_WholeTree(t *testing.T) {
 	root := writeCoverageSpec(t)
 
-	srv, _, err := newServeData(root, nil)
+	srv, _, err := newServeData(root, nil, nil)
 	if err != nil {
 		t.Fatalf("newServeData: %v", err)
 	}
@@ -72,7 +72,7 @@ func TestServeDiscover_WholeTree(t *testing.T) {
 // redirecting to the first document.
 func TestServeProjectHome(t *testing.T) {
 	root := writeCoverageSpec(t)
-	srv, _, err := newServeData(root, nil)
+	srv, _, err := newServeData(root, nil, nil)
 	if err != nil {
 		t.Fatalf("newServeData: %v", err)
 	}
@@ -97,7 +97,7 @@ func TestServeProjectHome(t *testing.T) {
 // document hash waits for the in-flight re-check, then renders the new prose.
 func TestServeBodiesWaitForSnapshot(t *testing.T) {
 	root := writeCoverageSpec(t)
-	srv, _, err := newServeData(root, nil)
+	srv, _, err := newServeData(root, nil, nil)
 	if err != nil {
 		t.Fatalf("newServeData: %v", err)
 	}
@@ -124,7 +124,7 @@ func TestServeBodiesWaitForSnapshot(t *testing.T) {
 // catches up, so the request refuses to render mismatched prose.
 func TestServeBodiesStale503(t *testing.T) {
 	root := writeCoverageSpec(t)
-	srv, _, err := newServeData(root, nil)
+	srv, _, err := newServeData(root, nil, nil)
 	if err != nil {
 		t.Fatalf("newServeData: %v", err)
 	}
@@ -236,7 +236,7 @@ func TestPageCacheSingleFlight(t *testing.T) {
 // TestServeSearchHandler covers /api/search hits and misses.
 func TestServeSearchHandler(t *testing.T) {
 	root := writeCoverageSpec(t)
-	srv, _, err := newServeData(root, nil)
+	srv, _, err := newServeData(root, nil, nil)
 	if err != nil {
 		t.Fatalf("newServeData: %v", err)
 	}
@@ -301,7 +301,7 @@ func writePaginatedSpec(t *testing.T) string {
 // project-home queue link both address the page that holds the requirement.
 func TestServePagination(t *testing.T) {
 	root := writePaginatedSpec(t)
-	srv, _, err := newServeData(root, nil)
+	srv, _, err := newServeData(root, nil, nil)
 	if err != nil {
 		t.Fatalf("newServeData: %v", err)
 	}
@@ -372,7 +372,7 @@ func TestServePagination(t *testing.T) {
 // the served project home are byte-identical to the exported ones.
 func TestServePageMatchesExport(t *testing.T) {
 	root := writeCoverageSpec(t)
-	srv, _, err := newServeData(root, nil)
+	srv, _, err := newServeData(root, nil, nil)
 	if err != nil {
 		t.Fatalf("newServeData: %v", err)
 	}
@@ -454,7 +454,7 @@ func TestServePageMatchesExport(t *testing.T) {
 // a title map or a link map.
 func TestServeSnapshotHoldsNoWholeTreeModel(t *testing.T) {
 	root := writeCoverageSpec(t)
-	srv, _, err := newServeData(root, nil)
+	srv, _, err := newServeData(root, nil, nil)
 	if err != nil {
 		t.Fatalf("newServeData: %v", err)
 	}
@@ -498,7 +498,7 @@ func TestServeApply_ResultsOnlyCycleRepublishes(t *testing.T) {
 	ctrf := filepath.Join(t.TempDir(), "run.ctrf.json")
 	writeCTRFStatus(t, ctrf, "passed")
 
-	srv, _, err := newServeData(root, []string{ctrf})
+	srv, _, err := newServeData(root, []string{ctrf}, nil)
 	if err != nil {
 		t.Fatalf("newServeData: %v", err)
 	}

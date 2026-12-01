@@ -286,7 +286,7 @@ func loadDir(dir string) ([]Result, []graph.CheckResult, error) {
 	// into place is ordinary) and visits each canonical directory once. A plain
 	// filepath.Walk skips a symlinked results directory entirely, which loads no
 	// results at all and leaves a failing verdict unreported.
-	err = parser.WalkDirs(dir, func(path string) error {
+	err = parser.WalkDirs(dir, nil, func(path string) error {
 		// Check for schema.yaml → manual-results doc dir.
 		if info, err := os.Stat(filepath.Join(path, "schema.yaml")); err == nil && info.Mode().IsRegular() {
 			manualDirs = append(manualDirs, path)

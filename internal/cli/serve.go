@@ -82,7 +82,7 @@ server is listening.`,
   reqmd serve spec/ --results tests/ --results ci/ctrf.json`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runServe(args[0], addr, debounce, open, resultsPaths)
+			return runServe(args[0], addr, debounce, open, resultsPaths, schemaDirectories(cmd))
 		},
 	}
 
@@ -93,7 +93,7 @@ server is listening.`,
 	return cmd
 }
 
-func runServe(root string, addr string, debounce time.Duration, open bool, resultsPaths []string) error {
+func runServe(root string, addr string, debounce time.Duration, open bool, resultsPaths []string, schemaDirs []string) error {
 	root, err := filepath.Abs(root)
 	if err != nil {
 		return fmt.Errorf("resolving root: %w", err)
@@ -118,7 +118,7 @@ func runServe(root string, addr string, debounce time.Duration, open bool, resul
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
 
-	srv, res, err := newServeData(root, absResults)
+	srv, res, err := newServeData(root, absResults, schemaDirs)
 	if err != nil {
 		return fmt.Errorf("initial build: %w", err)
 	}
@@ -177,7 +177,7 @@ type serveData struct {
 }
 
 // newServeData opens the resident workspace and builds the render snapshot.
-func newServeData(root string, resultsPaths []string) (*serveData, workspace.Result, error) {
+func newServeData(root string, resultsPaths, schemaDirs []string) (*serveData, workspace.Result, error) {
 	// Bodies stay on disk: a page loads its own document's Markdown on demand.
 	// Titles and source refs stay resident because search, trace-link labels and
 	// queue notes read them from the graph.
@@ -186,6 +186,7 @@ func newServeData(root string, resultsPaths []string) (*serveData, workspace.Res
 		ResultsPaths:   resultsPaths,
 		KeepTitles:     true,
 		KeepSourceRefs: true,
+		SchemaDirs:     schemaDirs,
 	})
 	if err != nil {
 		return nil, res, err
@@ -319,6 +320,7 @@ func (s *serveData) watch(ctx context.Context, debounce time.Duration) error {
 	return watchChanges(ctx, workspace.WatchOptions{
 		Root:         s.root,
 		ResultsPaths: s.resultsPaths,
+		ExtraDirs:    s.ws.WatchDirs,
 		Debounce:     debounce,
 	}, s.apply)
 }

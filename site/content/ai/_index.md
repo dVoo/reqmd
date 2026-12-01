@@ -368,9 +368,14 @@ Run the source-code extractor, render its bundle into per-package `IMP-...`
 requirements, then re-check:
 
 ```sh
-reqmd-code ./internal | reqmd-import -o spec/03-software/imported
+reqmd-code . | reqmd-import -o spec/03-software/imported
 reqmd check spec/                              # pass
 ```
+
+The operand is the repository root (`.`), not one package tree: that is the
+pipeline that reproduces the committed `spec/03-software/imported/` pages,
+`reqmd-code/`, `reqmd-import/` and `python/` included — a narrowing such as
+`./internal` silently drops the other modules from the tree.
 
 Each generated requirement carries `x-reqmd.source-file` and
 `x-reqmd.source-line` provenance, so the agent can answer "where is

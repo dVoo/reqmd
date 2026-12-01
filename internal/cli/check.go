@@ -13,6 +13,7 @@ import (
 	"github.com/dVoo/reqmd/internal/model"
 	"github.com/dVoo/reqmd/internal/parser"
 	"github.com/dVoo/reqmd/internal/reporter"
+	"github.com/dVoo/reqmd/internal/schema"
 	"github.com/dVoo/reqmd/internal/spec"
 	"github.com/dVoo/reqmd/internal/verify"
 
@@ -62,6 +63,7 @@ For a resident session that re-checks on every save, see "reqmd watch".`,
 				disjointChecks: disjointChecks,
 				ignoreCodes:    ignoreCodes,
 				strict:         strict,
+				schemaDirs:     schemaDirectories(cmd),
 			}, cmd.OutOrStdout())
 		},
 	}
@@ -84,6 +86,7 @@ type checkOptions struct {
 	filterExpr     string
 	disjointChecks []string
 	ignoreCodes    []string
+	schemaDirs     []string
 	jsonOutput     bool
 	relaxedFilter  bool
 	strict         bool
@@ -193,6 +196,12 @@ func runFactsPipeline(facts *parser.Facts, fileParseErrors parser.ParseErrors, o
 }
 
 func validateDir(root string, opts checkOptions, w io.Writer) error {
+	// One registry per invocation: it resolves a vendored schema $id and its
+	// directories are never document directories.
+	reg, err := schema.NewSchemaRegistry(opts.schemaDirs, root)
+	if err != nil {
+		return err
+	}
 	// A check never renders prose, so the stream parses without retaining it:
 	// the bodies are the largest thing a Markdown parse builds, and dropping
 	// them removes both the builder churn and the retained bytes. It also
@@ -201,6 +210,7 @@ func validateDir(root string, opts checkOptions, w io.Writer) error {
 	// record and nothing else. check reads IDs, not headings, and never
 	// rewrites a source ref, so facts keep neither titles nor source refs.
 	facts, err := parser.StreamFacts(root, parser.FactsOptions{
+		Registry:      reg,
 		Fact:          model.FactOptions{DisjointAttrs: opts.disjointChecks},
 		FilterExpr:    opts.filterExpr,
 		RelaxedFilter: opts.relaxedFilter,

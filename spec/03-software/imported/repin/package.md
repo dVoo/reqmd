@@ -8,7 +8,7 @@
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 31
+x-reqmd.source-line: 32
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -25,7 +25,7 @@ The JSON field names form the stable contract for the
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 48
+x-reqmd.source-line: 49
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -45,7 +45,7 @@ rewritten.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 58
+x-reqmd.source-line: 59
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -60,7 +60,7 @@ confirmation prompt and any "will be applied" statement must show.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 77
+x-reqmd.source-line: 80
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -69,7 +69,9 @@ Build parses the spec tree at root and returns the list of
 version-pin changes that repin would propose (or apply, when
 followed by Apply). When promoteUnpinned is true, refs without
 a pin against a versioned upstream are also proposed for pinning
-— converting "no claim" into "claimed at current version".
+— converting "no claim" into "claimed at current version". reg is the
+invocation's schema registry, and a schema that does not compile is a parse
+error of the run.
 
 The returned Result is sorted (delegated to graph.RepinDeltas).
 
@@ -78,7 +80,7 @@ The returned Result is sorted (delegated to graph.RepinDeltas).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 127
+x-reqmd.source-line: 130
 x-reqmd.symbol-kind: function
 trace:
   - SW-REPIN-001
@@ -110,7 +112,7 @@ successfully applied.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 194
+x-reqmd.source-line: 197
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -131,7 +133,7 @@ same ref string three times in one trace attribute counts once.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 249
+x-reqmd.source-line: 252
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -151,7 +153,7 @@ Only this range is a pin claim: everything else in the block is authored prose.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 282
+x-reqmd.source-line: 285
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -164,7 +166,7 @@ terminator, or len(buf) for a last line without one.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 291
+x-reqmd.source-line: 294
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -177,7 +179,7 @@ graph drops that requirement's finding, so a rewrite must drop the pin too.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 313
+x-reqmd.source-line: 316
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -190,7 +192,7 @@ entry matches a whole code and not a prefix of a longer one.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 322
+x-reqmd.source-line: 325
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -206,7 +208,7 @@ when a delta is duplicated.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 329
+x-reqmd.source-line: 332
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -219,7 +221,7 @@ any delta whose old ref already equals the new ref (no-op).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 352
+x-reqmd.source-line: 355
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -240,7 +242,7 @@ is overkill here.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 382
+x-reqmd.source-line: 385
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -256,7 +258,7 @@ value.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 413
+x-reqmd.source-line: 416
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -283,7 +285,7 @@ flow sequence be quoted: `trace: ["UP-001~3"]` is the same pin as
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 444
+x-reqmd.source-line: 447
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -300,7 +302,7 @@ The transform is:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 455
+x-reqmd.source-line: 458
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -317,7 +319,7 @@ shown by `reqmd repin` in dry-run mode. The format is:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 478
+x-reqmd.source-line: 481
 x-reqmd.symbol-kind: function
 trace: []
 ```

@@ -690,38 +690,40 @@ library. The fuzz corpus is a seed list of attribute maps; each input is
 decoded into up to four (key, value) pairs drawn from the schema's own
 keywords plus unknown keys.
 
-### IMP-schema-TestCompileDedupesIdenticalSchemas-6d18a5e: TestCompileDedupesIdenticalSchemas
+### IMP-schema-TestCompileDedupesWithinOneDirectory-5a178f3: TestCompileDedupesWithinOneDirectory
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 561
+x-reqmd.source-line: 563
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestCompileDedupesIdenticalSchemas: a tree repeats the same schema.yaml
-across directories, so identical schemas must share one compilation.
+TestCompileDedupesWithinOneDirectory: a tree repeats the same schema.yaml
+across directories, so identical schemas in one directory share one
+compilation; the same bytes in another directory must not, because a relative
+$ref resolves against the schema's own directory.
 
-### IMP-schema-TestCompileDoesNotDedupeRefSchemas-e621575: TestCompileDoesNotDedupeRefSchemas
+### IMP-schema-TestCompile\_LocalDefsRef-88127b2: TestCompile\_LocalDefsRef
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 582
+x-reqmd.source-line: 591
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestCompileDoesNotDedupeRefSchemas: a schema with references resolves against
-its own base URI, so it must not be shared across directories.
+TestCompile_LocalDefsRef: a fragment-only $ref resolves inside the schema
+itself, with no external file involved.
 
 ### IMP-schema-TestCompileDoesNotMutateInputOrSharedState-0ab1e5a: TestCompileDoesNotMutateInputOrSharedState
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 615
+x-reqmd.source-line: 617
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -735,7 +737,7 @@ package-level builtin definitions.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 681
+x-reqmd.source-line: 683
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -750,7 +752,7 @@ must make an invalid instance pass. Nothing else can explain a nil here.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 701
+x-reqmd.source-line: 703
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -764,7 +766,7 @@ every rejection).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 719
+x-reqmd.source-line: 721
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -778,7 +780,7 @@ an array item, a nested object property and an undeclared attribute.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 766
+x-reqmd.source-line: 768
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -792,7 +794,7 @@ calls, so a shared *Compiled is safe.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 794
+x-reqmd.source-line: 796
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -806,7 +808,7 @@ priority enum, additionalProperties: false, and the injected built-ins
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 806
+x-reqmd.source-line: 808
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -816,7 +818,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 816
+x-reqmd.source-line: 818
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -828,7 +830,7 @@ BenchmarkValidateLibrary is the reference: the library alone.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 832
+x-reqmd.source-line: 834
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -841,7 +843,7 @@ it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 850
+x-reqmd.source-line: 852
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -853,7 +855,7 @@ BenchmarkValidateCompiled is what Pass 1 actually calls.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 863
+x-reqmd.source-line: 865
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -866,7 +868,7 @@ forms the fast path accepts.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/fast_test.go
-x-reqmd.source-line: 908
+x-reqmd.source-line: 910
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -875,13 +877,1183 @@ TestValidate_FalseSubschema pins the message for a schema that holds a false
 subschema: the library reports only "false schema", so reqmd names the
 keyword the author has to look at.
 
+## internal/schema/introspect.go
+### IMP-schema-PropertyInfo-d86ebed: PropertyInfo
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect.go
+x-reqmd.source-line: 28
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+PropertyInfo describes one schema property for introspection: the projection
+the attribute universe and the reporters read.
+
+### IMP-schema-visitKey-2f2c026: visitKey
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect.go
+x-reqmd.source-line: 46
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+visitKey identifies one object-level visit. reqCtx is a separate dimension
+because a schema first reached through an optional branch must still be walked
+as required when allOf/$ref reaches it, and because that is what makes a
+cyclic $ref terminate.
+
+### IMP-schema-builtinNames-53cde51: builtinNames
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect.go
+x-reqmd.source-line: 52
+x-reqmd.symbol-kind: var
+trace: []
+```
+
+builtinNames is the set of injected built-in attribute names.
+
+### IMP-schema-extractProperties-adc81e4: extractProperties
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect.go
+x-reqmd.source-line: 66
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+extractProperties projects the compiled schema onto its property list.
+
+The order is deterministic and authored-first: the document's own property
+keys in the order the schema file wrote them, then the names only a composed
+schema contributes, alphabetically, then the built-in attributes in their
+display order.
+
+### IMP-schema-walkObject-2417db2: walkObject
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect.go
+x-reqmd.source-line: 107
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+walkObject collects the property names and required names of one schema node
+and of everything composed into it. reqCtx is true when the node is reached
+through allOf/$ref of a node that applies to every requirement, which is what
+makes its `required` list bind.
+
+### IMP-schema-mergeProperty-2f13559: mergeProperty
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect.go
+x-reqmd.source-line: 154
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+mergeProperty accumulates the metadata of one property across every schema
+node that declares it. The outermost declaration comes first, so it wins where
+a value is not narrowed (title, description, default) and its order is kept.
+
+### IMP-schema-intersectTypes-b12c5d6: intersectTypes
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect.go
+x-reqmd.source-line: 200
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+intersectTypes narrows the accumulated types to those the node also allows. A
+node that omits `type` does not narrow, and the first declaration's canonical
+order is kept.
+
+### IMP-schema-intersectEnum-d1492b4: intersectEnum
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect.go
+x-reqmd.source-line: 216
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+intersectEnum narrows the accumulated enum to the values the node also
+accepts, keeping the order of the declaration that came first: the document's
+own leaf declaration. A Const is a one-value enum.
+
+### IMP-schema-schemaTitle-d510b0f: schemaTitle
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect.go
+x-reqmd.source-line: 231
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+schemaTitle renders a schema's `$id`/`title` spelling: both when it has both,
+because "$id — title" is what names a document that declares only an id.
+
+### IMP-schema-Projection-aaaf521: Projection
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect.go
+x-reqmd.source-line: 254
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+Projection renders the compiled property projection as the comparable map the
+baseline diff inspects: one `properties` entry per attribute, carrying its
+types, its enum, whether it is required and, for an array, the items schema.
+A field that says nothing (no type, no enum, not required) is omitted, so a
+delta line names only what actually changed.
+
+The compiled schema is the only place a composed attribute exists, so a change
+confined to a vendored base is a schema change here while the raw schema.yaml
+says nothing.
+
+### IMP-schema-propertyProjection-374c368: propertyProjection
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect.go
+x-reqmd.source-line: 266
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+propertyProjection reduces one property to the comparable fields.
+
+## internal/schema/introspect\_test.go
+### IMP-schema-propsByName-654d070: propsByName
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect_test.go
+x-reqmd.source-line: 9
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+propsByName indexes a compiled schema's projection for assertions.
+
+### IMP-schema-TestCompile\_InheritedProperties-d8441a9: TestCompile\_InheritedProperties
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect_test.go
+x-reqmd.source-line: 22
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_InheritedProperties covers the composed case: a leaf composes a
+shared base with allOf + a relative $ref. The inherited property is projected,
+the base's required list binds through the composition, and the leaf's
+narrower enum/type win while keeping the leaf's order.
+
+### IMP-schema-TestCompile\_OptionalBranchesOnlyRegisterProperties-40f36e8: TestCompile\_OptionalBranchesOnlyRegisterProperties
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect_test.go
+x-reqmd.source-line: 99
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_OptionalBranchesOnlyRegisterProperties: a property only an anyOf
+or oneOf branch declares is part of the attribute universe, but never
+required: any single branch satisfying the instance may omit it.
+
+### IMP-schema-TestCompile\_CyclicRefTerminates-c1035ba: TestCompile\_CyclicRefTerminates
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect_test.go
+x-reqmd.source-line: 140
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_CyclicRefTerminates: a schema that composes itself terminates,
+both at the object level (allOf back to the root) and at the property level
+(an array whose items are the definition that declares it).
+
+### IMP-schema-TestCompile\_Title-91e0ad0: TestCompile\_Title
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect_test.go
+x-reqmd.source-line: 186
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_Title pins the schema title spelling: "$id — title", "$id",
+"title", or nothing.
+
+### IMP-schema-TestCompile\_DefaultsAndConst-e48d470: TestCompile\_DefaultsAndConst
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect_test.go
+x-reqmd.source-line: 217
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_DefaultsAndConst: Const is a one-value enum, and the outer
+declaration's default wins over an inherited one.
+
+## internal/schema/load.go
+### IMP-schema-Fetcher-5bc5673: Fetcher
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/load.go
+x-reqmd.source-line: 30
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+Fetcher retrieves one schema document by canonical URL and returns its bytes
+plus the local path it came from (empty when the transport has no local
+file). The local path is what a compilation records as a dependency.
+
+### IMP-schema-fileFetcher-80d04a9: fileFetcher
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/load.go
+x-reqmd.source-line: 37
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+fileFetcher reads a schema from the local filesystem. bounds are the
+directories a compilation may read a file ref from: a relative ref may climb
+out of the checked subtree, but never out of the repository.
+
+#### IMP-schema-Fetch-fc2e343: Fetch
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/load.go
+x-reqmd.source-line: 43
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+Fetch reads a file: URL, refusing anything that is not a regular file inside
+the compilation's boundary. The boundary is compared on the symlink-resolved
+path, so a link cannot smuggle a read past it, and a path the invoking tree
+reaches through a symlink is compared where it really lives.
+
+#### IMP-schema-escape-deaea86: escape
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/load.go
+x-reqmd.source-line: 71
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+escape is the fail-closed answer for a file ref outside the compilation's
+boundary.
+
+#### IMP-schema-within-31dbfaa: within
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/load.go
+x-reqmd.source-line: 80
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+within reports whether any boundary directory holds path.
+
+### IMP-schema-fileURLPath-ee3e024: fileURLPath
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/load.go
+x-reqmd.source-line: 86
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+fileURLPath converts a file: URL to an OS path, Windows drive letters
+included.
+
+### IMP-schema-pathToFileURL-e141b31: pathToFileURL
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/load.go
+x-reqmd.source-line: 109
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+pathToFileURL renders a path as a file: URL. A directory name is user data
+("a#b", "a%b", "a b"), so the path must be escaped, never concatenated.
+
+### IMP-schema-loader-67e6f27: loader
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/load.go
+x-reqmd.source-line: 117
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+loader implements jsonschema.URLLoader for one Compile call: it resolves a
+$ref to a local file, decodes it through the one external-document pipeline,
+and records the file as a dependency of the compilation. A loader is used by
+a single compiler and is not safe for concurrent use.
+
+#### IMP-schema-Load-467a245: Load
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/load.go
+x-reqmd.source-line: 154
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+Load loads one referenced schema. The URL the library passes is absolute and
+already fragment-free; the fragment is stripped again so the cache key is
+stable whatever the library hands over.
+
+#### IMP-schema-fetch-9dccaa7: fetch
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/load.go
+x-reqmd.source-line: 171
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+fetch resolves canonical to a file and decodes it. The registry is consulted
+first: a vendored $id is what makes a canonical URL resolve offline.
+
+#### IMP-schema-read-6107589: read
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/load.go
+x-reqmd.source-line: 187
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+read fetches u with f and runs the external-document pipeline over it.
+
+#### IMP-schema-record-02983b8: record
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/load.go
+x-reqmd.source-line: 203
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+record marks a loaded file as a dependency of this compilation.
+
+#### IMP-schema-depPaths-9902a46: depPaths
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/load.go
+x-reqmd.source-line: 210
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+depPaths returns the sorted, deduplicated dependency paths.
+
+#### IMP-schema-depHashes-cbf97de: depHashes
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/load.go
+x-reqmd.source-line: 215
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+depHashes returns the dependency hashes, nil when nothing was loaded.
+
+#### IMP-schema-unresolved-6a844be: unresolved
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/load.go
+x-reqmd.source-line: 223
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+unresolved is the fail-closed answer for a URL nothing local can serve.
+
+### IMP-schema-loadedSchema-291dbb2: loadedSchema
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/load.go
+x-reqmd.source-line: 131
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+loadedSchema is one decoded external schema, cached per run by URL.
+
+### IMP-schema-newLoader-c71cb35: newLoader
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/load.go
+x-reqmd.source-line: 140
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+newLoader returns the loader for one compilation. Only the file scheme is
+registered: remote fetching is deliberately disabled. bounds is the
+repository boundary every local file read is confined to.
+
+### IMP-schema-isRemoteID-e5169af: isRemoteID
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/load.go
+x-reqmd.source-line: 232
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+isRemoteID reports whether an $id is an http(s) canonical URL.
+
+### IMP-schema-decodeExternalSchema-ff51296: decodeExternalSchema
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/load.go
+x-reqmd.source-line: 242
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+decodeExternalSchema is the one pipeline every loaded $ref target goes
+through: decode, normalize (which also checks keyword shapes and rejects a
+built-in redefinition), portability, dialect, hash. A referenced schema is a
+shared definition, never a document schema, so it may not carry x-reqmd and
+never gets the built-in attributes injected.
+
+### IMP-schema-stripFragment-0691f02: stripFragment
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/load.go
+x-reqmd.source-line: 265
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+stripFragment removes a URL fragment: it addresses a location inside the
+document, so the document itself is cached by the fragmentless URL.
+
+### IMP-schema-windowsDriveRef-54bbc34: windowsDriveRef
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/load.go
+x-reqmd.source-line: 273
+x-reqmd.symbol-kind: var
+trace: []
+```
+
+windowsDriveRef matches a Windows absolute path used as a reference.
+
+### IMP-schema-checkRefPortability-a41edc0: checkRefPortability
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/load.go
+x-reqmd.source-line: 279
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+checkRefPortability rejects two things that only work on the machine or the
+draft that wrote them: a $ref/$dynamicRef that escapes the repository, and a
+nested resource that switches the dialect. Keys are visited in sorted order so
+a schema with several bad references always reports the same one.
+
+### IMP-schema-checkPortableNode-524ae2b: checkPortableNode
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/load.go
+x-reqmd.source-line: 283
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-schema-nonPortableRef-94a7fbd: nonPortableRef
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/load.go
+x-reqmd.source-line: 325
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+nonPortableRef reports why a reference cannot be committed, or false when it
+is portable: a fragment ("#/..."), a relative path ("../base.yaml") or a
+non-file URI scheme (which resolves through the vendor registry).
+
+## internal/schema/refs\_test.go
+### IMP-schema-writeTree-9c0beb7: writeTree
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/refs_test.go
+x-reqmd.source-line: 21
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+writeTree materializes files under a fresh temp dir and returns its root.
+Keys are slash-separated paths relative to that root.
+
+### IMP-schema-compileDir-e136858: compileDir
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/refs_test.go
+x-reqmd.source-line: 37
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+compileDir reads dir/schema.yaml the way a consumer does and compiles it.
+
+### IMP-schema-mustCompileDir-d210f55: mustCompileDir
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/refs_test.go
+x-reqmd.source-line: 50
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-schema-baseEnumSchema-987af9f: baseEnumSchema
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/refs_test.go
+x-reqmd.source-line: 59
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+### IMP-schema-TestCompile\_AllOfWithRelativeRef-4c8f875: TestCompile\_AllOfWithRelativeRef
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/refs_test.go
+x-reqmd.source-line: 70
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_AllOfWithRelativeRef: a leaf composes a shared base schema with
+allOf + a relative $ref, and a pure-allOf leaf (no properties of its own)
+still gets the injected built-ins.
+
+### IMP-schema-TestCompile\_SiblingRefResolvesAgainstItsOwnFile-abd90eb: TestCompile\_SiblingRefResolvesAgainstItsOwnFile
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/refs_test.go
+x-reqmd.source-line: 124
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_SiblingRefResolvesAgainstItsOwnFile: a relative $ref inside a
+referenced file resolves against *that* file, not the leaf, so a base schema
+can live next to its own helpers in a subdirectory.
+
+### IMP-schema-TestCompile\_NonPortableRefRejected-521ef75: TestCompile\_NonPortableRefRejected
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/refs_test.go
+x-reqmd.source-line: 161
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_NonPortableRefRejected: a committed schema tree must resolve on
+another machine, so an absolute or machine-specific reference fails loudly —
+in the leaf and in a referenced file alike.
+
+### IMP-schema-TestSchemaRegistry\_Lookup-765bf67: TestSchemaRegistry\_Lookup
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/refs_test.go
+x-reqmd.source-line: 209
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestSchemaRegistry_Lookup covers resolution: exact $id, the relative-sibling
+prefix a template's own $id implies, deduplication of $id, and confinement.
+
+### IMP-schema-TestNewSchemaRegistry\_Errors-1d6a17c: TestNewSchemaRegistry\_Errors
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/refs_test.go
+x-reqmd.source-line: 256
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestNewSchemaRegistry_Errors pins the two construction failures: a missing
+explicit directory and one $id claimed by two files.
+
+### IMP-schema-TestNewSchemaRegistry\_AutoDiscovery-7b3460e: TestNewSchemaRegistry\_AutoDiscovery
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/refs_test.go
+x-reqmd.source-line: 279
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestNewSchemaRegistry_AutoDiscovery: .reqmd/schemas is found walking upward
+from the inspected root, and the walk stops at the VCS root.
+
+### IMP-schema-TestCompile\_RemoteIDResolvesThroughRegistry-edec876: TestCompile\_RemoteIDResolvesThroughRegistry
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/refs_test.go
+x-reqmd.source-line: 315
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_RemoteIDResolvesThroughRegistry: a canonical https $id resolves
+to the vendored file, and a relative $ref inside that file resolves to its
+sibling without the sibling declaring an $id.
+
+### IMP-schema-TestCompile\_UnresolvedRemoteRefFailsClosed-d0c2a99: TestCompile\_UnresolvedRemoteRefFailsClosed
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/refs_test.go
+x-reqmd.source-line: 360
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_UnresolvedRemoteRefFailsClosed: an unmapped canonical URL is a
+hard error that says how to vendor the schema, and a leaf that declares an
+http(s) $id is told why its relative refs became URLs.
+
+### IMP-schema-TestCompile\_RefTargetContentRules-64916aa: TestCompile\_RefTargetContentRules
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/refs_test.go
+x-reqmd.source-line: 399
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_RefTargetContentRules: a referenced schema is a shared
+definition, not a document schema, so x-reqmd and a built-in redefinition are
+both rejected there.
+
+### IMP-schema-TestCompile\_NestedDialectRejected-501028b: TestCompile\_NestedDialectRejected
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/refs_test.go
+x-reqmd.source-line: 436
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_NestedDialectRejected: a resource nested below the document root
+may declare its own $schema, and the library would honour that dialect for the
+subtree while the document claims 2020-12. A subtree on another draft is a
+silently weaker rule set, so it is refused; restating 2020-12 is allowed.
+
+### IMP-schema-TestCompile\_UnevaluatedPropertiesWithAllOf-e3ab61b: TestCompile\_UnevaluatedPropertiesWithAllOf
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/refs_test.go
+x-reqmd.source-line: 489
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_UnevaluatedPropertiesWithAllOf: a leaf that closes itself with
+unevaluatedProperties: false must accept the base's attributes, its own and
+the injected built-ins, and reject anything else.
+
+### IMP-schema-TestCompile\_BaseAdditionalProperties-6509547: TestCompile\_BaseAdditionalProperties
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/refs_test.go
+x-reqmd.source-line: 523
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_BaseAdditionalProperties: additionalProperties: false inside an
+allOf branch sees only that branch's own properties, which is plain JSON
+Schema composition behaviour — the leaf's own attribute is "additional" from
+the base's point of view, and closing the whole object is the leaf's job.
+
+### IMP-schema-TestCompile\_DepCacheInvalidation-562d327: TestCompile\_DepCacheInvalidation
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/refs_test.go
+x-reqmd.source-line: 554
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_DepCacheInvalidation: a cached compilation is reused only while
+its dependency files still hold the same bytes; editing or deleting one
+recompiles instead of serving a stale schema.
+
+### IMP-schema-TestCompile\_AuthoredPropertyOrder-9a2ba23: TestCompile\_AuthoredPropertyOrder
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/refs_test.go
+x-reqmd.source-line: 607
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_AuthoredPropertyOrder: the schema file itself is the source of
+property order, because a decoded map has already lost it.
+
+### IMP-schema-TestCompile\_NoRegistryZeroConfig-5c17e8a: TestCompile\_NoRegistryZeroConfig
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/refs_test.go
+x-reqmd.source-line: 628
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_NoRegistryZeroConfig: a leaf with no external refs compiles
+against no registry at all, which is the shape every existing schema has.
+
+### IMP-schema-TestCompile\_RegistryFingerprintSeparatesCompilations-888917b: TestCompile\_RegistryFingerprintSeparatesCompilations
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/refs_test.go
+x-reqmd.source-line: 653
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_RegistryFingerprintSeparatesCompilations: the compile cache key
+must vary with the registry picture. Two registries that map the same
+canonical $id to different vendored files must not share one compilation, or
+the second document validates against the first one's bytes.
+
+### IMP-schema-TestCompile\_RepositoryBoundary-ca4853c: TestCompile\_RepositoryBoundary
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/refs_test.go
+x-reqmd.source-line: 707
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_RepositoryBoundary: a relative $ref may climb out of the checked
+subtree but never out of the repository. A file outside is rejected even
+though it exists and is readable — lexically, and through a symlink — while an
+explicitly configured schema directory outside the repository stays readable.
+
+### IMP-schema-TestCompile\_PropertyOrderInvalidatesCache-6813a39: TestCompile\_PropertyOrderInvalidatesCache
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/refs_test.go
+x-reqmd.source-line: 816
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_PropertyOrderInvalidatesCache: a reordered `properties` mapping is
+byte-different but JSON-identical (map keys are sorted), and it decides the
+projection's column order, so it must not be a cache hit. A byte-identical
+schema still is one.
+
+## internal/schema/registry.go
+### IMP-schema-SchemaRegistry-f103c40: SchemaRegistry
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/registry.go
+x-reqmd.source-line: 33
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+SchemaRegistry resolves a canonical schema URL to the vendored file that
+carries it. One registry serves one CLI run: watch and serve rebuild it when
+they reload the tree. It is immutable after construction and safe for
+concurrent use.
+
+#### IMP-schema-Lookup-c86998e: Lookup
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/registry.go
+x-reqmd.source-line: 127
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+Lookup resolves a canonical (fragmentless) schema URL to a local file: an
+exact $id match first, then the longest matching URL prefix. A path that
+escapes the declaring schema's root directory is never returned, so a vendor
+registry cannot be tricked into reading a file outside its own tree.
+
+#### IMP-schema-Dirs-66952b4: Dirs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/registry.go
+x-reqmd.source-line: 152
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+Dirs returns the indexed schema directories, absolute and deduplicated, in
+precedence order. Discovery skips them: a vendored schema is a shared
+definition, never a document directory.
+
+#### IMP-schema-computeFingerprint-0a5e87f: computeFingerprint
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/registry.go
+x-reqmd.source-line: 161
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+computeFingerprint hashes the indexed directories and $id mappings. File
+contents are not part of it: a dependency's bytes are checked per hit.
+
+#### IMP-schema-index-83e1a94: index
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/registry.go
+x-reqmd.source-line: 177
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+index walks one schema directory and records every file that declares a
+top-level $id. A file without one is still reachable through a relative ref,
+so it is not indexed here.
+
+#### IMP-schema-bounds-b288139: bounds
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/registry.go
+x-reqmd.source-line: 209
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+bounds returns the directories a file $ref of one compilation may resolve
+inside: the repository root above dir, else the inspected tree root, else dir
+itself, plus every indexed schema directory (an explicitly configured one may
+live outside the repository, and that is exactly what it is for). It is
+nil-safe: a compilation without a registry still has its own directory as a
+boundary.
+
+### IMP-schema-idPrefixMapping-a556f15: idPrefixMapping
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/registry.go
+x-reqmd.source-line: 54
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+idPrefixMapping resolves a relative $ref inside an $id-carrying schema to a
+file next to it. rootDir is the confinement boundary: a resolved path may
+never leave it, neither through `..` nor through a symlink.
+
+### IMP-schema-NewSchemaRegistry-f99c1be: NewSchemaRegistry
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/registry.go
+x-reqmd.source-line: 66
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+NewSchemaRegistry indexes the schema directories of one CLI run: the explicit
+directories first (a missing one is a hard error, because the caller asked
+for it), then every .reqmd/schemas directory found walking upward from
+inspectRoot to and including the VCS root (a missing one is silently
+ignored). explicitDirs may be nil and inspectRoot may be empty: then the
+registry is empty and only relative file refs resolve.
+
+### IMP-schema-NewSnapshotRegistry-f4e9865: NewSnapshotRegistry
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/registry.go
+x-reqmd.source-line: 77
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+NewSnapshotRegistry indexes the schema directories of an extracted git
+snapshot of repoRoot. It exists because a snapshot is a repository of its own:
+the auto-discovered .reqmd/schemas directories are taken from the extracted
+tree, never from the working tree the snapshot was extracted from, and an
+explicit directory that lives inside repoRoot is indexed from the snapshot's
+own copy, so a tag-tree ref can never read uncommitted working-tree bytes. An
+explicit directory outside repoRoot stays as configured.
+
+### IMP-schema-newRegistry-5152a01: newRegistry
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/registry.go
+x-reqmd.source-line: 94
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+newRegistry builds the registry. stopDir is where the upward discovery walk
+ends; empty means "the VCS root".
+
+### IMP-schema-snapshotPath-6d2747f: snapshotPath
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/registry.go
+x-reqmd.source-line: 114
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+snapshotPath maps a working-tree schema directory onto the extracted snapshot
+when it lives inside the compared repository. inRepo reports which happened.
+
+### IMP-schema-repositoryRoot-c0663a8: repositoryRoot
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/registry.go
+x-reqmd.source-line: 228
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+repositoryRoot walks upward from dir to the nearest directory holding a VCS
+checkout root (.jj or .git) and returns it, or "" when there is none. It is
+the boundary of a spec tree: a schema may compose a file anywhere inside the
+repository, never outside it.
+
+### IMP-schema-realPath-ee1df2f: realPath
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/registry.go
+x-reqmd.source-line: 245
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+realPath returns p absolute with symlinks resolved, or p unchanged when it
+cannot be resolved: every comparison against a boundary is on real paths, so
+a symlinked directory can never smuggle a read past it.
+
+### IMP-schema-schemaDirs-0dff52f: schemaDirs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/registry.go
+x-reqmd.source-line: 261
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+schemaDirs resolves the directive order: explicit directories (hard error
+when missing), then auto-discovered .reqmd/schemas directories nearest first.
+
+### IMP-schema-discoverSchemaDirs-03e1af0: discoverSchemaDirs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/registry.go
+x-reqmd.source-line: 295
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+discoverSchemaDirs collects the .reqmd/schemas directories CandidateSchemaDirs
+names that exist. A candidate that does not exist yet indexes nothing.
+
+### IMP-schema-CandidateSchemaDirs-8027b06: CandidateSchemaDirs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/registry.go
+x-reqmd.source-line: 310
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+CandidateSchemaDirs names every .reqmd/schemas directory the upward discovery
+walk considers for root — nearest first, to and including the VCS root —
+whether or not it exists, so a caller can notice one appearing while it
+watches. stopDir, when set, is where the walk ends, which is what keeps an
+extracted snapshot's discovery inside the snapshot.
+
+### IMP-schema-isVCSRoot-1aae7c4: isVCSRoot
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/registry.go
+x-reqmd.source-line: 337
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+isVCSRoot reports whether dir holds a VCS checkout root (.jj or .git). The
+auto-discovery walk never climbs past it, so a schema registry in a parent
+project is never picked up by accident.
+
+### IMP-schema-isSchemaFile-b0aad11: isSchemaFile
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/registry.go
+x-reqmd.source-line: 347
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+isSchemaFile reports whether p has a schema file extension.
+
+### IMP-schema-topLevelID-a1c7a62: topLevelID
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/registry.go
+x-reqmd.source-line: 359
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+topLevelID reads the top-level $id of one schema file, normalized (a trailing
+'#' fragment marker stripped). An absent or non-string $id is not an error:
+the file simply is not addressable by URL. A file that is not valid YAML is an
+error, because a broken vendored schema is a mistake, not an ignorable file.
+
+### IMP-schema-prefixMappingFor-0ef4fed: prefixMappingFor
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/registry.go
+x-reqmd.source-line: 375
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+prefixMappingFor derives the URL prefix a file's $id implies. Only an
+absolute URL with something after the authority gets a prefix: mapping
+"https://" would silently resolve every remote ref into one directory.
+
+### IMP-schema-confinedJoin-9e1d67c: confinedJoin
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/registry.go
+x-reqmd.source-line: 388
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+confinedJoin joins rel onto localDir and returns the resulting regular file
+only when it stays inside rootDir, with symlinks resolved.
+
+### IMP-schema-withinDir-20c9a1a: withinDir
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/registry.go
+x-reqmd.source-line: 409
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+withinDir reports whether p is root itself or below it.
+
 ## internal/schema/schema.go
 ### IMP-schema-Draft2020Schema-dab3000: Draft2020Schema
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 50
+x-reqmd.source-line: 49
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -893,7 +2065,7 @@ Draft2020Schema is the only $schema reqmd accepts.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 53
+x-reqmd.source-line: 52
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -905,19 +2077,46 @@ draft2020 is the DraftVersion the library reports for Draft 2020-12.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 56
+x-reqmd.source-line: 55
 x-reqmd.symbol-kind: type
 trace: []
 ```
 
 Compiled holds a compiled schema ready for validation and property introspection.
 
+#### IMP-schema-Title-b0e5c55: Title
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/schema.go
+x-reqmd.source-line: 79
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+Title is the schema's `$id`/`title` spelling: the document title the report
+and the HTML page fall back to when a file carries no h1. It is empty when the
+schema never compiled.
+
+#### IMP-schema-PropertyNames-1706eb4: PropertyNames
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/schema.go
+x-reqmd.source-line: 88
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+PropertyNames renders the property projection as the ordered name list the
+model and the reporters carry.
+
 #### IMP-schema-Validate-dc2b0c7: Validate
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 530
+x-reqmd.source-line: 593
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -929,60 +2128,37 @@ Validate checks a requirement's attrs against the compiled schema.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 67
+x-reqmd.source-line: 103
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 Compile validates the schema, injects built-in attrs, and compiles it
 against JSON Schema 2020-12. schemaPath is the directory containing the
-schema file.
+schema file. reg resolves a $ref whose canonical URL is not a local relative
+path; it may be nil, and then only relative file refs resolve.
 
 ### IMP-schema-newCompiler-5bdfe23: newCompiler
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 136
+x-reqmd.source-line: 196
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 newCompiler returns a compiler for reqmd's dialect: JSON Schema Draft
 2020-12, also the draft of a schema that omits $schema, with format
-assertions on. A compiler accumulates resources and is not safe for
-concurrent use, so every Compile gets its own.
-
-### IMP-schema-noExternalRefs-758b222: noExternalRefs
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 147
-x-reqmd.symbol-kind: type
-trace: []
-```
-
-noExternalRefs refuses to load any schema by URL. A document is validated
-against exactly one schema.yaml, so a $ref to another file is a configuration
-mistake; reading it would silently make a document depend on a neighbour.
-
-#### IMP-schema-Load-f4d0a68: Load
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 149
-x-reqmd.symbol-kind: method
-trace: []
-```
+assertions on, resolving every $ref through ld. A compiler accumulates
+resources and is not safe for concurrent use, so every Compile gets its own.
 
 ### IMP-schema-normalizeSchemaVersion-7423854: normalizeSchemaVersion
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 158
+x-reqmd.source-line: 211
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -993,26 +2169,40 @@ default. An absent or empty $schema means Draft 2020-12 and is written out.
 It edits the map it is given, which Normalize already copied; Normalize has
 also rejected a non-string $schema.
 
+### IMP-schema-acceptedDialect-615be65: acceptedDialect
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/schema.go
+x-reqmd.source-line: 223
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+acceptedDialect reports whether a $schema spelling is the only dialect reqmd
+compiles: Draft 2020-12, with an optional trailing #, or the empty string that
+marks an omitted $schema.
+
 ### IMP-schema-compiledCache-e77fd6b: compiledCache
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 172
+x-reqmd.source-line: 234
 x-reqmd.symbol-kind: var
 trace: []
 ```
 
-compiledCache dedupes compiled schemas by the SHA-256 of their normalized
-bytes. Only $ref-free schemas are cached: theirs is the same schema whatever
-the base URI, and Validate never mutates a Compiled.
+compiledCache dedupes compiled schemas by their compile key. Validate never
+mutates a Compiled, so entries are shared between documents whose schema,
+base directory and registry picture agree.
 
 ### IMP-schema-compiledCacheMax-db34963: compiledCacheMax
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 179
+x-reqmd.source-line: 241
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -1020,12 +2210,29 @@ trace: []
 compiledCacheMax bounds the cache; a tree with more distinct schemas than
 this drops it wholesale rather than growing without limit.
 
+### IMP-schema-compileCacheKey-3ca7c30: compileCacheKey
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/schema.go
+x-reqmd.source-line: 249
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+compileCacheKey identifies one compilation. The base directory is part of it
+because a relative $ref resolves against the schema's own directory: two
+documents with identical schema bytes must not share a compilation that
+loaded a different neighbour. The authored property order is part of it
+because a reordered `properties` mapping is byte-different but JSON-identical,
+and it decides the projection's column order.
+
 ### IMP-schema-lookupCompiled-01b856d: lookupCompiled
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 181
+x-reqmd.source-line: 265
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1035,30 +2242,40 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 187
+x-reqmd.source-line: 271
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-### IMP-schema-hasRef-75f9e51: hasRef
+### IMP-schema-dropCompiled-3bd5e6a: dropCompiled
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 198
+x-reqmd.source-line: 280
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-hasRef reports whether the schema bytes contain a reference. The test is a
-substring scan on purpose: a false positive only skips the cache.
+### IMP-schema-depsUnchanged-dcbb86f: depsUnchanged
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/schema.go
+x-reqmd.source-line: 288
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+depsUnchanged re-hashes every dependency of a cached compilation. A compiled
+schema is only reusable while the files it loaded still hold the same bytes.
 
 ### IMP-schema-TokenPattern-a531635: TokenPattern
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 206
+x-reqmd.source-line: 304
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -1072,7 +2289,7 @@ document defaults, which name document-ids or levels.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 211
+x-reqmd.source-line: 309
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -1086,7 +2303,7 @@ underscore.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 221
+x-reqmd.source-line: 319
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -1100,7 +2317,7 @@ understand, and would otherwise be dropped without a word.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 238
+x-reqmd.source-line: 336
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1115,7 +2332,7 @@ tokens) lives in the dedicated collectors.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 285
+x-reqmd.source-line: 383
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1127,7 +2344,7 @@ requireString accepts a non-empty string value. The caller names the field.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 298
+x-reqmd.source-line: 396
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1140,7 +2357,7 @@ pattern (it is used as a trace-ref prefix, so it must be predictable).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 311
+x-reqmd.source-line: 409
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1153,7 +2370,7 @@ strings (the shape used by disjoint-check).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 331
+x-reqmd.source-line: 429
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1166,7 +2383,7 @@ validateUpstream type-checks the upstream block: a map with a non-empty
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 369
+x-reqmd.source-line: 467
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1183,7 +2400,7 @@ Returns nil (no error) when the key is absent.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 421
+x-reqmd.source-line: 519
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1199,7 +2416,7 @@ additions are a no-op.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 471
+x-reqmd.source-line: 569
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1211,27 +2428,12 @@ slice is copied first: it is shared with the package-level builtinDefs
 until InjectBuiltins clones the definition map, and one schema's additions
 must never leak into the next.
 
-### IMP-schema-orderedPropertyNames-3c943f8: orderedPropertyNames
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 498
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-orderedPropertyNames is the single implementation of the property-order
-convention: required fields in schema order, then remaining property
-keys sorted alphabetically, then built-in attribute names not already
-listed. Used by ExtractProperties.
-
 ### IMP-schema-Normalize-45f2527: Normalize
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 553
+x-reqmd.source-line: 616
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1246,7 +2448,7 @@ afterwards by Compile, into the returned copy.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 577
+x-reqmd.source-line: 640
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1258,7 +2460,7 @@ normalizeAttrs returns the JSON form of one requirement's attribute map.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 586
+x-reqmd.source-line: 649
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1271,7 +2473,7 @@ the offending key in the error.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 603
+x-reqmd.source-line: 666
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1287,7 +2489,7 @@ same literal means the same value in a schema and in a reqmd block.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 663
+x-reqmd.source-line: 726
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1300,14 +2502,14 @@ the validator panics on them instead of reporting an error.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 675
+x-reqmd.source-line: 738
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 validateKeywordShapes rejects a schema whose own keywords have the wrong
 JSON type. The tool type-asserts several of them before validation runs
-(ExtractProperties, InjectBuiltins), so a malformed one would otherwise drop
+(Normalize, InjectBuiltins), so a malformed one would otherwise drop
 out silently and leave every requirement unvalidated instead of failing the
 run. Keywords are checked in a fixed order so the reported error is stable.
 
@@ -1316,7 +2518,7 @@ run. Keywords are checked in a fixed order so the reported error is stable.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 729
+x-reqmd.source-line: 792
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1328,47 +2530,36 @@ requireStringArray enforces an array of strings. The caller names the field.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 745
+x-reqmd.source-line: 808
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 jsonShape names the JSON type of a decoded YAML value for error messages.
 
-### IMP-schema-ExtractProperties-cf4b9c4: ExtractProperties
+### IMP-schema-authoredPropertyOrder-074fc35: authoredPropertyOrder
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 766
+x-reqmd.source-line: 831
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-ExtractProperties extracts property order from a raw JSON Schema map.
-Uses the schema map directly. Required fields first (in schema's required
-order), then optional fields alphabetically, then built-in attributes at the
-end.
-
-### IMP-schema-Title-85fc48a: Title
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 794
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-Title extracts a human-readable title from a parsed schema.
-Uses "$id — title", "$id", or "title" from the JSON Schema.
+authoredPropertyOrder returns the authored order of the schema file's
+top-level `properties` keys. Compile reads the file itself for it: YAML
+mapping order survives only in a yaml.Node, and the caller's decoded map has
+already lost it. A missing or unreadable file is not an error here — the
+caller's map is authoritative for the schema, and the order only feeds
+property introspection.
 
 ### IMP-schema-ParseXReqmd-08c877e: ParseXReqmd
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 815
+x-reqmd.source-line: 866
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1384,7 +2575,7 @@ x-reqmd.additional-status-values additions.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 833
+x-reqmd.source-line: 884
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1466,66 +2657,18 @@ x-reqmd.symbol-kind: function
 trace: []
 ```
 
-### IMP-schema-TestProperties\_NilSchema-309dfbe: TestProperties\_NilSchema
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 125
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-### IMP-schema-TestProperties\_EmptySchema-2e9908c: TestProperties\_EmptySchema
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 132
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-### IMP-schema-TestProperties\_Ordering-b2905a2: TestProperties\_Ordering
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 146
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-### IMP-schema-TestProperties\_OnlyRequired-34bcd49: TestProperties\_OnlyRequired
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 171
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-### IMP-schema-TestProperties\_NoRequired-4f78a40: TestProperties\_NoRequired
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 194
-x-reqmd.symbol-kind: function
-trace: []
-```
-
 ### IMP-schema-TestCompile\_StatusAdditionsAccepted-70f42ac: TestCompile\_StatusAdditionsAccepted
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 223
+x-reqmd.source-line: 135
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
+The property projection is tested in introspect_test.go: it is read from the
+compiled schema, not from the raw map.
 Status built-in: extension mechanism (additional-status-values)
 T8 / T17: additional-status-values accepted and applied to the built-in
 `status` enum. Empty array is a no-op (T17), values extend the enum
@@ -1536,7 +2679,7 @@ T8 / T17: additional-status-values accepted and applied to the built-in
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 246
+x-reqmd.source-line: 158
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1546,7 +2689,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 261
+x-reqmd.source-line: 173
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1558,7 +2701,7 @@ T9: built-in collision rejected as config-error.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 278
+x-reqmd.source-line: 190
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1570,7 +2713,7 @@ T10: capitalized additions rejected (lowercase-only is config-error).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 299
+x-reqmd.source-line: 211
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1582,7 +2725,7 @@ T18: duplicate additions rejected.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 318
+x-reqmd.source-line: 230
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1595,7 +2738,7 @@ built-in redefinition check.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 339
+x-reqmd.source-line: 251
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1610,7 +2753,7 @@ so it's not flagged as an "additional" property.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 375
+x-reqmd.source-line: 287
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1622,7 +2765,7 @@ x-reqmd.requires-trace-from document default
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 386
+x-reqmd.source-line: 298
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1632,7 +2775,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 398
+x-reqmd.source-line: 310
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1642,7 +2785,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 422
+x-reqmd.source-line: 334
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1652,7 +2795,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 433
+x-reqmd.source-line: 345
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1662,7 +2805,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 447
+x-reqmd.source-line: 359
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1672,7 +2815,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 458
+x-reqmd.source-line: 370
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1682,7 +2825,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 474
+x-reqmd.source-line: 386
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1692,7 +2835,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 493
+x-reqmd.source-line: 405
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1709,7 +2852,7 @@ nothing declared validated clean (a typo silently disabled validation).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 572
+x-reqmd.source-line: 484
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1723,7 +2866,7 @@ used to report every attribute - including undeclared ones - as valid.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 588
+x-reqmd.source-line: 500
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1738,7 +2881,7 @@ accept schemas whose keywords mean something else, so it is a schema error
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 617
+x-reqmd.source-line: 529
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1748,26 +2891,27 @@ TestCompile_SchemaVersionAcceptance pins the accepted spellings: the exact
 which means 2020-12 as well. Each compiles with validation live, so a
 canonicalisation regression cannot pass silently.
 
-### IMP-schema-TestCompile\_ExternalRefRejected-6d0faf0: TestCompile\_ExternalRefRejected
+### IMP-schema-TestCompile\_UnresolvedRelativeRef-1c58e6a: TestCompile\_UnresolvedRelativeRef
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 651
+x-reqmd.source-line: 564
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-TestCompile_ExternalRefRejected pins that a $ref to another file is an error
-rather than a read: a document is validated against exactly one schema.yaml,
-so following the reference would silently make it depend on a neighbour.
+TestCompile_UnresolvedRelativeRef pins that a $ref to a file that is not
+there fails compilation and names the missing target. A document is validated
+against its own schema.yaml plus the files it references, so a typo in a
+neighbour must not compile to a silently unvalidated attribute.
 
 ### IMP-schema-TestValidate\_FormatAssertions-bb9ae59: TestValidate\_FormatAssertions
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 665
+x-reqmd.source-line: 578
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1777,7 +2921,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 713
+x-reqmd.source-line: 626
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1792,7 +2936,7 @@ as JSON).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 745
+x-reqmd.source-line: 658
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1806,7 +2950,7 @@ with non-string keys is named instead of silently dropped.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 773
+x-reqmd.source-line: 686
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1864,21 +3008,22 @@ that attribute, so a sibling such as "status_note" never draws it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/violations.go
-x-reqmd.source-line: 43
+x-reqmd.source-line: 44
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 isAbout reports whether one rendered violation line is about the named
-attribute. Lines are joined with "; " and each starts with its attribute path,
-so a prefix match on the whole token is exact.
+attribute: lines are joined with "; " and an attributed line starts with its
+path, so the whole token matches and "status_note" does not answer for
+"status". A line at the instance root carries no path and never matches.
 
 ### IMP-schema-violationMessage-788e786: violationMessage
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/violations.go
-x-reqmd.source-line: 57
+x-reqmd.source-line: 58
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1894,7 +3039,7 @@ wrong.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/violations.go
-x-reqmd.source-line: 70
+x-reqmd.source-line: 71
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1906,7 +3051,7 @@ collectLeaves appends one line per leaf violation.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/violations.go
-x-reqmd.source-line: 95
+x-reqmd.source-line: 96
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1920,7 +3065,7 @@ failure in one), and allOf, whose subschemas are genuinely conjunctive.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/violations.go
-x-reqmd.source-line: 106
+x-reqmd.source-line: 107
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1934,7 +3079,7 @@ cannot act on the library's bare "false schema".
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/violations.go
-x-reqmd.source-line: 116
+x-reqmd.source-line: 117
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1948,7 +3093,7 @@ an array item, `meta.owner` for a nested object property.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/violations.go
-x-reqmd.source-line: 134
+x-reqmd.source-line: 135
 x-reqmd.symbol-kind: function
 trace: []
 ```

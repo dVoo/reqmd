@@ -749,7 +749,7 @@ sectionPathSeparator joins ancestor section titles in a section path.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/node.go
-x-reqmd.source-line: 138
+x-reqmd.source-line: 139
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -757,7 +757,8 @@ trace: []
 Document groups all content sharing a single schema.yaml. Nodes holds
 the ordered content tree; every heading in every .md file is a node
 except the level-1 document title (see parser). Title is the first
-file's h1 heading, when present.
+file's h1 heading, when present, and SchemaTitle is the compiled
+schema's `$id`/`title` spelling used when the file carries no h1.
 
 Synthetic marks documents that do not originate from authored Markdown
 on disk — currently the pseudo-document of verification results
@@ -770,7 +771,7 @@ that tooling may rewrite (e.g. repin must skip them).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/node.go
-x-reqmd.source-line: 152
+x-reqmd.source-line: 153
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -784,7 +785,7 @@ in-place mutation updates the document.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/node.go
-x-reqmd.source-line: 158
+x-reqmd.source-line: 159
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -797,7 +798,7 @@ requirement-kind nodes in document order.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/node.go
-x-reqmd.source-line: 179
+x-reqmd.source-line: 180
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -812,7 +813,7 @@ upstream source.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/node.go
-x-reqmd.source-line: 189
+x-reqmd.source-line: 190
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -828,7 +829,7 @@ Document.Path.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/node.go
-x-reqmd.source-line: 204
+x-reqmd.source-line: 205
 x-reqmd.symbol-kind: function
 trace: []
 ```

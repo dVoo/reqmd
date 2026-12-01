@@ -174,8 +174,6 @@ func TestE2E_SectionsSurviveParseAndFilter(t *testing.T) {
 	writeFile(t, root, "sys/schema.yaml", `$schema: "https://json-schema.org/draft/2020-12/schema"
 type: object
 properties:
-  status:
-    type: string
   variant:
     type: array
     items:

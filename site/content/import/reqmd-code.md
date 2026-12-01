@@ -19,9 +19,16 @@ go build -o reqmd-code ./reqmd-code/cmd/reqmd-code
 
 reqmd-code ./internal                        # bundle to stdout
 reqmd-code ./internal -o imported.json       # bundle to a file
-reqmd-code --link-tests ./internal \
-  | reqmd-import -o spec/03-software/imported
+
+# the command that reproduces this repo's committed spec/03-software/imported/
+reqmd-code . | reqmd-import -o spec/03-software/imported
 ```
+
+The last line is the recipe, and it is exact: the operand is the repository
+root, not one package tree, and running it twice writes byte-identical files.
+`--link-tests` is deliberately not part of it — convention links are opt-in and
+add `trace:` entries the committed pages do not carry — so use it when importing
+into a tree of your own, not to regenerate this one.
 
 ## Output anatomy
 

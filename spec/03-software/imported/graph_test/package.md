@@ -563,7 +563,7 @@ document-id, dangling upstream) belong to no requirement and stay ungated.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 18
+x-reqmd.source-line: 17
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -575,7 +575,7 @@ Helper factories
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 27
+x-reqmd.source-line: 26
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -585,7 +585,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 40
+x-reqmd.source-line: 36
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -597,7 +597,7 @@ nodeCount is the graph's requirement count in its dense (uint32) form.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 44
+x-reqmd.source-line: 40
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -610,7 +610,7 @@ at, i.e. the adjacency the dense query surface exposes.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 53
+x-reqmd.source-line: 49
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -622,7 +622,7 @@ downstreamIDs returns the requirement IDs that trace to a requirement.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 62
+x-reqmd.source-line: 58
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -634,7 +634,7 @@ docWithXReqmd creates a document with a custom XReqmd configuration.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 78
+x-reqmd.source-line: 71
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -646,7 +646,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 96
+x-reqmd.source-line: 89
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -658,7 +658,7 @@ Helpers
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 131
+x-reqmd.source-line: 124
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -670,7 +670,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 205
+x-reqmd.source-line: 198
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -682,7 +682,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 252
+x-reqmd.source-line: 245
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -694,7 +694,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 290
+x-reqmd.source-line: 283
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -706,7 +706,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 325
+x-reqmd.source-line: 318
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -721,7 +721,7 @@ downstream tracer, so generic untraced must stay silent there.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 353
+x-reqmd.source-line: 346
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -731,7 +731,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 401
+x-reqmd.source-line: 394
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -743,7 +743,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 460
+x-reqmd.source-line: 453
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -755,7 +755,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 502
+x-reqmd.source-line: 495
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -767,7 +767,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 555
+x-reqmd.source-line: 548
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -779,7 +779,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 605
+x-reqmd.source-line: 598
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -789,7 +789,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 645
+x-reqmd.source-line: 638
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -799,7 +799,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 673
+x-reqmd.source-line: 666
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -809,7 +809,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 698
+x-reqmd.source-line: 691
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -819,7 +819,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 737
+x-reqmd.source-line: 730
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -831,7 +831,7 @@ x-reqmd.requires-trace-from document default (SYS-FMT-003)
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 764
+x-reqmd.source-line: 757
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -841,7 +841,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 795
+x-reqmd.source-line: 788
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -856,7 +856,7 @@ suppression name. The coverage check used to compare against the internal
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 885
+x-reqmd.source-line: 878
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -866,7 +866,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 913
+x-reqmd.source-line: 906
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -876,7 +876,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 945
+x-reqmd.source-line: 938
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -886,7 +886,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 984
+x-reqmd.source-line: 977
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -896,7 +896,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1017
+x-reqmd.source-line: 1010
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -906,7 +906,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1035
+x-reqmd.source-line: 1028
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -916,7 +916,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1067
+x-reqmd.source-line: 1060
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -926,7 +926,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1109
+x-reqmd.source-line: 1102
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -938,41 +938,31 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1162
+x-reqmd.source-line: 1155
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 13. Neighbors — non-existent reqID
 
-### IMP-graph\_test-TestTitle-d3f4598: TestTitle
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1187
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-14. Title
-
 ### IMP-graph\_test-TestNew\_CrossDocTrace-75db6ec: TestNew\_CrossDocTrace
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1250
+x-reqmd.source-line: 1180
 x-reqmd.symbol-kind: function
 trace: []
 ```
+
+14. Cross-document trace resolution
 
 ### IMP-graph\_test-TestNew\_MultipleBrokenRefs-4d09bde: TestNew\_MultipleBrokenRefs
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1300
+x-reqmd.source-line: 1230
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -984,7 +974,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1336
+x-reqmd.source-line: 1266
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -996,7 +986,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1364
+x-reqmd.source-line: 1294
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1008,7 +998,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1395
+x-reqmd.source-line: 1325
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1020,7 +1010,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1428
+x-reqmd.source-line: 1358
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1032,7 +1022,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1458
+x-reqmd.source-line: 1388
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1044,7 +1034,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1482
+x-reqmd.source-line: 1412
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1054,7 +1044,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1523
+x-reqmd.source-line: 1453
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1064,7 +1054,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1561
+x-reqmd.source-line: 1491
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1074,7 +1064,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1615
+x-reqmd.source-line: 1545
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1086,7 +1076,7 @@ slicesEqual is a tiny string-slice equality helper for the test above.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1627
+x-reqmd.source-line: 1557
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1096,7 +1086,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1651
+x-reqmd.source-line: 1581
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1106,7 +1096,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1673
+x-reqmd.source-line: 1603
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1116,7 +1106,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1699
+x-reqmd.source-line: 1629
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1126,7 +1116,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1725
+x-reqmd.source-line: 1655
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1136,7 +1126,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1765
+x-reqmd.source-line: 1695
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1146,7 +1136,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1814
+x-reqmd.source-line: 1744
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1160,7 +1150,7 @@ attr is treated as approved, so it counts as a coverage provider.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1848
+x-reqmd.source-line: 1778
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1173,7 +1163,7 @@ but the only system doc is draft → missing-coverage warning.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1883
+x-reqmd.source-line: 1813
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1185,7 +1175,7 @@ T5: an approved inbound DOES satisfy coverage.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1914
+x-reqmd.source-line: 1844
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1197,7 +1187,7 @@ T6: case-insensitive — "APPROVED" still counts as approved.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1946
+x-reqmd.source-line: 1876
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1210,7 +1200,7 @@ providers regardless of their `status` value (even draft).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 1979
+x-reqmd.source-line: 1909
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1223,7 +1213,7 @@ ignored)" when at least one inbound is filtered by the status gate.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 2023
+x-reqmd.source-line: 1953
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1236,7 +1226,7 @@ classic case where the need simply has no inbound at all (orphan-ish).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 2066
+x-reqmd.source-line: 1996
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1250,7 +1240,7 @@ extension value.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 2106
+x-reqmd.source-line: 2036
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1266,7 +1256,7 @@ treated as a non-coverage provider because it's not "approved".)
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 2149
+x-reqmd.source-line: 2079
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1283,7 +1273,7 @@ schema that contains `status` in the resulting attribute set.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 2181
+x-reqmd.source-line: 2107
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1298,7 +1288,7 @@ gate. The graph must reflect the new status values without errors.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 2233
+x-reqmd.source-line: 2159
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1315,7 +1305,7 @@ nesting satisfy a requires-trace-from expectation.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/graph_test.go
-x-reqmd.source-line: 2325
+x-reqmd.source-line: 2251
 x-reqmd.symbol-kind: function
 trace: []
 ```

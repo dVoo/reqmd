@@ -128,7 +128,8 @@ const sectionPathSeparator = " / "
 // Document groups all content sharing a single schema.yaml. Nodes holds
 // the ordered content tree; every heading in every .md file is a node
 // except the level-1 document title (see parser). Title is the first
-// file's h1 heading, when present.
+// file's h1 heading, when present, and SchemaTitle is the compiled
+// schema's `$id`/`title` spelling used when the file carries no h1.
 //
 // Synthetic marks documents that do not originate from authored Markdown
 // on disk — currently the pseudo-document of verification results
@@ -136,14 +137,14 @@ const sectionPathSeparator = " / "
 // of a synthetic document carry no schema, no ID prefix, and no source file
 // that tooling may rewrite (e.g. repin must skip them).
 type Document struct {
-	Schema     any
-	XReqmd     *XReqmd
-	Meta       map[string]any
-	Path       string
-	Title      string
-	Nodes      []*Node
-	Properties []string
-	Synthetic  bool
+	XReqmd      *XReqmd
+	Meta        map[string]any
+	Path        string
+	Title       string
+	SchemaTitle string
+	Nodes       []*Node
+	Properties  []string
+	Synthetic   bool
 }
 
 // Requirements returns all requirement-kind nodes in document order

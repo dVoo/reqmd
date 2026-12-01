@@ -23,7 +23,7 @@ reqmd check spec/ --filter 'priority == "Critical"'   # only matching requiremen
 reqmd check quickstart/14-variant-management/ --disjoint-check variant   # ERROR on cross-configuration trace links
 ```
 
-**Exit codes:** 0 = all valid, 1 = validation errors, 2 = a parse error — a `.md` file that cannot be read or parsed (broken `reqmd` YAML, unclosed frontmatter, a non-regular file) or a `schema.yaml` that does not compile. A parse error is a `PARSE ERROR` row in the report, not an abort: the command still prints its normal output and exits 2, and `--json` always emits the report with `parse_errors` filled and `"exit_code": 2`.
+**Exit codes:** 0 = all valid, 1 = validation errors, 2 = a parse error — a `.md` file that cannot be read or parsed (broken `reqmd` YAML, unclosed frontmatter, a non-regular file) or a `schema.yaml` that does not compile. A parse error is a `PARSE ERROR` row in the report, not an abort: the command still prints its normal output and exits 2, and `--json` always emits the report with `parse_errors` filled and `"exit_code": 2`. A command that cannot run also exits 1, and that is not a verdict on the requirements: an unusable flag value (a `--schema-dir` that does not exist), an unreadable root, or a tree with no `schema.yaml`. Nothing was validated, so read the message — it names the directory, root or missing schema — instead of treating the 1 as "your requirements are invalid".
 
 **Accounting:** `summary.total` counts distinct requirement IDs (a duplicated ID is one requirement), `valid + invalid == total`, and a requirement carrying any ERROR is invalid once. A document whose schema failed to compile is reported as unvalidated — the text says `not validated: schema did not compile`, the JSON omits that requirement's `valid` field, and its requirements are left out of `total`/`valid`/`invalid`.
 
@@ -145,8 +145,10 @@ Summary: 5 total, 5 valid, 0 invalid, 0 parse errors, 1 warnings
 The interactive form of `check`: the process stays in the foreground until
 Ctrl-C, re-parses only the file that changed, and re-runs the **complete**
 check pass over the whole tree, so cross-document trace refs resolve exactly as
-in a cold run. It never exits non-zero — a watch session reports what is wrong
-and keeps watching. Its policy flags are exactly those of `reqmd check`.
+in a cold run. Once it starts it never exits non-zero — a watch session reports
+what is wrong and keeps watching. A session that cannot start at all (an
+unusable `--schema-dir`, an unreadable root) exits 1 like any other command,
+because nothing was checked. Its policy flags are exactly those of `reqmd check`.
 
 ```sh
 reqmd watch spec/                        # watch, human-readable cycles
@@ -641,6 +643,12 @@ line: it becomes part of the target and is rejected.
 | `reqmd-code <src>` | Extract source symbols into an exchange bundle | `-o`, `--lang`, `--id-prefix`, `--heuristic-traces`, `--link-tests` |
 | `reqmd-import [<bundle>]` | Render an exchange bundle into reqmd documents | `-o`, `--validate-only`, `--status-map` |
 
+`--schema-dir <dir>` is a persistent flag every command that compiles a schema
+inherits (`check`, `ls`, `stats`, `export`, `baseline`, `repin`, `watch`,
+`serve`): repeatable, merged with `REQMD_SCHEMA_DIR` (an OS path list), and it
+indexes a vendored schema directory by `$id` without ever treating it as a
+document directory.
+
 ## The `schema.yaml` file
 
 Every document directory has a `schema.yaml` that defines what attributes a requirement must have. It's a standard JSON Schema 2020-12 file in YAML, plus a `x-reqmd` extension block for reqmd-specific options.
@@ -697,6 +705,37 @@ x-reqmd:
 **Unknown `x-reqmd` keys are a hard error.** A misspelled key is a parse error for that document and exit 2, e.g. `compiling schema: doc/schema.yaml: x-reqmd: unknown key "bogus-key"` — the rest of the tree is still reported, the document's requirements show as unvalidated, and the block is never silently ignored, because dropping it would also lose its `document-id`, `level`, `id-prefix`, and `ignore-status` settings.
 {{< /callout >}}
 
+### Composing a shared base schema
+
+A `schema.yaml` may compose a shared base with `allOf` + `$ref` instead of
+repeating the same attributes in every document:
+
+```yaml
+$schema: "https://json-schema.org/draft/2020-12/schema"
+allOf:
+  - $ref: ../.reqmd/schemas/org/base.yaml   # or a canonical $id the vendored dir carries
+properties:
+  owner:
+    type: string
+unevaluatedProperties: false                # the leaf closes the object
+```
+
+A relative `$ref` resolves against the file that declares it; a canonical
+`https://` `$id` resolves offline through `.reqmd/schemas/` (found walking up to
+the VCS root) or `--schema-dir`. The base may not carry `x-reqmd`, must not set
+`additionalProperties: false` (it would reject the leaf's own attributes), must
+be Draft 2020-12, and should not be named `schema.yaml`: that name marks a
+document directory, so a base outside a schema directory makes discovery treat
+its directory as a document — it shows up in `ls` as a document with no
+requirements, and any `.md` beside it is parsed against the base. Inside
+`.reqmd/schemas/` or a `--schema-dir` the name is allowed — the file is indexed
+by `$id` and the directory is skipped — but it still reads as a document. A
+reference to a
+missing file, an absolute path, a `file:` URL or an unvendored remote `$id` is a
+parse error (exit 2), never a silently unvalidated document. Composed
+properties are first-class in `ls`, `stats`, CSV/HTML export and a strict
+`--filter`.
+
 ### Standard JSON Schema fields
 
 These are the JSON Schema 2020-12 fields you'll use most:
@@ -704,12 +743,12 @@ These are the JSON Schema 2020-12 fields you'll use most:
 | Field | Description |
 |-------|-------------|
 | `$schema` | Always `"https://json-schema.org/draft/2020-12/schema"`. |
-| `$id` | A relative URI identifying this schema. Resolves against the file's base URI. |
+| `$id` | Identifies this schema. A relative URI resolves against the file's base URI and leaves a relative `$ref` a path; a canonical `https://` URL is what another schema can `$ref` by and what a vendored schema directory indexes, resolved offline. |
 | `title` | Human-readable title. Shown in HTML export and `stats` output. |
 | `type` | Always `object` (each requirement is an object of attributes). |
 | `required` | Array of attribute names that must be present on every requirement. |
 | `properties` | Defines each attribute: its `type`, `enum`, `description`, etc. |
-| `additionalProperties` | Set to `false` to reject attributes not listed in `properties`. Recommended. |
+| `additionalProperties` | Set to `false` to reject attributes not listed in `properties`. Recommended — but only on a leaf, never in a schema another one composes (it would reject the composing document's own attributes; the leaf closes with `unevaluatedProperties: false`). |
 
 A custom classification attribute (the basis for variant management) is a plain JSON Schema property — an array with an `enum`:
 

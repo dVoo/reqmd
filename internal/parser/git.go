@@ -3,6 +3,7 @@ package parser
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -10,11 +11,18 @@ import (
 	"strings"
 
 	"github.com/dVoo/reqmd/internal/model"
+	"github.com/dVoo/reqmd/internal/schema"
 )
 
 // DiscoverAtTag extracts the repository at the given git tag and returns the
-// parsed documents plus the raw schema map per document path.
-func DiscoverAtTag(root, tag string) ([]model.Document, map[string]map[string]any, error) {
+// parsed documents plus each document's compiled schema projection. The schema
+// registry is built for the snapshot itself: a canonical $id resolves to the
+// snapshot's own vendored bytes (never the working tree's, which may hold
+// uncommitted edits), the snapshot's own .reqmd/schemas directories are the ones
+// indexed, and an explicitly configured schema directory is indexed from its
+// snapshot copy when it lives inside the compared repository. Its directories are
+// therefore excluded from the snapshot's document discovery too.
+func DiscoverAtTag(root, tag string, explicitSchemaDirs []string) ([]model.Document, map[string]map[string]any, error) {
 	if err := requireTag(root, tag); err != nil {
 		return nil, nil, err
 	}
@@ -54,10 +62,26 @@ func DiscoverAtTag(root, tag string) ([]model.Document, map[string]map[string]an
 		return nil, nil, fmt.Errorf("tar extraction failed: %w", err)
 	}
 
-	// Discover docs in the extracted tree.
-	docs, err := Discover(tmpDir, ParseOptions{})
+	// Discover docs in the extracted tree. A snapshot that cannot be parsed
+	// (broken reqmd YAML, a schema that does not compile) comes back as
+	// ParseErrors, which is the exit-2 class every tree command reports; the other
+	// failures here (a missing tag, an unreadable root) are the command's own.
+	reg, err := schema.NewSnapshotRegistry(explicitSchemaDirs, tmpDir, root)
 	if err != nil {
-		return nil, nil, fmt.Errorf("discovering docs at tag %q: %w", tag, err)
+		return nil, nil, fmt.Errorf("indexing the schema directories at tag %q: %w", tag, err)
+	}
+	docs, err := Discover(tmpDir, ParseOptions{Registry: reg})
+	if err != nil {
+		var parseErrors ParseErrors
+		if !errors.As(err, &parseErrors) {
+			return nil, nil, fmt.Errorf("discovering docs at tag %q: %w", tag, err)
+		}
+		// Name the repository paths the diff reports on, not the temp extraction
+		// directory the rows were read from.
+		for i := range parseErrors {
+			parseErrors[i].File = relToTmpDir(tmpDir, parseErrors[i].File)
+		}
+		return nil, nil, parseErrors
 	}
 
 	// Rewrite paths to be relative to the repo root. git archive stores
@@ -71,14 +95,22 @@ func DiscoverAtTag(root, tag string) ([]model.Document, map[string]map[string]an
 		})
 	}
 
-	// Load raw schemas for each discovered document.
+	// Project each document's compiled schema: the diff compares the property
+	// universe, and only the compiled form has followed a $ref, so an edit
+	// confined to a composed base is visible. Compile hits the per-run cache the
+	// discovery pass already filled.
 	schemas := make(map[string]map[string]any, len(docs))
 	for _, doc := range docs {
-		schema, err := LoadSchema(filepath.Join(tmpDir, doc.Path))
+		dir := filepath.Join(tmpDir, doc.Path)
+		raw, err := LoadSchema(dir)
 		if err != nil {
-			return nil, nil, fmt.Errorf("loading schema for %s: %w", doc.Path, err)
+			return nil, nil, ParseErrors{{File: filepath.Join(doc.Path, "schema.yaml"), Message: "loading schema: " + err.Error()}}
 		}
-		schemas[doc.Path] = schema
+		compiled, err := schema.Compile(raw, dir, reg)
+		if err != nil {
+			return nil, nil, ParseErrors{{File: filepath.Join(doc.Path, "schema.yaml"), Message: "compiling schema: " + err.Error()}}
+		}
+		schemas[doc.Path] = schema.Projection(compiled)
 	}
 
 	return docs, schemas, nil

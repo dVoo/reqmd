@@ -54,24 +54,14 @@ type VerdictInfo struct {
 	Evidence []graph.EvidenceItem
 }
 
-// schemaTitle safely extracts the title field from a document's parsed
-// schema. Returns "" when Schema is nil, not a map, or has no string title.
-func schemaTitle(doc model.Document) string {
-	m, ok := doc.Schema.(map[string]any)
-	if !ok {
-		return ""
-	}
-	s, _ := m["title"].(string)
-	return s
-}
-
 // docTitle returns the title used for rendering a document page or card:
-// the parsed file h1 (document title), falling back to the schema title.
+// the parsed file h1 (document title), falling back to the compiled schema's
+// `$id`/`title` spelling.
 func docTitle(doc model.Document) string {
 	if doc.Title != "" {
 		return doc.Title
 	}
-	return schemaTitle(doc)
+	return doc.SchemaTitle
 }
 
 // faviconSVG is the site's brand mark inlined as a data URI, so an exported

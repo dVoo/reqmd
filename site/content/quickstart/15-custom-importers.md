@@ -49,8 +49,10 @@ rendered by [`reqmd-import`](/import/reqmd-import/). It also links a unit test
 to the symbol it tests (`reqmd:trace`, or `--link-tests` by convention).
 
 ```sh
-# reqmd-code extracts code symbols, reqmd-import renders them as reqmd docs
-reqmd-code ./internal --lang go | reqmd-import -o spec/03-software/imported
+# reqmd-code extracts code symbols, reqmd-import renders them as reqmd docs.
+# Run from the repository root: this is the pipeline that produces the
+# committed spec/03-software/imported/ tree, reqmd-code/ and python/ included.
+reqmd-code . | reqmd-import -o spec/03-software/imported
 reqmd check spec/
 ```
 

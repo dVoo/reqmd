@@ -309,7 +309,7 @@ func TestParseSrc_TimestampAttributeValidates(t *testing.T) {
 		"type":                 "object",
 		"properties":           map[string]any{"id": map[string]any{"type": "string"}, "when": map[string]any{"type": "string"}},
 		"additionalProperties": false,
-	}, ".")
+	}, ".", nil)
 	if err != nil {
 		t.Fatalf("Compile: %v", err)
 	}
@@ -635,7 +635,7 @@ func TestNestedAttrReachesSchema(t *testing.T) {
 		"type":                 "object",
 		"properties":           map[string]any{"kind": map[string]any{"type": "string"}},
 		"additionalProperties": false,
-	}, ".")
+	}, ".", nil)
 	if err != nil {
 		t.Fatalf("Compile strict: %v", err)
 	}
@@ -653,7 +653,7 @@ func TestNestedAttrReachesSchema(t *testing.T) {
 				"properties": map[string]any{"owner": map[string]any{"type": "string"}},
 			},
 		},
-	}, ".")
+	}, ".", nil)
 	if err != nil {
 		t.Fatalf("Compile loose: %v", err)
 	}

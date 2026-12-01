@@ -29,6 +29,7 @@ const defaultDebounce = 200 * time.Millisecond
 // wording are not re-implemented per command, and it owns the exit status of the
 // failures the command still writes its output for.
 type session struct {
+	cmd        *cobra.Command
 	out        io.Writer
 	jsonOutput bool
 	// parseErrors is this run's file-level read and parse failures. It is shared
@@ -49,13 +50,18 @@ func newSession(cmd *cobra.Command, jsonOutput bool) session {
 	cmd.PostRunE = func(*cobra.Command, []string) error {
 		return exitOnFindings(parseErrors.ExitCode())
 	}
-	return session{out: cmd.OutOrStdout(), jsonOutput: jsonOutput, parseErrors: parseErrors}
+	return session{cmd: cmd, out: cmd.OutOrStdout(), jsonOutput: jsonOutput, parseErrors: parseErrors}
 }
 
 // load runs spec.Load with the flags the user set, reports the filter warnings
 // and the tree's file-level failures, and records the failure exit code.
 func (s session) load(root string, flags specFlags, parse parser.ParseOptions) (*spec.Result, error) {
+	reg, err := newSchemaRegistry(s.cmd, root)
+	if err != nil {
+		return nil, err
+	}
 	res, err := spec.Load(root, spec.Options{
+		Registry:      reg,
 		Parse:         parse,
 		Filter:        flags.filterExpr,
 		RelaxedFilter: flags.relaxedFilter,

@@ -17,7 +17,7 @@ go build -o reqmd-import ./reqmd-import/cmd/reqmd-import
 reqmd-import bundle.json -o spec/00-doors/          # render
 reqmd check spec/00-doors/                          # validate what was rendered
 reqmd-import bundle.json --validate-only            # report violations, write nothing
-reqmd-code ./src | reqmd-import -o spec/03-software/imported
+reqmd-code ./src | reqmd-import -o out/requirements/
 ```
 
 `-o` names the output directory and is required to render: there is no default,

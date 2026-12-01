@@ -8,7 +8,7 @@
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/spec/spec.go
-x-reqmd.source-line: 19
+x-reqmd.source-line: 22
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -20,7 +20,7 @@ Options are the knobs a command passes to Load.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/spec/spec.go
-x-reqmd.source-line: 31
+x-reqmd.source-line: 37
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -32,7 +32,7 @@ Result is the loaded tree plus everything derived from it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/spec/spec.go
-x-reqmd.source-line: 55
+x-reqmd.source-line: 61
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -46,7 +46,7 @@ the graph may analyse.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/spec/spec.go
-x-reqmd.source-line: 74
+x-reqmd.source-line: 80
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -63,7 +63,7 @@ the filtered view.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/spec/spec.go
-x-reqmd.source-line: 91
+x-reqmd.source-line: 97
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -76,7 +76,7 @@ decides its graph membership, because that is the one the graph keeps.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/spec/spec.go
-x-reqmd.source-line: 79
+x-reqmd.source-line: 85
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -86,7 +86,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/spec/spec.go
-x-reqmd.source-line: 106
+x-reqmd.source-line: 112
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -100,7 +100,7 @@ filter no requirement is marked FilteredIn.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/spec/spec.go
-x-reqmd.source-line: 128
+x-reqmd.source-line: 134
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -111,12 +111,25 @@ tree, so a filtered tree is walked twice; the graph set cannot be had from
 the pruned tree alone, and re-deriving it per command was how ls, stats,
 export and the resident workspace came to disagree with check.
 
+### IMP-spec-schemaFailed-d2fc76a: schemaFailed
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/spec/spec.go
+x-reqmd.source-line: 150
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+schemaFailed reports whether a schema that did not compile left the tree's
+property projection unknowable.
+
 ### IMP-spec-Load-1e65d48: Load
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/spec/spec.go
-x-reqmd.source-line: 148
+x-reqmd.source-line: 162
 x-reqmd.symbol-kind: function
 trace: []
 ```

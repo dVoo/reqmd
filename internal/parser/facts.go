@@ -128,6 +128,11 @@ func FileError(file, verb string, err error) ParseError {
 
 // FactsOptions tunes the streamed Pass-1 fact extraction.
 type FactsOptions struct {
+	// Registry is the invocation's schema $id registry, and its directories are
+	// excluded from document discovery: a vendored schema is a shared
+	// definition, never a document directory. It may be nil, and then only a
+	// relative file $ref resolves.
+	Registry *schema.SchemaRegistry
 	// Fact holds the per-requirement projection knobs.
 	Fact model.FactOptions
 	// FilterExpr is the --filter expression to compile and evaluate while each
@@ -192,8 +197,6 @@ type docPlan struct {
 	xr        *model.XReqmd
 	dir       string
 	schemaErr string
-	title     string
-	props     []string
 	files     []string
 }
 
@@ -209,12 +212,12 @@ type docPlan struct {
 // report to carry. Only an unreadable root, a root with no document, or a
 // --filter failure is returned as a bare error.
 func StreamFacts(root string, opts FactsOptions) (*Facts, error) {
-	docDirs, err := findDocDirs(root)
+	docDirs, err := findDocDirs(root, opts.Registry.Dirs())
 	if err != nil {
 		return nil, err
 	}
 
-	plans, parseErrors, err := planDocs(docDirs)
+	plans, parseErrors, err := planDocs(docDirs, opts.Registry)
 	if err != nil {
 		return nil, err
 	}
@@ -312,7 +315,7 @@ func StreamFacts(root string, opts FactsOptions) (*Facts, error) {
 		}
 		facts.Docs[i] = model.DocFacts{
 			Path:        plans[i].dir,
-			SchemaTitle: plans[i].title,
+			SchemaTitle: plans[i].compiled.Title(),
 			XReqmd:      plans[i].xr,
 			SchemaErr:   plans[i].schemaErr,
 			Files:       files,
@@ -344,7 +347,7 @@ func StreamFacts(root string, opts FactsOptions) (*Facts, error) {
 // fails to load leaves its document without a schema (and so reported as a
 // parse error, with every requirement unvalidated), and an entry that cannot be
 // a regular file is reported and skipped.
-func planDocs(docDirs []string) ([]docPlan, ParseErrors, error) {
+func planDocs(docDirs []string, reg *schema.SchemaRegistry) ([]docPlan, ParseErrors, error) {
 	plans := make([]docPlan, len(docDirs))
 	schemas := make([]map[string]any, len(docDirs))
 	var parseErrors ParseErrors
@@ -358,8 +361,6 @@ func planDocs(docDirs []string) ([]docPlan, ParseErrors, error) {
 			plans[i].schemaErr = fmt.Sprintf("loading %s: %v", dir, err)
 		} else {
 			schemas[i] = schemaData
-			plans[i].title = schema.Title(schemaData)
-			plans[i].props = schema.ExtractProperties(schemaData)
 		}
 		files, err := mdFiles(dir)
 		var fileErrs ParseErrors
@@ -374,7 +375,10 @@ func planDocs(docDirs []string) ([]docPlan, ParseErrors, error) {
 	}
 
 	// Schemas are independent, so compile them in parallel; the compiled
-	// schemas are read-only afterwards and shared by every worker.
+	// schemas are read-only afterwards and shared by every worker. The compiled
+	// schema is the only source of property introspection: a schema that does
+	// not compile contributes no property projection, because a tree whose
+	// schema is broken is a parse error of the run (exit 2) anyway.
 	workers := min(runtime.NumCPU(), len(docDirs))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
@@ -385,7 +389,7 @@ func planDocs(docDirs []string) ([]docPlan, ParseErrors, error) {
 		sem <- struct{}{}
 		wg.Go(func() {
 			defer func() { <-sem }()
-			compiled, err := schema.Compile(schemas[i], plans[i].dir)
+			compiled, err := schema.Compile(schemas[i], plans[i].dir, reg)
 			if err != nil {
 				plans[i].schemaErr = err.Error()
 				return
@@ -408,7 +412,7 @@ func declaredAttrs(plans []docPlan) map[string]struct{} {
 func planDocuments(plans []docPlan) []model.Document {
 	docs := make([]model.Document, len(plans))
 	for i := range plans {
-		docs[i] = model.Document{Path: plans[i].dir, XReqmd: plans[i].xr, Properties: plans[i].props}
+		docs[i] = model.Document{Path: plans[i].dir, XReqmd: plans[i].xr, Properties: plans[i].compiled.PropertyNames()}
 	}
 	return docs
 }
@@ -427,14 +431,24 @@ func compileFactsFilter(plans []docPlan, opts FactsOptions) (*filter.Filter, map
 	if opts.FilterExpr == "" {
 		return nil, nil, nil
 	}
-	f, err := filter.CompileDeclared(opts.FilterExpr, declaredAttrs(plans), opts.RelaxedFilter)
+	// A document whose schema does not compile has no knowable property
+	// projection, so the declared set is incomplete and "unknown attribute"
+	// would name the wrong problem: the run already exits 2 for the schema
+	// error. The expression is compiled permissively instead.
+	relaxed := opts.RelaxedFilter || schemaFailed(plans)
+	f, err := filter.CompileDeclared(opts.FilterExpr, declaredAttrs(plans), relaxed)
 	if err != nil {
 		return nil, nil, &FilterError{Expr: opts.FilterExpr, Err: err}
 	}
-	if opts.RelaxedFilter {
+	if relaxed {
 		return f, make(map[string]struct{}, 8), nil
 	}
 	return f, nil, nil
+}
+
+// schemaFailed reports whether any document's schema failed to load or compile.
+func schemaFailed(plans []docPlan) bool {
+	return slices.ContainsFunc(plans, func(p docPlan) bool { return p.schemaErr != "" })
 }
 
 // collectDisjointAttrs is the stream's view of the shared disjoint-check rule:

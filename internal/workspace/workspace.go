@@ -45,6 +45,10 @@ type Options struct {
 	DisjointChecks []string
 	RelaxedFilter  bool
 	Strict         bool
+	// SchemaDirs are the invocation's explicit schema directories
+	// (--schema-dir merged with REQMD_SCHEMA_DIR). They are indexed into the
+	// session's schema registry and excluded from document discovery.
+	SchemaDirs []string
 	// IgnoreCodes drops findings of these graph check codes before the report
 	// and the cycle's error counts, exactly as `check --ignore` does.
 	IgnoreCodes []string
@@ -144,7 +148,15 @@ type Workspace struct {
 	// disjoint is the disjoint-check attribute set every resident fact was
 	// projected with. It is derived from the schemas, so it can change when a
 	// schema does, which invalidates the projection and forces a re-parse.
-	disjoint       []string
+	disjoint []string
+	// schemaStamp is the schema directory set of the last registry rebuild. It
+	// is re-stated on every applied batch, so a .reqmd/schemas directory that
+	// appeared where no watch could announce it still rebuilds the registry.
+	schemaStamp []string
+	// registry resolves a schema $id to a vendored file. Its directories are
+	// never document directories, and a change to one of them (or to a compiled
+	// schema's dependency) rebuilds it.
+	registry       *schema.SchemaRegistry
 	filterCompiled bool
 	opts           Options
 }
@@ -158,6 +170,10 @@ func Open(opts Options) (*Workspace, Result, error) {
 		docs:        make(map[string]*DocEntry),
 		parseErrors: make(map[string]string),
 	}
+	if err := w.rebuildRegistry(); err != nil {
+		return nil, Result{}, err
+	}
+	w.schemaStamp = w.schemaDirStamp()
 
 	if err := w.discover(false); err != nil {
 		return nil, Result{}, err
@@ -259,7 +275,7 @@ func (w *Workspace) schemaDocs() []model.Document {
 // the files that have no facts yet. staleAll re-parses every resident document,
 // which is what a changed projection set requires.
 func (w *Workspace) discover(staleAll bool) error {
-	dirs, err := parser.DocDirs(w.opts.Root)
+	dirs, err := parser.DocDirs(w.opts.Root, w.registry.Dirs())
 	if err != nil {
 		return fmt.Errorf("discovering documents: %w", err)
 	}
@@ -352,12 +368,19 @@ func (w *Workspace) loadSchema(entry *DocEntry) error {
 		w.schemaLoadFailed(entry, err)
 		return nil
 	}
-	entry.Properties = schema.ExtractProperties(entry.Schema)
-	entry.Compiled, entry.CompileErr = schema.Compile(entry.Schema, entry.Dir)
+	// The compiled schema is the only source of properties: the raw map has not
+	// resolved a single $ref, so it cannot see a composed attribute.
+	entry.Compiled, entry.CompileErr = schema.Compile(entry.Schema, entry.Dir, w.registry)
 	if entry.CompileErr != nil {
+		// A failed compile leaves nothing the previous one produced. A stale
+		// x-reqmd block would keep the document's identity, its level and its
+		// upstream sources alive, so the resident report would carry findings a
+		// cold run over the same tree does not have.
+		entry.Compiled, entry.XReqmd, entry.Properties = nil, nil, nil
 		return nil // the schema error already covers a malformed x-reqmd block
 	}
 	entry.XReqmd = entry.Compiled.XReqmd
+	entry.Properties = entry.Compiled.PropertyNames()
 	return nil
 }
 
@@ -367,6 +390,100 @@ func (w *Workspace) schemaLoadFailed(entry *DocEntry, err error) {
 	entry.Schema, entry.Properties, entry.XReqmd = nil, nil, nil
 	entry.Compiled = nil
 	entry.CompileErr = fmt.Errorf("loading %s: %w", entry.Dir, err)
+}
+
+// rebuildRegistry re-indexes the invocation's schema directories. Watch and
+// serve call it when a vendored schema or a schema directory changed, so a new
+// or edited $id resolves before the affected schemas are recompiled.
+func (w *Workspace) rebuildRegistry() error {
+	reg, err := schema.NewSchemaRegistry(w.opts.SchemaDirs, w.opts.Root)
+	if err != nil {
+		return fmt.Errorf("indexing schema directories: %w", err)
+	}
+	w.registry = reg
+	return nil
+}
+
+// reloadSchemas recompiles every resident document's schema after the registry
+// or a dependency changed, and forgets the compiled --filter: the declared
+// attribute set it was checked against may have moved with the schema.
+// schema.Compile re-hashes every dependency, so a cached compilation is only
+// reused when the bytes it loaded are still the same.
+func (w *Workspace) reloadSchemas() error {
+	if err := w.rebuildRegistry(); err != nil {
+		return err
+	}
+	w.schemaStamp = w.schemaDirStamp()
+	w.filterCompiled = false
+	w.compiledFilter = nil
+	return parallelEntries(w.allDocs(), w.loadSchema)
+}
+
+// schemaDirStamp lists the directories a registry rebuild would index: the
+// configured ones and every .reqmd/schemas directory the upward walk passes that
+// exists. It is stat-only, which is what makes it cheap enough for every applied
+// batch — and that is what indexes a schema directory appearing where no watch
+// can announce it, without a tree walk per batch.
+func (w *Workspace) schemaDirStamp() []string {
+	dirs := slices.Clone(w.opts.SchemaDirs)
+	for _, dir := range schema.CandidateSchemaDirs(w.opts.Root, "") {
+		if isDir(dir) {
+			dirs = append(dirs, dir)
+		}
+	}
+	slices.Sort(dirs)
+	return dirs
+}
+
+// WatchDirs lists the directories a resident session must also watch: the
+// schema registry's directories and the directory of every compiled schema
+// dependency. They may live outside Root, inside .reqmd, or in another project.
+func (w *Workspace) WatchDirs() []string {
+	dirs := w.registry.Dirs()
+	seen := make(map[string]bool, len(dirs))
+	for _, dir := range dirs {
+		seen[dir] = true
+	}
+	for _, entry := range w.allDocs() {
+		if entry.Compiled == nil {
+			continue
+		}
+		for _, dep := range entry.Compiled.Deps {
+			dir := filepath.Dir(dep)
+			if !seen[dir] {
+				seen[dir] = true
+				dirs = append(dirs, dir)
+			}
+		}
+	}
+	return dirs
+}
+
+// isSchemaPath reports whether path can only affect schema compilation: a
+// dependency of a compiled schema, or a file inside a schema registry directory.
+func (w *Workspace) isSchemaPath(path string) bool {
+	for _, entry := range w.allDocs() {
+		if entry.Compiled == nil {
+			continue
+		}
+		if _, ok := entry.Compiled.DepHashes[path]; ok {
+			return true
+		}
+	}
+	for _, dir := range w.registry.Dirs() {
+		if path == dir || strings.HasPrefix(path, dir+string(os.PathSeparator)) {
+			return true
+		}
+	}
+	return false
+}
+
+// isReqmdPath reports whether path lies inside a .reqmd metadata directory,
+// which is where an auto-discovered schema registry lives. Such a path settles
+// no document, but it can add the schema directory a leaf's ref needs, so the
+// registry has to be rebuilt before the next recompile.
+func isReqmdPath(path string) bool {
+	return slices.Contains(strings.Split(filepath.Clean(path), string(os.PathSeparator)), ".reqmd")
 }
 
 // loadFiles parses every .md file of a document, in name order. A file that
@@ -489,11 +606,11 @@ func (w *Workspace) assemble(entry *DocEntry) {
 		}
 	}
 	entry.Document = model.Document{
-		Path:       entry.Dir,
-		Schema:     entry.Schema,
-		Title:      title,
-		XReqmd:     entry.XReqmd,
-		Properties: entry.Properties,
+		Path:        entry.Dir,
+		SchemaTitle: entry.Compiled.Title(),
+		Title:       title,
+		XReqmd:      entry.XReqmd,
+		Properties:  entry.Properties,
 	}
 }
 
@@ -582,7 +699,16 @@ func (w *Workspace) Apply(cs ChangeSet) (Result, error) {
 	changedDocs := make(map[string]bool)
 	rescan := cs.FullRescan
 	staleAll := false
+	schemaStale := false
 	resultsDirty := false
+
+	// A schema directory can appear where no watch announces it: a .reqmd above
+	// the watched root, or a .reqmd/schemas under a .reqmd the tree walk treats as
+	// hidden. One stat per candidate path is cheap enough for every batch, and it
+	// is what keeps the registry from staying stale until a restart.
+	if stamp := w.schemaDirStamp(); !slices.Equal(stamp, w.schemaStamp) {
+		schemaStale = true
+	}
 
 	for _, path := range cs.Paths {
 		path = filepath.Clean(path)
@@ -595,6 +721,14 @@ func (w *Workspace) Apply(cs ChangeSet) (Result, error) {
 		entry := w.docs[dir]
 
 		switch {
+		case w.isSchemaPath(path) || isReqmdPath(path):
+			// A schema dependency, a vendored schema directory or anything inside
+			// a .reqmd metadata directory changed: the registry and every compiled
+			// schema have to be rebuilt before any document can claim to be up to
+			// date. isSchemaPath alone cannot see a schema directory that just
+			// appeared, because it asks the registry, which does not know it yet.
+			schemaStale = true
+
 		case base == "schema.yaml":
 			if entry == nil {
 				rescan = true // a new document directory
@@ -641,7 +775,19 @@ func (w *Workspace) Apply(cs ChangeSet) (Result, error) {
 			return Result{Duration: time.Since(start)}, err
 		}
 	}
+	if schemaStale {
+		// A rescan re-reads the directory list, which is exactly when a schema
+		// directory may have appeared or vanished.
+		rescan = true
+	}
 	if rescan || staleAll {
+		// Rebuild the registry and recompile every schema first: a template may
+		// now resolve a ref the old registry could not, and schema.Compile reuses
+		// a cached compilation whenever its bytes, its directory, the registry
+		// picture and its authored order still agree.
+		if err := w.reloadSchemas(); err != nil {
+			return Result{Duration: time.Since(start)}, err
+		}
 		// A rescan means the document directory list moved, and no path in this
 		// batch can be trusted to name the file it points at: a renamed
 		// document directory keeps its pre-rename paths in the watcher, so the
@@ -651,6 +797,9 @@ func (w *Workspace) Apply(cs ChangeSet) (Result, error) {
 		if err := w.discover(true); err != nil {
 			return Result{Duration: time.Since(start)}, err
 		}
+		// A rebuilt filter is what makes an inherited attribute reachable from
+		// --filter without --relaxed-filter in a resident session too.
+		w.filterWarnings = w.relaxedWarnings()
 		for dir := range w.docs {
 			changedDocs[dir] = true
 		}
@@ -826,7 +975,7 @@ func (w *Workspace) docFacts() []model.DocFacts {
 		doc := model.DocFacts{
 			Path:        entry.Dir,
 			XReqmd:      entry.XReqmd,
-			SchemaTitle: schema.Title(entry.Schema),
+			SchemaTitle: entry.Compiled.Title(),
 			Files:       files,
 		}
 		if entry.CompileErr != nil {

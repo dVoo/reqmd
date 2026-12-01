@@ -227,13 +227,13 @@ req        | SW-003: Diagnostics writer | ["Base"]     | Review       | ["sys/SY
 req        | SW-004: Broken reference | ["Base"]     | Test         | ["sys/SYS-999"] |              |              |              |              | approved     | 
 
 === testdata/golden/spec/sys ===
-Type       | ID                       | asil         | variant      | trace        | disposition  | disposition-reason | requires-trace-from | version      | status       | 
+Type       | ID                       | variant      | asil         | trace        | disposition  | disposition-reason | requires-trace-from | version      | status       | 
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------
 section    |                          |              |              |              |              |              |              |              |              | 
 section    | Platform                 |              |              |              |              |              |              |              |              | 
-req        | SYS-001: Platform services | C            | ["Base","Premium"] |              |              |              |              | 2            | approved     | 
-req        | SYS-002: Diagnostics port | B            | ["Base"]     |              |              |              |              |              | draft        | 
-req        | SYS-003: Fault containment | D            | ["Base","Premium"] |              |              |              |              | 1            | approved     | 
+req        | SYS-001: Platform services | ["Base","Premium"] | C            |              |              |              |              | 2            | approved     | 
+req        | SYS-002: Diagnostics port | ["Base"]     | B            |              |              |              |              |              | draft        | 
+req        | SYS-003: Fault containment | ["Base","Premium"] | D            |              |              |              |              | 1            | approved     | 
 
 === testdata/golden/spec/tests ===
 Type       | ID                       | variant      | trace        | disposition  | disposition-reason | requires-trace-from | version      | status       | 
@@ -332,8 +332,8 @@ exit 0
     {
       "path": "testdata/golden/spec/sys",
       "properties": [
-        "asil",
         "variant",
+        "asil",
         "trace",
         "disposition",
         "disposition-reason",
@@ -455,12 +455,12 @@ req        | SW-001: Tokenizer        | ["Base","Premium"] | Test         | ["sy
 req        | SW-002: Grammar          | ["Premium"]  | Test         | ["sys/SYS-003~1"] |              |              |              |              | approved     | 
 
 === testdata/golden/spec/sys ===
-Type       | ID                       | asil         | variant      | trace        | disposition  | disposition-reason | requires-trace-from | version      | status       | 
+Type       | ID                       | variant      | asil         | trace        | disposition  | disposition-reason | requires-trace-from | version      | status       | 
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------
 section    |                          |              |              |              |              |              |              |              |              | 
 section    | Platform                 |              |              |              |              |              |              |              |              | 
-req        | SYS-001: Platform services | C            | ["Base","Premium"] |              |              |              |              | 2            | approved     | 
-req        | SYS-003: Fault containment | D            | ["Base","Premium"] |              |              |              |              | 1            | approved     | 
+req        | SYS-001: Platform services | ["Base","Premium"] | C            |              |              |              |              | 2            | approved     | 
+req        | SYS-003: Fault containment | ["Base","Premium"] | D            |              |              |              |              | 1            | approved     | 
 
 === testdata/golden/spec/tests ===
 Type       | ID                       | variant      | trace        | disposition  | disposition-reason | requires-trace-from | version      | status       | 
@@ -565,12 +565,12 @@ req,SW-002,Grammar,"[""Premium""]",Test,"[""sys/SYS-003~1""]",,,,,approved,Parse
 req,SW-003,Diagnostics writer,"[""Base""]",Review,"[""sys/SYS-002""]",,,,,approved,Writes diagnostic messages.,
 req,SW-004,Broken reference,"[""Base""]",Test,"[""sys/SYS-999""]",,,,,approved,References a requirement that does not exist.,
 --- sys-requirements.csv (643 bytes)
-Type,ID,Title,asil,variant,trace,disposition,disposition-reason,requires-trace-from,version,status,Body,Rationale
+Type,ID,Title,variant,asil,trace,disposition,disposition-reason,requires-trace-from,version,status,Body,Rationale
 section,,,,,,,,,,,Intro prose for the system document.,
 section,,Platform,,,,,,,,,SYS-001 is broad on purpose: it has a section parent.,
-req,SYS-001,Platform services,C,"[""Base"",""Premium""]",,,,,2,approved,The platform hosts every software component.,One boundary to own keeps the interfaces auditable.
-req,SYS-002,Diagnostics port,B,"[""Base""]",,,,,,draft,Diagnostics stay optional while the port is under review.,
-req,SYS-003,Fault containment,D,"[""Base"",""Premium""]",,,,,1,approved,Faults are contained per component.,
+req,SYS-001,Platform services,"[""Base"",""Premium""]",C,,,,,2,approved,The platform hosts every software component.,One boundary to own keeps the interfaces auditable.
+req,SYS-002,Diagnostics port,"[""Base""]",B,,,,,,draft,Diagnostics stay optional while the port is under review.,
+req,SYS-003,Fault containment,"[""Base"",""Premium""]",D,,,,,1,approved,Faults are contained per component.,
 --- tests-requirements.csv (428 bytes)
 Type,ID,Title,variant,trace,disposition,disposition-reason,requires-trace-from,version,status,Body,Rationale
 section,,SW-001 tokenizer,,,,,,,,,
@@ -610,7 +610,7 @@ sha256 24f609fbb402a953a6b83f2f0ac9aafff1914eb839cbf374b3ac3a97a5141273
 --- sw-requirements.html (152554 bytes)
 sha256 566a9dfb434b571f2fc09fed1f872017c140479276920cf0799ffd906cbefa64
 --- sys-requirements.html (151756 bytes)
-sha256 43c591e1c882d72a0580ef80eacb1b35356646fe83bc5130dcafdfb78ebb465c
+sha256 16be05b28ab5a766fb7157ed84f45a5417b8d880cb4c7bc3a5a40c085da3b0e0
 --- tests-requirements.html (147695 bytes)
 sha256 dbcaf000c5f398d6bfc7beea92da8d3808bedf37c9a583216c2fdd5930f5d979
 

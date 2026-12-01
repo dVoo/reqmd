@@ -121,18 +121,23 @@ type fileJob struct {
 	path string
 }
 
-// Discover walks root recursively, locating schema.yaml files, and parses every
-// document with the given options. Every directory containing schema.yaml is a
-// document directory; one Document is returned per document directory.
+// Discover walks root recursively, locating schema.yaml files, compiles each
+// document's schema, and parses every document with the given options. Every
+// directory containing schema.yaml is a document directory; one Document is
+// returned per document directory. A directory named .reqmd and the registry's
+// schema directories are not document directories: a vendored schema is a shared
+// definition, never a tree of requirements.
 //
 // A file that cannot be read or parsed does not abort the walk: the documents it
 // returns are usable (every file that parsed contributes its nodes), and the
-// failures come back as a ParseErrors error next to them. A caller that
-// renders a report records them as its parse errors and exits 2; a caller that
-// cannot work on a partial tree (repin, init, results loading) treats them as
-// fatal, which is what the plain error return gives it. The only failures
-// returned as a bare error are the ones that make the whole tree unreadable: an
-// unreadable root, or a root holding no document at all.
+// failures come back as a ParseErrors error next to them. A schema that does not
+// compile is one of those failures, because its properties, its x-reqmd block and
+// its validation are all read from the compiled result. A caller that renders a
+// report records them as its parse errors and exits 2; a caller that cannot work
+// on a partial tree (repin, init, results loading) treats them as fatal, which is
+// what the plain error return gives it. The only failures returned as a bare
+// error are the ones that make the whole tree unreadable: an unreadable root, or
+// a root holding no document at all.
 //
 // Discovery runs in two phases: a serial metadata walk (one schema read and
 // one directory listing per document directory) that builds a flat list of
@@ -142,41 +147,32 @@ type fileJob struct {
 // thousands of goroutines on large trees, and the resulting scheduler and
 // allocator contention dominated the run.
 func Discover(root string, opts ParseOptions) ([]model.Document, error) {
-	docDirs, err := findDocDirs(root)
+	docDirs, err := findDocDirs(root, opts.Registry.Dirs())
 	if err != nil {
 		return nil, err
 	}
 
-	// Phase 1: metadata. Cheap syscalls, kept serial so the file contents can
-	// claim every goroutine in phase 2.
-	var parseErrors ParseErrors
-	schemas := make([]map[string]any, len(docDirs))
-	fileLists := make([][]string, len(docDirs))
+	// Phase 1: metadata. One schema read and compile plus one directory listing
+	// per document directory. A schema that cannot be read or compiled is a
+	// parse error of the run (exit 2), exactly as it is for `check`: every
+	// consumer reads its properties from the compiled schema, so an
+	// uncompilable one leaves the document without a projection as well as
+	// without validation.
+	plans, parseErrors, err := planDocs(docDirs, opts.Registry)
+	if err != nil {
+		return nil, err
+	}
 	var jobs []fileJob
-	for i, dir := range docDirs {
-		schemaData, err := LoadSchema(dir)
-		if err != nil {
-			// A schema that cannot be read or parsed leaves the document without
-			// a schema: it is reported as a parse error and its files still parse,
-			// so the caller keeps every requirement row it can still show.
+	fileLists := make([][]string, len(plans))
+	for i := range plans {
+		if plans[i].schemaErr != "" {
 			parseErrors = append(parseErrors, ParseError{
-				File:    filepath.Join(dir, "schema.yaml"),
-				Message: fmt.Sprintf("loading %s: %v", dir, err),
+				File:    filepath.Join(plans[i].dir, "schema.yaml"),
+				Message: "compiling schema: " + plans[i].schemaErr,
 			})
-		} else {
-			schemas[i] = schemaData
 		}
-		files, err := mdFiles(dir)
-		var fileErrs ParseErrors
-		switch {
-		case err == nil:
-		case errors.As(err, &fileErrs):
-			parseErrors = append(parseErrors, fileErrs...)
-		default:
-			return nil, fmt.Errorf("loading %s: %w", dir, err)
-		}
-		fileLists[i] = files
-		for j, f := range files {
+		fileLists[i] = plans[i].files
+		for j, f := range plans[i].files {
 			jobs = append(jobs, fileJob{doc: i, file: j, path: f})
 		}
 	}
@@ -219,27 +215,19 @@ func Discover(root string, opts ParseOptions) ([]model.Document, error) {
 	wg.Wait()
 
 	// Phase 3: assemble in document/file order, so the tree is deterministic.
-	docs := make([]model.Document, len(docDirs))
-	for i, dir := range docDirs {
+	docs := make([]model.Document, len(plans))
+	for i := range plans {
 		nodes, title, frontmatter, fileErrs := mergeFiles(results[i])
 		parseErrors = append(parseErrors, fileErrs...)
 
-		xReqmd, _, err := schema.ParseXReqmd(schemas[i], dir)
-		if err != nil {
-			// The x-reqmd block is the document's own metadata: a bad one is a
-			// parse error for this document and leaves it without the settings,
-			// not a reason to hide the whole tree.
-			parseErrors = append(parseErrors, FileError(dir, "parsing", err))
-		}
-
 		docs[i] = model.Document{
-			Path:       dir,
-			Schema:     schemas[i],
-			Title:      title,
-			Nodes:      nodes,
-			XReqmd:     xReqmd,
-			Properties: schema.ExtractProperties(schemas[i]),
-			Meta:       frontmatter,
+			Path:        plans[i].dir,
+			SchemaTitle: plans[i].compiled.Title(),
+			Title:       title,
+			Nodes:       nodes,
+			XReqmd:      plans[i].xr,
+			Properties:  plans[i].compiled.PropertyNames(),
+			Meta:        frontmatter,
 		}
 	}
 	if len(parseErrors) > 0 {
@@ -329,9 +317,12 @@ func RegularMode(path string, e os.DirEntry) (os.FileMode, error) {
 }
 
 // findDocDirs walks root and collects all directories containing schema.yaml.
-func findDocDirs(root string) ([]string, error) {
+// Directories named .reqmd and the configured schema directories are skipped:
+// a vendored schema is a shared definition, never a document, so a schema.yaml
+// inside one must not turn its directory into a document.
+func findDocDirs(root string, schemaDirs []string) ([]string, error) {
 	var docDirs []string
-	err := WalkDirs(root, func(dir string) error {
+	err := WalkDirs(root, schemaDirs, func(dir string) error {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			return err
@@ -368,7 +359,19 @@ func findDocDirs(root string) ([]string, error) {
 // spec or results tree that silently hides a whole configured directory: the
 // tree validates as empty and exits 0. The per-file reads already follow a
 // symlinked document, so following the link is the consistent policy.
-func WalkDirs(root string, fn func(dir string) error) error {
+//
+// A directory named .reqmd is tool metadata and is never descended into, and
+// neither is any directory in skip (the schema registry's directories, compared
+// with symlinks resolved).
+func WalkDirs(root string, skip []string, fn func(dir string) error) error {
+	skipped := make(map[string]bool, len(skip))
+	for _, dir := range skip {
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			skipped[real] = true
+		} else {
+			skipped[filepath.Clean(dir)] = true
+		}
+	}
 	seen := make(map[string]bool)
 	var walk func(dir string) error
 	walk = func(dir string) error {
@@ -376,7 +379,7 @@ func WalkDirs(root string, fn func(dir string) error) error {
 		if err != nil {
 			return err
 		}
-		if seen[real] {
+		if seen[real] || skipped[real] {
 			return nil
 		}
 		seen[real] = true
@@ -392,6 +395,9 @@ func WalkDirs(root string, fn func(dir string) error) error {
 		}
 		for _, e := range entries {
 			child := filepath.Join(dir, e.Name())
+			if e.IsDir() && e.Name() == ".reqmd" {
+				continue
+			}
 			isDir := e.IsDir()
 			if !isDir && e.Type()&os.ModeSymlink != 0 {
 				// A dangling link is no directory; the per-file reads report it.
@@ -411,9 +417,12 @@ func WalkDirs(root string, fn func(dir string) error) error {
 }
 
 // DocDirs returns every directory under root that contains a schema.yaml, in
-// walk order. The resident workspace calls it to detect added and removed
-// document directories without re-reading file contents.
-func DocDirs(root string) ([]string, error) { return findDocDirs(root) }
+// walk order, skipping the schema directories of the invocation's registry. The
+// resident workspace calls it to detect added and removed document directories
+// without re-reading file contents.
+func DocDirs(root string, schemaDirs []string) ([]string, error) {
+	return findDocDirs(root, schemaDirs)
+}
 
 // MDFiles returns the .md files of a document directory, sorted by name.
 func MDFiles(dir string) ([]string, error) { return mdFiles(dir) }
@@ -447,6 +456,10 @@ const parseParallelThreshold = 256 << 10
 
 // ParseOptions tunes a parse.
 type ParseOptions struct {
+	// Registry is the invocation's schema $id registry, and its directories are
+	// excluded from document discovery. It may be nil, and then only a relative
+	// file $ref resolves.
+	Registry *schema.SchemaRegistry
 	// AllowChunking permits the nested intra-file chunk pool. A caller that
 	// fans out over many files itself leaves it false so the two pools never
 	// oversubscribe each other. The produced tree is identical either way.

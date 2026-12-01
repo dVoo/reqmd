@@ -127,9 +127,8 @@ func TestDocumentRequirements(t *testing.T) {
 
 func TestDocumentZeroNodes(t *testing.T) {
 	d := Document{
-		Path:   "/test",
-		Schema: map[string]any{"type": "object"},
-		Nodes:  []*Node{},
+		Path:  "/test",
+		Nodes: []*Node{},
 	}
 	if d.Path != "/test" {
 		t.Errorf("Path = %q, want %q", d.Path, "/test")

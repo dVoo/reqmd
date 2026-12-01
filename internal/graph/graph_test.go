@@ -8,7 +8,6 @@ import (
 	"github.com/dVoo/reqmd/internal/graph"
 	"github.com/dVoo/reqmd/internal/model"
 	"github.com/dVoo/reqmd/internal/parser"
-	"github.com/dVoo/reqmd/internal/schema"
 )
 
 // ---------------------------------------------------------------------------
@@ -26,13 +25,10 @@ func req(id string, source string, attrs map[string]any) *model.Node {
 
 func doc(path string, reqs ...*model.Node) model.Document {
 	return model.Document{
-		Path: path,
-		Schema: map[string]any{
-			"$id":   path + "/schema.yaml",
-			"title": "Test",
-		},
-		Nodes:  reqs,
-		XReqmd: &model.XReqmd{Level: "test"},
+		Path:        path,
+		SchemaTitle: path + "/schema.yaml — Test",
+		Nodes:       reqs,
+		XReqmd:      &model.XReqmd{Level: "test"},
 	}
 }
 
@@ -61,13 +57,10 @@ func downstreamIDs(g *graph.Graph, id string) []string {
 // docWithXReqmd creates a document with a custom XReqmd configuration.
 func docWithXReqmd(path string, xr *model.XReqmd, reqs ...*model.Node) model.Document {
 	return model.Document{
-		Path: path,
-		Schema: map[string]any{
-			"$id":   path + "/schema.yaml",
-			"title": "Test",
-		},
-		Nodes:  reqs,
-		XReqmd: xr,
+		Path:        path,
+		SchemaTitle: path + "/schema.yaml — Test",
+		Nodes:       reqs,
+		XReqmd:      xr,
 	}
 }
 
@@ -1181,71 +1174,8 @@ func TestNeighbors_NonExistent(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// 14. Title
+// 14. Cross-document trace resolution
 // ---------------------------------------------------------------------------
-
-func TestTitle(t *testing.T) {
-	tests := []struct {
-		name   string
-		schema any
-		want   string
-	}{
-		{
-			name:   "nil",
-			schema: nil,
-			want:   "",
-		},
-		{
-			name:   "not a map",
-			schema: 42,
-			want:   "",
-		},
-		{
-			name:   "empty map",
-			schema: map[string]any{},
-			want:   "",
-		},
-		{
-			name: "only title",
-			schema: map[string]any{
-				"title": "My Schema",
-			},
-			want: "My Schema",
-		},
-		{
-			name: "$id only",
-			schema: map[string]any{
-				"$id": "ivi-startup",
-			},
-			want: "ivi-startup",
-		},
-		{
-			name: "$id and title",
-			schema: map[string]any{
-				"$id":   "ivi-startup",
-				"title": "IVI Startup Requirements",
-			},
-			want: "ivi-startup — IVI Startup Requirements",
-		},
-		{
-			name: "$id empty string, title set",
-			schema: map[string]any{
-				"$id":   "",
-				"title": "Fallback",
-			},
-			want: "Fallback",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := schema.Title(tt.schema)
-			if got != tt.want {
-				t.Errorf("Title = %q, want %q", got, tt.want)
-			}
-		})
-	}
-}
 
 func TestNew_CrossDocTrace(t *testing.T) {
 	g, err := graph.New([]model.Document{
@@ -1365,8 +1295,8 @@ func TestNew_ChildSuppressesOrphan(t *testing.T) {
 	// Manually set ParentID to simulate a sub-requirement
 	g2docs := []model.Document{
 		{
-			Path:   "/docs/sys",
-			Schema: map[string]any{"$id": "/docs/sys/schema.yaml", "title": "Test"},
+			Path:        "/docs/sys",
+			SchemaTitle: "/docs/sys/schema.yaml — Test",
 			Nodes: []*model.Node{
 				{ID: "SYS-001", Source: "/docs/sys/sys.md", Attrs: map[string]any{"title": "Parent"}},
 				{ID: "SYS-001-001", ParentID: "SYS-001", Source: "/docs/sys/sys.md", Attrs: map[string]any{"title": "Child"}},
@@ -1727,8 +1657,8 @@ func TestNew_VersionPinChildWithPin(t *testing.T) {
 	// Parent has v3, child pins ~2 → outdated ERROR on the child.
 	docs := []model.Document{
 		{
-			Path:   "/docs/sys",
-			Schema: map[string]any{"$id": "/docs/sys/schema.yaml", "title": "Test"},
+			Path:        "/docs/sys",
+			SchemaTitle: "/docs/sys/schema.yaml — Test",
 			Nodes: []*model.Node{
 				{ID: "PARENT", Source: "/docs/sys/sys.md", Attrs: map[string]any{
 					"version": 3,
@@ -2149,12 +2079,8 @@ func TestStatus_UnknownValueIsNotApproved(t *testing.T) {
 func TestStatus_AdditionalPropertiesFalseGraphBuilds(t *testing.T) {
 	g, err := graph.New([]model.Document{
 		{
-			Path: "/docs/x",
-			Schema: map[string]any{
-				"$id":                  "/docs/x/schema.yaml",
-				"title":                "T15",
-				"additionalProperties": false,
-			},
+			Path:        "/docs/x",
+			SchemaTitle: "/docs/x/schema.yaml — T15",
 			Nodes: []*model.Node{
 				{ID: "X-001", Source: "/docs/x/x.md", Attrs: map[string]any{
 					"status": "approved",
@@ -2236,8 +2162,8 @@ func TestNew_HeadingParentEdgeIsNotATraceRef(t *testing.T) {
 		// only closed loop is SW-002 --parent--> SW-001 --trace--> SW-002.
 		docs := []model.Document{
 			{
-				Path:   "/spec/software",
-				Schema: map[string]any{"$id": "/spec/software/schema.yaml", "title": "Software"},
+				Path:        "/spec/software",
+				SchemaTitle: "/spec/software/schema.yaml — Software",
 				Nodes: []*model.Node{
 					req("SW-001", "/spec/software/sw.md", map[string]any{
 						"trace": []any{"SW-002"},
@@ -2265,8 +2191,8 @@ func TestNew_HeadingParentEdgeIsNotATraceRef(t *testing.T) {
 	t.Run("disjoint-attribute", func(t *testing.T) {
 		docs := []model.Document{
 			{
-				Path:   "/spec/sys",
-				Schema: map[string]any{"$id": "/spec/sys/schema.yaml", "title": "System"},
+				Path:        "/spec/sys",
+				SchemaTitle: "/spec/sys/schema.yaml — System",
 				Nodes: []*model.Node{
 					req("SYS-001", "/spec/sys/sys.md", map[string]any{
 						"variant": []any{"Base"},
@@ -2294,8 +2220,8 @@ func TestNew_HeadingParentEdgeIsNotATraceRef(t *testing.T) {
 		// child is there, which is nesting, not a trace.
 		docs := []model.Document{
 			{
-				Path:   "/spec/sys",
-				Schema: map[string]any{"$id": "/spec/sys/schema.yaml", "title": "System"},
+				Path:        "/spec/sys",
+				SchemaTitle: "/spec/sys/schema.yaml — System",
 				Nodes: []*model.Node{
 					req("SYS-001", "/spec/sys/sys.md", map[string]any{
 						"requires-trace-from": []any{"sys"},

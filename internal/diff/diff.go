@@ -197,7 +197,12 @@ func Diff(docs1, docs2 []model.Document, schemas1, schemas2 map[string]map[strin
 	return result
 }
 
-// SchemasWithDiffer compares two sets of schemas using the provided differ.
+// SchemasWithDiffer compares two sets of schemas using the provided differ. The
+// sets are each document's compiled property projection, not the raw schema.yaml
+// map: only the compiled form has followed a $ref, so only it can report a change
+// confined to a composed base schema. The result shape is the raw-map one
+// (property paths, plus the added/removed top-level keys of a schema that
+// appeared or vanished).
 func SchemasWithDiffer(differ *r3diff.Differ, schemas1, schemas2 map[string]map[string]any) []SchemaDiff {
 	allPaths := make(map[string]bool)
 	for p := range schemas1 {

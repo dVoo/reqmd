@@ -20,10 +20,10 @@ import (
 func browserFixture(t *testing.T) (model.Document, graph.QueryGraph) {
 	t.Helper()
 	system := model.Document{
-		Path:       "/test/system",
-		Schema:     schemaWithTitle("Browser Fixture"),
-		Properties: []string{"status", "priority", "note"},
-		XReqmd:     &model.XReqmd{DocumentID: "system", Level: "system", RequiresTraceFrom: []string{"software"}},
+		Path:        "/test/system",
+		SchemaTitle: "Browser Fixture",
+		Properties:  []string{"status", "priority", "note"},
+		XReqmd:      &model.XReqmd{DocumentID: "system", Level: "system", RequiresTraceFrom: []string{"software"}},
 		Nodes: []*model.Node{
 			{Kind: model.KindRequirement, ID: "SYS-001", Source: "/test/system/a.md", Title: "Covered requirement", Attrs: map[string]any{"status": "approved", "priority": "High", "note": "x"}, Body: "The system shall be covered."},
 			{Kind: model.KindRequirement, ID: "SYS-002", Source: "/test/system/b.md", Title: "Uncovered requirement", Attrs: map[string]any{"status": "approved", "priority": "Low", "note": "a,b:c", "trace": []any{"remote/REMOTE-001"}}, Body: "The system shall be uncovered."},
@@ -33,9 +33,9 @@ func browserFixture(t *testing.T) (model.Document, graph.QueryGraph) {
 		},
 	}
 	software := model.Document{
-		Path:   "/test/software",
-		Schema: schemaWithTitle("Software Fixture"),
-		XReqmd: &model.XReqmd{DocumentID: "software", Level: "software"},
+		Path:        "/test/software",
+		SchemaTitle: "Software Fixture",
+		XReqmd:      &model.XReqmd{DocumentID: "software", Level: "software"},
 		Nodes: []*model.Node{
 			{Kind: model.KindRequirement, ID: "SW-001", Source: "/test/software/a.md", Attrs: map[string]any{"status": "approved", "trace": []any{"system/SYS-001"}}},
 		},
@@ -48,9 +48,9 @@ func browserFixture(t *testing.T) (model.Document, graph.QueryGraph) {
 		},
 	}
 	remote := model.Document{
-		Path:   "/test/remote",
-		Schema: schemaWithTitle("Remote Fixture"),
-		XReqmd: &model.XReqmd{DocumentID: "remote", Level: "stakeholder"},
+		Path:        "/test/remote",
+		SchemaTitle: "Remote Fixture",
+		XReqmd:      &model.XReqmd{DocumentID: "remote", Level: "stakeholder"},
 		Nodes: []*model.Node{
 			{Kind: model.KindRequirement, ID: "REMOTE-001", Source: "/test/remote/a.md", Title: "Remote requirement", Attrs: map[string]any{"status": "approved"}, Body: "remote"},
 		},
@@ -472,9 +472,9 @@ window.addEventListener('load', function () {
 func exportNestedFilterFixture(t *testing.T) string {
 	t.Helper()
 	doc := model.Document{
-		Path:   "/test/tree",
-		Schema: schemaWithTitle("Tree"),
-		XReqmd: &model.XReqmd{DocumentID: "tree", Level: "system"},
+		Path:        "/test/tree",
+		SchemaTitle: "Tree",
+		XReqmd:      &model.XReqmd{DocumentID: "tree", Level: "system"},
 		Nodes: []*model.Node{
 			{Kind: model.KindSection, Title: "Group", Level: 2, Children: []*model.Node{
 				{Kind: model.KindRequirement, ID: "PARENT-001", Level: 3,
@@ -597,12 +597,12 @@ func TestHTMLExportBrowserMatrixBound(t *testing.T) {
 		})
 	}
 	up := model.Document{
-		Path: "/test/up", Schema: schemaWithTitle("Up"),
+		Path: "/test/up", SchemaTitle: "Up",
 		XReqmd: &model.XReqmd{DocumentID: "up", Level: "system"},
 		Nodes:  upReqs,
 	}
 	down := model.Document{
-		Path: "/test/down", Schema: schemaWithTitle("Down"),
+		Path: "/test/down", SchemaTitle: "Down",
 		XReqmd: &model.XReqmd{DocumentID: "down", Level: "software"},
 		Nodes:  downReqs,
 	}

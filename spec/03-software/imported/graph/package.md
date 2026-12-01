@@ -2589,7 +2589,7 @@ requirement. Absent attributes are not stored: an absent value means
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/query.go
-x-reqmd.source-line: 23
+x-reqmd.source-line: 22
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -2602,7 +2602,7 @@ conclusion, i.e. the Coverage* string of NodeCoverage.State.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/query.go
-x-reqmd.source-line: 33
+x-reqmd.source-line: 32
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2614,7 +2614,7 @@ String returns the Coverage* spelling the rest of the code speaks.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/query.go
-x-reqmd.source-line: 25
+x-reqmd.source-line: 24
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -2624,7 +2624,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/query.go
-x-reqmd.source-line: 25
+x-reqmd.source-line: 24
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -2634,7 +2634,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/query.go
-x-reqmd.source-line: 25
+x-reqmd.source-line: 24
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -2644,7 +2644,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/query.go
-x-reqmd.source-line: 25
+x-reqmd.source-line: 24
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -2654,7 +2654,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/query.go
-x-reqmd.source-line: 46
+x-reqmd.source-line: 45
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2666,7 +2666,7 @@ coverageCode maps a NodeCoverage.State onto its dense form.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/query.go
-x-reqmd.source-line: 61
+x-reqmd.source-line: 60
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -2680,7 +2680,7 @@ answer for every node when the graph holds no result nodes.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/query.go
-x-reqmd.source-line: 73
+x-reqmd.source-line: 72
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2693,7 +2693,7 @@ no verdict).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/query.go
-x-reqmd.source-line: 63
+x-reqmd.source-line: 62
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -2703,7 +2703,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/query.go
-x-reqmd.source-line: 63
+x-reqmd.source-line: 62
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -2713,7 +2713,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/query.go
-x-reqmd.source-line: 63
+x-reqmd.source-line: 62
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -2723,7 +2723,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/query.go
-x-reqmd.source-line: 63
+x-reqmd.source-line: 62
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -2733,7 +2733,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/query.go
-x-reqmd.source-line: 63
+x-reqmd.source-line: 62
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -2743,7 +2743,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/query.go
-x-reqmd.source-line: 87
+x-reqmd.source-line: 86
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2753,7 +2753,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/query.go
-x-reqmd.source-line: 108
+x-reqmd.source-line: 107
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -2771,7 +2771,7 @@ the zero value.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/query.go
-x-reqmd.source-line: 128
+x-reqmd.source-line: 127
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -2785,7 +2785,7 @@ unmet expectations behind a missing or unresolved conclusion.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/query.go
-x-reqmd.source-line: 136
+x-reqmd.source-line: 135
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -2798,7 +2798,7 @@ outcome, its representative source and the evidence items the HTML lists.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/query.go
-x-reqmd.source-line: 147
+x-reqmd.source-line: 146
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -2812,7 +2812,7 @@ re-parsing; Ref is empty unless the graph kept source-form refs.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/query.go
-x-reqmd.source-line: 157
+x-reqmd.source-line: 156
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -2824,7 +2824,7 @@ SearchHit is one Search result.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/query.go
-x-reqmd.source-line: 164
+x-reqmd.source-line: 163
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -2836,7 +2836,7 @@ QueryGraph is the read-only surface the HTML exporter and serve consume.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/query.go
-x-reqmd.source-line: 197
+x-reqmd.source-line: 196
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -2850,7 +2850,7 @@ fill needs no lock field on Graph itself.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/query.go
-x-reqmd.source-line: 208
+x-reqmd.source-line: 207
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2860,7 +2860,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/query.go
-x-reqmd.source-line: 211
+x-reqmd.source-line: 210
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2872,7 +2872,7 @@ resetQuery drops the dense state after a mutation that can change it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/query.go
-x-reqmd.source-line: 214
+x-reqmd.source-line: 213
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2884,7 +2884,7 @@ ensureQuery fills the dense per-node state on first use and returns it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/query.go
-x-reqmd.source-line: 223
+x-reqmd.source-line: 222
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2898,7 +2898,7 @@ pass.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/query.go
-x-reqmd.source-line: 236
+x-reqmd.source-line: 235
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2913,7 +2913,7 @@ them inside the once means a later concurrent query only reads.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/query.go
-x-reqmd.source-line: 259
+x-reqmd.source-line: 258
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2928,7 +2928,7 @@ the critical path and makes the intent explicit at the render worker pool.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/query.go
-x-reqmd.source-line: 266
+x-reqmd.source-line: 265
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2941,7 +2941,7 @@ verdict checks roll up for it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/query.go
-x-reqmd.source-line: 279
+x-reqmd.source-line: 278
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2960,8 +2960,9 @@ trace: []
 ```
 
 docSchemaTitle is the document's schema title, the fallback page title when
-the file carries no h1. It is schema.Title, the same spelling the report
-shows, so a document that declares only `$id` still names itself.
+the file carries no h1. It is the compiled schema's `$id`/`title` spelling,
+the same value the report shows, so a document that declares only `$id` still
+names itself.
 
 ### IMP-graph-docStatusAdditions-d6ffce2: docStatusAdditions
 ```yaml reqmd

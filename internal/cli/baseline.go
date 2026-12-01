@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
@@ -79,14 +80,17 @@ func runBaselineDiff(cmd *cobra.Command, args []string, opts baselineDiffOptions
 		return fmt.Errorf("baseline diff requires a git repository")
 	}
 
-	docs1, schemas1, err := parser.DiscoverAtTag(root, tag1)
+	// Each snapshot builds its own registry from the invocation's explicit schema
+	// directories, so a tag tree reads its own vendored bytes.
+	schemaDirs := schemaDirectories(cmd)
+	docs1, schemas1, err := parser.DiscoverAtTag(root, tag1, schemaDirs)
 	if err != nil {
-		return fmt.Errorf("loading %s: %w", tag1, err)
+		return snapshotFailure(cmd, tag1, err)
 	}
 
-	docs2, schemas2, err := parser.DiscoverAtTag(root, tag2)
+	docs2, schemas2, err := parser.DiscoverAtTag(root, tag2, schemaDirs)
 	if err != nil {
-		return fmt.Errorf("loading %s: %w", tag2, err)
+		return snapshotFailure(cmd, tag2, err)
 	}
 
 	// Apply --filter to both snapshots if active. The expression is compiled
@@ -127,6 +131,20 @@ func runBaselineDiff(cmd *cobra.Command, args []string, opts baselineDiffOptions
 	result.Submodules = diff.Submodules(subs1, subs2)
 
 	return writeDiff(cmd.OutOrStdout(), opts.jsonOutput, result)
+}
+
+// snapshotFailure reports a snapshot that could not be read. A snapshot whose
+// content cannot be parsed is a parse error of the run (exit 2), exactly as a
+// check of the same tree reports it; a failure of the command itself — a missing
+// tag, an unreadable root, an unusable --schema-dir — stays a plain error (exit
+// 1), so the two classes remain distinguishable.
+func snapshotFailure(cmd *cobra.Command, ref string, err error) error {
+	var parseErrors parser.ParseErrors
+	if !errors.As(err, &parseErrors) {
+		return fmt.Errorf("loading %s: %w", ref, err)
+	}
+	writeParseErrors(cmd.ErrOrStderr(), parseErrors)
+	return exitOnFindings(parseErrors.ExitCode())
 }
 
 // writeDiff renders the diff in the requested format to w.

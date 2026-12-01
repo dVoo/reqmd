@@ -92,8 +92,8 @@ type ReqFact struct {
 type DocFacts struct {
 	XReqmd *XReqmd
 	Path   string
-	// SchemaTitle is the schema's `$id`/`title` spelling the report shows as
-	// the document title (schema.Title).
+	// SchemaTitle is the compiled schema's `$id`/`title` spelling the report
+	// shows as the document title.
 	SchemaTitle string
 	// SchemaErr is the schema compile failure, empty when it compiled. A
 	// document with a schema error still holds its parsed requirements: the

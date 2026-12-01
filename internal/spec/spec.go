@@ -7,16 +7,22 @@ package spec
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
+	"slices"
 
 	"github.com/dVoo/reqmd/internal/filter"
 	"github.com/dVoo/reqmd/internal/graph"
 	"github.com/dVoo/reqmd/internal/model"
 	"github.com/dVoo/reqmd/internal/parser"
+	"github.com/dVoo/reqmd/internal/schema"
 	"github.com/dVoo/reqmd/internal/verify"
 )
 
 // Options are the knobs a command passes to Load.
 type Options struct {
+	// Registry resolves a schema $id to a vendored file, and its directories are
+	// excluded from document discovery. One registry per invocation.
+	Registry *schema.SchemaRegistry
 	// Parse selects the parse behaviour (bodies, headingless roots).
 	Parse parser.ParseOptions
 	// Filter is the --filter expression; empty means no filtering.
@@ -139,6 +145,14 @@ func ViewFromDocs(docs []model.Document, f *filter.Filter) (FilterView, error) {
 	return v.FilterView, nil
 }
 
+// schemaFailed reports whether a schema that did not compile left the tree's
+// property projection unknowable.
+func schemaFailed(errs parser.ParseErrors) bool {
+	return slices.ContainsFunc(errs, func(pe parser.ParseError) bool {
+		return filepath.Base(pe.File) == "schema.yaml"
+	})
+}
+
 // Load parses root and returns the tree, the filtered view, and the graph.
 //
 // A file that cannot be read or parsed is collected into Result.ParseErrors
@@ -146,6 +160,7 @@ func ViewFromDocs(docs []model.Document, f *filter.Filter) (FilterView, error) {
 // failures and exits 2. Only an unreadable root, an invalid --filter expression,
 // unreadable --results input, or a graph that cannot be built is an error here.
 func Load(root string, opts Options) (*Result, error) {
+	opts.Parse.Registry = opts.Registry
 	docs, err := parser.Discover(root, opts.Parse)
 	var parseErrors parser.ParseErrors
 	if err != nil && !errors.As(err, &parseErrors) {
@@ -154,7 +169,12 @@ func Load(root string, opts Options) (*Result, error) {
 
 	res := &Result{Docs: docs, ExportDocs: docs, ParseErrors: parseErrors}
 	if opts.Filter != "" {
-		f, warnings, ferr := filter.CompileForDocs(docs, opts.Filter, opts.RelaxedFilter)
+		// A document whose schema does not compile has no knowable property
+		// projection, so the declared set is incomplete and "unknown attribute"
+		// would name the wrong problem: the run already exits 2 for the schema
+		// error. The expression is compiled permissively instead.
+		relaxed := opts.RelaxedFilter || schemaFailed(parseErrors)
+		f, warnings, ferr := filter.CompileForDocs(docs, opts.Filter, relaxed)
 		if ferr != nil {
 			return nil, fmt.Errorf("compiling filter %q: %w", opts.Filter, ferr)
 		}

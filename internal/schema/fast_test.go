@@ -47,7 +47,7 @@ func fastTestSchema() map[string]any {
 // so a parity test can never pass vacuously on the library's behalf.
 func compileFast(t *testing.T, raw map[string]any) *Compiled {
 	t.Helper()
-	c, err := Compile(raw, ".")
+	c, err := Compile(raw, ".", nil)
 	if err != nil {
 		t.Fatalf("Compile failed: %v", err)
 	}
@@ -311,7 +311,7 @@ func TestFastValidatorRandomParityNumericFuzz(t *testing.T) {
 			"properties": map[string]any{
 				"v": map[string]any{"type": "integer", "minimum": bound, "maximum": bound},
 			},
-		}, ".")
+		}, ".", nil)
 		if err != nil {
 			t.Fatalf("Compile failed: %v", err)
 		}
@@ -433,7 +433,7 @@ func TestFastValidatorEligibility(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := base()
 			tc.mutate(raw)
-			c, err := Compile(raw, ".")
+			c, err := Compile(raw, ".", nil)
 			if tc.compileErr {
 				if err == nil {
 					t.Fatal("Compile should have failed")
@@ -457,7 +457,7 @@ func TestFastSchemaRejectsNestedDialect(t *testing.T) {
 	// A draft-07 resource at the root stands in for a nested dialect switch: the
 	// property subschema inherits draft 7 and sets nothing the whitelist
 	// rejects, so only the draft guard can disqualify it.
-	compiler := newCompiler()
+	compiler := newCompiler(nil)
 	const uri = "file:///schema.yaml"
 	if err := compiler.AddResource(uri, map[string]any{
 		"$schema":    "http://json-schema.org/draft-07/schema#",
@@ -527,7 +527,7 @@ func FuzzFastValidatorParity(f *testing.F) {
 	f.Add("i=2.0,n=nan,a=[]")
 	f.Add("s=日本語,z=null")
 
-	c, err := Compile(fuzzSchema(), ".")
+	c, err := Compile(fuzzSchema(), ".", nil)
 	if err != nil {
 		f.Fatalf("Compile failed: %v", err)
 	}
@@ -556,30 +556,39 @@ func FuzzFastValidatorParity(f *testing.F) {
 	})
 }
 
-// TestCompileDedupesIdenticalSchemas: a tree repeats the same schema.yaml
-// across directories, so identical schemas must share one compilation.
-func TestCompileDedupesIdenticalSchemas(t *testing.T) {
+// TestCompileDedupesWithinOneDirectory: a tree repeats the same schema.yaml
+// across directories, so identical schemas in one directory share one
+// compilation; the same bytes in another directory must not, because a relative
+// $ref resolves against the schema's own directory.
+func TestCompileDedupesWithinOneDirectory(t *testing.T) {
 	raw := func() map[string]any {
 		m := fastTestSchema()
 		m["title"] = "Deduped schema"
 		return m
 	}
-	first, err := Compile(raw(), "one")
+	first, err := Compile(raw(), "one", nil)
 	if err != nil {
 		t.Fatalf("Compile failed: %v", err)
 	}
-	second, err := Compile(raw(), "two")
+	second, err := Compile(raw(), "one", nil)
 	if err != nil {
 		t.Fatalf("Compile failed: %v", err)
 	}
 	if first != second {
-		t.Error("identical schemas should share one *Compiled")
+		t.Error("identical schemas in one directory should share one *Compiled")
+	}
+	other, err := Compile(raw(), "two", nil)
+	if err != nil {
+		t.Fatalf("Compile failed: %v", err)
+	}
+	if first == other {
+		t.Error("a schema in another directory must never share a compilation: its relative $refs resolve there")
 	}
 }
 
-// TestCompileDoesNotDedupeRefSchemas: a schema with references resolves against
-// its own base URI, so it must not be shared across directories.
-func TestCompileDoesNotDedupeRefSchemas(t *testing.T) {
+// TestCompile_LocalDefsRef: a fragment-only $ref resolves inside the schema
+// itself, with no external file involved.
+func TestCompile_LocalDefsRef(t *testing.T) {
 	raw := func() map[string]any {
 		return map[string]any{
 			"$schema": Draft2020Schema,
@@ -590,16 +599,9 @@ func TestCompileDoesNotDedupeRefSchemas(t *testing.T) {
 			},
 		}
 	}
-	first, err := Compile(raw(), "one")
+	first, err := Compile(raw(), "one", nil)
 	if err != nil {
 		t.Fatalf("Compile failed: %v", err)
-	}
-	second, err := Compile(raw(), "two")
-	if err != nil {
-		t.Fatalf("Compile failed: %v", err)
-	}
-	if first == second {
-		t.Error("a schema with $ref must not be deduped")
 	}
 	if err := first.Validate(map[string]any{"v": "a"}); err != nil {
 		t.Errorf("ref schema should accept: %v", err)
@@ -635,7 +637,7 @@ func TestCompileDoesNotMutateInputOrSharedState(t *testing.T) {
 			},
 		}
 	}
-	with, err := Compile(withAdditions(), "with")
+	with, err := Compile(withAdditions(), "with", nil)
 	if err != nil {
 		t.Fatalf("Compile failed: %v", err)
 	}
@@ -648,7 +650,7 @@ func TestCompileDoesNotMutateInputOrSharedState(t *testing.T) {
 		"type":       "object",
 		"properties": map[string]any{"v": map[string]any{"type": "string"}},
 	}
-	plain, err := Compile(plainRaw, "without")
+	plain, err := Compile(plainRaw, "without", nil)
 	if err != nil {
 		t.Fatalf("Compile failed: %v", err)
 	}
@@ -731,7 +733,7 @@ func TestValidateViolationPaths(t *testing.T) {
 		},
 		"additionalProperties": false,
 	}
-	c, err := Compile(raw, ".")
+	c, err := Compile(raw, ".", nil)
 	if err != nil {
 		t.Fatalf("Compile failed: %v", err)
 	}
@@ -814,7 +816,7 @@ func benchAttrs() map[string]any {
 
 // BenchmarkValidateLibrary is the reference: the library alone.
 func BenchmarkValidateLibrary(b *testing.B) {
-	c, err := Compile(benchSchema(), ".")
+	c, err := Compile(benchSchema(), ".", nil)
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -830,7 +832,7 @@ func BenchmarkValidateLibrary(b *testing.B) {
 // BenchmarkValidateFast is the fast path alone, on the instance Validate hands
 // it.
 func BenchmarkValidateFast(b *testing.B) {
-	c, err := Compile(benchSchema(), ".")
+	c, err := Compile(benchSchema(), ".", nil)
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -848,7 +850,7 @@ func BenchmarkValidateFast(b *testing.B) {
 
 // BenchmarkValidateCompiled is what Pass 1 actually calls.
 func BenchmarkValidateCompiled(b *testing.B) {
-	c, err := Compile(benchSchema(), ".")
+	c, err := Compile(benchSchema(), ".", nil)
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -888,7 +890,7 @@ func TestFastValidatorAdditionalProperties(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			c, err := Compile(tc.raw, ".")
+			c, err := Compile(tc.raw, ".", nil)
 			if err != nil {
 				t.Fatalf("Compile failed: %v", err)
 			}
@@ -911,7 +913,7 @@ func TestValidate_FalseSubschema(t *testing.T) {
 		"type":                  "object",
 		"properties":            map[string]any{"prio": map[string]any{"type": "string"}},
 		"unevaluatedProperties": false,
-	}, ".")
+	}, ".", nil)
 	if err != nil {
 		t.Fatalf("Compile: %v", err)
 	}

@@ -59,7 +59,7 @@ func makeTree(t *testing.T, upVersion int, downTrace string) string {
 
 func TestBuild_Outdated(t *testing.T) {
 	root := makeTree(t, 3, "UP-001~1")
-	res, err := Build(root, false)
+	res, err := Build(root, false, nil)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
@@ -74,7 +74,7 @@ func TestBuild_Outdated(t *testing.T) {
 
 func TestBuild_PromoteUnpinned(t *testing.T) {
 	root := makeTree(t, 4, "UP-001")
-	res, err := Build(root, true)
+	res, err := Build(root, true, nil)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
@@ -88,7 +88,7 @@ func TestBuild_PromoteUnpinned(t *testing.T) {
 
 func TestBuild_NoPromoteUnpinned(t *testing.T) {
 	root := makeTree(t, 4, "UP-001")
-	res, err := Build(root, false)
+	res, err := Build(root, false, nil)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
@@ -99,7 +99,7 @@ func TestBuild_NoPromoteUnpinned(t *testing.T) {
 
 func TestBuild_CurrentIsNoOp(t *testing.T) {
 	root := makeTree(t, 3, "UP-001~3")
-	res, err := Build(root, false)
+	res, err := Build(root, false, nil)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
@@ -114,7 +114,7 @@ func TestBuild_CurrentIsNoOp(t *testing.T) {
 
 func TestApply_RewritesAttrBlockOnly(t *testing.T) {
 	root := makeTree(t, 3, "UP-001~1")
-	res, err := Build(root, false)
+	res, err := Build(root, false, nil)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
@@ -151,7 +151,7 @@ func TestApply_RewritesAttrBlockOnly(t *testing.T) {
 
 func TestApply_PromoteAddsPin(t *testing.T) {
 	root := makeTree(t, 5, "UP-001")
-	res, err := Build(root, true)
+	res, err := Build(root, true, nil)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
@@ -186,7 +186,7 @@ func TestApply_PreservesProseWithTilde(t *testing.T) {
 		"*Rationale:* ~0 is the safe default.",
 	}, "\n"))
 
-	res, err := Build(root, false)
+	res, err := Build(root, false, nil)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
@@ -211,7 +211,7 @@ func TestApply_PreservesProseWithTilde(t *testing.T) {
 
 func TestApply_Idempotent(t *testing.T) {
 	root := makeTree(t, 3, "UP-001~1")
-	res, err := Build(root, false)
+	res, err := Build(root, false, nil)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
@@ -219,7 +219,7 @@ func TestApply_Idempotent(t *testing.T) {
 		t.Fatalf("first Apply: %v", err)
 	}
 	// Second Build should produce no deltas — pin now == upstream.
-	res2, err := Build(root, false)
+	res2, err := Build(root, false, nil)
 	if err != nil {
 		t.Fatalf("Build (post-apply): %v", err)
 	}
@@ -255,7 +255,7 @@ func TestApply_UnpinnedPromoteDoesNotCorruptPinnedSiblings(t *testing.T) {
 	writeFile(t, root, "upstream/up2.md", "## UP-002\n```reqmd\nversion: 9\n```\n")
 
 	// Without --promote, no changes (everything is current or pinned).
-	res, err := Build(root, false)
+	res, err := Build(root, false, nil)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
@@ -265,7 +265,7 @@ func TestApply_UnpinnedPromoteDoesNotCorruptPinnedSiblings(t *testing.T) {
 
 	// With --promote, the unpinned refs become ~N. The pinned refs
 	// must remain untouched: no `~3~3` or `~5~9` corruption.
-	res, err = Build(root, true)
+	res, err = Build(root, true, nil)
 	if err != nil {
 		t.Fatalf("Build promote: %v", err)
 	}
@@ -294,7 +294,7 @@ func TestApply_UnpinnedPromoteDoesNotCorruptPinnedSiblings(t *testing.T) {
 
 func TestApply_SkipsPredated(t *testing.T) {
 	root := makeTree(t, 2, "UP-001~9")
-	res, err := Build(root, false)
+	res, err := Build(root, false, nil)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
@@ -337,7 +337,7 @@ func TestApply_MultipleDeltasSameFile(t *testing.T) {
 		"trace: [UP-001~2]",
 		"```",
 	}, "\n"))
-	res, err := Build(root, false)
+	res, err := Build(root, false, nil)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
@@ -413,7 +413,7 @@ func TestApply_RewritesIndentedAndTildeFences(t *testing.T) {
 			writeFile(t, root, "downstream/dn.md",
 				"## DN-001\n"+c.open+"\ntrace: [UP-001~1]\n"+c.close+"\n")
 
-			res, err := Build(root, false)
+			res, err := Build(root, false, nil)
 			if err != nil {
 				t.Fatalf("Build: %v", err)
 			}
@@ -517,7 +517,7 @@ func TestBuild_SortedByFile(t *testing.T) {
 	writeFile(t, root, "a/schema.yaml", minimalSchema)
 	writeFile(t, root, "a/aa.md", "## A-1\n```reqmd\ntrace: [UP-001~2]\n```\n")
 
-	res, err := Build(root, false)
+	res, err := Build(root, false, nil)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
@@ -541,7 +541,7 @@ func TestApply_PreservesFileMode(t *testing.T) {
 		t.Fatalf("Chmod: %v", err)
 	}
 
-	res, err := Build(root, false)
+	res, err := Build(root, false, nil)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
@@ -581,7 +581,7 @@ func TestApply_RewritesOnlyTheTraceValue(t *testing.T) {
 	}, "\n")
 	writeFile(t, root, "downstream/dn.md", "## DN-001\n```reqmd\n"+block+"```\n")
 
-	res, err := Build(root, false)
+	res, err := Build(root, false, nil)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
@@ -616,7 +616,7 @@ func TestApply_RewritesOnlyTheTraceValue(t *testing.T) {
 // so both are rewritten and the apply report says one.
 func TestApply_CountsOneDuplicatePinOnce(t *testing.T) {
 	root := makeTree(t, 5, "UP-001~3, UP-001~3")
-	res, err := Build(root, false)
+	res, err := Build(root, false, nil)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
@@ -649,7 +649,7 @@ func TestApply_SkipsVersionPinSuppressedBlock(t *testing.T) {
 			mdBlock("DN-100", "trace: [UP-001~3]\n")+
 			mdBlock("DN-200", "trace: [UP-001~3]\nreqmd-suppress: [version-pin]\n"))
 
-	res, err := Build(root, false)
+	res, err := Build(root, false, nil)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
@@ -672,7 +672,7 @@ func TestApply_SkipsVersionPinSuppressedBlock(t *testing.T) {
 		t.Errorf("suppressed block was rewritten, got:\n%s", s)
 	}
 
-	res2, err := Build(root, false)
+	res2, err := Build(root, false, nil)
 	if err != nil {
 		t.Fatalf("Build (post-apply): %v", err)
 	}
@@ -694,7 +694,7 @@ func TestApply_RewritesQuotedRefs(t *testing.T) {
 			mdBlock("DN-010", "trace: [\"UP-001~3\"]\n")+
 			mdBlock("DN-020", "trace: ['UP-001~3']\n"))
 
-	res, err := Build(root, false)
+	res, err := Build(root, false, nil)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
@@ -726,7 +726,7 @@ func TestApply_UnclosedFenceAtEOF(t *testing.T) {
 	writeFile(t, root, "downstream/schema.yaml", minimalSchema)
 	writeFile(t, root, "downstream/dn.md", "## DN-010\n```reqmd\ntrace: [UP-001~3]\n")
 
-	res, err := Build(root, false)
+	res, err := Build(root, false, nil)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
@@ -744,7 +744,7 @@ func TestApply_UnclosedFenceAtEOF(t *testing.T) {
 	if string(got) != "## DN-010\n```reqmd\ntrace: [UP-001~5]\n" {
 		t.Errorf("unclosed block not rewritten in place, got:\n%s", got)
 	}
-	res2, err := Build(root, false)
+	res2, err := Build(root, false, nil)
 	if err != nil {
 		t.Fatalf("Build (post-apply): %v", err)
 	}

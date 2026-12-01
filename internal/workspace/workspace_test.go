@@ -594,22 +594,12 @@ type fuzzDoc struct {
 }
 
 // fuzzProperties is the shared property block: every attribute the mutations
-// touch, declared so no run is dominated by undeclared-attribute noise.
+// touch, declared so no run is dominated by undeclared-attribute noise. The
+// built-in attributes (status, trace, version, ...) are injected by Compile and
+// must not be redeclared here: a schema that redeclares one does not compile.
 const fuzzProperties = `  priority:
     type: string
     enum: [Low, High]
-  status:
-    type: string
-  disposition:
-    type: string
-  disposition-reason:
-    type: string
-  trace:
-    type: array
-    items:
-      type: string
-  version:
-    type: integer
   reqmd-suppress:
     type: array
     items:

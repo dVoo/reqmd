@@ -8,25 +8,11 @@ import (
 	"github.com/dVoo/reqmd/internal/model"
 )
 
-func schemaWithTitle(title string) map[string]any {
-	return map[string]any{
-		"title":    title,
-		"type":     "object",
-		"required": []any{"status", "asil"},
-		"properties": map[string]any{
-			"status":   map[string]any{"type": "string"},
-			"asil":     map[string]any{"type": "string"},
-			"maturity": map[string]any{"type": "string"},
-			"verify":   map[string]any{"type": "string"},
-		},
-	}
-}
-
 func TestCSVExport(t *testing.T) {
 	propOrder := []string{"status", "asil", "maturity", "verify"}
 	doc := model.Document{
-		Path:   "/test/doc",
-		Schema: schemaWithTitle("Test Export"),
+		Path:        "/test/doc",
+		SchemaTitle: "Test Export",
 		Nodes: []*model.Node{
 			{
 				ID: "REQ-001",
@@ -87,8 +73,8 @@ func TestCSVExport(t *testing.T) {
 func TestCSVExportSpecialTypes(t *testing.T) {
 	propOrder := []string{"status", "safety_relevant", "level", "trace"}
 	doc := model.Document{
-		Path:   "/test/doc",
-		Schema: map[string]any{"type": "object"},
+		Path:        "/test/doc",
+		SchemaTitle: "",
 		Nodes: []*model.Node{
 			{
 				ID: "REQ-003",
@@ -136,8 +122,8 @@ func TestCSVExportSpecialTypes(t *testing.T) {
 func TestHTMLExportDocChain(t *testing.T) {
 	propOrder := []string{"status"}
 	doc := model.Document{
-		Path:   "/test/doc",
-		Schema: schemaWithTitle("Test Doc"),
+		Path:        "/test/doc",
+		SchemaTitle: "Test Doc",
 		Nodes: []*model.Node{
 			{ID: "REQ-001", Body: "Body."},
 		},
@@ -248,8 +234,8 @@ func TestHTMLExportDocChain(t *testing.T) {
 func TestHTMLExportDocChainExternal(t *testing.T) {
 	propOrder := []string{"status"}
 	doc := model.Document{
-		Path:   "/test/doc",
-		Schema: schemaWithTitle("Test Doc"),
+		Path:        "/test/doc",
+		SchemaTitle: "Test Doc",
 		Nodes: []*model.Node{
 			{ID: "REQ-001", Body: "Body."},
 		},
@@ -299,8 +285,8 @@ func TestHTMLExportDocChainExternal(t *testing.T) {
 func TestHTMLExportDocChainDeep(t *testing.T) {
 	propOrder := []string{"status"}
 	doc := model.Document{
-		Path:   "/test/doc",
-		Schema: schemaWithTitle("Test Doc"),
+		Path:        "/test/doc",
+		SchemaTitle: "Test Doc",
 		Nodes: []*model.Node{
 			{ID: "REQ-001", Body: "Body."},
 		},
@@ -362,8 +348,8 @@ func TestHTMLExportDocChainDeep(t *testing.T) {
 func TestHTMLExportDocChainCrowded(t *testing.T) {
 	propOrder := []string{"status"}
 	doc := model.Document{
-		Path:   "/test/doc",
-		Schema: schemaWithTitle("Test Doc"),
+		Path:        "/test/doc",
+		SchemaTitle: "Test Doc",
 		Nodes: []*model.Node{
 			{ID: "REQ-001", Body: "Body."},
 		},
@@ -400,8 +386,8 @@ func TestHTMLExportDocChainCrowded(t *testing.T) {
 func TestHTMLExportNoDocLinks(t *testing.T) {
 	propOrder := []string{"status"}
 	doc := model.Document{
-		Path:   "/test/doc",
-		Schema: schemaWithTitle("Test"),
+		Path:        "/test/doc",
+		SchemaTitle: "Test",
 		Nodes: []*model.Node{
 			{ID: "REQ-001", Body: "Body."},
 		},
@@ -427,8 +413,8 @@ func TestHTMLExportNoDocLinks(t *testing.T) {
 func TestCSVExportItems(t *testing.T) {
 	propOrder := []string{"status"}
 	doc := model.Document{
-		Path:   "/test/doc",
-		Schema: schemaWithTitle("Test Export"),
+		Path:        "/test/doc",
+		SchemaTitle: "Test Export",
 		Nodes: []*model.Node{
 			{Kind: model.KindSection, Title: "Section One", Level: 1, Body: "Container prose."},
 			{ID: "REQ-001", Attrs: map[string]any{"status": "approved"}},
@@ -460,8 +446,8 @@ func TestCSVExportItems(t *testing.T) {
 func TestCSVExportVerdicts(t *testing.T) {
 	propOrder := []string{"status"}
 	doc := model.Document{
-		Path:   "/test/doc",
-		Schema: schemaWithTitle("Test Export"),
+		Path:        "/test/doc",
+		SchemaTitle: "Test Export",
 		Nodes: []*model.Node{
 			{ID: "REQ-001", Attrs: map[string]any{"status": "approved"}, Body: "B"},
 		},

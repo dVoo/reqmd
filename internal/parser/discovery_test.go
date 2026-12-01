@@ -9,6 +9,7 @@ import (
 
 	"github.com/dVoo/reqmd/internal/model"
 	"github.com/dVoo/reqmd/internal/parser"
+	"github.com/dVoo/reqmd/internal/schema"
 )
 
 const discoverySchema = `$id: https://example.com/schema.json
@@ -25,6 +26,14 @@ const discoveryDoc = `# Demo
 
 ## REQ-A1: a requirement
 ` + "```reqmd\nstatus: approved\n```\n"
+
+// plainSchema is a shared definition: a valid schema with no $id of its own.
+const plainSchema = `$schema: https://json-schema.org/draft/2020-12/schema
+type: object
+properties:
+  asil:
+    type: string
+`
 
 // writeDiscoveryFile writes one fixture file, creating its directory.
 func writeDiscoveryFile(t *testing.T, path, content string) {
@@ -164,4 +173,47 @@ func TestDiscover_RootSpellingIndependent(t *testing.T) {
 	if len(relative) != 2 || len(absolute) != 2 || len(dotted) != 2 {
 		t.Fatalf("requirements = %v / %v / %v, want two each", relative, absolute, dotted)
 	}
+}
+
+// TestDocDirs_SkipsReqmdAndSchemaDirs: neither tool metadata (.reqmd) nor a
+// configured schema directory is a document, even when it holds a schema.yaml.
+// A vendored schema is a shared definition, and treating it as a document would
+// validate its own requirements against itself.
+func TestDocDirs_SkipsReqmdAndSchemaDirs(t *testing.T) {
+	root := t.TempDir()
+	writeDiscoveryFile(t, filepath.Join(root, "doc", "schema.yaml"), discoverySchema)
+	writeDiscoveryFile(t, filepath.Join(root, "doc", "doc.md"), discoveryDoc)
+	writeDiscoveryFile(t, filepath.Join(root, ".reqmd", "schemas", "schema.yaml"), plainSchema)
+	writeDiscoveryFile(t, filepath.Join(root, ".reqmd", "schemas", "base.yaml"), plainSchema)
+	vendored := filepath.Join(root, "vendored")
+	writeDiscoveryFile(t, filepath.Join(vendored, "schema.yaml"), discoverySchema)
+	writeDiscoveryFile(t, filepath.Join(vendored, "base.yaml"), plainSchema)
+
+	dirs, err := parser.DocDirs(root, []string{vendored})
+	if err != nil {
+		t.Fatalf("DocDirs: %v", err)
+	}
+	want := filepath.Join(root, "doc")
+	if len(dirs) != 1 || dirs[0] != want {
+		t.Fatalf("DocDirs = %v, want [%s]", dirs, want)
+	}
+
+	// The same exclusion applies to a full Discover.
+	docs, err := parser.Discover(root, parser.ParseOptions{Registry: mustRegistry(t, []string{vendored}, root)})
+	if err != nil {
+		t.Fatalf("Discover: %v", err)
+	}
+	if len(docs) != 1 || docs[0].Path != want {
+		t.Fatalf("Discover documents = %d, want only %s", len(docs), want)
+	}
+}
+
+// mustRegistry indexes the given schema directories for a discovery test.
+func mustRegistry(t *testing.T, dirs []string, root string) *schema.SchemaRegistry {
+	t.Helper()
+	reg, err := schema.NewSchemaRegistry(dirs, root)
+	if err != nil {
+		t.Fatalf("NewSchemaRegistry: %v", err)
+	}
+	return reg
 }

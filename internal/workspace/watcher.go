@@ -6,10 +6,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+
+	"github.com/dVoo/reqmd/internal/schema"
 )
 
 // PollInterval is the fallback scan interval used when the platform watcher is
@@ -20,6 +23,13 @@ const PollInterval = 2 * time.Second
 type WatchOptions struct {
 	Root         string
 	ResultsPaths []string
+	// ExtraDirs returns the directories outside Root that can change the result
+	// of a check, as they are now: the schema registry's directories and the
+	// directory of every compiled schema dependency. They may be hidden
+	// (.reqmd/schemas) or in another project, so they are watched as their own
+	// roots. It is called again while watching, because the set moves when a
+	// schema is repointed at a different vendored directory.
+	ExtraDirs func() []string
 	// Debounce is how long edits are collected before one batch is delivered.
 	Debounce time.Duration
 	// Logf receives non-fatal diagnostics (watcher errors, fallback notices).
@@ -89,15 +99,22 @@ func watchFsnotify(ctx context.Context, opts WatchOptions, out chan<- ChangeSet,
 	// keeps reporting the pre-rename path, and document membership can only be
 	// settled by a rescan.
 	watchedDirs := make(map[string]struct{})
-	roots := watchRoots(opts)
-
-	if err := syncWatches(watcher, roots, watchedDirs); err != nil {
+	// chainParents is every directory watched only because a .reqmd may appear in
+	// it, so an unrelated entry there is not the session's business.
+	chainParents := make(map[string]struct{})
+	if err := syncWatches(watcher, opts, watchedDirs, chainParents); err != nil {
 		// A single unwatchable directory (permission, inotify limit) would
 		// silently lose edits there, so degrade to polling everywhere.
 		ready <- errWatcherUnavailable
 		return
 	}
 	ready <- nil
+
+	// The watch roots follow the session: a repointed schema brings a new
+	// dependency directory, which has to be watched before it is edited.
+	rewatch := time.NewTicker(watchRewatchInterval)
+	defer rewatch.Stop()
+	lastExtra := extraRoots(opts)
 
 	dirty := make(map[string]struct{})
 	var rescan bool
@@ -116,7 +133,7 @@ func watchFsnotify(ctx context.Context, opts WatchOptions, out chan<- ChangeSet,
 			// after the new one. Handing the tree to the consumer while the
 			// watches still point at the old layout would lose every edit made
 			// in the meantime.
-			if err := syncWatches(watcher, roots, watchedDirs); err != nil {
+			if err := syncWatches(watcher, opts, watchedDirs, chainParents); err != nil {
 				logf("re-watching %s: %v", opts.Root, err)
 			}
 		}
@@ -173,6 +190,11 @@ func watchFsnotify(ctx context.Context, opts WatchOptions, out chan<- ChangeSet,
 			if isIgnoredName(filepath.Base(name)) {
 				continue
 			}
+			if _, chain := chainParents[filepath.Dir(name)]; chain && filepath.Base(name) != reqmdDirName {
+				// Watched only so a .reqmd appearing above the root is announced;
+				// nothing else in that directory belongs to the session's tree.
+				continue
+			}
 			switch {
 			case event.Op&fsnotify.Create != 0 && isDir(name):
 				// A new directory: watch its tree, and rescan so a directory that
@@ -205,6 +227,16 @@ func watchFsnotify(ctx context.Context, opts WatchOptions, out chan<- ChangeSet,
 			timerC = nil
 			if !flush() {
 				return
+			}
+
+		case <-rewatch.C:
+			// A new directory inside an extra root reports itself; a new root does
+			// not, so the list is re-read and the tree only walked when it moved.
+			if extra := extraRoots(opts); !slices.Equal(extra, lastExtra) {
+				lastExtra = extra
+				if err := rewatchExtra(watcher, opts, watchedDirs); err != nil {
+					logf("re-watching the schema directories: %v", err)
+				}
 			}
 
 		case err, ok := <-watcher.Errors:
@@ -245,14 +277,36 @@ func watchTree(watcher *fsnotify.Watcher, dir string, watched map[string]struct{
 }
 
 // syncWatches makes the installed watches match the tree on disk: every
-// directory below the watched roots is watched, and the watch on a directory
-// that no longer exists is dropped. It runs at startup and again before every
-// rescan is delivered, because a rescan is exactly the moment the tree's shape
-// changed.
-func syncWatches(watcher *fsnotify.Watcher, roots []string, watched map[string]struct{}) error {
+// directory below the watched roots is watched, every .reqmd directory the schema
+// discovery walk passes and the directory that would hold it are watched one at a
+// time, and the watch on a directory that no longer exists is dropped. It runs at
+// startup and again before every rescan is delivered, because a rescan is exactly
+// the moment the tree's shape changed.
+func syncWatches(watcher *fsnotify.Watcher, opts WatchOptions, watched, chainParents map[string]struct{}) error {
+	roots := watchRoots(opts)
 	for _, root := range roots {
 		if err := watchTree(watcher, root, watched); err != nil {
 			return err
+		}
+	}
+	clear(chainParents)
+	// The .reqmd chain is never walked: it reaches the VCS root, whose trees are
+	// far larger than the session's. One watch on each .reqmd, and one on the
+	// directory that would hold it, is what announces a .reqmd or a .reqmd/schemas
+	// that appears mid-session.
+	for _, dir := range reqmdChain(opts) {
+		parent := filepath.Dir(dir)
+		if !containsAbs(roots, parent) {
+			chainParents[parent] = struct{}{}
+		}
+		for _, d := range []string{dir, parent} {
+			if _, ok := watched[d]; ok || !isDir(d) {
+				continue
+			}
+			if err := watcher.Add(d); err != nil {
+				return err
+			}
+			watched[d] = struct{}{}
 		}
 	}
 	for dir := range watched {
@@ -262,6 +316,36 @@ func syncWatches(watcher *fsnotify.Watcher, roots []string, watched map[string]s
 		}
 	}
 	return nil
+}
+
+// containsAbs reports whether dir is one of paths, comparing absolute forms: the
+// session's roots are spelled the way the invocation gave them, while the
+// discovery chain is always absolute.
+func containsAbs(paths []string, dir string) bool {
+	for _, p := range paths {
+		if p == dir {
+			return true
+		}
+		if abs, err := filepath.Abs(p); err == nil && abs == dir {
+			return true
+		}
+	}
+	return false
+}
+
+// reqmdDirName is the metadata directory name schema auto-discovery looks for,
+// upwards from the root.
+const reqmdDirName = ".reqmd"
+
+// reqmdChain lists every .reqmd directory the schema discovery walk passes for
+// opts.Root, nearest first, whether or not it exists.
+func reqmdChain(opts WatchOptions) []string {
+	candidates := schema.CandidateSchemaDirs(opts.Root, "")
+	dirs := make([]string, 0, len(candidates))
+	for _, candidate := range candidates {
+		dirs = append(dirs, filepath.Dir(candidate))
+	}
+	return dirs
 }
 
 // walkTree walks one watched tree, calling fn for every directory and file that
@@ -282,9 +366,14 @@ func walkTree(root string, fn func(path string, d fs.DirEntry) error) error {
 	})
 }
 
-// watchRoots returns the roots whose directory trees are watched: the spec tree
-// and each results path (the directory itself, or the one holding a single
-// results file).
+// watchRewatchInterval is how often the extra roots are re-read from the
+// session: a dependency directory first introduced into an unwatched directory
+// cannot report its own creation, so only the session can name it.
+const watchRewatchInterval = 2 * time.Second
+
+// watchRoots returns the roots whose directory trees are watched: the spec tree,
+// each results path (the directory itself, or the one holding a single results
+// file), and every extra directory a schema resolution depends on.
 func watchRoots(opts WatchOptions) []string {
 	roots := []string{opts.Root}
 	for _, rp := range opts.ResultsPaths {
@@ -295,6 +384,7 @@ func watchRoots(opts WatchOptions) []string {
 		}
 		roots = append(roots, filepath.Dir(rp))
 	}
+	roots = append(roots, extraRoots(opts)...)
 
 	seen := make(map[string]bool, len(roots))
 	out := roots[:0]
@@ -306,6 +396,26 @@ func watchRoots(opts WatchOptions) []string {
 		out = append(out, dir)
 	}
 	return out
+}
+
+// extraRoots returns the session's schema directories as they are now.
+func extraRoots(opts WatchOptions) []string {
+	if opts.ExtraDirs == nil {
+		return nil
+	}
+	return opts.ExtraDirs()
+}
+
+// rewatchExtra installs the watch on every extra root the session needs now, so
+// a dependency directory that joined the compilation after the watches were
+// installed is picked up without a restart.
+func rewatchExtra(watcher *fsnotify.Watcher, opts WatchOptions, watched map[string]struct{}) error {
+	for _, dir := range extraRoots(opts) {
+		if err := watchTree(watcher, dir, watched); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // isDir reports whether path exists and is a directory.

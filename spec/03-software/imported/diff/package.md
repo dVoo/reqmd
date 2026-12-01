@@ -165,19 +165,24 @@ docs1 is the older baseline (tag1), docs2 is the newer baseline (tag2).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 201
+x-reqmd.source-line: 206
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-SchemasWithDiffer compares two sets of schemas using the provided differ.
+SchemasWithDiffer compares two sets of schemas using the provided differ. The
+sets are each document's compiled property projection, not the raw schema.yaml
+map: only the compiled form has followed a $ref, so only it can report a change
+confined to a composed base schema. The result shape is the raw-map one
+(property paths, plus the added/removed top-level keys of a schema that
+appeared or vanished).
 
 ### IMP-diff-topLevelKeys-e882203: topLevelKeys
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 249
+x-reqmd.source-line: 254
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -187,7 +192,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 259
+x-reqmd.source-line: 264
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -199,7 +204,7 @@ buildReqMap groups requirements by document path.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 275
+x-reqmd.source-line: 280
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -214,7 +219,7 @@ the diff reports it as a "parent" delta on the requirement.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 284
+x-reqmd.source-line: 289
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -226,7 +231,7 @@ diffAttrs compares two attribute maps using r3labs/diff and returns changes.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 316
+x-reqmd.source-line: 321
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -244,7 +249,7 @@ walking the values for container types if that ever matters.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 329
+x-reqmd.source-line: 334
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -257,7 +262,7 @@ index in a r3labs change path.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 344
+x-reqmd.source-line: 349
 x-reqmd.symbol-kind: function
 trace: []
 ```

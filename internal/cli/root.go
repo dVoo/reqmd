@@ -43,6 +43,7 @@ Run "reqmd serve <dir>" for a live-reloading HTML preview, or
 	cmd.AddCommand(newRepinCmd())
 
 	usageOnArgError(cmd)
+	addSchemaDirFlag(cmd)
 
 	return cmd
 }

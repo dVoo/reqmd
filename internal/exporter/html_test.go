@@ -68,9 +68,9 @@ func pageModelOf(t *testing.T, output string) pageModel {
 
 func basicDoc() model.Document {
 	return model.Document{
-		Path:       "/test/doc",
-		Schema:     schemaWithTitle("Test Export"),
-		Properties: []string{"status", "asil", "maturity", "verify"},
+		Path:        "/test/doc",
+		SchemaTitle: "Test Export",
+		Properties:  []string{"status", "asil", "maturity", "verify"},
 		Nodes: []*model.Node{
 			{
 				ID: "REQ-001",
@@ -178,8 +178,8 @@ func TestHTMLExport(t *testing.T) {
 // clicking the summary folds the content.
 func TestHTMLExportSectionFolderWrapsChildren(t *testing.T) {
 	doc := model.Document{
-		Path:   "/test/doc",
-		Schema: schemaWithTitle("Folders"),
+		Path:        "/test/doc",
+		SchemaTitle: "Folders",
 		Nodes: []*model.Node{
 			{
 				Kind:  model.KindSection,
@@ -209,8 +209,8 @@ func TestHTMLExportSectionFolderWrapsChildren(t *testing.T) {
 // the content frame shows the same hierarchy as the outline.
 func TestHTMLExportRequirementChildrenGrouped(t *testing.T) {
 	doc := model.Document{
-		Path:   "/test/tree",
-		Schema: schemaWithTitle("Tree"),
+		Path:        "/test/tree",
+		SchemaTitle: "Tree",
 		Nodes: []*model.Node{
 			{
 				Kind: model.KindRequirement, ID: "REQ-P", Level: 2,
@@ -290,8 +290,8 @@ func TestHTMLExportOfflineContent(t *testing.T) {
 
 func TestHTMLExportHTMLEscaping(t *testing.T) {
 	doc := model.Document{
-		Path:   "/test/doc",
-		Schema: schemaWithTitle("Test"),
+		Path:        "/test/doc",
+		SchemaTitle: "Test",
 		Nodes: []*model.Node{
 			{
 				ID:        "REQ-&",
@@ -321,9 +321,9 @@ func TestHTMLExportHTMLEscaping(t *testing.T) {
 // embedded JSON cannot break out of the script element.
 func TestHTMLExportModelIsHTMLSafe(t *testing.T) {
 	doc := model.Document{
-		Path:       "/test/esc",
-		Schema:     schemaWithTitle("Esc"),
-		Properties: []string{"status", "note"},
+		Path:        "/test/esc",
+		SchemaTitle: "Esc",
+		Properties:  []string{"status", "note"},
 		Nodes: []*model.Node{{
 			ID:    "SYS-001",
 			Title: `Quote " and <tag>`,
@@ -377,9 +377,9 @@ func TestHTMLExportTraceAttributeNotInGrid(t *testing.T) {
 
 func TestHTMLExportArrayPillsAndNestedObjects(t *testing.T) {
 	doc := model.Document{
-		Path:       "/test/doc",
-		Schema:     schemaWithTitle("Array Test"),
-		Properties: []string{"aspice-bp", "status", "metadata", "flags"},
+		Path:        "/test/doc",
+		SchemaTitle: "Array Test",
+		Properties:  []string{"aspice-bp", "status", "metadata", "flags"},
 		Nodes: []*model.Node{
 			{
 				ID: "REQ-001",
@@ -418,8 +418,8 @@ func TestHTMLExportArrayPillsAndNestedObjects(t *testing.T) {
 
 func TestHTMLExportItems(t *testing.T) {
 	doc := model.Document{
-		Path:   "/test/doc",
-		Schema: schemaWithTitle("Test Export"),
+		Path:        "/test/doc",
+		SchemaTitle: "Test Export",
 		Nodes: []*model.Node{
 			{
 				Kind:  model.KindSection,
@@ -466,9 +466,9 @@ func TestHTMLExportItems(t *testing.T) {
 // still render (flagged) and feed the filter menu.
 func TestHTMLExport_UndeclaredAttributeRendered(t *testing.T) {
 	doc := model.Document{
-		Path:       "/test/doc",
-		Schema:     schemaWithTitle("Undeclared Attrs"),
-		Properties: []string{"status", "trace"},
+		Path:        "/test/doc",
+		SchemaTitle: "Undeclared Attrs",
+		Properties:  []string{"status", "trace"},
 		Nodes: []*model.Node{{
 			ID: "REQ-001",
 			Attrs: map[string]any{
@@ -505,9 +505,9 @@ func TestHTMLExport_UndeclaredAttributeRendered(t *testing.T) {
 // shared model and the server-rendered links.
 func TestHTMLExportTraceLinkState(t *testing.T) {
 	up := model.Document{
-		Path:   "/test/up",
-		Schema: schemaWithTitle("Up"),
-		XReqmd: &model.XReqmd{DocumentID: "up", Level: "system"},
+		Path:        "/test/up",
+		SchemaTitle: "Up",
+		XReqmd:      &model.XReqmd{DocumentID: "up", Level: "system"},
 		Nodes: []*model.Node{{
 			ID: "UP-001", Source: "/test/up/up.md", Title: "Upstream requirement",
 			Attrs: map[string]any{"status": "approved", "version": 3},
@@ -515,10 +515,10 @@ func TestHTMLExportTraceLinkState(t *testing.T) {
 		}},
 	}
 	down := model.Document{
-		Path:       "/test/down",
-		Schema:     schemaWithTitle("Down"),
-		Properties: []string{"status", "trace"},
-		XReqmd:     &model.XReqmd{DocumentID: "down", Level: "software"},
+		Path:        "/test/down",
+		SchemaTitle: "Down",
+		Properties:  []string{"status", "trace"},
+		XReqmd:      &model.XReqmd{DocumentID: "down", Level: "software"},
 		Nodes: []*model.Node{{
 			ID: "SW-001", Source: "/test/down/down.md", Title: "Downstream requirement",
 			Attrs: map[string]any{
@@ -562,9 +562,9 @@ func TestHTMLExportTraceLinkState(t *testing.T) {
 // links appear as Down (who traces to it), never as Up.
 func TestHTMLExportDownstreamLinkDirection(t *testing.T) {
 	doc := model.Document{
-		Path:   "/test/up",
-		Schema: schemaWithTitle("Up"),
-		XReqmd: &model.XReqmd{DocumentID: "up", Level: "system"},
+		Path:        "/test/up",
+		SchemaTitle: "Up",
+		XReqmd:      &model.XReqmd{DocumentID: "up", Level: "system"},
 		Nodes: []*model.Node{{
 			ID: "UP-001", Source: "/test/up/up.md", Title: "Upstream requirement",
 			Attrs: map[string]any{"status": "approved"},
@@ -572,9 +572,9 @@ func TestHTMLExportDownstreamLinkDirection(t *testing.T) {
 		}},
 	}
 	child := model.Document{
-		Path:   "/test/down",
-		Schema: schemaWithTitle("Down"),
-		XReqmd: &model.XReqmd{DocumentID: "down", Level: "software"},
+		Path:        "/test/down",
+		SchemaTitle: "Down",
+		XReqmd:      &model.XReqmd{DocumentID: "down", Level: "software"},
 		Nodes: []*model.Node{{
 			ID: "SW-001", Source: "/test/down/down.md", Title: "Downstream requirement",
 			Attrs: map[string]any{"trace": []any{"up/UP-001"}},
@@ -616,18 +616,18 @@ func TestMatrixTooltipDirection(t *testing.T) {
 // semantics, not link presence: a draft downstream does not cover.
 func TestHTMLExportCoverageStates(t *testing.T) {
 	system := model.Document{
-		Path:   "/test/system",
-		Schema: schemaWithTitle("System"),
-		XReqmd: &model.XReqmd{DocumentID: "system", Level: "system", RequiresTraceFrom: []string{"software"}},
+		Path:        "/test/system",
+		SchemaTitle: "System",
+		XReqmd:      &model.XReqmd{DocumentID: "system", Level: "system", RequiresTraceFrom: []string{"software"}},
 		Nodes: []*model.Node{
 			{ID: "SYS-COVERED", Source: "/test/system/a.md", Attrs: map[string]any{"status": "approved"}},
 			{ID: "SYS-MISSING", Source: "/test/system/b.md", Attrs: map[string]any{"status": "approved", "requires-trace-from": []any{"software"}}},
 		},
 	}
 	software := model.Document{
-		Path:   "/test/software",
-		Schema: schemaWithTitle("Software"),
-		XReqmd: &model.XReqmd{DocumentID: "software", Level: "software"},
+		Path:        "/test/software",
+		SchemaTitle: "Software",
+		XReqmd:      &model.XReqmd{DocumentID: "software", Level: "software"},
 		Nodes: []*model.Node{
 			{ID: "SW-APPROVED", Source: "/test/software/a.md", Attrs: map[string]any{"status": "approved", "trace": []any{"system/SYS-COVERED"}}},
 			{ID: "SW-DRAFT", Source: "/test/software/b.md", Attrs: map[string]any{"status": "draft", "trace": []any{"system/SYS-MISSING"}}},
@@ -651,8 +651,8 @@ func TestHTMLExportCoverageStates(t *testing.T) {
 // denominator includes them.
 func TestHTMLExportNoVerdictIsFirstClass(t *testing.T) {
 	doc := model.Document{
-		Path:   "/test/measures",
-		Schema: schemaWithTitle("Measures"),
+		Path:        "/test/measures",
+		SchemaTitle: "Measures",
 		Nodes: []*model.Node{
 			{ID: "TST-NONE", Source: "/test/measures/a.md", Attrs: map[string]any{"status": "approved", "verify": "Test"}},
 			{ID: "TST-PASS", Source: "/test/measures/b.md", Attrs: map[string]any{"status": "approved", "verify": "Test"}},
@@ -693,8 +693,8 @@ func TestHTMLExportNoVerdictIsFirstClass(t *testing.T) {
 // TestHTMLExportEvidenceList keeps the rolled-up evidence rendering.
 func TestHTMLExportEvidenceList(t *testing.T) {
 	doc := model.Document{
-		Path:   "/test/doc",
-		Schema: schemaWithTitle("Test Export"),
+		Path:        "/test/doc",
+		SchemaTitle: "Test Export",
 		Nodes: []*model.Node{{
 			ID: "REQ-001", Source: "/test/doc/req.md",
 			Attrs: map[string]any{"status": "approved", "verify": "Test"},
@@ -737,10 +737,10 @@ func TestHTMLExportLargeDocumentBound(t *testing.T) {
 		})
 	}
 	doc := model.Document{
-		Path:       "/test/large",
-		Schema:     schemaWithTitle("Large"),
-		Properties: []string{"status", "trace"},
-		Nodes:      nodes,
+		Path:        "/test/large",
+		SchemaTitle: "Large",
+		Properties:  []string{"status", "trace"},
+		Nodes:       nodes,
 	}
 	out := exportPageGraph(t, graphFor(t, doc), doc, doc.Properties)
 
@@ -766,9 +766,9 @@ func TestHTMLExportLargeDocumentBound(t *testing.T) {
 // TestProjectIndex checks the project home page content and queues.
 func TestProjectIndex(t *testing.T) {
 	system := model.Document{
-		Path:   "/spec/system",
-		Schema: schemaWithTitle("System"),
-		XReqmd: &model.XReqmd{DocumentID: "system", Level: "system", RequiresTraceFrom: []string{"software"}},
+		Path:        "/spec/system",
+		SchemaTitle: "System",
+		XReqmd:      &model.XReqmd{DocumentID: "system", Level: "system", RequiresTraceFrom: []string{"software"}},
 		Nodes: []*model.Node{
 			{ID: "SYS-001", Source: "/spec/system/a.md", Title: "Covered item", Attrs: map[string]any{"status": "approved"}},
 			{ID: "SYS-002", Source: "/spec/system/b.md", Title: "Uncovered item", Attrs: map[string]any{"status": "approved"}},
@@ -776,9 +776,9 @@ func TestProjectIndex(t *testing.T) {
 		},
 	}
 	software := model.Document{
-		Path:   "/spec/software",
-		Schema: schemaWithTitle("Software"),
-		XReqmd: &model.XReqmd{DocumentID: "software", Level: "software"},
+		Path:        "/spec/software",
+		SchemaTitle: "Software",
+		XReqmd:      &model.XReqmd{DocumentID: "software", Level: "software"},
 		Nodes: []*model.Node{
 			{ID: "SW-001", Source: "/spec/software/a.md", Attrs: map[string]any{"status": "approved", "trace": []any{"system/SYS-001"}}},
 		},
@@ -944,18 +944,18 @@ func TestRenderDocPageIndexHref(t *testing.T) {
 // as a broken reference, while a genuinely unresolved ref stays link--broken.
 func TestHTMLExportFilteredTraceTargets(t *testing.T) {
 	up := model.Document{
-		Path:   "/test/up",
-		Schema: schemaWithTitle("Up"),
-		XReqmd: &model.XReqmd{DocumentID: "up", Level: "system"},
+		Path:        "/test/up",
+		SchemaTitle: "Up",
+		XReqmd:      &model.XReqmd{DocumentID: "up", Level: "system"},
 		Nodes: []*model.Node{
 			{ID: "UP-001", Source: "/test/up/a.md", Title: "Kept upstream", Attrs: map[string]any{"status": "approved"}},
 			{ID: "UP-002", Source: "/test/up/b.md", Title: "Filtered upstream", Attrs: map[string]any{"status": "approved"}},
 		},
 	}
 	down := model.Document{
-		Path:   "/test/down",
-		Schema: schemaWithTitle("Down"),
-		XReqmd: &model.XReqmd{DocumentID: "down", Level: "software"},
+		Path:        "/test/down",
+		SchemaTitle: "Down",
+		XReqmd:      &model.XReqmd{DocumentID: "down", Level: "software"},
 		Nodes: []*model.Node{{
 			ID: "SW-001", Source: "/test/down/a.md", Title: "Consumer",
 			Attrs: map[string]any{"status": "approved", "trace": []any{"up/UP-001", "up/UP-002", "up/MISSING"}},
@@ -1024,9 +1024,9 @@ func TestHTMLExportFilteredTraceTargets(t *testing.T) {
 // export never writes.
 func TestProjectIndexFilterScope(t *testing.T) {
 	system := model.Document{
-		Path:   "/spec/system",
-		Schema: schemaWithTitle("System"),
-		XReqmd: &model.XReqmd{DocumentID: "system", Level: "system", RequiresTraceFrom: []string{"software"}},
+		Path:        "/spec/system",
+		SchemaTitle: "System",
+		XReqmd:      &model.XReqmd{DocumentID: "system", Level: "system", RequiresTraceFrom: []string{"software"}},
 		Nodes: []*model.Node{
 			{ID: "SYS-001", Source: "/spec/system/a.md", Title: "Covered item", Attrs: map[string]any{"status": "approved"}},
 			{ID: "SYS-002", Source: "/spec/system/b.md", Title: "Filtered uncovered item", Attrs: map[string]any{"status": "approved"}},
@@ -1034,9 +1034,9 @@ func TestProjectIndexFilterScope(t *testing.T) {
 		},
 	}
 	software := model.Document{
-		Path:   "/spec/software",
-		Schema: schemaWithTitle("Software"),
-		XReqmd: &model.XReqmd{DocumentID: "software", Level: "software"},
+		Path:        "/spec/software",
+		SchemaTitle: "Software",
+		XReqmd:      &model.XReqmd{DocumentID: "software", Level: "software"},
 		Nodes: []*model.Node{
 			{ID: "SW-001", Source: "/spec/software/a.md", Attrs: map[string]any{"status": "approved", "trace": []any{"system/SYS-001"}}},
 		},

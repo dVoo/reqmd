@@ -85,7 +85,7 @@ func TestCompile_XReqmdStrict(t *testing.T) {
 			} else {
 				raw["x-reqmd"] = tt.xreqmd
 			}
-			_, err := Compile(raw, "spec/02-system")
+			_, err := Compile(raw, "spec/02-system", nil)
 			if err == nil {
 				t.Fatalf("Compile accepted a malformed x-reqmd block (%s)", tt.name)
 			}
@@ -105,7 +105,7 @@ func TestCompile_XReqmdAcceptsValidShapes(t *testing.T) {
 	compileWith := func(xreqmd map[string]any) error {
 		raw := validSchema()
 		raw["x-reqmd"] = xreqmd
-		_, err := Compile(raw, "spec/02-system")
+		_, err := Compile(raw, "spec/02-system", nil)
 		return err
 	}
 

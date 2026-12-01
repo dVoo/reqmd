@@ -126,7 +126,7 @@ func TestStatus_BuiltInInjectedWithEnum(t *testing.T) {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type":    "object",
 	}
-	c, err := Compile(raw, ".")
+	c, err := Compile(raw, ".", nil)
 	if err != nil {
 		t.Fatalf("Compile: %v", err)
 	}
@@ -152,7 +152,7 @@ func TestTrace_BuiltInPattern(t *testing.T) {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type":    "object",
 	}
-	c, err := Compile(raw, ".")
+	c, err := Compile(raw, ".", nil)
 	if err != nil {
 		t.Fatalf("Compile: %v", err)
 	}

@@ -340,7 +340,7 @@ func TestQueryGraph_CoverageDetailMisses(t *testing.T) {
 func TestQueryGraph_DocSchemaTitleFallsBackToID(t *testing.T) {
 	doc := docWithXReqmd("/docs/id-only", &model.XReqmd{DocumentID: "id-only", Level: "id-only"},
 		req("IO-1", "/docs/id-only/io.md", map[string]any{}))
-	doc.Schema = map[string]any{"$id": "/docs/id-only/schema.yaml"}
+	doc.SchemaTitle = "/docs/id-only/schema.yaml"
 	g := buildFixture(t, []model.Document{doc})
 
 	if got := g.DocSummary(0).SchemaTitle; got != "/docs/id-only/schema.yaml" {

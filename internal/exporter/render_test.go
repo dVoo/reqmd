@@ -39,11 +39,11 @@ func testDoc() model.Document {
 	}
 	info := &model.Node{Kind: model.KindSection, Title: "Note", Level: 2, Body: "Info body."}
 	return model.Document{
-		Path:   "/test/doc",
-		Title:  "Test Document",
-		Schema: map[string]any{"title": "Schema Title"},
-		Nodes:  []*model.Node{container, info},
-		XReqmd: &model.XReqmd{DocumentID: "test", Level: "system"},
+		Path:        "/test/doc",
+		Title:       "Test Document",
+		SchemaTitle: "Schema Title",
+		Nodes:       []*model.Node{container, info},
+		XReqmd:      &model.XReqmd{DocumentID: "test", Level: "system"},
 	}
 }
 
@@ -251,7 +251,7 @@ func TestDocTitleFallback(t *testing.T) {
 	if got := docTitle(model.Document{Title: "H1"}); got != "H1" {
 		t.Errorf("docTitle = %q, want H1", got)
 	}
-	if got := docTitle(model.Document{Schema: map[string]any{"title": "Schema"}}); got != "Schema" {
+	if got := docTitle(model.Document{SchemaTitle: "Schema"}); got != "Schema" {
 		t.Errorf("docTitle schema fallback = %q, want Schema", got)
 	}
 }

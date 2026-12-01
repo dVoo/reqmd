@@ -92,7 +92,11 @@ type repinOptions struct {
 }
 
 func runRepin(cmd *cobra.Command, root string, opt repinOptions) error {
-	res, err := repin.Build(root, opt.promoteUnpinned)
+	reg, err := newSchemaRegistry(cmd, root)
+	if err != nil {
+		return err
+	}
+	res, err := repin.Build(root, opt.promoteUnpinned, reg)
 	if err != nil {
 		// A file that cannot be read or parsed is a parse error of the run (exit
 		// 2), and the documented output still has to exist for a machine caller:

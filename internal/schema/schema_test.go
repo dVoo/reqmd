@@ -31,7 +31,7 @@ func validSchema() map[string]any {
 
 func TestCompile_HappyPath(t *testing.T) {
 	schemaRaw := validSchema()
-	c, err := Compile(schemaRaw, ".")
+	c, err := Compile(schemaRaw, ".", nil)
 	if err != nil {
 		t.Fatalf("Compile returned unexpected error: %v", err)
 	}
@@ -42,7 +42,7 @@ func TestCompile_HappyPath(t *testing.T) {
 
 func TestCompile_BadSchema(t *testing.T) {
 	// Passing a scalar string instead of a schema map should fail unmarshaling.
-	_, err := Compile("not a schema", ".")
+	_, err := Compile("not a schema", ".", nil)
 	if err == nil {
 		t.Fatal("Compile should have returned an error for a bad schema")
 	}
@@ -50,7 +50,7 @@ func TestCompile_BadSchema(t *testing.T) {
 
 func TestValidate_ValidAttrs(t *testing.T) {
 	schemaRaw := validSchema()
-	c, err := Compile(schemaRaw, ".")
+	c, err := Compile(schemaRaw, ".", nil)
 	if err != nil {
 		t.Fatalf("Compile failed: %v", err)
 	}
@@ -68,7 +68,7 @@ func TestValidate_ValidAttrs(t *testing.T) {
 
 func TestValidate_MissingRequired(t *testing.T) {
 	schemaRaw := validSchema()
-	c, err := Compile(schemaRaw, ".")
+	c, err := Compile(schemaRaw, ".", nil)
 	if err != nil {
 		t.Fatalf("Compile failed: %v", err)
 	}
@@ -90,7 +90,7 @@ func TestValidate_MissingRequired(t *testing.T) {
 
 func TestValidate_WrongEnum(t *testing.T) {
 	schemaRaw := validSchema()
-	c, err := Compile(schemaRaw, ".")
+	c, err := Compile(schemaRaw, ".", nil)
 	if err != nil {
 		t.Fatalf("Compile failed: %v", err)
 	}
@@ -109,7 +109,7 @@ func TestValidate_WrongEnum(t *testing.T) {
 
 func TestValidate_NilAttrs(t *testing.T) {
 	schemaRaw := validSchema()
-	c, err := Compile(schemaRaw, ".")
+	c, err := Compile(schemaRaw, ".", nil)
 	if err != nil {
 		t.Fatalf("Compile failed: %v", err)
 	}
@@ -122,96 +122,8 @@ func TestValidate_NilAttrs(t *testing.T) {
 	}
 }
 
-func TestProperties_NilSchema(t *testing.T) {
-	result := ExtractProperties(nil)
-	if result != nil {
-		t.Fatalf("ExtractProperties(nil) should return nil, got %v", result)
-	}
-}
-
-func TestProperties_EmptySchema(t *testing.T) {
-	result := ExtractProperties(map[string]any{})
-	// Even an empty schema should include built-in attr names
-	expected := []string{"trace", "disposition", "disposition-reason", "requires-trace-from", "version", "status"}
-	if len(result) != len(expected) {
-		t.Fatalf("ExtractProperties(empty map) returned %d names, want %d: got %v", len(result), len(expected), result)
-	}
-	for i, want := range expected {
-		if result[i] != want {
-			t.Errorf("Properties[%d] = %q, want %q", i, result[i], want)
-		}
-	}
-}
-
-func TestProperties_Ordering(t *testing.T) {
-	schemaRaw := validSchema()
-	props := ExtractProperties(schemaRaw)
-
-	if props == nil {
-		t.Fatal("Properties returned nil for valid schema")
-	}
-
-	// Expected order: required fields first (asil, maturity, verify) in
-	// schema's required order, then optional fields sorted alphabetically,
-	// then built-ins.
-	expected := []string{"asil", "maturity", "verify", "owner", "priority", "safety_relevant", "trace", "disposition", "disposition-reason", "requires-trace-from", "version", "status"}
-
-	if len(props) != len(expected) {
-		t.Fatalf("Properties returned %d names, want %d\ngot:  %v\nwant: %v",
-			len(props), len(expected), props, expected)
-	}
-
-	for i, want := range expected {
-		if props[i] != want {
-			t.Errorf("Properties[%d] = %q, want %q\nfull: %v", i, props[i], want, props)
-		}
-	}
-}
-
-func TestProperties_OnlyRequired(t *testing.T) {
-	// Schema with only required fields (no optional properties)
-	schemaRaw := map[string]any{
-		"type":     "object",
-		"required": []any{"a", "b"},
-		"properties": map[string]any{
-			"a": map[string]any{"type": "string"},
-			"b": map[string]any{"type": "integer"},
-		},
-	}
-	props := ExtractProperties(schemaRaw)
-	// Required attrs first (schema's required order): a, b, then built-ins appended
-	expected := []string{"a", "b", "trace", "disposition", "disposition-reason", "requires-trace-from", "version", "status"}
-	if len(props) != len(expected) {
-		t.Fatalf("got %v, want %v", props, expected)
-	}
-	for i, want := range expected {
-		if props[i] != want {
-			t.Errorf("Properties[%d] = %q, want %q", i, props[i], want)
-		}
-	}
-}
-
-func TestProperties_NoRequired(t *testing.T) {
-	// Schema with no required field — all are optional
-	schemaRaw := map[string]any{
-		"type": "object",
-		"properties": map[string]any{
-			"z": map[string]any{"type": "string"},
-			"a": map[string]any{"type": "string"},
-		},
-	}
-	props := ExtractProperties(schemaRaw)
-	// Optional attrs sorted alphabetically (a, z), then built-ins appended
-	expected := []string{"a", "z", "trace", "disposition", "disposition-reason", "requires-trace-from", "version", "status"}
-	if len(props) != len(expected) {
-		t.Fatalf("got %v, want %v", props, expected)
-	}
-	for i, want := range expected {
-		if props[i] != want {
-			t.Errorf("Properties[%d] = %q, want %q", i, props[i], want)
-		}
-	}
-}
+// The property projection is tested in introspect_test.go: it is read from the
+// compiled schema, not from the raw map.
 
 // ---------------------------------------------------------------------------
 // Status built-in: extension mechanism (additional-status-values)
@@ -228,7 +140,7 @@ func TestCompile_StatusAdditionsAccepted(t *testing.T) {
 			"additional-status-values": []any{"review"},
 		},
 	}
-	c, err := Compile(schemaRaw, ".")
+	c, err := Compile(schemaRaw, ".", nil)
 	if err != nil {
 		t.Fatalf("Compile: %v", err)
 	}
@@ -252,7 +164,7 @@ func TestCompile_StatusAdditionsEmptyIsNoop(t *testing.T) {
 			"additional-status-values": []any{},
 		},
 	}
-	if _, err := Compile(schemaRaw, "."); err != nil {
+	if _, err := Compile(schemaRaw, ".", nil); err != nil {
 		t.Fatalf("empty additions should be a no-op, got: %v", err)
 	}
 }
@@ -267,7 +179,7 @@ func TestCompile_StatusAdditionsRejectsBuiltins(t *testing.T) {
 				"additional-status-values": []any{val},
 			},
 		}
-		_, err := Compile(schemaRaw, ".")
+		_, err := Compile(schemaRaw, ".", nil)
 		if err == nil {
 			t.Errorf("addition %q should be rejected as built-in collision", val)
 		}
@@ -283,7 +195,7 @@ func TestCompile_StatusAdditionsRejectsCapitalized(t *testing.T) {
 			"additional-status-values": []any{"Review"},
 		},
 	}
-	_, err := Compile(schemaRaw, ".")
+	_, err := Compile(schemaRaw, ".", nil)
 	if err == nil {
 		t.Fatal("capitalized addition must be rejected")
 	}
@@ -304,7 +216,7 @@ func TestCompile_StatusAdditionsRejectsDuplicates(t *testing.T) {
 			"additional-status-values": []any{"review", "review"},
 		},
 	}
-	_, err := Compile(schemaRaw, ".")
+	_, err := Compile(schemaRaw, ".", nil)
 	if err == nil {
 		t.Fatal("duplicate additions must be rejected")
 	}
@@ -323,7 +235,7 @@ func TestCompile_StatusBuiltInIsInjectedAndRedefinitionRejected(t *testing.T) {
 			"status": map[string]any{"type": "string", "enum": []any{"X"}},
 		},
 	}
-	_, err := Compile(raw, ".")
+	_, err := Compile(raw, ".", nil)
 	if err == nil {
 		t.Fatal("Compile must reject user-defined properties.status")
 	}
@@ -346,7 +258,7 @@ func TestCompile_AdditionalPropertiesFalseAcceptsBuiltInStatus(t *testing.T) {
 		},
 		"required": []any{"asil"},
 	}
-	c, err := Compile(raw, ".")
+	c, err := Compile(raw, ".", nil)
 	if err != nil {
 		t.Fatalf("Compile with additionalProperties: false: %v", err)
 	}
@@ -379,7 +291,7 @@ func compileWithRTF(t *testing.T, rtf any) error {
 		"type":    "object",
 		"x-reqmd": map[string]any{"requires-trace-from": rtf},
 	}
-	_, err := Compile(raw, ".")
+	_, err := Compile(raw, ".", nil)
 	return err
 }
 
@@ -559,7 +471,7 @@ func TestCompile_RejectsMalformedKeywordShapes(t *testing.T) {
 			}
 			// The compile path must reject it too: a Compiled that validates
 			// nothing is worse than no schema at all.
-			if _, err := Compile(raw, "."); err == nil {
+			if _, err := Compile(raw, ".", nil); err == nil {
 				t.Fatal("Compile accepted a malformed keyword")
 			}
 		})
@@ -575,7 +487,7 @@ func TestCompile_MalformedPropertiesStillValidatesNothing(t *testing.T) {
 		"type":       "object",
 		"properties": []any{map[string]any{"name": "priority", "type": "string"}},
 	}
-	c, err := Compile(raw, ".")
+	c, err := Compile(raw, ".", nil)
 	if err == nil {
 		t.Fatalf("Compile returned a schema that validates nothing: %+v", c)
 	}
@@ -598,7 +510,7 @@ func TestCompile_UnsupportedSchemaVersionRejected(t *testing.T) {
 		"http://json-schema.org/draft/2020-12/schema",
 	} {
 		raw := map[string]any{"$schema": version, "type": "object"}
-		_, err := Compile(raw, ".")
+		_, err := Compile(raw, ".", nil)
 		if err == nil {
 			t.Errorf("Compile accepted unsupported $schema %q", version)
 			continue
@@ -631,7 +543,7 @@ func TestCompile_SchemaVersionAcceptance(t *testing.T) {
 				"additionalProperties": false,
 			}
 			mutate(raw)
-			c, err := Compile(raw, ".")
+			c, err := Compile(raw, ".", nil)
 			if err != nil {
 				t.Fatalf("Compile: %v", err)
 			}
@@ -645,10 +557,11 @@ func TestCompile_SchemaVersionAcceptance(t *testing.T) {
 	}
 }
 
-// TestCompile_ExternalRefRejected pins that a $ref to another file is an error
-// rather than a read: a document is validated against exactly one schema.yaml,
-// so following the reference would silently make it depend on a neighbour.
-func TestCompile_ExternalRefRejected(t *testing.T) {
+// TestCompile_UnresolvedRelativeRef pins that a $ref to a file that is not
+// there fails compilation and names the missing target. A document is validated
+// against its own schema.yaml plus the files it references, so a typo in a
+// neighbour must not compile to a silently unvalidated attribute.
+func TestCompile_UnresolvedRelativeRef(t *testing.T) {
 	raw := map[string]any{
 		"$schema": Draft2020Schema,
 		"type":    "object",
@@ -656,9 +569,9 @@ func TestCompile_ExternalRefRejected(t *testing.T) {
 			"v": map[string]any{"$ref": "neighbour.yaml#/$defs/x"},
 		},
 	}
-	_, err := Compile(raw, ".")
-	if err == nil || !strings.Contains(err.Error(), "external $ref") {
-		t.Fatalf("Compile error = %v, want it to refuse the external $ref", err)
+	_, err := Compile(raw, t.TempDir(), nil)
+	if err == nil || !strings.Contains(err.Error(), "neighbour.yaml") {
+		t.Fatalf("Compile error = %v, want it to name the unresolved neighbour.yaml", err)
 	}
 }
 
@@ -672,7 +585,7 @@ func TestValidate_FormatAssertions(t *testing.T) {
 			"owner": map[string]any{"type": "string", "format": "email"},
 		},
 	}
-	c, err := Compile(raw, ".")
+	c, err := Compile(raw, ".", nil)
 	if err != nil {
 		t.Fatalf("Compile: %v", err)
 	}
@@ -717,7 +630,7 @@ func TestCompile_YAMLOnlyValues(t *testing.T) {
 		"type":       "object",
 		"properties": map[string]any{"when": map[string]any{"enum": []any{date}}},
 	}
-	c, err := Compile(raw, ".")
+	c, err := Compile(raw, ".", nil)
 	if err != nil {
 		t.Fatalf("Compile with an unquoted YAML date: %v", err)
 	}
@@ -732,7 +645,7 @@ func TestCompile_YAMLOnlyValues(t *testing.T) {
 				"type":       "object",
 				"properties": map[string]any{"v": map[string]any{"type": "number", "maximum": value}},
 			}
-			if _, err := Compile(raw, "."); err == nil || !strings.Contains(err.Error(), "not a JSON number") {
+			if _, err := Compile(raw, ".", nil); err == nil || !strings.Contains(err.Error(), "not a JSON number") {
 				t.Fatalf("Compile error = %v, want a 'not a JSON number' error", err)
 			}
 		})
@@ -747,7 +660,7 @@ func TestValidate_YAMLOnlyValues(t *testing.T) {
 		"$schema":    Draft2020Schema,
 		"type":       "object",
 		"properties": map[string]any{"v": map[string]any{"type": "number"}},
-	}, ".")
+	}, ".", nil)
 	if err != nil {
 		t.Fatalf("Compile: %v", err)
 	}
@@ -784,7 +697,7 @@ func TestCompile_SpecialCharactersInDirectoryName(t *testing.T) {
 				"properties":           map[string]any{"owner": map[string]any{"type": "string"}},
 				"additionalProperties": false,
 			}
-			c, err := Compile(raw, dir)
+			c, err := Compile(raw, dir, nil)
 			if err != nil {
 				t.Fatalf("Compile in directory %q: %v", name, err)
 			}

@@ -8,7 +8,7 @@
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/discovery_test.go
-x-reqmd.source-line: 14
+x-reqmd.source-line: 15
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -18,17 +18,29 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/discovery_test.go
-x-reqmd.source-line: 24
+x-reqmd.source-line: 25
 x-reqmd.symbol-kind: const
 trace: []
 ```
+
+### IMP-parser\_test-plainSchema-ed84cec: plainSchema
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/discovery_test.go
+x-reqmd.source-line: 31
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+plainSchema is a shared definition: a valid schema with no $id of its own.
 
 ### IMP-parser\_test-writeDiscoveryFile-131163c: writeDiscoveryFile
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/discovery_test.go
-x-reqmd.source-line: 30
+x-reqmd.source-line: 39
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -40,7 +52,7 @@ writeDiscoveryFile writes one fixture file, creating its directory.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/discovery_test.go
-x-reqmd.source-line: 41
+x-reqmd.source-line: 50
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -52,7 +64,7 @@ requirementIDs renders the assembled tree's requirement IDs in order.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/discovery_test.go
-x-reqmd.source-line: 51
+x-reqmd.source-line: 60
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -62,7 +74,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/discovery_test.go
-x-reqmd.source-line: 64
+x-reqmd.source-line: 73
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -77,7 +89,7 @@ requirement and exited 0 with the linked requirements hidden.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/discovery_test.go
-x-reqmd.source-line: 82
+x-reqmd.source-line: 91
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -91,7 +103,7 @@ that no schema exists.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/discovery_test.go
-x-reqmd.source-line: 99
+x-reqmd.source-line: 108
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -105,7 +117,7 @@ twice.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/discovery_test.go
-x-reqmd.source-line: 115
+x-reqmd.source-line: 124
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -119,7 +131,7 @@ terminate with a diagnostic instead of hanging.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/discovery_test.go
-x-reqmd.source-line: 134
+x-reqmd.source-line: 143
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -132,7 +144,7 @@ a document directory.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/discovery_test.go
-x-reqmd.source-line: 153
+x-reqmd.source-line: 162
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -140,4 +152,31 @@ trace: []
 TestDiscover_RootSpellingIndependent pins that the root argument's spelling
 does not change the discovered documents: "." and the absolute path are the
 same tree.
+
+### IMP-parser\_test-TestDocDirs\_SkipsReqmdAndSchemaDirs-676fcc3: TestDocDirs\_SkipsReqmdAndSchemaDirs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/discovery_test.go
+x-reqmd.source-line: 182
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestDocDirs_SkipsReqmdAndSchemaDirs: neither tool metadata (.reqmd) nor a
+configured schema directory is a document, even when it holds a schema.yaml.
+A vendored schema is a shared definition, and treating it as a document would
+validate its own requirements against itself.
+
+### IMP-parser\_test-mustRegistry-5db798b: mustRegistry
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/discovery_test.go
+x-reqmd.source-line: 212
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+mustRegistry indexes the given schema directories for a discovery test.
 

@@ -300,6 +300,150 @@ properties:
 additionalProperties: false
 ```
 
+#### Composing a shared base schema
+
+A document schema may compose a shared base schema with `allOf` and a local
+`$ref` instead of repeating the same properties in every directory:
+
+```yaml
+$schema: "https://json-schema.org/draft/2020-12/schema"
+type: object
+allOf:
+  - $ref: ../shared/base.yaml
+properties:
+  owner:
+    type: string
+unevaluatedProperties: false
+```
+
+References are files in the tree, never a download: a relative `$ref` resolves
+against the file that declares it, and a base schema that declares a canonical
+`$id` resolves through a vendored schema directory (`.reqmd/schemas/`), never
+over the network. A relative `$ref` may climb out of the inspected subtree — a
+document at `spec/sw/schema.yaml` composes `../../schemas/base.yaml` — but never
+out of the repository: a compilation is confined to the repository root (the
+nearest directory holding `.jj` or `.git`), or to the inspected tree root when
+there is none, plus every `--schema-dir`. A reference that resolves outside it —
+directly or through a symlink — is a schema error naming the reference and the
+boundary, because a composed tree must not be able to read a file elsewhere on
+the machine. A reference that only works on the machine that wrote it — a
+`file:` URL, an absolute path, a Windows drive path, a UNC path — is rejected,
+in the leaf and in every referenced file, because the tree is committed and read
+elsewhere. A referenced file is a shared definition, not a document: it may not
+carry `x-reqmd` and may not redefine a built-in attribute, and it never receives
+the injected built-ins. Editing a referenced file invalidates the compilation
+that loaded it, so a stale schema is never served from cache. A referenced file
+that does not exist is a schema error (exit 2), never a silently unvalidated
+document.
+
+Closing the composed object is the leaf's job, and it takes two rules. A base
+template must **not** set `additionalProperties: false`: inside an `allOf`
+branch that keyword sees only the branch's own `properties` (plain JSON Schema
+composition semantics), so it would reject every attribute the team's leaf
+declares. The leaf closes the object instead, with
+`unevaluatedProperties: false`, which sees everything the composition
+evaluated — base, local and injected built-ins — and rejects only a genuinely
+unknown attribute.
+
+Composed attributes are first-class everywhere: the property list is read from
+the *compiled* schema, so a property the base declares is a column in `ls` and
+CSV, a group in `stats`, an attribute in the HTML export, part of the
+`--disjoint-check` universe, and a legal name in a strict `--filter` (no
+`--relaxed-filter` needed). A property only an `anyOf`/`oneOf`/`if` branch
+declares is registered too, but never as required. A base's `required` list
+binds through the composition, its `enum`/`type` narrow the leaf's, and the
+column order is the leaf's own key order, then the inherited names
+alphabetically, then the built-in attributes.
+
+#### Schema directories (`--schema-dir`)
+
+A shared base is resolved by a relative `$ref`, by an `$id` vendored in a
+`.reqmd/schemas/` directory found walking upward from the inspected tree to the
+VCS root, or by an explicit directory:
+
+```sh
+reqmd check spec/ --schema-dir ../shared-schemas        # repeatable
+REQMD_SCHEMA_DIR=../shared-schemas:./more-schemas reqmd check spec/
+```
+
+`--schema-dir` is a persistent flag (inherited by `check`, `ls`, `stats`,
+`export`, `baseline`, `repin`, `watch` and `serve`) and is merged with
+`REQMD_SCHEMA_DIR`, an OS path list whose empty segments are ignored. A listed
+directory is indexed by `$id` and is **never** a document directory: a
+`schema.yaml` inside it is a shared definition, not a tree of requirements, so
+discovery skips it (as it skips `.reqmd` itself). `watch` and `serve` also watch
+the schema directories and the directory of every file a compiled schema loaded,
+so editing a vendored base re-indexes the registry, recompiles the affected
+schemas and re-checks live. The watch set follows the session: a schema that is
+repointed at another vendored directory starts watching that directory, and a
+`.reqmd/schemas/` directory that appears while the session runs is indexed at the
+next re-read — no restart.
+
+One window is inherent to that, and it is worth knowing. A dependency directory
+the session was not already watching is only found by re-reading the dependency
+list, which happens every 2 seconds (once per poll interval with the polling
+fallback). An edit made inside it before that watch is installed is not reported
+— the session keeps the compilation it made from the bytes it read, until the
+next change in a watched path brings it back in sync. The schema *registry* has
+no such window: the `.reqmd/` directories the upward discovery walk passes are
+watched one by one, so a `.reqmd/` appearing above the root and a
+`.reqmd/schemas/` appearing under an existing `.reqmd/` are both announced when
+they appear, and every applied batch also re-stats the candidate
+`.reqmd/schemas/` paths, so a missed event cannot leave a stale registry. The
+tree walk installs no watch below a hidden directory, so an edit deeper inside a
+`.reqmd/` that is not one of the indexed schema directories is not announced by
+itself — it arrives on the next cycle a watched path triggers. None of this
+needs a restart.
+
+#### Multi-team schema composition
+
+One central template owns the attributes every team must declare; each team
+owns a leaf that adds its own. The template is vendored into the repo pinned to
+a release tag, so the tree stays readable offline and a template update is a
+reviewable diff:
+
+```sh
+# vendor once, pinned to a tag — <template-repo-url> is your template repository
+# (git@github.com:org/reqmd-schema-template.git in this example)
+git subtree add  --prefix=.reqmd/schemas/org <template-repo-url> v1.4.0 --squash
+# update later
+git subtree pull --prefix=.reqmd/schemas/org <template-repo-url> v1.5.0 --squash
+```
+
+| | Central template (`base.yaml`) | Team leaf (`schema.yaml`) |
+|---|---|---|
+| Owns | the shared attributes and their `required` list | the team's own attributes |
+| `x-reqmd` | **never** — a referenced file is a shared definition | yes: `level`, `document-id`, `id-prefix`, `upstream`, … |
+| `$id` | optional; a canonical `https://` URL is resolved offline through the vendored directory | optional; usually omitted so relative refs resolve against the leaf |
+| Composition | may itself `$ref` a sibling template file; its relative refs resolve inside the vendored subtree | `allOf` with one `$ref` to the template |
+| Object closure | **no** `additionalProperties: false` (it would reject the leaf's own attributes) | `unevaluatedProperties: false` |
+| Dialect | Draft 2020-12 (`$schema` or omitted) | Draft 2020-12 |
+| File name | any name but `schema.yaml` is the convention — the name marks a document directory, so outside a schema directory the base's directory shows up in `ls` as a document with no requirements. Inside one it is allowed (indexed by `$id`, skipped by discovery) but still reads as a document | always `schema.yaml` |
+
+Two `$ref` styles are supported, and both resolve without network access:
+
+```yaml
+# 1. relative file path — the leaf carries no http(s) $id, which would turn its
+#    relative refs into URLs that only a registry could resolve
+allOf:
+  - $ref: ../.reqmd/schemas/org/base.yaml
+
+# 2. canonical $id URI, resolved through .reqmd/schemas/ or --schema-dir
+allOf:
+  - $ref: https://schemas.example.com/org/base.yaml
+```
+
+**Known limits.** Remote fetching is disabled by design, so a canonical
+`https://` `$id` must be vendored in `.reqmd/schemas/` (or a `--schema-dir`)
+with that exact `$id` — otherwise the reference fails closed with an actionable
+message. A `--schema-dir` that does not exist is an error, because you asked
+for it; an absent `.reqmd/schemas/` directory is simply ignored. A reference
+that does not resolve is a hard error (exit 2), never a
+silently unvalidated document, and one `$id` claimed by two files is an error
+naming both. A reference that only works on the machine that wrote it — a
+`file:` URL, an absolute path, a Windows drive path, a UNC path — is rejected,
+because the spec tree is committed and read elsewhere.
+
 ### 3. Built-in attributes
 
 These attributes are reserved by reqmd and injected automatically — you must
@@ -609,9 +753,9 @@ in the card grid marked `· undeclared`.
 | `reqmd repin <root> [-y]` | Propose or apply `~N` version-pin updates to the upstream's current version. |
 
 Every flag, every exit code, and every `schema.yaml` option: **[cheat sheet](https://reqmd.dev/cheat-sheet/)**.
-`--filter "<expr>"`, `--relaxed-filter`, and `--disjoint-check <attr>` are
-shared across all of the reporting commands and documented there; they are not
-repeated here.
+`--filter "<expr>"`, `--relaxed-filter`, `--disjoint-check <attr>` and
+`--schema-dir <path>` are shared across the reporting commands and documented
+above; they are not repeated here.
 
 Aliases: `check` = `validate` or `v`; `ls` = `list` or `l`.
 
@@ -754,16 +898,19 @@ produces a semantic diff:
   **modified requirement** with an attribute change keyed `title`, and an
   array-element change is keyed by path (`variant[1]: "Sport" (new)`), not by
   a bare index.
-- **Schemas**: new properties, removed properties, and changes to `required`
-  fields.
+- **Schemas**: new properties, removed properties, and changes to a property's
+  type, `required` flag or `enum` — read from the *compiled* schema, so a change
+  confined to a composed base schema is reported too, not only a change to a
+  directory's own `schema.yaml`.
 
 `--filter` is compiled **once** over both snapshots' schemas, so filtering on
 an attribute that only the newer ref declares works (with `--relaxed-filter`,
 an attribute no snapshot declares warns a single time).
 
 Use `--json` for a structured report suitable for CI or release-note generation.
-Errors exit non-zero — a missing tag, a failed `git archive`, a parse error or
-an invalid `--filter` — but a *successful* diff exits `0`: the changes
+Errors exit non-zero — a missing tag or a failed `git archive` exits 1, while a
+snapshot that cannot be parsed prints its `PARSE ERROR` rows and exits 2, like
+any other tree-reading command — but a *successful* diff exits `0`: the changes
 it reports are informational, not validation failures.
 
 ```sh
@@ -784,15 +931,22 @@ Example output (illustrative):
 
 --- Schema Changes ---
 ivi-requirements/
-  + owner (new top-level key)
-  - safety_relevant (removed top-level key)
-  ~ required: [asil, maturity, status, verify] → [asil, maturity, status, verify, owner]
+  ~ properties.owner: <nil> → map[type:[string]]
+  ~ properties.safety_relevant.type: [string, boolean] → [string]
+  ~ properties.asil.required: <nil> → true
 
 Summary: 1 added, 1 removed, 1 modified, 3 unchanged
 ```
 
 The extraction uses `git archive` so no working-tree checkout or extra worktree
-is needed; both baselines are processed in temporary directories.
+is needed; both baselines are processed in temporary directories. Each snapshot
+compiles against **its own** schema directories: the `.reqmd/schemas/` registry
+is read from the extracted tree, and an in-repo `--schema-dir` is read from the
+snapshot's copy, so a tag tree never sees uncommitted working-tree schema bytes —
+and that directory is excluded from document discovery in both snapshots, so its
+`schema.yaml` is never diffed as a document. A schema directory that lives
+outside the compared repository stays indexed as configured, exactly as it is for
+a working-tree run.
 
 ### Submodule changes
 
@@ -1036,9 +1190,14 @@ renders it as generated proxy documents, so traces from authored requirements
 resolve down to the code that implements them:
 
 ```sh
-reqmd-code ./internal | reqmd-import -o spec/03-software/imported
+reqmd-code . | reqmd-import -o spec/03-software/imported
 reqmd check spec/
 ```
+
+The operand is the repository root, not one package tree: `.` is what produces
+the committed `spec/03-software/imported/` pages, `reqmd-code/`, `reqmd-import/`
+and `python/` included. A narrower operand such as `./internal` regenerates a
+tree that silently loses those modules.
 
 A legal but non-ASCII identifier is importable: `reqmd-code` sanitises the
 symbol name into ASCII for the ID segment (`lämpen_steuerung` →
@@ -1330,19 +1489,34 @@ reqmd init my-project/ --preset ./my-preset/ --id-prefix MY
 | Code | Meaning |
 |------|---------|
 | 0 | All valid |
-| 1 | Validation errors, an ERROR-level trace check, or any WARNING with `--strict` |
-| 2 | A **parse error**: a file that cannot be read or parsed (broken `reqmd` YAML, an unclosed frontmatter block, a non-regular file such as a FIFO), or a `schema.yaml` that does not compile (not valid JSON Schema, a `$schema` that is not Draft 2020-12 — the only accepted dialect — or an unknown or wrong-typed `x-reqmd` key) |
+| 1 | Validation errors, an ERROR-level trace check, any WARNING with `--strict`, **or** an invocation that cannot run at all |
+| 2 | A **parse error**: a file that cannot be read or parsed (broken `reqmd` YAML, an unclosed frontmatter block, a non-regular file such as a FIFO), or a `schema.yaml` that does not compile (not valid JSON Schema, a `$schema` that is not Draft 2020-12 — the only accepted dialect, an unknown or wrong-typed `x-reqmd` key, a `$ref` that resolves to nothing, or a reference that only works on the machine that wrote it) |
+
+A command that cannot run also exits 1, and that number is **not a verdict on
+the requirements**: an unusable flag value (a `--schema-dir` naming a directory
+that does not exist), a root that cannot be read, or a tree in which no
+`schema.yaml` was found. Nothing was validated, so a script that reads only the
+code cannot tell "your requirements are invalid" from "reqmd never got to look"
+— check the message, which names the directory, the root or the missing schema.
 
 A parse error is a **row in the report**, not an abort. Every tree-reading
 command — `check`, `ls`, `stats`, `export csv|html|json`, `repin` — still
 prints its normal output over the files that did parse, lists the failure as
-`PARSE ERROR` (a `parse_errors[]` entry in JSON), and exits 2. A parse error
+`PARSE ERROR` (a `parse_errors[]` entry in JSON), and exits 2. This holds for a
+non-compiling schema in all of them, including `ls`, `stats` and `export`,
+which compile the schema to read the attribute universe: the columns, the
+`stats` groups and the validation rules can never disagree about the same
+document. A `$ref` to a base schema that does not resolve is such an error too,
+never a silently unvalidated document. A parse error
 outranks a validation error: a tree with both exits 2, not 1. `check --json`
 always emits its JSON object, with `parse_errors` populated and
 `"exit_code": 2`; `repin --json` likewise always emits its envelope.
-`watch` and `serve` report a broken file at startup and keep running — a watch
-session never exits non-zero, it just shows the error on every cycle until the
-file is fixed.
+`baseline diff` reports those rows too and exits 2, without a diff: a snapshot
+that does not parse cannot be compared.
+`watch` and `serve` report a broken file at startup and keep running — a
+running session never exits non-zero, it just shows the error on every cycle
+until the file is fixed. A session that cannot start at all — an unusable
+`--schema-dir`, an unreadable root — exits 1 like any other command.
 
 ---
 

@@ -696,7 +696,7 @@ trace: []
 
 makeDoc constructs a minimal model.Document with the given path, title and
 optional x-reqmd block. Requirements are empty (the chain graph doesn't need
-any) and schema is the bare map containing the title.
+any) and the schema title is the bare title string.
 
 ### IMP-exporter-makeXReqmd-f261749: makeXReqmd
 ```yaml reqmd
@@ -796,7 +796,7 @@ the document directory directly: the chain then agrees with the boundary view
 document.
 
 ## internal/exporter/exporter\_test.go
-### IMP-exporter-schemaWithTitle-be55a35: schemaWithTitle
+### IMP-exporter-TestCSVExport-2cda038: TestCSVExport
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
@@ -806,22 +806,12 @@ x-reqmd.symbol-kind: function
 trace: []
 ```
 
-### IMP-exporter-TestCSVExport-2cda038: TestCSVExport
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/exporter_test.go
-x-reqmd.source-line: 25
-x-reqmd.symbol-kind: function
-trace: []
-```
-
 ### IMP-exporter-TestCSVExportSpecialTypes-8b79af8: TestCSVExportSpecialTypes
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/exporter_test.go
-x-reqmd.source-line: 87
+x-reqmd.source-line: 73
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -831,7 +821,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/exporter_test.go
-x-reqmd.source-line: 136
+x-reqmd.source-line: 122
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -841,7 +831,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/exporter_test.go
-x-reqmd.source-line: 248
+x-reqmd.source-line: 234
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -851,7 +841,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/exporter_test.go
-x-reqmd.source-line: 299
+x-reqmd.source-line: 285
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -861,7 +851,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/exporter_test.go
-x-reqmd.source-line: 362
+x-reqmd.source-line: 348
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -871,7 +861,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/exporter_test.go
-x-reqmd.source-line: 400
+x-reqmd.source-line: 386
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -881,7 +871,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/exporter_test.go
-x-reqmd.source-line: 427
+x-reqmd.source-line: 413
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -891,7 +881,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/exporter_test.go
-x-reqmd.source-line: 460
+x-reqmd.source-line: 446
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -933,38 +923,26 @@ VerdictInfo carries the rolled-up verification verdict for a single
 measure: the outcome, a representative source file, the case keys that
 contributed (for CSV), and the full evidence list (for HTML).
 
-### IMP-exporter-schemaTitle-9cb6a59: schemaTitle
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 59
-x-reqmd.symbol-kind: function
-trace: []
-```
-
-schemaTitle safely extracts the title field from a document's parsed
-schema. Returns "" when Schema is nil, not a map, or has no string title.
-
 ### IMP-exporter-docTitle-4498ba2: docTitle
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 70
+x-reqmd.source-line: 60
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 docTitle returns the title used for rendering a document page or card:
-the parsed file h1 (document title), falling back to the schema title.
+the parsed file h1 (document title), falling back to the compiled schema's
+`$id`/`title` spelling.
 
 ### IMP-exporter-faviconSVG-fbc5520: faviconSVG
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 80
+x-reqmd.source-line: 70
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -978,7 +956,7 @@ media query keeps it legible on dark tab bars.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 83
+x-reqmd.source-line: 73
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -990,7 +968,7 @@ favicon is the data URI written into every exported page's <head>.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 90
+x-reqmd.source-line: 80
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -1006,7 +984,7 @@ with the documentation site's pin.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 96
+x-reqmd.source-line: 86
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -1021,7 +999,7 @@ chroma highlighting, and client-side Mermaid diagrams.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 103
+x-reqmd.source-line: 93
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -1031,7 +1009,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 128
+x-reqmd.source-line: 118
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -1052,7 +1030,7 @@ TestHTMLExportMermaidDiagram guards against.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 128
+x-reqmd.source-line: 118
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -1073,7 +1051,7 @@ TestHTMLExportMermaidDiagram guards against.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 128
+x-reqmd.source-line: 118
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -1094,7 +1072,7 @@ TestHTMLExportMermaidDiagram guards against.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 128
+x-reqmd.source-line: 118
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -1115,7 +1093,7 @@ TestHTMLExportMermaidDiagram guards against.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 142
+x-reqmd.source-line: 132
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1132,7 +1110,7 @@ diagram and pulls in no external request.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 161
+x-reqmd.source-line: 151
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1146,7 +1124,7 @@ text: the same language lookup the renderer does, on the same node kind.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 176
+x-reqmd.source-line: 166
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -1158,7 +1136,7 @@ pageBufferSize is the buffered-writer size for one exported page.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 179
+x-reqmd.source-line: 169
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1170,7 +1148,7 @@ renderModelJSON writes the shared view model the client renders from.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 184
+x-reqmd.source-line: 174
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1180,7 +1158,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 192
+x-reqmd.source-line: 182
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1193,7 +1171,7 @@ a human-readable title-case label (e.g. "disposition-reason" → "Disposition Re
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 205
+x-reqmd.source-line: 195
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1207,7 +1185,7 @@ All output is already HTML-escaped where needed by the caller.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 234
+x-reqmd.source-line: 224
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1219,7 +1197,7 @@ attrPillsHTML renders an array attribute value as inline pill tags.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 258
+x-reqmd.source-line: 248
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1232,7 +1210,7 @@ The output is pure HTML/CSS — no JavaScript.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 280
+x-reqmd.source-line: 270
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1245,7 +1223,7 @@ with its header and stacked tiers.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 298
+x-reqmd.source-line: 288
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1257,7 +1235,7 @@ renderChainSeparator writes the chevron rule between chain zones.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/html.go
-x-reqmd.source-line: 307
+x-reqmd.source-line: 297
 x-reqmd.symbol-kind: function
 trace: []
 ```

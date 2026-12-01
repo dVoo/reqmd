@@ -8,12 +8,12 @@ import (
 
 // makeDoc constructs a minimal model.Document with the given path, title and
 // optional x-reqmd block. Requirements are empty (the chain graph doesn't need
-// any) and schema is the bare map containing the title.
+// any) and the schema title is the bare title string.
 func makeDoc(path, title string, xr *model.XReqmd) model.Document {
 	return model.Document{
-		Path:   path,
-		Schema: map[string]any{"title": title, "type": "object"},
-		XReqmd: xr,
+		Path:        path,
+		SchemaTitle: title,
+		XReqmd:      xr,
 	}
 }
 

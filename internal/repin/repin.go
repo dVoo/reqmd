@@ -20,6 +20,7 @@ import (
 	"github.com/dVoo/reqmd/internal/graph"
 	"github.com/dVoo/reqmd/internal/model"
 	"github.com/dVoo/reqmd/internal/parser"
+	"github.com/dVoo/reqmd/internal/schema"
 )
 
 // Result is the value Build returns: a sorted list of deltas plus a
@@ -71,13 +72,15 @@ func Applicable(deltas []graph.RepinDelta) (changes, files int) {
 // version-pin changes that repin would propose (or apply, when
 // followed by Apply). When promoteUnpinned is true, refs without
 // a pin against a versioned upstream are also proposed for pinning
-// — converting "no claim" into "claimed at current version".
+// — converting "no claim" into "claimed at current version". reg is the
+// invocation's schema registry, and a schema that does not compile is a parse
+// error of the run.
 //
 // The returned Result is sorted (delegated to graph.RepinDeltas).
-func Build(root string, promoteUnpinned bool) (Result, error) {
+func Build(root string, promoteUnpinned bool, reg *schema.SchemaRegistry) (Result, error) {
 	// Apply rewrites the reqmd blocks from the source file, never from a node's
 	// Body, so the prose can be released at parse time.
-	docs, err := parser.Discover(root, parser.ParseOptions{DropBodies: true})
+	docs, err := parser.Discover(root, parser.ParseOptions{Registry: reg, DropBodies: true})
 	if err != nil {
 		return Result{}, fmt.Errorf("discovering docs: %w", err)
 	}

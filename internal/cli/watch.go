@@ -49,9 +49,11 @@ func newWatchCmd() *cobra.Command {
 
 An edit re-parses only the file that changed, but every check still runs
 against the complete tree, so trace references across documents resolve
-exactly as in a cold check. The process stays in the foreground until Ctrl-C
-and never exits non-zero: a watch session reports what is wrong and keeps
-watching, because the developer is about to fix it.
+exactly as in a cold check. Once it has started, the process stays in the
+foreground until Ctrl-C and never exits non-zero: a watch session reports what
+is wrong and keeps watching, because the developer is about to fix it. A
+session that cannot start at all (an unreadable root, an unusable --schema-dir)
+exits 1 like any other command, because nothing was checked.
 
 The policy flags are exactly those of ` + "`reqmd check`" + `. With --json, one
 NDJSON event is written per cycle (initial, then one per change batch), plus one
@@ -69,6 +71,7 @@ error event for a cycle that could not be applied.`,
 				ignoreCodes:    ignoreCodes,
 				jsonOutput:     jsonOutput,
 				strict:         strict,
+				schemaDirs:     schemaDirectories(cmd),
 			}, debounce, cmd.OutOrStdout())
 		},
 	}
@@ -85,8 +88,10 @@ error event for a cycle that could not be applied.`,
 }
 
 // runWatch keeps the tree resident and re-checks incrementally until Ctrl-C.
-// It never returns a failure exit code: a watch session reports what is wrong
-// and keeps watching, because the developer is about to fix it.
+// Once the session has started it never returns a failure exit code: a watch
+// session reports what is wrong and keeps watching, because the developer is
+// about to fix it. A session that cannot start returns the failure, because
+// nothing was checked.
 func runWatch(root string, opts checkOptions, debounce time.Duration, out io.Writer) error {
 	ctx, cancel := signalContext()
 	defer cancel()
@@ -99,6 +104,7 @@ func runWatch(root string, opts checkOptions, debounce time.Duration, out io.Wri
 		RelaxedFilter:  opts.relaxedFilter,
 		Strict:         opts.strict,
 		IgnoreCodes:    opts.ignoreCodes,
+		SchemaDirs:     opts.schemaDirs,
 	})
 	if err != nil {
 		return err
@@ -120,6 +126,7 @@ func runWatch(root string, opts checkOptions, debounce time.Duration, out io.Wri
 	return watchChanges(ctx, workspace.WatchOptions{
 		Root:         root,
 		ResultsPaths: opts.resultsPaths,
+		ExtraDirs:    ws.WatchDirs,
 		Debounce:     debounce,
 	}, func(cs workspace.ChangeSet) error {
 		res, err := ws.Apply(cs)

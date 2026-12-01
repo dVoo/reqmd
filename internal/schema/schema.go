@@ -24,18 +24,17 @@
 package schema
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"math"
-	"net/url"
+	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
 	"slices"
-	"sort"
+
 	"strings"
 	"sync"
 	"time"
@@ -54,22 +53,69 @@ const draft2020 = 2020
 
 // Compiled holds a compiled schema ready for validation and property introspection.
 type Compiled struct {
+	// Props is the document's property projection over the compiled schema,
+	// authored order first. It is the one contract every consumer reads.
+	Props []PropertyInfo
+	// Deps lists the absolute paths of every external schema file this
+	// compilation loaded, sorted and deduplicated.
+	Deps []string
+	// DepHashes is the SHA-256 of each Deps file at compile time, keyed by path.
+	// A cached compilation is only reused while every file still holds these
+	// bytes.
+	DepHashes map[string][32]byte
+	// XReqmd is the decoded x-reqmd block, nil when the schema declares none.
+	XReqmd *model.XReqmd
+
 	sch *jsonschema.Schema
 	// fast is the accept-only fast path, nil when the schema is not eligible.
 	fast *fastValidator
-	// XReqmd is the decoded x-reqmd block, nil when the schema declares none.
-	XReqmd *model.XReqmd
+	// title is the schema's `$id`/`title` spelling.
+	title string
+}
+
+// Title is the schema's `$id`/`title` spelling: the document title the report
+// and the HTML page fall back to when a file carries no h1. It is empty when the
+// schema never compiled.
+func (c *Compiled) Title() string {
+	if c == nil {
+		return ""
+	}
+	return c.title
+}
+
+// PropertyNames renders the property projection as the ordered name list the
+// model and the reporters carry.
+func (c *Compiled) PropertyNames() []string {
+	if c == nil {
+		return nil
+	}
+	names := make([]string, len(c.Props))
+	for i, p := range c.Props {
+		names[i] = p.Name
+	}
+	return names
 }
 
 // Compile validates the schema, injects built-in attrs, and compiles it
 // against JSON Schema 2020-12. schemaPath is the directory containing the
-// schema file.
-func Compile(schemaRaw any, schemaPath string) (*Compiled, error) {
-	// Normalize returns a JSON-valued copy, so the caller's map (also read by
-	// ExtractProperties and Title) never sees the injected built-ins below.
+// schema file. reg resolves a $ref whose canonical URL is not a local relative
+// path; it may be nil, and then only relative file refs resolve.
+func Compile(schemaRaw any, schemaPath string, reg *SchemaRegistry) (*Compiled, error) {
+	// Normalize returns a JSON-valued copy, so the caller's map never sees the
+	// injected built-ins below.
 	norm, err := Normalize(schemaRaw)
 	if err != nil {
 		return nil, fmt.Errorf("normalizing schema: %w", err)
+	}
+
+	absBaseDir, err := filepath.Abs(schemaPath)
+	if err != nil {
+		absBaseDir = schemaPath
+	}
+
+	// A committed schema tree must resolve identically on another machine.
+	if err := checkRefPortability(norm, filepath.Join(absBaseDir, "schema.yaml")); err != nil {
+		return nil, err
 	}
 
 	// Validate the x-reqmd extension block strictly before anything reads it,
@@ -90,30 +136,38 @@ func Compile(schemaRaw any, schemaPath string) (*Compiled, error) {
 	applyStatusAdditions(norm, additions)
 
 	// Schemas repeat verbatim across a tree (`reqmd check` compiles one per
-	// document directory), so identical schemas reuse one compilation. A schema
-	// with references is resolved against its own base URI and is never cached.
-	// The key is the JSON encoding because map iteration order is random.
+	// document directory), so identical schemas in one directory reuse one
+	// compilation. The key covers the schema bytes, the base directory (which is
+	// what a relative $ref resolves against), the registry picture and the
+	// schema file's authored property order, which the JSON encoding cannot see
+	// because map keys are sorted. It is the JSON encoding because map iteration
+	// order is random.
 	schemaBytes, err := json.Marshal(norm)
 	if err != nil {
 		return nil, fmt.Errorf("marshaling schema to JSON: %w", err)
 	}
-	key := sha256.Sum256(schemaBytes)
-	shared := !hasRef(schemaBytes)
-	if shared {
-		if c := lookupCompiled(key); c != nil {
+	authored := authoredPropertyOrder(absBaseDir)
+	var regFP [32]byte
+	if reg != nil {
+		regFP = reg.fp
+	}
+	key := compileCacheKey(sha256.Sum256(schemaBytes), absBaseDir, regFP, authored)
+	if c := lookupCompiled(key); c != nil {
+		if depsUnchanged(c.DepHashes) {
 			return c, nil
 		}
+		// A dependency changed on disk: this entry describes a schema that no
+		// longer exists, so it is dropped before the recompile replaces it.
+		dropCompiled(key)
 	}
 
-	absPath, err := filepath.Abs(schemaPath)
-	if err != nil {
-		absPath = schemaPath
-	}
+	leafID, _ := norm["$id"].(string)
 	// A directory name is user data: `a#b`, `a%b` or a newline inside it must
 	// stay a path segment, never a fragment, escape or control character.
-	baseURI := (&url.URL{Scheme: "file", Path: filepath.ToSlash(filepath.Join(absPath, "schema.yaml"))}).String()
+	baseURI := pathToFileURL(filepath.Join(absBaseDir, "schema.yaml"))
 
-	compiler := newCompiler()
+	ld := newLoader(reg, leafID, reg.bounds(absBaseDir))
+	compiler := newCompiler(ld)
 	if err := compiler.AddResource(baseURI, norm); err != nil {
 		return nil, fmt.Errorf("loading schema %s: %w", baseURI, err)
 	}
@@ -122,32 +176,31 @@ func Compile(schemaRaw any, schemaPath string) (*Compiled, error) {
 		return nil, fmt.Errorf("invalid schema: %w", err)
 	}
 
-	compiled := &Compiled{sch: sch, fast: buildFastValidator(sch, norm), XReqmd: xr}
-	if shared {
-		storeCompiled(key, compiled)
+	compiled := &Compiled{
+		sch:       sch,
+		fast:      buildFastValidator(sch, norm),
+		XReqmd:    xr,
+		Deps:      ld.depPaths(),
+		DepHashes: ld.depHashes(),
+		title:     schemaTitle(norm),
 	}
+	compiled.Props = extractProperties(sch, authored)
+	storeCompiled(key, compiled)
 	return compiled, nil
 }
 
 // newCompiler returns a compiler for reqmd's dialect: JSON Schema Draft
 // 2020-12, also the draft of a schema that omits $schema, with format
-// assertions on. A compiler accumulates resources and is not safe for
-// concurrent use, so every Compile gets its own.
-func newCompiler() *jsonschema.Compiler {
+// assertions on, resolving every $ref through ld. A compiler accumulates
+// resources and is not safe for concurrent use, so every Compile gets its own.
+func newCompiler(ld jsonschema.URLLoader) *jsonschema.Compiler {
 	c := jsonschema.NewCompiler()
 	c.DefaultDraft(jsonschema.Draft2020)
 	c.AssertFormat()
-	c.UseLoader(noExternalRefs{})
+	if ld != nil {
+		c.UseLoader(ld)
+	}
 	return c
-}
-
-// noExternalRefs refuses to load any schema by URL. A document is validated
-// against exactly one schema.yaml, so a $ref to another file is a configuration
-// mistake; reading it would silently make a document depend on a neighbour.
-type noExternalRefs struct{}
-
-func (noExternalRefs) Load(u string) (any, error) {
-	return nil, fmt.Errorf("external $ref %q: reqmd compiles one schema.yaml per document and loads no other file", u)
 }
 
 // normalizeSchemaVersion rejects any $schema that is not Draft 2020-12 and
@@ -157,18 +210,27 @@ func (noExternalRefs) Load(u string) (any, error) {
 // also rejected a non-string $schema.
 func normalizeSchemaVersion(m map[string]any) error {
 	raw, _ := m["$schema"].(string)
-	switch version := strings.TrimSuffix(strings.TrimSpace(raw), "#"); version {
-	case "", Draft2020Schema:
-		m["$schema"] = Draft2020Schema
-		return nil
-	default:
+	if !acceptedDialect(raw) {
 		return fmt.Errorf("unsupported $schema %q: reqmd requires JSON Schema Draft 2020-12", raw)
 	}
+	m["$schema"] = Draft2020Schema
+	return nil
 }
 
-// compiledCache dedupes compiled schemas by the SHA-256 of their normalized
-// bytes. Only $ref-free schemas are cached: theirs is the same schema whatever
-// the base URI, and Validate never mutates a Compiled.
+// acceptedDialect reports whether a $schema spelling is the only dialect reqmd
+// compiles: Draft 2020-12, with an optional trailing #, or the empty string that
+// marks an omitted $schema.
+func acceptedDialect(raw string) bool {
+	switch strings.TrimSuffix(strings.TrimSpace(raw), "#") {
+	case "", Draft2020Schema:
+		return true
+	}
+	return false
+}
+
+// compiledCache dedupes compiled schemas by their compile key. Validate never
+// mutates a Compiled, so entries are shared between documents whose schema,
+// base directory and registry picture agree.
 var compiledCache = struct {
 	sync.Mutex
 	entries map[[32]byte]*Compiled
@@ -177,6 +239,28 @@ var compiledCache = struct {
 // compiledCacheMax bounds the cache; a tree with more distinct schemas than
 // this drops it wholesale rather than growing without limit.
 const compiledCacheMax = 4096
+
+// compileCacheKey identifies one compilation. The base directory is part of it
+// because a relative $ref resolves against the schema's own directory: two
+// documents with identical schema bytes must not share a compilation that
+// loaded a different neighbour. The authored property order is part of it
+// because a reordered `properties` mapping is byte-different but JSON-identical,
+// and it decides the projection's column order.
+func compileCacheKey(rootHash [32]byte, absBaseDir string, registryFingerprint [32]byte, authored []string) [32]byte {
+	h := sha256.New()
+	h.Write(rootHash[:])
+	h.Write([]byte{0})
+	h.Write([]byte(absBaseDir))
+	h.Write([]byte{0})
+	h.Write(registryFingerprint[:])
+	for _, name := range authored {
+		h.Write([]byte{0})
+		h.Write([]byte(name))
+	}
+	var key [32]byte
+	copy(key[:], h.Sum(nil))
+	return key
+}
 
 func lookupCompiled(key [32]byte) *Compiled {
 	compiledCache.Lock()
@@ -193,11 +277,25 @@ func storeCompiled(key [32]byte, c *Compiled) {
 	compiledCache.entries[key] = c
 }
 
-// hasRef reports whether the schema bytes contain a reference. The test is a
-// substring scan on purpose: a false positive only skips the cache.
-func hasRef(schemaBytes []byte) bool {
-	return bytes.Contains(schemaBytes, []byte("$ref")) ||
-		bytes.Contains(schemaBytes, []byte("$dynamicRef"))
+func dropCompiled(key [32]byte) {
+	compiledCache.Lock()
+	defer compiledCache.Unlock()
+	delete(compiledCache.entries, key)
+}
+
+// depsUnchanged re-hashes every dependency of a cached compilation. A compiled
+// schema is only reusable while the files it loaded still hold the same bytes.
+func depsUnchanged(deps map[string][32]byte) bool {
+	for path, want := range deps {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return false
+		}
+		if sha256.Sum256(raw) != want {
+			return false
+		}
+	}
+	return true
 }
 
 // TokenPattern is the lowercase token shape shared by document-id values,
@@ -491,41 +589,6 @@ func applyStatusAdditions(normMap map[string]any, additions []string) {
 	statusDef["enum"] = enum
 }
 
-// orderedPropertyNames is the single implementation of the property-order
-// convention: required fields in schema order, then remaining property
-// keys sorted alphabetically, then built-in attribute names not already
-// listed. Used by ExtractProperties.
-func orderedPropertyNames(required []string, optional map[string]bool) []string {
-	seen := make(map[string]bool, len(required)+len(optional)+len(builtinDefs))
-	result := make([]string, 0, len(required)+len(optional)+len(builtinDefs))
-
-	for _, r := range required {
-		if !seen[r] {
-			result = append(result, r)
-			seen[r] = true
-		}
-	}
-
-	var optKeys []string
-	for k := range optional {
-		if !seen[k] {
-			optKeys = append(optKeys, k)
-		}
-	}
-	sort.Strings(optKeys)
-	result = append(result, optKeys...)
-	for _, k := range optKeys {
-		seen[k] = true
-	}
-
-	for _, a := range builtinDefs {
-		if !seen[a.Name] {
-			result = append(result, a.Name)
-		}
-	}
-	return result
-}
-
 // Validate checks a requirement's attrs against the compiled schema.
 func (c *Compiled) Validate(attrs map[string]any) error {
 	// The library models exactly the JSON type set: `[]string` is not an array
@@ -669,7 +732,7 @@ func finiteNumber(v any, f float64) (any, error) {
 
 // validateKeywordShapes rejects a schema whose own keywords have the wrong
 // JSON type. The tool type-asserts several of them before validation runs
-// (ExtractProperties, InjectBuiltins), so a malformed one would otherwise drop
+// (Normalize, InjectBuiltins), so a malformed one would otherwise drop
 // out silently and leave every requirement unvalidated instead of failing the
 // run. Keywords are checked in a fixed order so the reported error is stable.
 func validateKeywordShapes(m map[string]any) error {
@@ -759,52 +822,40 @@ func jsonShape(v any) string {
 	}
 }
 
-// ExtractProperties extracts property order from a raw JSON Schema map.
-// Uses the schema map directly. Required fields first (in schema's required
-// order), then optional fields alphabetically, then built-in attributes at the
-// end.
-func ExtractProperties(schemaRaw any) (propNames []string) {
-	m, ok := schemaRaw.(map[string]any)
-	if !ok {
+// authoredPropertyOrder returns the authored order of the schema file's
+// top-level `properties` keys. Compile reads the file itself for it: YAML
+// mapping order survives only in a yaml.Node, and the caller's decoded map has
+// already lost it. A missing or unreadable file is not an error here — the
+// caller's map is authoritative for the schema, and the order only feeds
+// property introspection.
+func authoredPropertyOrder(schemaDir string) []string {
+	raw, err := os.ReadFile(filepath.Join(schemaDir, "schema.yaml"))
+	if err != nil {
 		return nil
 	}
-
-	var required []string
-	if req, ok := m["required"].([]any); ok {
-		required = make([]string, 0, len(req))
-		for _, r := range req {
-			if s, ok := r.(string); ok {
-				required = append(required, s)
-			}
-		}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(raw, &doc); err != nil || len(doc.Content) == 0 {
+		return nil
 	}
-
-	optional := make(map[string]bool)
-	if props, ok := m["properties"].(map[string]any); ok {
-		for k := range props {
-			optional[k] = true
-		}
+	root := doc.Content[0]
+	if root.Kind != yaml.MappingNode {
+		return nil
 	}
-
-	return orderedPropertyNames(required, optional)
-}
-
-// Title extracts a human-readable title from a parsed schema.
-// Uses "$id — title", "$id", or "title" from the JSON Schema.
-func Title(schema any) string {
-	if m, ok := schema.(map[string]any); ok {
-		id, _ := m["$id"].(string)
-		title, _ := m["title"].(string)
-		switch {
-		case id != "" && title != "":
-			return id + " — " + title
-		case id != "":
-			return id
-		case title != "":
-			return title
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if root.Content[i].Value != "properties" {
+			continue
 		}
+		props := root.Content[i+1]
+		if props.Kind != yaml.MappingNode {
+			return nil
+		}
+		names := make([]string, 0, len(props.Content)/2)
+		for j := 0; j+1 < len(props.Content); j += 2 {
+			names = append(names, props.Content[j].Value)
+		}
+		return names
 	}
-	return ""
+	return nil
 }
 
 // ParseXReqmd is the single reader of a schema's x-reqmd extension block: it

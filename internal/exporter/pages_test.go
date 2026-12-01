@@ -13,9 +13,9 @@ import (
 // `perSection` requirements.
 func pagedDoc(sections, perSection int) model.Document {
 	doc := model.Document{
-		Path:       "/spec/paged",
-		Schema:     schemaWithTitle("Paged"),
-		Properties: []string{"status"},
+		Path:        "/spec/paged",
+		SchemaTitle: "Paged",
+		Properties:  []string{"status"},
 	}
 	for s := range sections {
 		sec := &model.Node{Kind: model.KindSection, Title: fmt.Sprintf("Section %d", s)}

@@ -8,7 +8,7 @@
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline.go
-x-reqmd.source-line: 18
+x-reqmd.source-line: 19
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -18,7 +18,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline.go
-x-reqmd.source-line: 27
+x-reqmd.source-line: 28
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -28,7 +28,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline.go
-x-reqmd.source-line: 64
+x-reqmd.source-line: 65
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -40,17 +40,33 @@ baselineDiffOptions are the flags of `baseline diff`.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline.go
-x-reqmd.source-line: 70
+x-reqmd.source-line: 71
 x-reqmd.symbol-kind: function
 trace: []
 ```
+
+### IMP-cli-snapshotFailure-b190d03: snapshotFailure
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/baseline.go
+x-reqmd.source-line: 141
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+snapshotFailure reports a snapshot that could not be read. A snapshot whose
+content cannot be parsed is a parse error of the run (exit 2), exactly as a
+check of the same tree reports it; a failure of the command itself — a missing
+tag, an unreadable root, an unusable --schema-dir — stays a plain error (exit
+1), so the two classes remain distinguishable.
 
 ### IMP-cli-writeDiff-ad8aba5: writeDiff
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline.go
-x-reqmd.source-line: 133
+x-reqmd.source-line: 151
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -63,7 +79,7 @@ writeDiff renders the diff in the requested format to w.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 11
+x-reqmd.source-line: 12
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -77,7 +93,7 @@ missing second ref diffs against HEAD.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 62
+x-reqmd.source-line: 63
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -90,7 +106,7 @@ attribute, so a filter on `variant` is undeclared for that snapshot.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 73
+x-reqmd.source-line: 74
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -106,7 +122,7 @@ carrying the new attribute appears as added, and the reversed diff mirrors it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 115
+x-reqmd.source-line: 116
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -115,13 +131,80 @@ TestBaselineDiff_RelaxedFilterWarnsOnce pins that --relaxed-filter renders
 the compile-time warning a single time: the expression is compiled once, not
 once per snapshot.
 
+### IMP-cli-baselineBaseID-2159214: baselineBaseID
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/baseline_test.go
+x-reqmd.source-line: 145
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+baselineBaseID is the canonical $id of the vendored base the tests below
+compose, and composedBase is that vendored file.
+
+### IMP-cli-baselineBase-4408081: baselineBase
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/baseline_test.go
+x-reqmd.source-line: 147
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+### IMP-cli-baselineLeaf-c486ecc: baselineLeaf
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/baseline_test.go
+x-reqmd.source-line: 161
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+baselineLeaf composes two shared schemas: one by relative ref, one by its
+canonical $id.
+
+### IMP-cli-TestBaselineDiff\_ComposedSchemaProjection-60ed936: TestBaselineDiff\_ComposedSchemaProjection
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/baseline_test.go
+x-reqmd.source-line: 174
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestBaselineDiff_ComposedSchemaProjection: each snapshot compiles against its
+own vendored bytes, and the schema diff compares the compiled projection, so an
+edit confined to a composed base is reported. The working tree is left with a
+broken base: a snapshot that read it instead of the tag's copy would fail the
+whole run.
+
+### IMP-cli-TestBaselineDiff\_InRepoSchemaDirIsNotADocument-d110b9a: TestBaselineDiff\_InRepoSchemaDirIsNotADocument
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/baseline_test.go
+x-reqmd.source-line: 226
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestBaselineDiff_InRepoSchemaDirIsNotADocument: a --schema-dir that lives
+inside the repository is a shared definition, never a document directory, and
+that has to hold for the extracted snapshots too — the exclusion list is made
+of snapshot paths, not working-tree ones.
+
 ## internal/cli/check.go
 ### IMP-cli-newCheckCmd-22608ab: newCheckCmd
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check.go
-x-reqmd.source-line: 22
+x-reqmd.source-line: 23
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -131,7 +214,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check.go
-x-reqmd.source-line: 81
+x-reqmd.source-line: 83
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -144,7 +227,7 @@ pipeline signature stays readable as flags are added.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check.go
-x-reqmd.source-line: 107
+x-reqmd.source-line: 110
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -170,7 +253,7 @@ report never sits in memory next to the graph.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check.go
-x-reqmd.source-line: 195
+x-reqmd.source-line: 198
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -180,7 +263,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check.go
-x-reqmd.source-line: 238
+x-reqmd.source-line: 248
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -628,7 +711,7 @@ a folder whose requirements were all pruned while keeping leaf sections.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/e2e_test.go
-x-reqmd.source-line: 274
+x-reqmd.source-line: 272
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -643,7 +726,7 @@ the client-side JS tests skip without node.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/e2e_test.go
-x-reqmd.source-line: 328
+x-reqmd.source-line: 326
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -658,7 +741,7 @@ byte-identical.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/e2e_test.go
-x-reqmd.source-line: 394
+x-reqmd.source-line: 392
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -673,7 +756,7 @@ graph, so that table is written regardless.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/e2e_test.go
-x-reqmd.source-line: 444
+x-reqmd.source-line: 442
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -687,7 +770,7 @@ tables keep the authored tree only.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/e2e_test.go
-x-reqmd.source-line: 483
+x-reqmd.source-line: 481
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -700,7 +783,7 @@ with no overlapping attribute value surfaces as an ERROR in findings.ndjson.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/e2e_test.go
-x-reqmd.source-line: 513
+x-reqmd.source-line: 511
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -712,7 +795,7 @@ ndjsonRows reads a JSON-lines table.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/e2e_test.go
-x-reqmd.source-line: 534
+x-reqmd.source-line: 532
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -724,7 +807,7 @@ keysOf lists map keys for failure messages.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/e2e_test.go
-x-reqmd.source-line: 545
+x-reqmd.source-line: 543
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2017,7 +2100,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/repin.go
-x-reqmd.source-line: 172
+x-reqmd.source-line: 176
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -2031,7 +2114,7 @@ and never in the document's shape.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/repin.go
-x-reqmd.source-line: 179
+x-reqmd.source-line: 183
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2044,7 +2127,7 @@ written.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/repin.go
-x-reqmd.source-line: 183
+x-reqmd.source-line: 187
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2054,7 +2137,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/repin.go
-x-reqmd.source-line: 202
+x-reqmd.source-line: 206
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2064,7 +2147,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/repin.go
-x-reqmd.source-line: 211
+x-reqmd.source-line: 215
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2074,7 +2157,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/repin.go
-x-reqmd.source-line: 213
+x-reqmd.source-line: 217
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2166,7 +2249,7 @@ via -ldflags "-X main.version=..."; a dev build reports "(devel)" so
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/root.go
-x-reqmd.source-line: 53
+x-reqmd.source-line: 54
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2174,6 +2257,294 @@ trace: []
 usageOnArgError makes every command's argument-count failure print its usage
 line. Root sets SilenceUsage, so cobra's bare "accepts 1 arg(s), received 0"
 would otherwise leave the caller without the command's syntax.
+
+## internal/cli/schema\_dirs\_test.go
+### IMP-cli-composedBaseID-bae99cb: composedBaseID
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/schema_dirs_test.go
+x-reqmd.source-line: 17
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+composedBaseID is the canonical URL a composed leaf names to reach the
+shared base. Only a schema directory indexes it, so the base must be vendored
+in `.reqmd/schemas` or listed with --schema-dir.
+
+### IMP-cli-composedBase-604fc36: composedBase
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/schema_dirs_test.go
+x-reqmd.source-line: 21
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+composedBase is a shared schema definition: a vendored $id with the
+attributes every document inherits. It must not be a document itself.
+
+### IMP-cli-composedLeafSchema-801cd30: composedLeafSchema
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/schema_dirs_test.go
+x-reqmd.source-line: 36
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+composedLeafSchema composes the shared base by its canonical URL and adds one
+property of its own. The document's ID prefix follows its document-id.
+
+### IMP-cli-writeComposedSpec-0afaec1: writeComposedSpec
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/schema_dirs_test.go
+x-reqmd.source-line: 56
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+writeComposedSpec writes a one-document spec whose base lives at baseRel and
+returns the spec root.
+
+### IMP-cli-TestComposedSchema\_InheritedAttributesReachEveryCommand-d952457: TestComposedSchema\_InheritedAttributesReachEveryCommand
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/schema_dirs_test.go
+x-reqmd.source-line: 70
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestComposedSchema_InheritedAttributesReachEveryCommand covers the whole
+pipeline for a composed schema: a strict --filter (no --relaxed-filter) may
+name an inherited attribute, and ls, stats and export html all carry it.
+
+### IMP-cli-TestComposedSchema\_BrokenSchemaExitsTwo-4f9d412: TestComposedSchema\_BrokenSchemaExitsTwo
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/schema_dirs_test.go
+x-reqmd.source-line: 126
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestComposedSchema_BrokenSchemaExitsTwo: a composed schema that does not
+compile is a parse error (exit 2) for every tree-reading command, check
+included, not only for the ones that build a document tree.
+
+### IMP-cli-TestSchemaDir\_SkipsDocumentDiscovery-9cb228d: TestSchemaDir\_SkipsDocumentDiscovery
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/schema_dirs_test.go
+x-reqmd.source-line: 156
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestSchemaDir_SkipsDocumentDiscovery: a listed schema directory is indexed for
+$id resolution and never discovered as a document, even though it holds a
+schema.yaml. .reqmd is tool metadata and is skipped the same way.
+
+### IMP-cli-TestSchemaDir\_FlagAndEnv-a0a83b6: TestSchemaDir\_FlagAndEnv
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/schema_dirs_test.go
+x-reqmd.source-line: 191
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestSchemaDir_FlagAndEnv: --schema-dir, REQMD_SCHEMA_DIR and the two together
+all feed the same registry.
+
+### IMP-cli-TestSchemaDir\_EnvPathList-6228f30: TestSchemaDir\_EnvPathList
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/schema_dirs_test.go
+x-reqmd.source-line: 236
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestSchemaDir_EnvPathList: REQMD_SCHEMA_DIR is an OS path list, and empty
+segments are ignored.
+
+### IMP-cli-writeExplicitBaseSpec-56f7934: writeExplicitBaseSpec
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/schema_dirs_test.go
+x-reqmd.source-line: 255
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+writeExplicitBaseSpec writes a spec whose shareable base lives outside the
+tree, and returns both. The base is reachable only through --schema-dir or
+REQMD_SCHEMA_DIR, so no upward `.reqmd/schemas` discovery can hide a dropped
+flag.
+
+### IMP-cli-treeCommand-1cb534c: treeCommand
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/schema_dirs_test.go
+x-reqmd.source-line: 268
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+treeCommand is one of the commands that compiles the schema to read the
+attribute universe, which is why the schema registry has to reach it too.
+
+### IMP-cli-treeCommands-c7e740d: treeCommands
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/schema_dirs_test.go
+x-reqmd.source-line: 274
+x-reqmd.symbol-kind: var
+trace: []
+```
+
+### IMP-cli-runTreeCommand-5335d0d: runTreeCommand
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/schema_dirs_test.go
+x-reqmd.source-line: 283
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+runTreeCommand runs one treeCommand and returns everything it printed or
+wrote, so text and file output are asserted the same way.
+
+### IMP-cli-TestSchemaDir\_ReachesEveryTreeReadingCommand-0ce89f7: TestSchemaDir\_ReachesEveryTreeReadingCommand
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/schema_dirs_test.go
+x-reqmd.source-line: 303
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestSchemaDir_ReachesEveryTreeReadingCommand: --schema-dir and
+REQMD_SCHEMA_DIR feed the one registry an invocation builds, so an inherited
+attribute reaches ls, stats and both exporters — and the base is unresolvable
+(a schema error, exit 2) in every one of them when neither source names it.
+
+### IMP-cli-TestSchemaDir\_BaselineReachesTheSnapshotRegistry-b550dd6: TestSchemaDir\_BaselineReachesTheSnapshotRegistry
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/schema_dirs_test.go
+x-reqmd.source-line: 345
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestSchemaDir_BaselineReachesTheSnapshotRegistry: baseline diff reads each tag
+through the shared discovery path with a registry of its own, so a base that
+only an explicit directory holds resolves in both snapshots.
+
+### IMP-cli-TestSchemaDir\_MissingDirectoryExitsOne-e766ca4: TestSchemaDir\_MissingDirectoryExitsOne
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/schema_dirs_test.go
+x-reqmd.source-line: 413
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestSchemaDir_MissingDirectoryExitsOne: a --schema-dir that does not exist is
+a command that cannot run, not a verdict on the requirements, so it exits 1
+(main maps every failure that is not an ExitCodeError to 1) and names the
+directory.
+
+### IMP-cli-TestWatchServe\_SchemaDirReachesTheWorkspace-91abe13: TestWatchServe\_SchemaDirReachesTheWorkspace
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/schema_dirs_test.go
+x-reqmd.source-line: 436
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestWatchServe_SchemaDirReachesTheWorkspace: watch and serve hand the
+invocation's schema directories to the resident workspace, or a composed
+schema would resolve in a session differently than in a check. The missing
+directory fails the open, so the command never starts its loop — which is what
+makes this assertion terminating: a session that dropped the flag would watch
+or serve instead of failing.
+
+## internal/cli/schemaflags.go
+### IMP-cli-schemaDirUsage-2938f0a: schemaDirUsage
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/schemaflags.go
+x-reqmd.source-line: 14
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+schemaDirUsage is the shared help text for --schema-dir, kept in one place so
+every command that compiles a schema documents it identically.
+
+### IMP-cli-addSchemaDirFlag-3d93332: addSchemaDirFlag
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/schemaflags.go
+x-reqmd.source-line: 18
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+addSchemaDirFlag registers the persistent --schema-dir flag every command that
+compiles a schema inherits.
+
+### IMP-cli-schemaDirectories-bde1327: schemaDirectories
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/schemaflags.go
+x-reqmd.source-line: 25
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+schemaDirectories returns the schema directories this invocation was given:
+the repeatable --schema-dir flag, then REQMD_SCHEMA_DIR split on the OS path
+list separator, with empty entries ignored.
+
+### IMP-cli-newSchemaRegistry-ae0e943: newSchemaRegistry
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/schemaflags.go
+x-reqmd.source-line: 44
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+newSchemaRegistry builds the invocation's one schema registry from those
+directories and the tree being read.
 
 ## internal/cli/serve.go
 ### IMP-cli-defaultPageCacheBytes-7fc6fc6: defaultPageCacheBytes
@@ -2243,7 +2614,7 @@ and a document's prose is loaded (and hash-checked) on demand.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 566
+x-reqmd.source-line: 568
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2256,7 +2627,7 @@ rendered, carrying the page a paginated document puts the requirement on.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 582
+x-reqmd.source-line: 584
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2280,7 +2651,7 @@ serveData holds shared state for the serve command.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 222
+x-reqmd.source-line: 223
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2298,7 +2669,7 @@ on every edit for a page nobody may be looking at.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 258
+x-reqmd.source-line: 259
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2310,7 +2681,7 @@ snapshot returns the current immutable view.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 266
+x-reqmd.source-line: 267
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2323,7 +2694,7 @@ rendered from the graph the new snapshot replaces.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 274
+x-reqmd.source-line: 275
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2335,7 +2706,7 @@ logStatus prints one cycle's check status.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 287
+x-reqmd.source-line: 288
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2347,7 +2718,7 @@ startHTTP starts the preview server.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 318
+x-reqmd.source-line: 319
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2360,7 +2731,7 @@ successful re-check.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 329
+x-reqmd.source-line: 331
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2374,7 +2745,7 @@ edit never re-renders a page nobody is looking at.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 349
+x-reqmd.source-line: 351
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2386,7 +2757,7 @@ notifyClients signals every connected browser to reload.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 390
+x-reqmd.source-line: 392
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2398,7 +2769,7 @@ sseHandler implements Server-Sent Events for live-reload.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 431
+x-reqmd.source-line: 433
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2410,7 +2781,7 @@ fileHandler serves rendered pages, rendering the requested one on demand.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 472
+x-reqmd.source-line: 474
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2426,7 +2797,7 @@ than render prose the graph does not describe.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 495
+x-reqmd.source-line: 497
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2438,7 +2809,7 @@ waitForSnapshot waits up to staleWait for a newer snapshot to be published.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 509
+x-reqmd.source-line: 511
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2450,7 +2821,7 @@ render renders one page of the current snapshot.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 521
+x-reqmd.source-line: 523
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2462,7 +2833,7 @@ renderDoc renders one page of one document through the shared renderer.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 553
+x-reqmd.source-line: 555
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2474,7 +2845,7 @@ renderIndex renders the project home from the graph.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 595
+x-reqmd.source-line: 597
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2487,7 +2858,7 @@ holds the requirement, keeping the queue's URL state.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 619
+x-reqmd.source-line: 621
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2502,7 +2873,7 @@ mismatched content.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 672
+x-reqmd.source-line: 674
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2527,7 +2898,7 @@ newServeData opens the resident workspace and builds the render snapshot.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 363
+x-reqmd.source-line: 365
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2541,7 +2912,7 @@ so such an address opens on localhost.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 371
+x-reqmd.source-line: 373
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2553,7 +2924,7 @@ openBrowser opens the given URL in the default system browser.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 452
+x-reqmd.source-line: 454
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2566,7 +2937,7 @@ also what the renderer clamps.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 465
+x-reqmd.source-line: 467
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -2579,7 +2950,7 @@ snapshot's hashes, so rendering it would show prose newer than the graph.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 658
+x-reqmd.source-line: 660
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -2592,7 +2963,7 @@ and title and follows href.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 668
+x-reqmd.source-line: 670
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -2605,7 +2976,7 @@ return a million rows.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 697
+x-reqmd.source-line: 699
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2618,7 +2989,7 @@ the same graph, so a miss cannot happen; -1 makes PageOf answer page 1.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 706
+x-reqmd.source-line: 708
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2631,7 +3002,7 @@ name.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 715
+x-reqmd.source-line: 717
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -2644,7 +3015,7 @@ two concurrent requests for the same page render it once.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 753
+x-reqmd.source-line: 755
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2656,7 +3027,7 @@ reset drops every cached page and invalidates in-flight results.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 766
+x-reqmd.source-line: 768
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2668,7 +3039,7 @@ load returns a cached page for the current generation.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 783
+x-reqmd.source-line: 785
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2681,7 +3052,7 @@ fits its byte budget.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 800
+x-reqmd.source-line: 802
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2693,7 +3064,7 @@ removeLocked drops one entry and its bytes.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 809
+x-reqmd.source-line: 811
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -2706,7 +3077,7 @@ time. Concurrent requests for the same key share that one render.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 728
+x-reqmd.source-line: 730
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -2718,7 +3089,7 @@ pageEntry is one cached page body.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 735
+x-reqmd.source-line: 737
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -2730,7 +3101,7 @@ pageCall is one in-flight render other requests for the same key wait on.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 743
+x-reqmd.source-line: 745
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3004,7 +3375,7 @@ failures the command still writes its output for.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/session.go
-x-reqmd.source-line: 57
+x-reqmd.source-line: 58
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -3017,7 +3388,7 @@ and the tree's file-level failures, and records the failure exit code.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/session.go
-x-reqmd.source-line: 85
+x-reqmd.source-line: 91
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -3030,7 +3401,7 @@ only says what to write, not how a write failure is worded.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/session.go
-x-reqmd.source-line: 47
+x-reqmd.source-line: 48
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3048,7 +3419,7 @@ tree reports the same code without a line of its own.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/session.go
-x-reqmd.source-line: 77
+x-reqmd.source-line: 83
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3061,7 +3432,7 @@ line, for the commands whose own output format has no parse-error section.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/session.go
-x-reqmd.source-line: 100
+x-reqmd.source-line: 106
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3076,7 +3447,7 @@ about to fix it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/session.go
-x-reqmd.source-line: 122
+x-reqmd.source-line: 128
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3088,7 +3459,7 @@ logStamp writes one timestamped progress line to stderr.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/session.go
-x-reqmd.source-line: 128
+x-reqmd.source-line: 134
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3101,7 +3472,7 @@ so a resident command stops on `kill` as well as on ^C.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/session.go
-x-reqmd.source-line: 133
+x-reqmd.source-line: 139
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3113,7 +3484,7 @@ formatMS renders a duration as whole milliseconds.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/session.go
-x-reqmd.source-line: 140
+x-reqmd.source-line: 146
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3127,7 +3498,7 @@ reported as "0 files changed".
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/session.go
-x-reqmd.source-line: 157
+x-reqmd.source-line: 163
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3140,7 +3511,7 @@ no error, findings are carried by reporter.ExitCodeError which main translates.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/session.go
-x-reqmd.source-line: 165
+x-reqmd.source-line: 171
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3486,21 +3857,23 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/watch.go
-x-reqmd.source-line: 90
+x-reqmd.source-line: 95
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 runWatch keeps the tree resident and re-checks incrementally until Ctrl-C.
-It never returns a failure exit code: a watch session reports what is wrong
-and keeps watching, because the developer is about to fix it.
+Once the session has started it never returns a failure exit code: a watch
+session reports what is wrong and keeps watching, because the developer is
+about to fix it. A session that cannot start returns the failure, because
+nothing was checked.
 
 ### IMP-cli-printWatchUpdate-65e3bf8: printWatchUpdate
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/watch.go
-x-reqmd.source-line: 148
+x-reqmd.source-line: 155
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3514,7 +3887,7 @@ deliberately not reprinted — on a large tree it would drown the terminal.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/watch.go
-x-reqmd.source-line: 178
+x-reqmd.source-line: 185
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3526,7 +3899,7 @@ writeWatchEvent emits one compact NDJSON line for the cycle.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/watch.go
-x-reqmd.source-line: 194
+x-reqmd.source-line: 201
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3538,7 +3911,7 @@ writeWatchError emits the event for a cycle that could not be applied.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/watch.go
-x-reqmd.source-line: 199
+x-reqmd.source-line: 206
 x-reqmd.symbol-kind: function
 trace: []
 ```

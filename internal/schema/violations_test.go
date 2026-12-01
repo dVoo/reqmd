@@ -45,7 +45,7 @@ func violationsSchema() map[string]any {
 // renderMessage renders the failure Compile+Validate reports for attrs.
 func renderMessage(t *testing.T, attrs map[string]any) string {
 	t.Helper()
-	c, err := Compile(violationsSchema(), ".")
+	c, err := Compile(violationsSchema(), ".", nil)
 	if err != nil {
 		t.Fatalf("Compile: %v", err)
 	}

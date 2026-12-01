@@ -15,7 +15,6 @@ import (
 	"sync"
 
 	"github.com/dVoo/reqmd/internal/model"
-	"github.com/dVoo/reqmd/internal/schema"
 )
 
 // CoverageState is the dense one-byte form of a requirement's coverage
@@ -303,13 +302,14 @@ func (g *Graph) docSummaries() []DocSummary {
 }
 
 // docSchemaTitle is the document's schema title, the fallback page title when
-// the file carries no h1. It is schema.Title, the same spelling the report
-// shows, so a document that declares only `$id` still names itself.
+// the file carries no h1. It is the compiled schema's `$id`/`title` spelling,
+// the same value the report shows, so a document that declares only `$id` still
+// names itself.
 func (g *Graph) docSchemaTitle(docIdx int) string {
 	if docIdx >= len(g.docs) {
 		return ""
 	}
-	return schema.Title(g.docs[docIdx].Schema)
+	return g.docs[docIdx].SchemaTitle
 }
 
 // docStatusAdditions is a document's declared extra status values, or nil.
