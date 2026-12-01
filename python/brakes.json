@@ -1,0 +1,56 @@
+{
+  "$schema": "https://reqmd.dev/exchange/v1/schema.json",
+  "documents": [
+    {
+      "key": "brakes",
+      "title": "Brakes Module",
+      "items": [
+        {
+          "kind": "section",
+          "title": "Hydraulics",
+          "body": "The hydraulic circuit."
+        },
+        {
+          "kind": "requirement",
+          "key": "17",
+          "title": "Brake request",
+          "body": "The pedal shall request braking.",
+          "fields": {
+            "priority": "High"
+          },
+          "children": [
+            {
+              "kind": "requirement",
+              "key": "42",
+              "title": "Brake pressure",
+              "fields": {
+                "priority": "Low"
+              },
+              "links": [
+                "17"
+              ],
+              "refs": [
+                "SYS-001"
+              ]
+            }
+          ]
+        }
+      ],
+      "properties": {
+        "priority": {
+          "type": "string",
+          "enum": [
+            "High",
+            "Low"
+          ]
+        }
+      },
+      "x-reqmd": {
+        "id-prefix": "DOORS-",
+        "level": "stakeholder-requirements",
+        "external": true,
+        "dir": "brakes"
+      }
+    }
+  ]
+}

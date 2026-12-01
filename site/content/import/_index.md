@@ -55,6 +55,12 @@ stable contract; the renderer is the only code that knows the file syntax.
   sides speak; the machine-readable [schema.json](/exchange/v1/schema.json)
   ships with it.
 
+Both tools share one exit-code contract, so a pipeline can tell bad data from
+bad plumbing: `0` success, `1` the data is wrong (a bundle the renderer
+rejects, a bad trace directive), `2` the bytes could not be read or written or
+the invocation was wrong (missing input, uncreatable output directory, unknown
+flag). An error is printed once.
+
 ## The trace gap
 
 Plain Markdown traceability has a directional problem. A software requirement
@@ -119,7 +125,7 @@ The agent — and the human — can then answer questions like:
 flowchart TD
   subgraph SG_CODE["1 · extract — reqmd-code"]
     W["walkdir<br/>per file"]:::external
-    P["tree-sitter<br/>language plugin"]:::tool
+    P["tree-sitter<br/>language spec"]:::tool
     S["symbols + test links"]:::tool
     W --> P --> S
   end

@@ -196,7 +196,7 @@ flowchart TD
   subgraph SG_EXT["1 · extract"]
     direction TB
     C1["walkdir<br/>per file"]:::external
-    C2["tree-sitter<br/>language plugin"]:::tool
+    C2["tree-sitter<br/>language spec"]:::tool
     C3["symbols<br/>(+ IsTest)"]:::tool
     C1 --> C2 --> C3
   end

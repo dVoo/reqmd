@@ -561,10 +561,10 @@ Two companion binaries share the [exchange format](/exchange/v1/):
 `reqmd-code` extracts source symbols (and test links), `reqmd-import` is the
 only writer of `.md` + `schema.yaml`.
 
-| Command | What it does | Key flags |
-|---------|-------------|-----------|
-| `reqmd-code <src>` | Emit an exchange bundle for source symbols | `-o`, `--lang`, `--id-prefix`, `--heuristic-traces`, `--link-tests` |
-| `reqmd-import <bundle>` | Render a bundle into reqmd documents | `-o`, `--validate-only`, `--status-map` |
+Flags for both are in [All commands at a glance](#all-commands-at-a-glance)
+below; the operand of `reqmd-import` may be omitted to read stdin. Both share
+one exit-code contract: `0` ok, `1` bad data, `2` unreadable/unwritable bytes or
+a bad invocation.
 
 Link a test to the code it tests from the test's doc comment:
 
@@ -639,7 +639,7 @@ line: it becomes part of the target and is rejected.
 | `baseline diff <root> <refA> [<refB>]` | Compare two git refs | `--json`, `--filter`, `--relaxed-filter` |
 | `repin <root>` | Update version pins to upstream's current version | `--yes`, `--json`, `--promote-unpinned` |
 | `reqmd-code <src>` | Extract source symbols into an exchange bundle | `-o`, `--lang`, `--id-prefix`, `--heuristic-traces`, `--link-tests` |
-| `reqmd-import <bundle>` | Render an exchange bundle into reqmd documents | `-o`, `--validate-only`, `--status-map` |
+| `reqmd-import [<bundle>]` | Render an exchange bundle into reqmd documents | `-o`, `--validate-only`, `--status-map` |
 
 ## The `schema.yaml` file
 
