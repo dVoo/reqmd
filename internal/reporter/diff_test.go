@@ -1,6 +1,7 @@
 package reporter
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -65,5 +66,67 @@ func TestShortHash(t *testing.T) {
 				t.Errorf("shortHash(%q) = %q, want %q", tt.sha, got, tt.want)
 			}
 		})
+	}
+}
+
+// TestFormatValue pins each leaf rendering: a list is comma-space separated (so
+// a type list and an enum list read alike), an empty constraint map is `{}`, and
+// an absent value is `<nil>`.
+func TestFormatValue(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		val  any
+		want string
+	}{
+		{"absent", nil, "<nil>"},
+		{"string", "High", `"High"`},
+		{"bool", true, "true"},
+		{"any list", []any{"Base", "Premium"}, "[Base, Premium]"},
+		{"string list", []string{"string", "integer"}, "[string, integer]"},
+		{"empty list", []string{}, "[]"},
+		{"empty map", map[string]any{}, "{}"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := formatValue(tc.val); got != tc.want {
+				t.Errorf("formatValue(%v) = %q, want %q", tc.val, got, tc.want)
+			}
+		})
+	}
+}
+
+// plain strips the ANSI colors FormatDiff emits, so a test can pin the text a
+// terminal shows.
+func plain(s string) string {
+	return ansiSeq.ReplaceAllString(s, "")
+}
+
+var ansiSeq = regexp.MustCompile("\x1b\\[[0-9;]*m")
+
+// TestFormatDiff_SchemaShapes pins the `  ~ <path>: <old> → <new>` block the
+// command prints for every schema delta shape.
+func TestFormatDiff_SchemaShapes(t *testing.T) {
+	result := &diff.Result{
+		Tag1: "v1",
+		Tag2: "v2",
+		Schemas: []diff.SchemaDiff{{
+			Path: "02-system",
+			Changes: []diff.SchemaChange{
+				{Path: "properties.asil.enum", OldVal: []any{"A", "B"}, NewVal: []any{"A", "B", "C"}},
+				{Path: "properties.notes", OldVal: nil, NewVal: map[string]any{}},
+				{Path: "properties.owner.type", OldVal: []string{"string"}, NewVal: []string{"string", "integer"}},
+				{Path: "properties.priority.required", OldVal: nil, NewVal: true},
+			},
+		}},
+	}
+
+	want := `--- Schema Changes ---
+02-system/
+  ~ properties.asil.enum: [A, B] → [A, B, C]
+  ~ properties.notes: <nil> → {}
+  ~ properties.owner.type: [string] → [string, integer]
+  ~ properties.priority.required: <nil> → true
+`
+	if got := plain(FormatDiff(result)); !strings.Contains(got, want) {
+		t.Errorf("schema section =\n%s\nwant it to contain\n%s", got, want)
 	}
 }

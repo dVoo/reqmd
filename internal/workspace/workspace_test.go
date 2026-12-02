@@ -1290,3 +1290,352 @@ func TestIsIgnoredName_OnlyEditorArtifacts(t *testing.T) {
 		}
 	}
 }
+
+// brokenFileAttr is a reqmd block that does not parse, so the file is a parse
+// error of its document.
+const brokenFileAttr = "```reqmd\npriority: [unclosed\n```\n"
+
+// TestApply_DeletedDocDirDropsParseErrors: a document directory that vanished is
+// no longer a document, so the file failures it used to contribute must vanish
+// too. Leaving them behind kept PARSE ERROR rows and exit 2 alive forever in a
+// session whose tree a cold run would call clean.
+func TestApply_DeletedDocDirDropsParseErrors(t *testing.T) {
+	root := writeSpec(t)
+	write(t, root, "sw/sw.md", "# Software\n\n## SW-001: Client\n"+brokenFileAttr)
+
+	ws, _, err := Open(Options{Root: root})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if got := len(ws.Report().ParseErrors); got != 1 {
+		t.Fatalf("parse errors = %d, want the broken file", got)
+	}
+
+	if err := os.RemoveAll(filepath.Join(root, "sw")); err != nil {
+		t.Fatalf("removing the document directory: %v", err)
+	}
+	if _, err := ws.Apply(ChangeSet{FullRescan: true}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if got := len(ws.Report().ParseErrors); got != 0 {
+		t.Errorf("parse errors after the document directory vanished = %v, want none", ws.Report().ParseErrors)
+	}
+	if got, want := reportText(t, ws.Report()), freshReport(t, root); got != want {
+		t.Errorf("report after the directory vanished differs from a cold run:\n got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// TestApply_UnreadableSchemaRecovers: a schema read that failed must not leave
+// the last successful hash behind. With the stale hash kept, the next event
+// carrying the same bytes short-circuited the hash check and the failure became
+// permanent.
+func TestApply_UnreadableSchemaRecovers(t *testing.T) {
+	root := writeSpec(t)
+	ws, _, err := Open(Options{Root: root})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	schemaPath := filepath.Join(root, "sw", "schema.yaml")
+
+	if err := os.Chmod(schemaPath, 0o000); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	if _, err := os.ReadFile(schemaPath); err == nil {
+		_ = os.Chmod(schemaPath, 0o600)
+		t.Skip("permissions are not enforced for this user")
+	}
+	if _, err := ws.Apply(ChangeSet{Paths: []string{schemaPath}}); err != nil {
+		t.Fatalf("Apply with an unreadable schema: %v", err)
+	}
+	if got := len(ws.Report().ParseErrors); got != 1 {
+		t.Fatalf("parse errors = %d, want the unreadable schema", got)
+	}
+
+	// The bytes never changed; only the permissions did.
+	if err := os.Chmod(schemaPath, 0o600); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	if _, err := ws.Apply(ChangeSet{Paths: []string{schemaPath}}); err != nil {
+		t.Fatalf("Apply after the schema became readable: %v", err)
+	}
+	if got := len(ws.Report().ParseErrors); got != 0 {
+		t.Errorf("parse errors after the schema became readable = %v, want none", ws.Report().ParseErrors)
+	}
+	if got, want := reportText(t, ws.Report()), freshReport(t, root); got != want {
+		t.Errorf("recovered report differs from a cold run:\n got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// TestApply_BrokenRelativeRefRecovers: a document schema whose relative $ref does
+// not resolve records no dependency (it never got that far), so the file the ref
+// names is not a schema path. While a schema is broken, any schema file event has
+// to recompile, or the document could never be repaired by creating the file.
+func TestApply_BrokenRelativeRefRecovers(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "sw/schema.yaml", `$schema: https://json-schema.org/draft/2020-12/schema
+title: Software
+type: object
+properties:
+  asil:
+    type: string
+allOf:
+  - $ref: ../shared/base.yaml
+x-reqmd:
+  document-id: sw
+`)
+	write(t, root, "sw/sw.md", "# Software\n\n## SW-001: Parser\n```reqmd\nasil: A\n```\n")
+
+	ws, _, err := Open(Options{Root: root})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if got := len(ws.Report().ParseErrors); got != 1 {
+		t.Fatalf("parse errors = %d, want the unresolved $ref", got)
+	}
+
+	write(t, root, "shared/base.yaml", `$schema: https://json-schema.org/draft/2020-12/schema
+title: Shared base
+type: object
+properties:
+  asil:
+    type: string
+`)
+	if _, err := ws.Apply(ChangeSet{Paths: []string{filepath.Join(root, "shared", "base.yaml")}}); err != nil {
+		t.Fatalf("Apply creating the missing ref target: %v", err)
+	}
+	if got := len(ws.Report().ParseErrors); got != 0 {
+		t.Errorf("parse errors after creating the ref target = %v, want none", ws.Report().ParseErrors)
+	}
+	if got, want := reportText(t, ws.Report()), freshReport(t, root); got != want {
+		t.Errorf("recovered report differs from a cold run:\n got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// TestOpen_BrokenSchemaCompilesFilterPermissively: a schema that does not
+// compile leaves the declared attribute set incomplete, so a --filter expression
+// naming a name no schema declares is not "unknown" — the schema error is the
+// finding. The session must stay resident (exit 2, never 1) and print no
+// unknown-attribute warning.
+func TestOpen_BrokenSchemaCompilesFilterPermissively(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "sw/schema.yaml", `$schema: https://json-schema.org/draft/2020-12/schema
+title: Software
+type: object
+properties:
+  owner:
+    type: string
+allOf:
+  - $ref: ./missing.yaml
+x-reqmd:
+  document-id: sw
+`)
+	write(t, root, "sw/sw.md", "# Software\n\n## SW-001: Parser\n```reqmd\nowner: alice\n```\n")
+
+	ws, res, err := Open(Options{Root: root, FilterExpr: `nosuch == "x"`})
+	if err != nil {
+		t.Fatalf("Open with a broken schema and a filter = %v, want the session to stay resident", err)
+	}
+	if got := ws.FilterWarnings(); len(got) != 0 {
+		t.Errorf("FilterWarnings = %v, want none: relaxation came from the broken schema, not --relaxed-filter", got)
+	}
+	if res.Errors == 0 {
+		t.Error("the broken schema did not fail the cycle")
+	}
+	if got := ws.Report().ExitCode(); got != 2 {
+		t.Errorf("exit code = %d, want 2 (the schema error decides it)", got)
+	}
+}
+
+// inlineSchema is a document schema that declares the filter's attributes
+// inline, i.e. what "repair by inlining" produces instead of composing a
+// vendored base. withNosuch decides whether the attribute the --filter names is
+// declared: without it, a strict filter compile fails.
+func inlineSchema(withNosuch bool) string {
+	s := `$schema: https://json-schema.org/draft/2020-12/schema
+title: Software
+type: object
+properties:
+  variant:
+    type: string
+    enum: [Base, Premium]
+`
+	if withNosuch {
+		s += "  nosuch:\n    type: string\n"
+	}
+	return s + `x-reqmd:
+  document-id: sw
+`
+}
+
+// coldAnswer opens a fresh workspace with the given options and returns its
+// report text, its exit code and the error the cold run fails with, so a
+// resident cycle can be compared with what `reqmd check` says about the same
+// tree.
+func coldAnswer(t *testing.T, opts Options) (text string, code int, err error) {
+	t.Helper()
+	cold, _, err := Open(opts)
+	if err != nil {
+		return "", 0, err
+	}
+	return reportText(t, cold.Report()), cold.Report().ExitCode(), nil
+}
+
+// applyCycle applies one non-rescan batch naming paths and fails unless the
+// cycle was rejected with the filter compile failure, returning that error so a
+// caller can compare it with the cold run's.
+func applyCycle(t *testing.T, ws *Workspace, paths ...string) error {
+	t.Helper()
+	_, err := ws.Apply(ChangeSet{Paths: paths})
+	if err == nil {
+		t.Fatal("the cycle was applied; a filter that no longer compiles must fail it")
+	}
+	if !strings.Contains(err.Error(), `unknown attribute "nosuch"`) {
+		t.Fatalf("Apply error = %v, want the unknown-attribute compile failure", err)
+	}
+	return err
+}
+
+// assertMatchesColdRun fails unless the resident report and exit code are exactly
+// what a cold run over the same tree produces.
+func assertMatchesColdRun(t *testing.T, ws *Workspace, opts Options) {
+	t.Helper()
+	wantText, wantCode, err := coldAnswer(t, opts)
+	if err != nil {
+		t.Fatalf("the cold run failed: %v", err)
+	}
+	if got := reportText(t, ws.Report()); got != wantText {
+		t.Fatalf("the resident report differs from a cold run:\n got:\n%s\nwant:\n%s", got, wantText)
+	}
+	if got := ws.Report().ExitCode(); got != wantCode {
+		t.Errorf("resident exit code = %d, want the cold run's %d", got, wantCode)
+	}
+}
+
+// TestApply_DocumentSchemaEditRecompilesFilter is the inline-repair direction of
+// the filter-invalidation bug: a document's own schema.yaml edit moves the
+// declared attribute set exactly as a vendored base edit does, so the compiled
+// --filter has to be rebuilt with it. The resident session starts with an
+// uncompilable schema (which relaxes the filter compile) and repairs it by
+// inlining the properties: the filter now compiles strictly and fails, which is
+// a cycle that cannot be applied, not a filtered view to publish.
+func TestApply_DocumentSchemaEditRecompilesFilter(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "sw/schema.yaml", filterBrokenLeaf)
+	write(t, root, "sw/sw.md", "# Software\n\n## SW-001: Parser\n```reqmd\nvariant: Base\n```\n")
+	schemaPath := filepath.Join(root, "sw", "schema.yaml")
+
+	opts := Options{Root: root, FilterExpr: `nosuch == "x"`}
+	ws, _, err := Open(opts)
+	if err != nil {
+		t.Fatalf("Open with a broken schema and a filter = %v, want the session to stay resident", err)
+	}
+	before := reportText(t, ws.Report())
+
+	write(t, root, "sw/schema.yaml", inlineSchema(false))
+	cycleErr := applyCycle(t, ws, schemaPath)
+	// The same tree is exactly what a cold run refuses with, so the failure is
+	// the cold run's, not a resident-only artifact.
+	if _, _, coldErr := coldAnswer(t, opts); coldErr == nil || coldErr.Error() != cycleErr.Error() {
+		t.Fatalf("cold run = %v, want the resident cycle's %v", coldErr, cycleErr)
+	}
+	if got := reportText(t, ws.Report()); got != before {
+		t.Fatalf("the failed cycle published a report:\n got:\n%s\nwant:\n%s", got, before)
+	}
+
+	// The fix declares the attribute the filter names. The next cycle is a plain
+	// incremental batch naming the schema.yaml, and it converges.
+	write(t, root, "sw/schema.yaml", inlineSchema(true))
+	if _, err := ws.Apply(ChangeSet{Paths: []string{schemaPath}}); err != nil {
+		t.Fatalf("Apply after the inline repair declared the attribute: %v", err)
+	}
+	assertMatchesColdRun(t, ws, opts)
+}
+
+// TestApply_RemovedDeclarationInvalidatesFilter is the other direction: the
+// filter compiles strictly at startup, and deleting the declaration it depends
+// on must fail the cycle that sees the edit rather than keep validating against
+// the attribute picture the filter was compiled with.
+func TestApply_RemovedDeclarationInvalidatesFilter(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "sw/schema.yaml", inlineSchema(true))
+	write(t, root, "sw/sw.md", "# Software\n\n## SW-001: Parser\n```reqmd\nvariant: Base\nnosuch: x\n```\n")
+	schemaPath := filepath.Join(root, "sw", "schema.yaml")
+
+	opts := Options{Root: root, FilterExpr: `nosuch == "x"`}
+	ws, _, err := Open(opts)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	before := reportText(t, ws.Report())
+
+	write(t, root, "sw/schema.yaml", inlineSchema(false))
+	cycleErr := applyCycle(t, ws, schemaPath)
+	if _, _, coldErr := coldAnswer(t, opts); coldErr == nil || coldErr.Error() != cycleErr.Error() {
+		t.Fatalf("cold run = %v, want the resident cycle's %v", coldErr, cycleErr)
+	}
+	if got := reportText(t, ws.Report()); got != before {
+		t.Fatalf("the failed cycle published a report:\n got:\n%s\nwant:\n%s", got, before)
+	}
+
+	// Restoring the declaration makes the filter valid again; the next
+	// incremental cycle equals a cold run.
+	write(t, root, "sw/schema.yaml", inlineSchema(true))
+	if _, err := ws.Apply(ChangeSet{Paths: []string{schemaPath}}); err != nil {
+		t.Fatalf("Apply after the declaration came back: %v", err)
+	}
+	assertMatchesColdRun(t, ws, opts)
+}
+
+// TestApply_NonFilterFailureReReadsTheTree pins the dirty branch: a cycle can
+// fail for a reason other than the --filter (here a results read), and the next
+// cycle cannot trust the tree it left behind. The failed batch also named a file
+// of a document directory that did not exist yet, which is what makes the cycle
+// a rescan; the failure arrives before the walk, so the directory is not even
+// staged. The fix — the results file comes back — names only that file, so an
+// incremental cycle that trusted the half-applied tree would never read the new
+// document directory and would report a tree a cold run does not.
+func TestApply_NonFilterFailureReReadsTheTree(t *testing.T) {
+	root := writeSpec(t)
+	resultsDir := t.TempDir()
+	ctrf := filepath.Join(resultsDir, "run.ctrf.json")
+	writeCTRF(t, ctrf, "passed")
+	opts := Options{Root: root, ResultsPaths: []string{ctrf}}
+
+	ws, _, err := Open(opts)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	before := reportText(t, ws.Report())
+
+	write(t, root, "hw/schema.yaml", `$schema: https://json-schema.org/draft/2020-12/schema
+title: Hardware
+type: object
+properties:
+  priority:
+    type: string
+    enum: [Low, High]
+x-reqmd:
+  document-id: hw
+  level: hardware
+`)
+	write(t, root, "hw/hw.md", "# Hardware\n\n## HW-001: Board\n```reqmd\npriority: High\n```\n")
+	// The runner rewrites its report in the same debounce window.
+	if err := os.Remove(ctrf); err != nil {
+		t.Fatalf("removing the results file: %v", err)
+	}
+	if _, err := ws.Apply(ChangeSet{Paths: []string{ctrf, filepath.Join(root, "hw", "hw.md")}}); err == nil {
+		t.Fatal("the cycle with an unreadable results path did not fail")
+	}
+	if got := reportText(t, ws.Report()); got != before {
+		t.Fatalf("the failed cycle changed the report:\n got:\n%s\nwant:\n%s", got, before)
+	}
+
+	writeCTRF(t, ctrf, "passed")
+	if _, err := ws.Apply(ChangeSet{Paths: []string{ctrf}}); err != nil {
+		t.Fatalf("Apply after the results file returned: %v", err)
+	}
+	assertMatchesColdRun(t, ws, opts)
+	if !strings.Contains(reportText(t, ws.Report()), "HW-001") {
+		t.Error("the report does not list the document directory the failed cycle named")
+	}
+}

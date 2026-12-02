@@ -18,6 +18,7 @@ import (
 	"github.com/dVoo/reqmd/internal/graph"
 	"github.com/dVoo/reqmd/internal/model"
 	"github.com/dVoo/reqmd/internal/parser"
+	"github.com/dVoo/reqmd/internal/schema"
 )
 
 // Outcome is the reqmd verdict axis derived from a verification result.
@@ -136,11 +137,16 @@ func outcomeSeverity(o Outcome) int {
 // (target, case) key (latest verdict wins). Returns the merged map, any
 // warnings as graph findings, and an error. When paths is empty/nil, returns
 // (nil, nil, nil) — callers should check for nil before calling Synthesize.
-func LoadMerged(paths []string) (map[ResultKey]Result, []graph.CheckResult, error) {
+//
+// reg is the invocation's one schema registry: a manual-results document
+// schema composes a vendored $id exactly like a spec document's, so it resolves
+// through the same registry, and the registry's directories are never results
+// documents.
+func LoadMerged(paths []string, reg *schema.SchemaRegistry) (map[ResultKey]Result, []graph.CheckResult, error) {
 	if len(paths) == 0 {
 		return nil, nil, nil
 	}
-	results, warnings, err := loadResults(paths)
+	results, warnings, err := loadResults(paths, reg)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -157,7 +163,7 @@ func LoadMerged(paths []string) (map[ResultKey]Result, []graph.CheckResult, erro
 // Returns the loaded results and any warnings as graph findings (one
 // CodeUnboundResult per CTRF test that declares x-reqmd but binds nothing);
 // errors abort loading.
-func loadResults(paths []string) ([]Result, []graph.CheckResult, error) {
+func loadResults(paths []string, reg *schema.SchemaRegistry) ([]Result, []graph.CheckResult, error) {
 	var results []Result
 	var warnings []graph.CheckResult
 
@@ -168,7 +174,7 @@ func loadResults(paths []string) ([]Result, []graph.CheckResult, error) {
 		}
 
 		if info.IsDir() {
-			rs, ws, err := loadDir(p)
+			rs, ws, err := loadDir(p, reg)
 			if err != nil {
 				return nil, nil, fmt.Errorf("results dir %s: %w", p, err)
 			}
@@ -263,7 +269,7 @@ func loadDirCTRF(root *os.Root, realRoot, path string) ([]ctrfPending, error) {
 //
 // Each `.json` file is read once: the bytes are used for the CTRF shape check
 // and, if it passes, for the full parse.
-func loadDir(dir string) ([]Result, []graph.CheckResult, error) {
+func loadDir(dir string, reg *schema.SchemaRegistry) ([]Result, []graph.CheckResult, error) {
 	var results []Result
 	var warnings []graph.CheckResult
 
@@ -286,7 +292,7 @@ func loadDir(dir string) ([]Result, []graph.CheckResult, error) {
 	// into place is ordinary) and visits each canonical directory once. A plain
 	// filepath.Walk skips a symlinked results directory entirely, which loads no
 	// results at all and leaves a failing verdict unreported.
-	err = parser.WalkDirs(dir, nil, func(path string) error {
+	err = parser.WalkDirs(dir, reg.Dirs(), func(path string) error {
 		// Check for schema.yaml → manual-results doc dir.
 		if info, err := os.Stat(filepath.Join(path, "schema.yaml")); err == nil && info.Mode().IsRegular() {
 			manualDirs = append(manualDirs, path)
@@ -310,7 +316,7 @@ func loadDir(dir string) ([]Result, []graph.CheckResult, error) {
 	}
 
 	for _, d := range manualDirs {
-		rs, err := loadManualDir(d)
+		rs, err := loadManualDir(d, reg)
 		if err != nil {
 			return nil, nil, fmt.Errorf("manual results %s: %w", d, err)
 		}
@@ -322,8 +328,8 @@ func loadDir(dir string) ([]Result, []graph.CheckResult, error) {
 
 // loadManualDir parses a manual-results document dir via the standard
 // parser pipeline and extracts result attrs from each requirement.
-func loadManualDir(dir string) ([]Result, error) {
-	docs, err := parser.Discover(dir, parser.ParseOptions{})
+func loadManualDir(dir string, reg *schema.SchemaRegistry) ([]Result, error) {
+	docs, err := parser.Discover(dir, parser.ParseOptions{Registry: reg})
 	if err != nil {
 		return nil, fmt.Errorf("discovering %s: %w", dir, err)
 	}

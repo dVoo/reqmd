@@ -121,7 +121,9 @@ type Result struct {
 	Reqs     int
 	Errors   int
 	Warnings int
-	Changed  int // files actually re-read
+	// Changed counts the documents that changed: a cycle that re-reads several
+	// files of one document counts it once.
+	Changed int
 	// Results reports that verification results were re-read. A results-only
 	// cycle changes verdicts and counts while no document file moved, so a
 	// consumer that gates on Changed would keep serving the old verdicts.
@@ -131,11 +133,11 @@ type Result struct {
 
 // Workspace is a resident spec tree plus its last check result.
 type Workspace struct {
-	docs           map[string]*DocEntry
-	filterView     spec.FilterView
-	compiledFilter *filter.Filter
-	resultDoc      model.Document
-	parseErrors    map[string]string
+	docs        map[string]*DocEntry
+	filterView  spec.FilterView
+	treeFilter  *filter.TreeFilter
+	resultDoc   model.Document
+	parseErrors map[string]string
 	// parseErrorsMu guards parseErrors: the per-directory workers record their
 	// failures in parallel, so every access goes through the helpers below.
 	parseErrorsMu  sync.Mutex
@@ -158,13 +160,26 @@ type Workspace struct {
 	// schema's dependency) rebuilds it.
 	registry       *schema.SchemaRegistry
 	filterCompiled bool
-	opts           Options
+	// dirty records that the last cycle failed, so it cannot be trusted to have
+	// converged. A document directory it staged in docs has no facts yet, and the
+	// schemas, the filter or the file list may be half-applied, so the next cycle
+	// re-reads the tree instead of trusting an incremental patch of it.
+	dirty bool
+	opts  Options
 }
 
 // Open loads the whole tree once and runs a full check. The returned Result
 // describes that cold run.
 func Open(opts Options) (*Workspace, Result, error) {
 	start := time.Now()
+	// One spelling for the whole resident session: every resident path (a
+	// document directory, a schema dependency, a results file) is absolute, so a
+	// watcher event and the resident state can never disagree about the same
+	// file because one was spelled relative. canonicalPath is still used for the
+	// comparisons themselves, because a symlinked root must match too.
+	opts.Root = absPath(opts.Root)
+	opts.SchemaDirs = absolutePaths(opts.SchemaDirs)
+	opts.ResultsPaths = absolutePaths(opts.ResultsPaths)
 	w := &Workspace{
 		opts:        opts,
 		docs:        make(map[string]*DocEntry),
@@ -293,6 +308,10 @@ func (w *Workspace) discover(staleAll bool) error {
 	}
 	for dir := range w.docs {
 		if !seen[dir] {
+			// A directory that is no longer a document keeps no rows either: its
+			// file parse errors described files a cold run does not read, so
+			// leaving them behind kept PARSE ERROR rows and exit 2 alive forever.
+			w.dropParseErrors(dir)
 			delete(w.docs, dir)
 		}
 	}
@@ -390,6 +409,18 @@ func (w *Workspace) schemaLoadFailed(entry *DocEntry, err error) {
 	entry.Schema, entry.Properties, entry.XReqmd = nil, nil, nil
 	entry.Compiled = nil
 	entry.CompileErr = fmt.Errorf("loading %s: %w", entry.Dir, err)
+	// A failed read must not leave the last successful hash behind: a later event
+	// carrying the same bytes would short-circuit the hash check in Apply and the
+	// stale CompileErr would never be cleared.
+	entry.SchemaHash = [32]byte{}
+}
+
+// schemaBroken reports whether any resident document's schema failed to load or
+// compile. Such a document has no dependency list — a compile that never got as
+// far as resolving a ref records none — so a file an event names cannot be
+// attributed to it by path; only the failure itself says a recompile is needed.
+func (w *Workspace) schemaBroken() bool {
+	return slices.ContainsFunc(w.allDocs(), func(entry *DocEntry) bool { return entry.CompileErr != nil })
 }
 
 // rebuildRegistry re-indexes the invocation's schema directories. Watch and
@@ -415,7 +446,7 @@ func (w *Workspace) reloadSchemas() error {
 	}
 	w.schemaStamp = w.schemaDirStamp()
 	w.filterCompiled = false
-	w.compiledFilter = nil
+	w.treeFilter = nil
 	return parallelEntries(w.allDocs(), w.loadSchema)
 }
 
@@ -459,23 +490,72 @@ func (w *Workspace) WatchDirs() []string {
 	return dirs
 }
 
+// absPath renders p absolute, unchanged when it cannot be resolved. It is what
+// Open applies once to Root, SchemaDirs and ResultsPaths.
+func absPath(p string) string {
+	if p == "" {
+		return p
+	}
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return p
+	}
+	return abs
+}
+
+// absolutePaths renders every path of a copy of paths absolute, so the caller's
+// slice is never written through.
+func absolutePaths(paths []string) []string {
+	if len(paths) == 0 {
+		return paths
+	}
+	out := make([]string, len(paths))
+	for i, p := range paths {
+		out[i] = absPath(p)
+	}
+	return out
+}
+
+// canonicalPath is the spelling a path comparison uses: absolute with symlinks
+// resolved. A path that cannot be resolved falls back to its cleaned absolute
+// form, because a comparison still has to answer and the read that follows
+// reports the real failure.
+func canonicalPath(p string) string {
+	abs := absPath(p)
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		return real
+	}
+	return filepath.Clean(abs)
+}
+
 // isSchemaPath reports whether path can only affect schema compilation: a
-// dependency of a compiled schema, or a file inside a schema registry directory.
+// dependency of a compiled schema (in the broken-schema case the file a relative
+// $ref names), or a file inside a schema registry directory.
 func (w *Workspace) isSchemaPath(path string) bool {
+	canonical := canonicalPath(path)
 	for _, entry := range w.allDocs() {
 		if entry.Compiled == nil {
 			continue
 		}
-		if _, ok := entry.Compiled.DepHashes[path]; ok {
-			return true
+		for dep := range entry.Compiled.DepHashes {
+			if canonicalPath(dep) == canonical {
+				return true
+			}
 		}
 	}
 	for _, dir := range w.registry.Dirs() {
-		if path == dir || strings.HasPrefix(path, dir+string(os.PathSeparator)) {
+		if withinPath(dir, canonical) {
 			return true
 		}
 	}
 	return false
+}
+
+// withinPath reports whether p is dir itself or below it, comparing canonical
+// forms so `./schemas/x.yaml` and `/abs/schemas/x.yaml` agree.
+func withinPath(dir, p string) bool {
+	dir, p = canonicalPath(dir), canonicalPath(p)
+	return p == dir || strings.HasPrefix(p, dir+string(os.PathSeparator))
 }
 
 // isReqmdPath reports whether path lies inside a .reqmd metadata directory,
@@ -568,14 +648,14 @@ func (w *Workspace) project(entry *DocEntry, fe *FileEntry, src []byte) error {
 	// only the names on this file's requirements can settle it, so presence is
 	// recorded while the attribute map is still here.
 	var refs []string
-	if w.compiledFilter != nil && w.opts.RelaxedFilter {
-		refs = w.compiledFilter.Refs()
+	if w.treeFilter != nil && w.treeFilter.Filter != nil && w.opts.RelaxedFilter {
+		refs = w.treeFilter.Filter.Refs()
 	}
 
 	out, err := parser.ProjectFile(fe.Path, src, parser.FileProjection{
 		XReqmd:        entry.XReqmd,
 		Compiled:      entry.Compiled,
-		Filter:        w.compiledFilter,
+		Filter:        w.compiledFilter(),
 		Refs:          refs,
 		Fact:          model.FactOptions{DisjointAttrs: w.disjoint, KeepTitles: w.opts.KeepTitles, KeepSourceRefs: w.opts.KeepSourceRefs},
 		AllowChunking: true,
@@ -618,28 +698,44 @@ func (w *Workspace) assemble(entry *DocEntry) {
 // filter was compiled. The caller prints them once, as a cold check does.
 func (w *Workspace) FilterWarnings() []string { return w.filterWarnings }
 
+// compiledFilter is the resident --filter expression, nil when no filter is
+// active. It is read on every projection, so it has one accessor.
+func (w *Workspace) compiledFilter() *filter.Filter {
+	if w.treeFilter == nil {
+		return nil
+	}
+	return w.treeFilter.Filter
+}
+
 // compileFilter compiles the --filter expression once, against the attributes
 // the schemas declare. The expression then runs per requirement in project,
 // while that requirement's attribute map is alive, so no later pass needs it.
+//
+// filterCompiled is only set by a compile that succeeded: a session that cannot
+// evaluate its filter must not evaluate unfiltered, so every cycle retries this
+// (see Apply) until it succeeds. A failed compile also drops the previous
+// filter, which was checked against a schema picture that has since moved.
 func (w *Workspace) compileFilter() error {
 	if w.filterCompiled {
 		return nil
 	}
-	w.filterCompiled = true
+	w.treeFilter = nil
 	if w.opts.FilterExpr == "" {
+		w.filterCompiled = true
 		return nil
 	}
 	declared := filter.BuildValidAttrs(w.schemaDocs())
-	// Relaxed mode compiles against the declared set alone: the compile only
-	// decides which warnings to print, and whether an undeclared name is
-	// "unknown" depends on the requirements, which are not loaded yet. The
-	// warnings are rendered afterwards by relaxedWarnings, from the refs this
+	// filter.CompileTree is the shared rule a cold check and a resident session
+	// both apply: a schema that did not compile relaxes the compile (the schema
+	// error already sets exit 2), and only an explicit --relaxed-filter warns.
+	// The warnings are rendered afterwards by relaxedWarnings, from the refs this
 	// compile collected.
-	f, err := filter.CompileDeclared(w.opts.FilterExpr, declared, w.opts.RelaxedFilter)
+	tf, err := filter.CompileTree(w.opts.FilterExpr, declared, w.opts.RelaxedFilter, w.schemaBroken())
 	if err != nil {
 		return fmt.Errorf("compiling filter %q: %w", w.opts.FilterExpr, err)
 	}
-	w.compiledFilter = f
+	w.treeFilter = tf
+	w.filterCompiled = true
 	return nil
 }
 
@@ -648,7 +744,7 @@ func (w *Workspace) compileFilter() error {
 // requirements' own attributes settling whether it is undeclared-but-present
 // or unknown.
 func (w *Workspace) relaxedWarnings() []string {
-	if w.compiledFilter == nil || !w.opts.RelaxedFilter {
+	if w.compiledFilter() == nil {
 		return nil
 	}
 	declared := filter.BuildValidAttrs(w.schemaDocs())
@@ -663,8 +759,9 @@ func (w *Workspace) relaxedWarnings() []string {
 		}
 	}
 	// The refs were captured when the expression compiled; this only renders
-	// them, exactly as a cold whole-tree run does.
-	return w.compiledFilter.Warnings(declared, found)
+	// them, exactly as a cold whole-tree run does. The shared rule returns
+	// nothing unless --relaxed-filter was given explicitly.
+	return w.treeFilter.Warnings(declared, found)
 }
 
 // syncDisjoint recomputes the disjoint-check attribute set from the resident
@@ -684,7 +781,7 @@ func (w *Workspace) loadResults() error {
 	if len(w.opts.ResultsPaths) == 0 {
 		return nil
 	}
-	merged, warnings, err := verify.LoadMerged(w.opts.ResultsPaths)
+	merged, warnings, err := verify.LoadMerged(w.opts.ResultsPaths, w.registry)
 	if err != nil {
 		return fmt.Errorf("loading verification results: %w", err)
 	}
@@ -694,11 +791,33 @@ func (w *Workspace) loadResults() error {
 }
 
 // Apply folds a debounced change set into the resident tree and re-checks.
+//
+// A cycle that fails leaves the report and the snapshot exactly as the last
+// successful cycle produced them and reports the error to the caller, which is
+// what keeps a resident session honest: it never reports a tree it could not
+// check, and it stays alive for the next edit. It also marks the session dirty,
+// so the next cycle re-reads the tree (discover with staleAll) instead of
+// patching a half-applied state: that is what loads a document directory a
+// failed cycle had already staged, and what makes the next successful cycle
+// produce the report a cold run over the same tree produces.
 func (w *Workspace) Apply(cs ChangeSet) (Result, error) {
+	res, err := w.apply(cs)
+	w.dirty = err != nil
+	return res, err
+}
+
+// apply is Apply's body: one cycle, with no promise about the state it leaves
+// behind when it fails (Apply owns that promise).
+func (w *Workspace) apply(cs ChangeSet) (Result, error) {
 	start := time.Now()
+	// Nothing may be projected without a compiled filter: a session that cannot
+	// compile it must not evaluate unfiltered. So every cycle retries the compile,
+	// whatever the batch names, and a cycle that still has no filter re-reads the
+	// tree — that is the one pass that recompiles it against the schemas on disk
+	// and then reloads every fact with it.
+	filterBroken := w.compileFilter() != nil
 	changedDocs := make(map[string]bool)
-	rescan := cs.FullRescan
-	staleAll := false
+	rescan := cs.FullRescan || w.dirty || filterBroken
 	schemaStale := false
 	resultsDirty := false
 
@@ -714,6 +833,12 @@ func (w *Workspace) Apply(cs ChangeSet) (Result, error) {
 		path = filepath.Clean(path)
 		if w.isResultPath(path) {
 			resultsDirty = true
+			continue
+		}
+		if filterBroken {
+			// No path in this batch can be applied incrementally while the filter
+			// is uncompiled, and the rescan re-reads every schema, document and
+			// file from disk anyway, so no edit is lost by skipping it here.
 			continue
 		}
 		base := filepath.Base(path)
@@ -748,15 +873,14 @@ func (w *Workspace) Apply(cs ChangeSet) (Result, error) {
 				continue
 			}
 			w.dropParseError(path)
-			changedDocs[dir] = true
-			if w.syncDisjoint() {
-				// The projection set moved, so no resident fact is trustworthy.
-				staleAll = true
-				continue
-			}
-			if err := w.reparseDoc(entry); err != nil {
-				return Result{Duration: time.Since(start)}, err
-			}
+			// A document's own schema moved the attribute picture the --filter was
+			// compiled (and possibly relaxed) against, so the cycle takes the same
+			// path as a vendored schema edit: recompile every schema, forget the
+			// compiled filter and re-read the tree. Reloading the schema and
+			// re-parsing this one document was not enough — a filter that no longer
+			// compiles kept its stale compilation and reported a filtered view a
+			// cold run rejects.
+			schemaStale = true
 
 		case strings.HasSuffix(base, ".md"):
 			if entry == nil {
@@ -766,6 +890,15 @@ func (w *Workspace) Apply(cs ChangeSet) (Result, error) {
 			if w.reloadFile(entry, path) {
 				w.assemble(entry)
 				changedDocs[dir] = true
+			}
+
+		case schema.IsSchemaFile(base):
+			// A plain schema file that no successful compilation lists as a
+			// dependency: it is exactly the file a broken relative $ref names
+			// (../base.yaml), which is why editing it has to recompile. Once a
+			// schema compiles, isSchemaPath knows the file and answers above.
+			if w.schemaBroken() {
+				schemaStale = true
 			}
 		}
 	}
@@ -780,7 +913,7 @@ func (w *Workspace) Apply(cs ChangeSet) (Result, error) {
 		// directory may have appeared or vanished.
 		rescan = true
 	}
-	if rescan || staleAll {
+	if rescan {
 		// Rebuild the registry and recompile every schema first: a template may
 		// now resolve a ref the old registry could not, and schema.Compile reuses
 		// a cached compilation whenever its bytes, its directory, the registry
@@ -793,7 +926,10 @@ func (w *Workspace) Apply(cs ChangeSet) (Result, error) {
 		// document directory keeps its pre-rename paths in the watcher, so the
 		// edit that arrived after the rename is spelled with a path that no
 		// longer exists. The tree is re-read from disk instead, which is the
-		// only answer that cannot disagree with a cold run.
+		// only answer that cannot disagree with a cold run. It is also the one
+		// pass that recompiles the --filter, so a cycle whose filter does not
+		// compile against the schemas on disk fails here instead of reporting an
+		// unfiltered or stale-filtered tree.
 		if err := w.discover(true); err != nil {
 			return Result{Duration: time.Since(start)}, err
 		}
@@ -858,14 +994,6 @@ func (w *Workspace) reloadFile(entry *DocEntry, path string) bool {
 	return true
 }
 
-// reparseDoc re-reads and re-projects every file of a document. A schema change
-// invalidates each requirement's validation and every projected disjoint value,
-// and the attribute maps those came from are gone, so the document is re-parsed
-// rather than re-validated: a full re-read is exactly loadFiles.
-func (w *Workspace) reparseDoc(entry *DocEntry) error {
-	return w.loadFiles(entry)
-}
-
 // removeFile drops a deleted file from its document. The caller reassembles.
 func (w *Workspace) removeFile(entry *DocEntry, path string) {
 	delete(entry.Files, path)
@@ -883,9 +1011,9 @@ func (w *Workspace) removeFile(entry *DocEntry, path string) {
 // directories, so containment is the only test that can be used here — matching
 // the whole parent directory would swallow every edit beside the file.
 func (w *Workspace) isResultPath(path string) bool {
+	canonical := canonicalPath(path)
 	for _, rp := range w.opts.ResultsPaths {
-		rp = filepath.Clean(rp)
-		if path == rp || strings.HasPrefix(path, rp+string(os.PathSeparator)) {
+		if withinPath(rp, canonical) {
 			return true
 		}
 	}
@@ -957,9 +1085,6 @@ func (w *Workspace) buildGraph() (*graph.Graph, error) {
 	return graph.NewFromFacts(facts, w.disjoint)
 }
 
-// docFacts projects the resident entries onto the graph's input form. The
-// per-file fact slices are shared, never copied: only the small document
-// records are assembled per refresh.
 // docFacts assembles the resident facts one document at a time. The slices are
 // fresh, so a caller may rewrite a file's requirement list without touching the
 // resident facts the graph is built from.
@@ -992,8 +1117,8 @@ func (w *Workspace) docFacts() []model.DocFacts {
 // resident session renders the same rows as a cold run: a requirement row needs
 // a matching declaration in that document, not merely a matching ID somewhere.
 // The resident facts keep every declaration, because the graph resolves trace
-// references against the whole tree and detects duplicate IDs from it, so a
-// filtered session copies the matching declarations instead of pruning its own.
+// references against the whole tree and detects duplicate IDs from it, so the
+// prune runs on a cloned requirement list and never edits the resident one.
 func (w *Workspace) reportFacts() []model.DocFacts {
 	facts := w.docFacts()
 	if w.filterView.Matched == nil {

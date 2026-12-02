@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -37,6 +40,14 @@ func runCmd(t *testing.T, cmd *cobra.Command, args ...string) (string, error) {
 	cmd.SilenceUsage = true
 	err := cmd.Execute()
 	return buf.String(), err
+}
+
+// ansiSeq matches the color escapes the text reporters emit.
+var ansiSeq = regexp.MustCompile("\x1b\\[[0-9;]*m")
+
+// stripANSI removes the color escapes, so a test pins the text a terminal shows.
+func stripANSI(s string) string {
+	return ansiSeq.ReplaceAllString(s, "")
 }
 
 // mdReq renders a requirement heading plus its ```reqmd YAML block.
@@ -166,5 +177,58 @@ func gitHelper(t *testing.T, dir string) func(args ...string) {
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
+	}
+}
+
+// captureStderr runs fn with os.Stderr redirected and returns what was written.
+// Filter warnings are printed straight to stderr (they are not part of a
+// command's output stream), so this is the only way to assert on them.
+//
+// The pipe is drained while fn runs: a pipe buffers 64 KiB, so reading only
+// after fn returns deadlocks a command that writes more than that.
+func captureStderr(t *testing.T, fn func()) string {
+	t.Helper()
+	orig := os.Stderr
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("pipe: %v", err)
+	}
+	os.Stderr = w
+	type captured struct {
+		data []byte
+		err  error
+	}
+	done := make(chan captured, 1)
+	go func() {
+		data, readErr := io.ReadAll(r)
+		done <- captured{data: data, err: readErr}
+	}()
+	defer func() {
+		os.Stderr = orig
+		_ = r.Close()
+	}()
+	fn()
+	if err := w.Close(); err != nil {
+		t.Fatalf("closing the stderr pipe: %v", err)
+	}
+	got := <-done
+	if got.err != nil {
+		t.Fatalf("reading the captured stderr: %v", got.err)
+	}
+	return string(got.data)
+}
+
+// TestCaptureStderrDrainsConcurrently pins the concurrent read: a command that
+// writes more than the pipe's 64 KiB buffer would block forever on the write if
+// the read only started after it returned.
+func TestCaptureStderrDrainsConcurrently(t *testing.T) {
+	const lines = 200
+	got := captureStderr(t, func() {
+		for range lines {
+			fmt.Fprintln(os.Stderr, strings.Repeat("x", 1024))
+		}
+	})
+	if want := lines * (1024 + 1); len(got) != want {
+		t.Errorf("captured %d bytes, want %d", len(got), want)
 	}
 }

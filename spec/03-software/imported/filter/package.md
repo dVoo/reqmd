@@ -352,19 +352,69 @@ trace: []
 InSet reports whether reqID passes the active filter set. A nil set means no
 filter is active, so every ID passes.
 
+### IMP-filter-TreeFilter-fad296f: TreeFilter
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/filter/filter.go
+x-reqmd.source-line: 424
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+TreeFilter is the one rule every pipeline reading a tree applies to --filter,
+so the streamed check, the shared tree loader and the resident workspace
+cannot drift apart about a broken schema or about what deserves a warning.
+
+A document whose schema did not compile has no knowable property projection,
+so the declared set is incomplete and "unknown attribute" would name the wrong
+problem: the run already fails with the schema error's own exit code (2). The
+expression is therefore compiled permissively in that case. Warnings are only
+ever rendered for an explicitly requested --relaxed-filter, because a warning
+beside the schema error that caused the relaxation is noise.
+
+#### IMP-filter-Warnings-763d49a: Warnings
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/filter/filter.go
+x-reqmd.source-line: 449
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+Warnings renders the tree rule's warnings: none unless --relaxed-filter was
+given explicitly. declared is the schema-declared set, found the attribute
+names the requirements carry.
+
+### IMP-filter-CompileTree-76588da: CompileTree
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/filter/filter.go
+x-reqmd.source-line: 435
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+CompileTree compiles expr against the schema-declared attribute set,
+permissively when --relaxed-filter was given or when a schema failed to
+compile. It returns an empty TreeFilter when expr is empty.
+
 ### IMP-filter-CompileDeclared-298f90c: CompileDeclared
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/filter/filter.go
-x-reqmd.source-line: 422
+x-reqmd.source-line: 465
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 CompileDeclared compiles expr against the schema-declared attribute set alone.
-It is what a caller that must compile before any requirement is loaded uses:
-the streamed check and the resident workspace both do.
+It is the strict-mode body CompileTree delegates to, which is what every caller
+that must compile before any requirement is loaded goes through: the streamed
+check, the shared tree loader and the resident workspace alike.
 
 Strict mode needs no more. In relaxed mode an undeclared-but-present name is
 decided after the requirements are read, so this compile reports every

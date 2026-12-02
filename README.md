@@ -276,11 +276,11 @@ $schema: "https://json-schema.org/draft/2020-12/schema"
 $id: "ivi-requirements"
 title: "IVI Requirements"
 type: object
-required: [asil, maturity, status, verify]
+# Only your own attributes — status, trace, version, disposition,
+# disposition-reason and requires-trace-from are built-ins (see below),
+# injected automatically and rejected here as a redefinition.
+required: [asil, maturity, verify]
 properties:
-  status:
-    type: string
-    enum: [draft, approved]
   asil:
     type: string
     enum: [QM, A, B, C, D]
@@ -371,13 +371,15 @@ REQMD_SCHEMA_DIR=../shared-schemas:./more-schemas reqmd check spec/
 `REQMD_SCHEMA_DIR`, an OS path list whose empty segments are ignored. A listed
 directory is indexed by `$id` and is **never** a document directory: a
 `schema.yaml` inside it is a shared definition, not a tree of requirements, so
-discovery skips it (as it skips `.reqmd` itself). `watch` and `serve` also watch
+discovery skips it (as it skips `.reqmd` itself). That holds however the root
+was spelled — `reqmd check spec/`, `reqmd check .` from inside `spec/` and an
+absolute path all skip the same directories. `watch` and `serve` also watch
 the schema directories and the directory of every file a compiled schema loaded,
 so editing a vendored base re-indexes the registry, recompiles the affected
-schemas and re-checks live. The watch set follows the session: a schema that is
-repointed at another vendored directory starts watching that directory, and a
-`.reqmd/schemas/` directory that appears while the session runs is indexed at the
-next re-read — no restart.
+schemas and re-checks live — again regardless of how the root was spelled. The
+watch set follows the session: a schema that is repointed at another vendored
+directory starts watching that directory, and a `.reqmd/schemas/` directory that
+appears while the session runs is indexed at the next re-read — no restart.
 
 One window is inherent to that, and it is worth knowing. A dependency directory
 the session was not already watching is only found by re-reading the dependency
@@ -418,7 +420,7 @@ git subtree pull --prefix=.reqmd/schemas/org <template-repo-url> v1.5.0 --squash
 | Composition | may itself `$ref` a sibling template file; its relative refs resolve inside the vendored subtree | `allOf` with one `$ref` to the template |
 | Object closure | **no** `additionalProperties: false` (it would reject the leaf's own attributes) | `unevaluatedProperties: false` |
 | Dialect | Draft 2020-12 (`$schema` or omitted) | Draft 2020-12 |
-| File name | any name but `schema.yaml` is the convention — the name marks a document directory, so outside a schema directory the base's directory shows up in `ls` as a document with no requirements. Inside one it is allowed (indexed by `$id`, skipped by discovery) but still reads as a document | always `schema.yaml` |
+| File name | Outside a schema directory it must not be `schema.yaml`: that name marks a *document* directory, so a base called `schema.yaml` would turn its own directory into a document with no requirements. Inside `.reqmd/schemas/` or a `--schema-dir` the name carries no meaning at all: discovery skips the whole directory, and a file there is reachable only by the `$id` it declares (or by a relative `$ref`), so any name works | always `schema.yaml` |
 
 Two `$ref` styles are supported, and both resolve without network access:
 
@@ -436,9 +438,14 @@ allOf:
 **Known limits.** Remote fetching is disabled by design, so a canonical
 `https://` `$id` must be vendored in `.reqmd/schemas/` (or a `--schema-dir`)
 with that exact `$id` — otherwise the reference fails closed with an actionable
-message. A `--schema-dir` that does not exist is an error, because you asked
-for it; an absent `.reqmd/schemas/` directory is simply ignored. A reference
-that does not resolve is a hard error (exit 2), never a
+message — a spelling that differs in case or in a trailing slash is a different
+id, not a near match. A `--schema-dir` that exists in neither the working tree
+nor either compared snapshot is an error, because you asked for it; a directory
+that exists in the working tree but not at an older tag is skipped for that tag,
+because the tag predates it. A directory that is in neither compared snapshot —
+never committed, or committed only after the ref — is skipped for **both**
+snapshots, because each snapshot reads its own tree and never the working tree. An absent `.reqmd/schemas/` directory is simply
+ignored. A reference that does not resolve is a hard error (exit 2), never a
 silently unvalidated document, and one `$id` claimed by two files is an error
 naming both. A reference that only works on the machine that wrote it — a
 `file:` URL, an absolute path, a Windows drive path, a UNC path — is rejected,
@@ -744,7 +751,7 @@ in the card grid marked `· undeclared`.
 | Command | What it does |
 |---------|--------------|
 | `reqmd check <root>` | Validate every `.md` against its `schema.yaml`, run the trace/coverage checks, and report. `--strict` fails on WARNINGs too; `--json`; `--ignore <code>` drops a finding code (repeatable). |
-| `reqmd watch <root>` | The same check, resident: re-parses only the changed file and re-runs the complete pass on every save. |
+| `reqmd watch <root>` | The same check, resident: re-parses only the changed file and re-runs the complete pass on every save, reporting how many **documents** changed — a cycle that re-reads several files of one document counts it once, and a results-only cycle says `results changed` instead. |
 | `reqmd ls` / `reqmd stats` | Table of all content / attribute-value breakdown per document. |
 | `reqmd init <dir>` | Scaffold a directory with `schema.yaml` and an example file (`--preset generic\|aspice\|results`, or a custom preset dir). |
 | `reqmd export csv\|html\|json <root> -o <dir>` | CSV files, standalone HTML, or four flat NDJSON tables. |
@@ -898,10 +905,16 @@ produces a semantic diff:
   **modified requirement** with an attribute change keyed `title`, and an
   array-element change is keyed by path (`variant[1]: "Sport" (new)`), not by
   a bare index.
-- **Schemas**: new properties, removed properties, and changes to a property's
-  type, `required` flag or `enum` — read from the *compiled* schema, so a change
-  confined to a composed base schema is reported too, not only a change to a
-  directory's own `schema.yaml`.
+- **Schemas**: the compiled property projection of each document's schema —
+  properties added or removed and, per property, a change to its `type`, its
+  `enum`, its `required` flag or its array `items`. A property that appears or
+  vanishes is reported leaf by leaf (`properties.risk.type`,
+  `properties.risk.required`, …), and a `type` or `enum` list is compared as a
+  **set**: gaining a value is one line naming the whole set, while reordering one
+  is not a change at all. The projection is read from the *compiled* schema, so a
+  change confined to a composed base schema is reported too, not only a change to
+  a directory's own `schema.yaml`. Formatting, comment and keyword-order edits
+  that leave the projection unchanged are not reported.
 
 `--filter` is compiled **once** over both snapshots' schemas, so filtering on
 an attribute that only the newer ref declares works (with `--relaxed-filter`,
@@ -931,17 +944,24 @@ Example output (illustrative):
 
 --- Schema Changes ---
 ivi-requirements/
-  ~ properties.owner: <nil> → map[type:[string]]
-  ~ properties.safety_relevant.type: [string, boolean] → [string]
+  ~ properties.asil.enum: [A, B] → [A, B, C]
   ~ properties.asil.required: <nil> → true
+  ~ properties.notes: <nil> → {}
+  ~ properties.owner.type: <nil> → [string]
+  ~ properties.safety_relevant.type: [boolean, string] → [string]
+  ~ properties.variant.items.enum: [Base] → [Base, Premium]
 
 Summary: 1 added, 1 removed, 1 modified, 3 unchanged
 ```
 
 The extraction uses `git archive` so no working-tree checkout or extra worktree
-is needed; both baselines are processed in temporary directories. Each snapshot
-compiles against **its own** schema directories: the `.reqmd/schemas/` registry
-is read from the extracted tree, and an in-repo `--schema-dir` is read from the
+is needed; both baselines are processed in temporary directories. `<root>` may be
+a spec tree inside a larger repository: the compared repository is its git work
+tree, the whole repository is extracted, the documents are read from `<root>`'s
+subtree of the extraction, and reported paths stay relative to `<root>`. Each
+snapshot compiles against **its own** schema directories: the `.reqmd/schemas/`
+registry is read from the extracted tree (walking upward from `<root>`'s subtree
+to the repository root), and an in-repo `--schema-dir` is read from the
 snapshot's copy, so a tag tree never sees uncommitted working-tree schema bytes —
 and that directory is excluded from document discovery in both snapshots, so its
 `schema.yaml` is never diffed as a document. A schema directory that lives
@@ -1370,6 +1390,16 @@ trace: [TST-FIX-001]
 Parser review passed.
 ```
 
+That results `schema.yaml` compiles against the **invocation's** schema registry —
+the `.reqmd/schemas/` directories discovered upward from the spec root plus every
+`--schema-dir`/`REQMD_SCHEMA_DIR` entry — so a result schema may compose a
+vendored base by `$id` exactly as a document schema does. It may also use a
+relative `$ref`, confined like any other: to the repository root found walking up
+from the results schema's directory, or to the inspected spec root when there is
+none. A results directory does **not** get its own auto-discovered
+`.reqmd/schemas/` registry: it is an input, not a tree root, so the registry is
+the one the spec root produced.
+
 `x-reqmd.verified-at` takes an RFC 3339 date-time (as above) or a bare
 `YYYY-MM-DD` date, which means midnight UTC. It is the ordering timestamp:
 the latest result per (measure, case) wins, using the same latest-wins rule
@@ -1515,8 +1545,25 @@ always emits its JSON object, with `parse_errors` populated and
 that does not parse cannot be compared.
 `watch` and `serve` report a broken file at startup and keep running — a
 running session never exits non-zero, it just shows the error on every cycle
-until the file is fixed. A session that cannot start at all — an unusable
-`--schema-dir`, an unreadable root — exits 1 like any other command.
+until the file is fixed. A cycle that cannot be applied at all (the `--filter`
+stopped compiling against the repaired schemas, a schema directory that cannot
+be indexed) is reported as an error event carrying `exit_code: 1` under
+`--json` — its `reqs`/`errors`/`warnings` are 0 by construction, because the
+event publishes no report; read `exit_code` and `error` — and leaves the
+previous report and counts untouched rather than reporting
+a tree it could not check, and the session reruns the whole tree on the next
+cycle, so it converges on what a cold `check` would say. A session that cannot
+start at all — an unusable `--schema-dir`, an unreadable root, a `--filter` that
+does not compile against the schemas on disk — exits 1 like any other command. One difference worth knowing: a document directory reachable only
+through an in-tree symlink is found by `check` (discovery follows the link) but
+is **not watched**, because the directory walk that installs the watches does not
+descend a symlink. An ordinary edit elsewhere does not pick it up either, since
+an incremental cycle re-reads only the paths its batch names: an edit there is
+observed only by a cycle that re-reads the whole tree — an edit to or the deletion
+of a document's own `schema.yaml`, an event under `.reqmd` or a schema directory, a
+schema directory appearing, a new document directory appearing, a cycle recovering
+from a failure or from a `--filter` that no longer compiles, a watcher overflow, or
+a restart.
 
 ---
 

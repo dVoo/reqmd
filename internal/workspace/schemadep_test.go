@@ -427,3 +427,176 @@ func TestApply_RepointedDependencyFollowsTheWatch(t *testing.T) {
 		t.Fatalf("report after editing the repointed dependency differs from a cold run:\n got:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+// TestApply_RelativeRootAndSchemaDirReloads pins that one spelling governs the
+// resident session: with Root "." and SchemaDirs "./schemas", an edit event for
+// the dependency (spelled the way a relative watcher root reports it) must be
+// recognised as a schema change and recompile the document, exactly as
+// `reqmd watch <abs>` does.
+func TestApply_RelativeRootAndSchemaDirReloads(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "schemas/base.yaml", depBase)
+	write(t, root, "sw/schema.yaml", depLeaf)
+	write(t, root, "sw/sw.md", "# Software\n\n## SW-001: Parser\n```reqmd\nasil: A\n```\n")
+	t.Chdir(root)
+
+	ws, _, err := Open(Options{Root: ".", SchemaDirs: []string{"./schemas"}})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if got := len(ws.Report().ValErrors); got != 0 {
+		t.Fatalf("ValErrors = %d, want a clean tree", got)
+	}
+
+	write(t, root, "schemas/base.yaml", depBase+"  owner:\n    type: string\n")
+	res, err := ws.Apply(ChangeSet{Paths: []string{filepath.Join(".", "schemas", "base.yaml")}})
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if res.Changed == 0 {
+		t.Fatal("Apply ignored the relative schema dependency path")
+	}
+	var props []string
+	for _, doc := range ws.Documents() {
+		props = doc.Properties
+	}
+	if !slices.Contains(props, "owner") {
+		t.Fatalf("Properties = %v, want the base's new property after the relative edit", props)
+	}
+	if got := len(ws.Report().ValErrors); got != 0 {
+		t.Fatalf("ValErrors = %d, want the tree to stay clean after the schema edit", got)
+	}
+}
+
+// filterBrokenLeaf composes a vendored base that does not exist yet: the document
+// schema starts out uncompilable, which is what makes --filter compile
+// permissively at startup.
+const filterBrokenLeaf = `$schema: https://json-schema.org/draft/2020-12/schema
+title: Software
+type: object
+allOf:
+  - $ref: ../shared/base.yaml
+x-reqmd:
+  document-id: sw
+`
+
+// filterBaseWithoutNosuch is the repaired base without the attribute the filter
+// names, so repairing the $ref turns the permissive filter compile into a strict
+// one that fails.
+const filterBaseWithoutNosuch = `$schema: https://json-schema.org/draft/2020-12/schema
+title: Shared base
+type: object
+properties:
+  variant:
+    type: string
+    enum: [Base, Premium]
+`
+
+// filterLeafWithNosuch is the leaf schema declaring the attribute the filter
+// names: that edit repairs a filter compile failure mid-session, from the
+// document's own schema rather than from a vendored dependency.
+const filterLeafWithNosuch = `$schema: https://json-schema.org/draft/2020-12/schema
+title: Software
+type: object
+allOf:
+  - $ref: ../shared/base.yaml
+properties:
+  nosuch:
+    type: string
+x-reqmd:
+  document-id: sw
+`
+
+// filterHardwareSchema is a second document, discovered by the same cycle that
+// repairs the composed base. It is the directory a failed cycle stages and a
+// later successful one must load.
+const filterHardwareSchema = `$schema: https://json-schema.org/draft/2020-12/schema
+title: Hardware
+type: object
+x-reqmd:
+  document-id: hw
+`
+
+// TestApply_FailedCycleReportsNothingAndConverges is the resident-session
+// contract for a cycle that cannot be applied: the session stays alive, the
+// report and its counts stay at the last successful cycle (no unfiltered answer,
+// no half-applied tree), and once the cause is fixed the next cycle produces the
+// report and requirement counts a cold run over the same tree produces —
+// including the document directory the failed cycle discovered.
+//
+// The filter is the cause: while the schema is broken the filter compiles
+// permissively (the schema error already decides the exit code), and repairing
+// the $ref turns "nosuch" into an unknown attribute the strict compile rejects.
+func TestApply_FailedCycleReportsNothingAndConverges(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "sw/schema.yaml", filterBrokenLeaf)
+	write(t, root, "sw/sw.md", "# Software\n\n"+
+		"## SW-001: Parser\n```reqmd\nvariant: Base\n```\n"+
+		"## SW-002: Export\n```reqmd\nvariant: Premium\n```\n")
+
+	opts := Options{Root: root, FilterExpr: `nosuch != "x" && variant != "Premium"`}
+	ws, res, err := Open(opts)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if want := 1; res.Reqs != want {
+		t.Fatalf("cold Reqs = %d, want %d (the broken schema relaxes the filter)", res.Reqs, want)
+	}
+	before := reportText(t, ws.Report())
+
+	// Repairing the $ref makes the schema compile, so the filter is now checked
+	// strictly and fails. A new document directory appears in the same batch.
+	write(t, root, "shared/base.yaml", filterBaseWithoutNosuch)
+	write(t, root, "hw/schema.yaml", filterHardwareSchema)
+	write(t, root, "hw/hw.md", "# Hardware\n\n## HW-001: Board\n```reqmd\nvariant: Base\n```\n")
+	basePath := filepath.Join(root, "shared", "base.yaml")
+	if _, err := ws.Apply(ChangeSet{Paths: []string{basePath, filepath.Join(root, "hw", "schema.yaml")}}); err == nil {
+		t.Fatal("the mid-session filter compile failure did not fail the cycle")
+	} else if !strings.Contains(err.Error(), `unknown attribute "nosuch"`) {
+		t.Fatalf("Apply error = %v, want the unknown-attribute compile failure", err)
+	}
+	if got := reportText(t, ws.Report()); got != before {
+		t.Fatalf("the failed cycle changed the report:\n got:\n%s\nwant:\n%s", got, before)
+	}
+	// The directory the failed cycle discovered is staged with no facts: it was
+	// never reported, and loading its files is the next successful cycle's job.
+	if hw := ws.DocEntry(filepath.Join(root, "hw")); hw == nil || len(hw.Files) != 0 {
+		t.Fatalf("hw = %+v, want it staged with no facts yet", hw)
+	}
+
+	// A .md-only edit must not bypass the broken filter: the cycle fails again
+	// instead of reporting an unfiltered tree.
+	if _, err := ws.Apply(ChangeSet{Paths: []string{filepath.Join(root, "hw", "hw.md")}}); err == nil {
+		t.Fatal("a .md-only edit bypassed the broken filter")
+	}
+	if got := reportText(t, ws.Report()); got != before {
+		t.Fatalf("the failed .md-only cycle changed the report:\n got:\n%s\nwant:\n%s", got, before)
+	}
+
+	// The fix: a schema declares the attribute the filter names. The next cycle
+	// loads the document directory the failed one staged and matches a cold run
+	// exactly. This batch names one document's schema.yaml, which an incremental
+	// cycle would apply on its own — the staged directory is what it must not
+	// leave behind, and the filter is what must be recompiled first.
+	write(t, root, "sw/schema.yaml", filterLeafWithNosuch)
+	res, err = ws.Apply(ChangeSet{Paths: []string{filepath.Join(root, "sw", "schema.yaml")}})
+	if err != nil {
+		t.Fatalf("Apply after the fix: %v", err)
+	}
+	cold, coldRes, err := Open(opts)
+	if err != nil {
+		t.Fatalf("cold Open after the fix: %v", err)
+	}
+	if got, want := reportText(t, ws.Report()), reportText(t, cold.Report()); got != want {
+		t.Fatalf("the resident report did not converge after the fix:\n got:\n%s\nwant:\n%s", got, want)
+	}
+	if res.Reqs != coldRes.Reqs {
+		t.Fatalf("resident Reqs = %d, want the cold run's %d", res.Reqs, coldRes.Reqs)
+	}
+	if want := 2; res.Reqs != want {
+		t.Fatalf("Reqs = %d, want %d (SW-001 and HW-001; the staged directory must be loaded)", res.Reqs, want)
+	}
+	if !strings.Contains(reportText(t, ws.Report()), "HW-001") {
+		t.Error("the report does not list the requirement of the directory discovered mid-session")
+	}
+}

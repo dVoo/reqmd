@@ -12,6 +12,7 @@ package schema
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -44,7 +45,9 @@ type SchemaRegistry struct {
 	fp [32]byte
 	// inspectRoot is the tree the registry was built for. It is the fallback
 	// repository boundary of a compilation: a schema whose tree holds no VCS
-	// root may not resolve a file ref above it.
+	// root may not resolve a file ref above it. For a snapshot it is the
+	// extracted repository, not the inspected spec root inside it, because the
+	// snapshot's sibling vendored directories are in the repository too.
 	inspectRoot string
 }
 
@@ -64,7 +67,7 @@ type idPrefixMapping struct {
 // ignored). explicitDirs may be nil and inspectRoot may be empty: then the
 // registry is empty and only relative file refs resolve.
 func NewSchemaRegistry(explicitDirs []string, inspectRoot string) (*SchemaRegistry, error) {
-	return newRegistry(explicitDirs, inspectRoot, "")
+	return newRegistry(explicitDirs, inspectRoot, "", inspectRoot)
 }
 
 // NewSnapshotRegistry indexes the schema directories of an extracted git
@@ -74,29 +77,53 @@ func NewSchemaRegistry(explicitDirs []string, inspectRoot string) (*SchemaRegist
 // explicit directory that lives inside repoRoot is indexed from the snapshot's
 // own copy, so a tag-tree ref can never read uncommitted working-tree bytes. An
 // explicit directory outside repoRoot stays as configured.
-func NewSnapshotRegistry(explicitDirs []string, snapshotRoot, repoRoot string) (*SchemaRegistry, error) {
+//
+// snapshotRoot is the extracted repository (the archive of repoRoot), and
+// inspectRoot is the tree being inspected inside it: the upward auto-discovery
+// walk starts there and stops at snapshotRoot, while snapshotRoot itself is the
+// boundary a compiled schema's file $ref may resolve inside. A spec root that is
+// a repository subdirectory therefore still reaches a sibling vendored directory,
+// exactly as the working-tree compilation does.
+func NewSnapshotRegistry(explicitDirs []string, snapshotRoot, inspectRoot, repoRoot string) (*SchemaRegistry, error) {
 	mapped := make([]string, 0, len(explicitDirs))
 	for _, dir := range explicitDirs {
 		p, inRepo := snapshotPath(dir, snapshotRoot, repoRoot)
-		if st, err := os.Stat(p); inRepo && (err != nil || !st.IsDir()) {
-			// The directory does not exist at this ref, so it indexes nothing
-			// here: a schema that references it fails closed with the
-			// unresolved-$ref message instead of naming an extraction path.
-			continue
+		if inRepo {
+			st, err := os.Stat(p)
+			switch {
+			case errors.Is(err, fs.ErrNotExist):
+				// The directory did not exist at this ref: this tag predates it,
+				// so it indexes nothing here and a schema referencing it fails
+				// closed with the unresolved-$ref message. Only a missing entry
+				// may be skipped — any other stat failure (or a regular file
+				// named like the directory) is a mistake, not history.
+				continue
+			case err != nil:
+				return nil, fmt.Errorf("schema directory %s: %w", dir, err)
+			case !st.IsDir():
+				return nil, fmt.Errorf("schema directory %s: not a directory", dir)
+			}
 		}
 		mapped = append(mapped, p)
 	}
-	return newRegistry(mapped, snapshotRoot, snapshotRoot)
+	return newRegistry(mapped, inspectRoot, snapshotRoot, snapshotRoot)
 }
 
-// newRegistry builds the registry. stopDir is where the upward discovery walk
-// ends; empty means "the VCS root".
-func newRegistry(explicitDirs []string, inspectRoot, stopDir string) (*SchemaRegistry, error) {
-	dirs, err := schemaDirs(explicitDirs, inspectRoot, stopDir)
+// newRegistry builds the registry. walkRoot is where the upward discovery walk
+// starts and stopDir is where it ends; empty stopDir means "the VCS root".
+// boundary is the tree a compiled schema's file $ref may resolve inside, empty
+// meaning walkRoot. A snapshot splits the two roles: the walk starts at the
+// inspected spec root, while a ref may reach anything in the extracted
+// repository.
+func newRegistry(explicitDirs []string, walkRoot, stopDir, boundary string) (*SchemaRegistry, error) {
+	if boundary == "" {
+		boundary = walkRoot
+	}
+	dirs, err := schemaDirs(explicitDirs, walkRoot, stopDir)
 	if err != nil {
 		return nil, err
 	}
-	r := &SchemaRegistry{dirs: dirs, byID: make(map[string]string), inspectRoot: realPath(inspectRoot)}
+	r := &SchemaRegistry{dirs: dirs, byID: make(map[string]string), inspectRoot: realPath(boundary)}
 	for _, dir := range dirs {
 		if err := r.index(dir); err != nil {
 			return nil, err
@@ -156,10 +183,14 @@ func (r *SchemaRegistry) Dirs() []string {
 	return slices.Clone(r.dirs)
 }
 
-// computeFingerprint hashes the indexed directories and $id mappings. File
-// contents are not part of it: a dependency's bytes are checked per hit.
+// computeFingerprint hashes the indexed directories, the $id mappings and the
+// inspected tree. File contents are not part of it: a dependency's bytes are
+// checked per hit. The tree is part of it because inspectRoot is the fallback
+// repository boundary of a compilation: two registries that bound a relative
+// $ref differently must not share one compilation.
 func (r *SchemaRegistry) computeFingerprint() [32]byte {
 	h := sha256.New()
+	io.WriteString(h, "root\x00"+r.inspectRoot+"\n")
 	for _, dir := range r.dirs {
 		io.WriteString(h, "dir\x00"+dir+"\n")
 	}
@@ -179,7 +210,7 @@ func (r *SchemaRegistry) index(dir string) error {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() || !isSchemaFile(p) {
+		if d.IsDir() || !IsSchemaFile(p) {
 			return nil
 		}
 		id, err := topLevelID(p)
@@ -201,11 +232,12 @@ func (r *SchemaRegistry) index(dir string) error {
 }
 
 // bounds returns the directories a file $ref of one compilation may resolve
-// inside: the repository root above dir, else the inspected tree root, else dir
-// itself, plus every indexed schema directory (an explicitly configured one may
-// live outside the repository, and that is exactly what it is for). It is
-// nil-safe: a compilation without a registry still has its own directory as a
-// boundary.
+// inside: the repository root above dir, else the registry's boundary (the tree
+// it was built for: a snapshot's extracted repository, or the working tree's
+// inspected root), else dir itself, plus every indexed schema directory (an
+// explicitly configured one may live outside the repository, and that is exactly
+// what it is for). It is nil-safe: a compilation without a registry still has its
+// own directory as a boundary.
 func (r *SchemaRegistry) bounds(dir string) []string {
 	root := repositoryRoot(dir)
 	if root == "" && r != nil {
@@ -343,8 +375,9 @@ func isVCSRoot(dir string) bool {
 	return false
 }
 
-// isSchemaFile reports whether p has a schema file extension.
-func isSchemaFile(p string) bool {
+// IsSchemaFile reports whether p has a schema file extension: the files a
+// registry indexes are exactly the files an event can edit.
+func IsSchemaFile(p string) bool {
 	switch strings.ToLower(filepath.Ext(p)) {
 	case ".yaml", ".yml", ".json":
 		return true
@@ -361,11 +394,18 @@ func topLevelID(p string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var doc map[string]any
+	var doc any
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		return "", fmt.Errorf("reading schema %s: %w", p, err)
 	}
-	id, _ := doc["$id"].(string)
+	// A schema may be a boolean or an array at its top level (a values.yaml list
+	// in a schema directory is ordinary). Such a file declares no $id: it is not
+	// addressable, not broken.
+	m, ok := doc.(map[string]any)
+	if !ok {
+		return "", nil
+	}
+	id, _ := m["$id"].(string)
 	return strings.TrimSuffix(id, "#"), nil
 }
 

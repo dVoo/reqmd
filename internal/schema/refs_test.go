@@ -459,6 +459,11 @@ properties:
 			want: "nested $schema",
 		},
 		{
+			name: "empty nested $schema",
+			leaf: fmt.Sprintf(nested, `""`),
+			want: "nested $schema",
+		},
+		{
 			name: "2020-12 restated in a nested resource",
 			leaf: fmt.Sprintf(nested, "https://json-schema.org/draft/2020-12/schema#"),
 		},
@@ -848,5 +853,163 @@ properties:
 	}
 	if want := []string{"alpha", "zeta"}; !slices.Equal(second.PropertyNames()[:2], want) {
 		t.Errorf("PropertyNames = %v, want the new authored order %v first", second.PropertyNames(), want)
+	}
+}
+
+// TestCompile_RejectsNestedSchema pins the dialect rule for a nested resource: an
+// empty $schema passes the "accepted dialect" test at the root (it means the
+// default draft) but names no dialect when it appears below the root, where the
+// library would fail later as an unresolved remote ref and name the wrong
+// problem.
+func TestCompile_RejectsNestedSchema(t *testing.T) {
+	dir := writeTree(t, map[string]string{
+		"schema.yaml": `$schema: https://json-schema.org/draft/2020-12/schema
+type: object
+properties:
+  kind:
+    $schema: ""
+    type: string
+`,
+	})
+	_, err := compileDir(t, dir, nil)
+	if err == nil || !strings.Contains(err.Error(), "nested $schema") {
+		t.Fatalf("err = %v, want a nested $schema rejection", err)
+	}
+}
+
+// TestCompile_RejectsNestedXReqmd pins the no-silent-drop policy: x-reqmd is read
+// once, at the document root, so a nested one is rejected instead of ignored.
+func TestCompile_RejectsNestedXReqmd(t *testing.T) {
+	dir := writeTree(t, map[string]string{
+		"schema.yaml": `$schema: https://json-schema.org/draft/2020-12/schema
+type: object
+properties:
+  kind:
+    type: string
+    x-reqmd:
+      document-id: nope
+`,
+	})
+	_, err := compileDir(t, dir, nil)
+	if err == nil || !strings.Contains(err.Error(), "x-reqmd is only allowed at the top level") {
+		t.Fatalf("err = %v, want a nested x-reqmd rejection", err)
+	}
+}
+
+// TestNewSchemaRegistry_SkipsNonMappingSchemas: a schema directory may hold files
+// that are valid YAML but not mappings at the top level (a values.yaml list).
+// Such a file declares no $id, so it indexes nothing; it must not fail every
+// command.
+func TestNewSchemaRegistry_SkipsNonMappingSchemas(t *testing.T) {
+	dir := writeTree(t, map[string]string{
+		"values.yaml": "- A\n- B\n",
+		"base.yaml":   baseEnumSchema,
+		"schema.yaml": `$id: https://example.test/reqmd/base.json
+type: object
+`,
+	})
+	reg, err := NewSchemaRegistry([]string{dir}, "")
+	if err != nil {
+		t.Fatalf("NewSchemaRegistry: %v", err)
+	}
+	if _, ok := reg.Lookup("https://example.test/reqmd/base.json"); !ok {
+		t.Error("the mapping schema in the same directory stopped being indexed")
+	}
+}
+
+// TestCompile_RegistryBoundaryIsPartOfTheCompilation pins the registry's
+// fingerprint: inspectRoot is the fallback repository boundary of a compilation,
+// so two registries that bound a relative $ref differently must not share one.
+// A shared compilation let a schema resolve a ref it may not read, or fail one it
+// may.
+func TestCompile_RegistryBoundaryIsPartOfTheCompilation(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		"shared/base.yaml": baseEnumSchema,
+		"sw/schema.yaml": `$schema: https://json-schema.org/draft/2020-12/schema
+title: Leaf
+type: object
+allOf:
+  - $ref: ../shared/base.yaml
+`,
+	})
+	inside, err := NewSchemaRegistry(nil, root)
+	if err != nil {
+		t.Fatalf("NewSchemaRegistry: %v", err)
+	}
+	mustCompileDir(t, filepath.Join(root, "sw"), inside)
+
+	outside, err := NewSchemaRegistry(nil, t.TempDir())
+	if err != nil {
+		t.Fatalf("NewSchemaRegistry: %v", err)
+	}
+	if _, err := compileDir(t, filepath.Join(root, "sw"), outside); err == nil {
+		t.Fatal("a registry whose boundary excludes shared/base.yaml reused the other registry's compilation")
+	}
+}
+
+// TestRegistry_ConfinedJoinStaysInsideTheSchemaDir pins the boundary of a
+// prefix-mapped sibling reference: it is the indexed schema directory, not the
+// repository and not the declaring file's directory. Removing the real-path
+// check from confinedJoin would resolve the symlink below and compile a file
+// from outside the vendor directory, so this test is the guard's regression.
+func TestRegistry_ConfinedJoinStaysInsideTheSchemaDir(t *testing.T) {
+	const id = "https://example.test/reg/base.json"
+	base := `$schema: https://json-schema.org/draft/2020-12/schema
+$id: ` + id + `
+type: object
+properties:
+  asil:
+    type: string
+`
+	leaf := func(ref string) string {
+		return `$schema: https://json-schema.org/draft/2020-12/schema
+type: object
+allOf:
+  - $ref: ` + ref + `
+`
+	}
+	// The escaped file is a valid schema, so a resolution that reaches it would
+	// compile: only the boundary can reject it.
+	secret := `$schema: https://json-schema.org/draft/2020-12/schema
+type: object
+properties:
+  leaked:
+    type: string
+`
+	root := writeTree(t, map[string]string{
+		"vendor/base.json":    base,
+		"doc/schema.yaml":     leaf("https://example.test/reg/escape.yaml"),
+		"outside/secret.yaml": secret,
+	})
+	vendor := filepath.Join(root, "vendor")
+	doc := filepath.Join(root, "doc")
+	if err := os.Symlink(filepath.Join(root, "outside", "secret.yaml"), filepath.Join(vendor, "escape.yaml")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	reg, err := NewSchemaRegistry([]string{vendor}, doc)
+	if err != nil {
+		t.Fatalf("NewSchemaRegistry: %v", err)
+	}
+
+	// A sibling inside the indexed directory is the reference form the prefix
+	// mapping exists for: it resolves.
+	if got, ok := reg.Lookup("https://example.test/reg/base.json"); !ok || got != filepath.Join(vendor, "base.json") {
+		t.Errorf("Lookup(base.json) = %q, %v; want the vendored file", got, ok)
+	}
+	// The symlinked sibling does not.
+	if got, ok := reg.Lookup("https://example.test/reg/escape.yaml"); ok {
+		t.Errorf("Lookup(escape.yaml) = %q; a symlink out of the schema directory resolved", got)
+	}
+	if _, err := compileDir(t, doc, reg); err == nil {
+		t.Fatal("a $ref resolved through a symlink out of the schema directory")
+	} else if !strings.Contains(err.Error(), "escape.yaml") {
+		t.Errorf("error %q does not name the reference", err)
+	}
+
+	// `..` is neutralised, not rejected: it can never walk above the declaring
+	// file's directory, so the relative form lands on a sibling there.
+	got, ok := reg.Lookup("https://example.test/reg/%2e%2e/base.json")
+	if !ok || got != filepath.Join(vendor, "base.json") {
+		t.Errorf("Lookup(../base.json) = %q, %v; want the neutralised sibling", got, ok)
 	}
 }

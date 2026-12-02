@@ -1,9 +1,13 @@
 package cli
 
 import (
+	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/dVoo/reqmd/internal/reporter"
 )
 
 // TestBaselineDiff_TwoTagFilter compares two tags of the repository named on
@@ -191,8 +195,9 @@ properties:
 	git("commit", "-qm", "v1")
 	git("tag", "v1")
 
-	// v2 moves the vendored base and nothing else.
-	writeFile(t, repo, ".reqmd/schemas/base.yaml", baselineBase("  owner:\n    type: string\n"))
+	// v2 moves the vendored base and nothing else: a property appears and the
+	// enum of an existing one gains a value.
+	writeFile(t, repo, ".reqmd/schemas/base.yaml", strings.Replace(baselineBase("  owner:\n    type: string\n"), "enum: [A, B]", "enum: [A, B, C]", 1))
 	git("add", "-A")
 	git("commit", "-qm", "v2")
 	git("tag", "v2")
@@ -216,6 +221,87 @@ properties:
 	}
 	if !strings.Contains(out, "properties.owner") {
 		t.Fatalf("the schema delta does not name the inherited property:\n%s", out)
+	}
+	// A widened enum is the other half of the projection contract: a delta that
+	// only reported added keys would leave it uncovered. The enum is a set, so the
+	// line names the whole set rather than the appended index.
+	if want := `properties.asil.enum: [A, B] → [A, B, C]`; !strings.Contains(out, want) {
+		t.Fatalf("the schema delta does not carry %q:\n%s", want, out)
+	}
+	// A property the base introduced is reported leaf by leaf.
+	if want := `properties.owner.type: <nil> → [string]`; !strings.Contains(out, want) {
+		t.Fatalf("the schema delta does not carry %q:\n%s", want, out)
+	}
+}
+
+// deltaSchema renders a schema whose projection exercises every leaf shape the
+// baseline diff prints: a type set that gains a branch, a required flag and an
+// array's items enum.
+func deltaSchema(ownerBranches, itemsEnum string, required string) string {
+	return `$schema: "https://json-schema.org/draft/2020-12/schema"
+title: "Test Requirements"
+type: object
+` + required + `properties:
+  owner:
+    anyOf:
+` + ownerBranches + `  priority:
+    type: string
+  variant:
+    type: array
+    items:
+      type: string
+      enum: [` + itemsEnum + `]
+`
+}
+
+// TestBaselineDiff_SchemaDeltaShapes drives the shapes the docs promise through
+// the command: a type set that gains a member, a required flag that flips, and an
+// array's items enum that widens. Each is one line naming the whole set, so a
+// reviewer reads the change rather than an index that shifted.
+func TestBaselineDiff_SchemaDeltaShapes(t *testing.T) {
+	repo := t.TempDir()
+	git := gitHelper(t, repo)
+	git("init", "-q")
+	git("config", "user.email", "test@example.com")
+	git("config", "user.name", "Test")
+
+	writeFile(t, repo, "sw/schema.yaml", deltaSchema("      - type: string\n", "Base", ""))
+	writeFile(t, repo, "sw/sw.md", "# Software\n\n"+mdReq("SW-001", "Parser", "owner: alice\n"))
+	git("add", "-A")
+	git("commit", "-qm", "v1")
+	git("tag", "v1")
+
+	writeFile(t, repo, "sw/schema.yaml", deltaSchema("      - type: string\n      - type: integer\n", "Base, Premium", "required: [priority]\n"))
+	git("add", "-A")
+	git("commit", "-qm", "v2")
+	git("tag", "v2")
+
+	want := `--- Schema Changes ---
+sw/
+  ~ properties.owner.type: [string] → [string, integer]
+  ~ properties.priority.required: <nil> → true
+  ~ properties.variant.items.enum: [Base] → [Base, Premium]
+`
+	out, err := runCmd(t, newBaselineDiffCmd(), repo, "v1", "v2")
+	if err != nil {
+		t.Fatalf("baseline diff failed: %v\n%s", err, out)
+	}
+	if !strings.Contains(stripANSI(out), want) {
+		t.Fatalf("schema delta =\n%s\nwant it to contain\n%s", stripANSI(out), want)
+	}
+
+	// The reverse direction mirrors every line, including the required flag.
+	reversed := `sw/
+  ~ properties.owner.type: [string, integer] → [string]
+  ~ properties.priority.required: true → <nil>
+  ~ properties.variant.items.enum: [Base, Premium] → [Base]
+`
+	out, err = runCmd(t, newBaselineDiffCmd(), repo, "v2", "v1")
+	if err != nil {
+		t.Fatalf("reversed baseline diff failed: %v\n%s", err, out)
+	}
+	if !strings.Contains(stripANSI(out), reversed) {
+		t.Fatalf("reversed schema delta =\n%s\nwant it to contain\n%s", stripANSI(out), reversed)
 	}
 }
 
@@ -256,5 +342,296 @@ allOf:
 	}
 	if !strings.Contains(out, "--- sw/ ---") {
 		t.Fatalf("the requirement document is missing from the diff:\n%s", out)
+	}
+}
+
+// brokenFilterSchema composes a $ref that does not resolve, so the document's
+// schema fails to compile.
+const brokenFilterSchema = `$schema: "https://json-schema.org/draft/2020-12/schema"
+title: "Broken"
+type: object
+properties:
+  owner:
+    type: string
+allOf:
+  - $ref: ./missing.yaml
+`
+
+// writeBrokenSchemaSpec creates a single-document tree whose schema cannot
+// compile.
+func writeBrokenSchemaSpec(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	writeFile(t, root, "sw/schema.yaml", brokenFilterSchema)
+	writeFile(t, root, "sw/sw.md", "# Software\n\n"+mdReq("SW-001", "Parser", "owner: alice\n"))
+	return root
+}
+
+// TestCheckCmd_BrokenSchemaFilterExitsTwo pins the tree rule on the streamed
+// pipeline: a filter naming an attribute no schema declares is not an error while
+// a schema is broken (that error already sets exit 2), and it must not warn
+// either — relaxation came from the failure, not from --relaxed-filter.
+func TestCheckCmd_BrokenSchemaFilterExitsTwo(t *testing.T) {
+	root := writeBrokenSchemaSpec(t)
+	var err error
+	stderr := captureStderr(t, func() {
+		_, err = runCmd(t, newCheckCmd(), "--filter", `nosuch == "x"`, root)
+	})
+	var exitErr *reporter.ExitCodeError
+	if !errors.As(err, &exitErr) || exitErr.Code != 2 {
+		t.Fatalf("check = %v, want exit 2 (the schema error)\\n%s", err, stderr)
+	}
+	if strings.Contains(stderr, "unknown attribute") {
+		t.Fatalf("stderr = %q, want no unknown-attribute warning beside the schema error", stderr)
+	}
+}
+
+// TestListCmd_BrokenSchemaFilterIsPermissive is the same rule on the content-tree
+// pipeline: the filter compiles permissively and prints no spurious warning.
+func TestListCmd_BrokenSchemaFilterIsPermissive(t *testing.T) {
+	root := writeBrokenSchemaSpec(t)
+	var err error
+	stderr := captureStderr(t, func() {
+		_, err = runCmd(t, newListCmd(), "--filter", `nosuch == "x"`, root)
+	})
+	var exitErr *reporter.ExitCodeError
+	if !errors.As(err, &exitErr) || exitErr.Code != 2 {
+		t.Fatalf("ls = %v, want exit 2 (the schema error)\\n%s", err, stderr)
+	}
+	if strings.Contains(stderr, "unknown attribute") {
+		t.Fatalf("stderr = %q, want no unknown-attribute warning beside the schema error", stderr)
+	}
+}
+
+// TestBaselineDiff_UnknownSchemaDirIsAnError: a --schema-dir that exists in the
+// working tree and in neither snapshot is a typo. Every other command exits 1 for
+// it, so baseline diff must too instead of silently reporting no schema changes.
+func TestBaselineDiff_UnknownSchemaDirIsAnError(t *testing.T) {
+	repo := t.TempDir()
+	git := gitHelper(t, repo)
+	git("init", "-q")
+	git("config", "user.email", "test@example.com")
+	git("config", "user.name", "Test")
+	writeFile(t, repo, "sw/schema.yaml", variantSchema)
+	writeFile(t, repo, "sw/sw.md", "# Software\n\n"+mdReq("SW-001", "Parser", "status: approved\nvariant: [Base]\n"))
+	git("add", "-A")
+	git("commit", "-qm", "v1")
+	git("tag", "v1")
+	git("tag", "v2")
+
+	out, err := runCmd(t, NewRootCmd(""), "baseline", "diff", repo, "v1", "v2", "--schema-dir", filepath.Join(repo, "nosuchdir"))
+	if err == nil {
+		t.Fatalf("baseline diff with a nonexistent --schema-dir succeeded:\n%s", out)
+	}
+	var exitErr *reporter.ExitCodeError
+	if errors.As(err, &exitErr) {
+		t.Fatalf("err = %v, want a plain command error (exit 1), not a verdict exit code", err)
+	}
+	if !strings.Contains(err.Error(), "schema directory") || !strings.Contains(err.Error(), "nosuchdir") {
+		t.Fatalf("error = %q, want the shared schema-directory message", err)
+	}
+}
+
+// TestBaselineDiff_HistoricalSchemaDirIsSkipped: a --schema-dir that a snapshot
+// predates (or lost) is history, not a typo, so the diff stays quiet about it.
+func TestBaselineDiff_HistoricalSchemaDirIsSkipped(t *testing.T) {
+	repo := t.TempDir()
+	git := gitHelper(t, repo)
+	git("init", "-q")
+	git("config", "user.email", "test@example.com")
+	git("config", "user.name", "Test")
+	writeFile(t, repo, "vendored/base.yaml", variantSchema)
+	writeFile(t, repo, "sw/schema.yaml", variantSchema)
+	writeFile(t, repo, "sw/sw.md", "# Software\n\n"+mdReq("SW-001", "Parser", "status: approved\nvariant: [Base]\n"))
+	git("add", "-A")
+	git("commit", "-qm", "v1")
+	git("tag", "v1")
+	git("rm", "-r", "-q", "vendored")
+	git("commit", "-qm", "v2")
+	git("tag", "v2")
+
+	// The directory is gone from the working tree and from v2, but v1 has it.
+	out, err := runCmd(t, NewRootCmd(""), "baseline", "diff", repo, "v1", "v2", "--schema-dir", filepath.Join(repo, "vendored"))
+	if err != nil {
+		t.Fatalf("baseline diff with a historical --schema-dir failed: %v\n%s", err, out)
+	}
+}
+
+// nestedBase is the vendored base of the subdirectory tests: an $id-addressed
+// schema directory inside the repository, below the repository root and beside
+// the spec tree.
+func nestedBase(enum string) string {
+	return `$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: ` + baselineBaseID + `
+title: "Shared base"
+type: object
+properties:
+  asil:
+    type: string
+    enum: [` + enum + `]
+`
+}
+
+// nestedLeaf composes it by canonical $id, which only a registry that indexed the
+// schema directory resolves.
+const nestedLeaf = `$schema: "https://json-schema.org/draft/2020-12/schema"
+title: "Test Requirements"
+type: object
+allOf:
+  - $ref: ` + baselineBaseID + `
+`
+
+// writeNestedRepo commits a spec tree in a repository subdirectory whose schema
+// composes an in-repo vendored base, and tags v1 and v2 with an enum-only change
+// between them. It returns the repository root; the spec root is "spec".
+func writeNestedRepo(t *testing.T) (string, func(args ...string)) {
+	t.Helper()
+	repo := t.TempDir()
+	git := gitHelper(t, repo)
+	git("init", "-q")
+	git("config", "user.email", "test@example.com")
+	git("config", "user.name", "Test")
+
+	writeFile(t, repo, "vendored/base.yaml", nestedBase("A, B"))
+	writeFile(t, repo, "spec/sw/schema.yaml", nestedLeaf)
+	writeFile(t, repo, "spec/sw/sw.md", "# Software\n\n"+mdReq("SW-001", "Parser", "asil: A\n"))
+	git("add", "-A")
+	git("commit", "-qm", "v1")
+	git("tag", "v1")
+
+	writeFile(t, repo, "vendored/base.yaml", nestedBase("A, B, C"))
+	git("add", "-A")
+	git("commit", "-qm", "v2")
+	git("tag", "v2")
+	return repo, git
+}
+
+// TestBaselineDiff_SpecSubdirectoryInRepoSchemaDir: <root> is the spec tree, a
+// repository subdirectory, and --schema-dir ./vendored points at a sibling of it.
+// The compared repository is the git work tree, so that directory is in the
+// repository: it is read from each snapshot, and the spec root's own subtree is
+// what is discovered. Reading it from the working tree instead would either miss
+// the enum change or abort on the broken working-tree copy below.
+func TestBaselineDiff_SpecSubdirectoryInRepoSchemaDir(t *testing.T) {
+	repo, _ := writeNestedRepo(t)
+
+	// Uncommitted working-tree divergence: a redefined built-in makes the base
+	// uncompilable, so any snapshot that read it would fail the whole run.
+	writeFile(t, repo, "vendored/base.yaml", `$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: `+baselineBaseID+`
+type: object
+properties:
+  status:
+    type: string
+`)
+	t.Chdir(repo)
+
+	out, err := runCmd(t, NewRootCmd(""), "baseline", "diff", "spec", "v1", "v2", "--schema-dir", "./vendored")
+	if err != nil {
+		t.Fatalf("baseline diff with a spec-subdirectory root failed: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "--- sw/ ---") {
+		t.Fatalf("the spec subtree is missing from the diff:\n%s", out)
+	}
+	if want := `properties.asil.enum: [A, B] → [A, B, C]`; !strings.Contains(out, want) {
+		t.Fatalf("the schema delta does not carry %q (the vendored dir was not read from the snapshots):\n%s", want, out)
+	}
+}
+
+// TestBaselineDiff_InRepoSchemaDirOnlyAtTag: the same layout, but the vendored
+// directory is gone from the working tree. It is still part of both snapshots, so
+// the diff reads it there; a registry that treated it as outside the repository
+// would keep the working-tree path and fail on a directory that exists only at the
+// tags.
+func TestBaselineDiff_InRepoSchemaDirOnlyAtTag(t *testing.T) {
+	repo, _ := writeNestedRepo(t)
+	if err := os.RemoveAll(filepath.Join(repo, "vendored")); err != nil {
+		t.Fatalf("removing the working-tree schema dir: %v", err)
+	}
+	t.Chdir(repo)
+
+	out, err := runCmd(t, NewRootCmd(""), "baseline", "diff", "spec", "v1", "v2", "--schema-dir", "./vendored")
+	if err != nil {
+		t.Fatalf("baseline diff with a schema dir present only at the tags failed: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "Schema Changes") {
+		t.Fatalf("a change confined to the tag-only vendored base produced no schema delta:\n%s", out)
+	}
+	if want := `properties.asil.enum: [A, B] → [A, B, C]`; !strings.Contains(out, want) {
+		t.Fatalf("the schema delta does not carry %q:\n%s", want, out)
+	}
+}
+
+// TestBaselineDiff_SpecRootMissingAtTag: a ref that predates the spec tree has
+// nothing to compare, and the failure names that repository path and the ref —
+// never the temp directory the snapshot was extracted into — so the message
+// stays a snapshot discovery error a caller can act on.
+func TestBaselineDiff_SpecRootMissingAtTag(t *testing.T) {
+	repo := t.TempDir()
+	git := gitHelper(t, repo)
+	git("init", "-q")
+	git("config", "user.email", "test@example.com")
+	git("config", "user.name", "Test")
+
+	writeFile(t, repo, "README.md", "# before the spec tree\n")
+	git("add", "-A")
+	git("commit", "-qm", "v1")
+	git("tag", "v1")
+
+	writeFile(t, repo, "spec/sw/schema.yaml", variantSchema)
+	writeFile(t, repo, "spec/sw/sw.md", "# Software\n\n"+mdReq("SW-001", "Parser", "status: approved\n"))
+	git("add", "-A")
+	git("commit", "-qm", "v2")
+	git("tag", "v2")
+
+	out, err := runCmd(t, newBaselineDiffCmd(), filepath.Join(repo, "spec"), "v1", "v2")
+	if err == nil {
+		t.Fatalf("diffs of a ref without the spec root succeeded:\n%s", out)
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, `spec does not exist in the tree at "v1"`) {
+		t.Fatalf("error = %q, want the spec root and the ref named", msg)
+	}
+	if strings.Contains(msg, "reqmd-baseline-") {
+		t.Fatalf("error = %q, want no temp extraction path", msg)
+	}
+}
+
+// TestBaselineDiff_ParseErrorNamesNoTempPath: a tag whose document schema does
+// not compile is an ordinary parse error (exit 2) that the diff reports row by
+// row. Both the file and the message must be spelled the way the caller knows
+// the tree — the spec root, never the temp extraction directory a snapshot is
+// read from — or a developer cannot act on the row and the same failure looks
+// different on every run.
+func TestBaselineDiff_ParseErrorNamesNoTempPath(t *testing.T) {
+	repo := t.TempDir()
+	git := gitHelper(t, repo)
+	git("init", "-q")
+	git("config", "user.email", "test@example.com")
+	git("config", "user.name", "Test")
+
+	writeFile(t, repo, "spec/sw/schema.yaml", variantSchema)
+	writeFile(t, repo, "spec/sw/sw.md", "# Software\n\n"+mdReq("SW-001", "Parser", "status: approved\n"))
+	git("add", "-A")
+	git("commit", "-qm", "v1")
+	git("tag", "v1")
+
+	// The newer ref composes a base that does not exist: the schema does not
+	// compile, so its message names the file the $ref could not resolve.
+	writeFile(t, repo, "spec/sw/schema.yaml", variantSchema+"allOf:\n  - $ref: ../shared/base.yaml\n")
+	git("add", "-A")
+	git("commit", "-qm", "v2")
+	git("tag", "v2")
+
+	out, err := runCmd(t, newBaselineDiffCmd(), filepath.Join(repo, "spec"), "v1", "v2")
+	var exitErr *reporter.ExitCodeError
+	if !errors.As(err, &exitErr) || exitErr.Code != 2 {
+		t.Fatalf("error = %v, want the parse-error exit code 2\n%s", err, out)
+	}
+	if strings.Contains(out, "reqmd-baseline-") {
+		t.Fatalf("the parse error names the temp extraction directory:\n%s", out)
+	}
+	if !strings.Contains(out, "sw/schema.yaml") {
+		t.Fatalf("the parse error does not name the document schema:\n%s", out)
 	}
 }

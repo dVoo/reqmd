@@ -22,8 +22,27 @@ import (
 // indexed, and an explicitly configured schema directory is indexed from its
 // snapshot copy when it lives inside the compared repository. Its directories are
 // therefore excluded from the snapshot's document discovery too.
+//
+// The compared repository is root's git work tree, not root itself: root is
+// usually the spec tree, which is a subdirectory of the repository whose history
+// is being compared. The whole repository is extracted, documents are discovered
+// inside root's snapshot subtree, and the returned document paths are relative to
+// root — the spelling the diff reports.
 func DiscoverAtTag(root, tag string, explicitSchemaDirs []string) ([]model.Document, map[string]map[string]any, error) {
 	if err := requireTag(root, tag); err != nil {
+		return nil, nil, err
+	}
+
+	// Resolve the repository once. git archive lists paths from the work tree and
+	// an in-repo --schema-dir is mapped by the same boundary, so using the spec
+	// root here would put a sibling vendored/ outside the repository: it would be
+	// indexed from the working tree, or fail when only the tag has it.
+	toplevel, err := gitToplevel(root)
+	if err != nil {
+		return nil, nil, err
+	}
+	specRel, err := relWithin(toplevel, root)
+	if err != nil {
 		return nil, nil, err
 	}
 
@@ -34,8 +53,8 @@ func DiscoverAtTag(root, tag string, explicitSchemaDirs []string) ([]model.Docum
 	}
 	defer func() { _ = os.RemoveAll(tmpDir) }()
 
-	// Extract the repo at the tag: git archive tag | tar -xf - -C tmpDir.
-	archive := exec.CommandContext(context.Background(), "git", "-C", root, "archive", tag)
+	// Extract the repository at the tag: git archive tag | tar -xf - -C tmpDir.
+	archive := exec.CommandContext(context.Background(), "git", "-C", toplevel, "archive", tag)
 	tar := exec.CommandContext(context.Background(), "tar", "-xf", "-", "-C", tmpDir)
 
 	tar.Stdin, err = archive.StdoutPipe()
@@ -62,36 +81,40 @@ func DiscoverAtTag(root, tag string, explicitSchemaDirs []string) ([]model.Docum
 		return nil, nil, fmt.Errorf("tar extraction failed: %w", err)
 	}
 
+	// The inspected tree inside the extraction. A ref that predates the spec root
+	// entirely has nothing to compare, and the error names the repository path the
+	// caller passed rather than the temp directory it was extracted into.
+	inspectDir := filepath.Join(tmpDir, specRel)
+	if st, statErr := os.Stat(inspectDir); statErr != nil || !st.IsDir() {
+		return nil, nil, fmt.Errorf("%s does not exist in the tree at %q", filepath.ToSlash(specRel), tag)
+	}
+
 	// Discover docs in the extracted tree. A snapshot that cannot be parsed
 	// (broken reqmd YAML, a schema that does not compile) comes back as
 	// ParseErrors, which is the exit-2 class every tree command reports; the other
 	// failures here (a missing tag, an unreadable root) are the command's own.
-	reg, err := schema.NewSnapshotRegistry(explicitSchemaDirs, tmpDir, root)
+	reg, err := schema.NewSnapshotRegistry(explicitSchemaDirs, tmpDir, inspectDir, toplevel)
 	if err != nil {
 		return nil, nil, fmt.Errorf("indexing the schema directories at tag %q: %w", tag, err)
 	}
-	docs, err := Discover(tmpDir, ParseOptions{Registry: reg})
+	docs, err := Discover(inspectDir, ParseOptions{Registry: reg})
 	if err != nil {
 		var parseErrors ParseErrors
 		if !errors.As(err, &parseErrors) {
 			return nil, nil, fmt.Errorf("discovering docs at tag %q: %w", tag, err)
 		}
-		// Name the repository paths the diff reports on, not the temp extraction
-		// directory the rows were read from.
-		for i := range parseErrors {
-			parseErrors[i].File = relToTmpDir(tmpDir, parseErrors[i].File)
-		}
-		return nil, nil, parseErrors
+		// Name the paths the diff reports on, not the temp extraction directory
+		// the rows were read from.
+		return nil, nil, rebaseErrors(parseErrors, inspectDir, tmpDir)
 	}
 
-	// Rewrite paths to be relative to the repo root. git archive stores
-	// files with paths relative to the repo root, so stripping the temp
-	// dir prefix yields the original repo-relative path. Every node
-	// (requirements and items) carries a Source path.
+	// Rewrite paths to be relative to the inspected tree, which is how the caller
+	// spells them (the spec root, not the repository). Every node (requirements
+	// and items) carries a Source path.
 	for i := range docs {
-		docs[i].Path = relToTmpDir(tmpDir, docs[i].Path)
+		docs[i].Path = relToBase(inspectDir, docs[i].Path)
 		rewriteNodeSources(docs[i].Nodes, func(p string) string {
-			return relToTmpDir(tmpDir, p)
+			return relToBase(inspectDir, p)
 		})
 	}
 
@@ -101,14 +124,14 @@ func DiscoverAtTag(root, tag string, explicitSchemaDirs []string) ([]model.Docum
 	// discovery pass already filled.
 	schemas := make(map[string]map[string]any, len(docs))
 	for _, doc := range docs {
-		dir := filepath.Join(tmpDir, doc.Path)
+		dir := filepath.Join(inspectDir, doc.Path)
 		raw, err := LoadSchema(dir)
 		if err != nil {
-			return nil, nil, ParseErrors{{File: filepath.Join(doc.Path, "schema.yaml"), Message: "loading schema: " + err.Error()}}
+			return nil, nil, schemaError(inspectDir, tmpDir, doc.Path, "loading schema", err)
 		}
 		compiled, err := schema.Compile(raw, dir, reg)
 		if err != nil {
-			return nil, nil, ParseErrors{{File: filepath.Join(doc.Path, "schema.yaml"), Message: "compiling schema: " + err.Error()}}
+			return nil, nil, schemaError(inspectDir, tmpDir, doc.Path, "compiling schema", err)
 		}
 		schemas[doc.Path] = schema.Projection(compiled)
 	}
@@ -124,16 +147,79 @@ func rewriteNodeSources(nodes []*model.Node, fn func(string) string) {
 	}
 }
 
-// relToTmpDir returns path relative to the temp extraction directory.
-func relToTmpDir(tmpDir, path string) string {
+// rebaseErrors rewrites the extraction paths a snapshot's parse errors embed
+// into the spelling the caller reports: the file relative to the inspected spec
+// root, and every temp path inside the message — bare or inside a file:// URL —
+// relative to the spec root or, for a file outside it, to the repository root.
+// Neither a row nor its message may name the temp extraction directory: it is
+// unreadable to the developer and differs on every run.
+func rebaseErrors(errs ParseErrors, inspectDir, tmpDir string) ParseErrors {
+	for i := range errs {
+		errs[i].File = relToBase(inspectDir, errs[i].File)
+		errs[i].Message = rebaseMessage(errs[i].Message, inspectDir, tmpDir)
+	}
+	return errs
+}
+
+// rebaseMessage strips the extraction roots from a message, in both spellings
+// the schema library uses: a bare path and a file:// URL.
+func rebaseMessage(msg, inspectDir, tmpDir string) string {
+	for _, root := range []string{inspectDir, tmpDir} {
+		msg = strings.ReplaceAll(msg, "file://"+filepath.ToSlash(root)+"/", "")
+		msg = strings.ReplaceAll(msg, root+string(filepath.Separator), "")
+		msg = strings.ReplaceAll(msg, root, "")
+	}
+	return msg
+}
+
+// schemaError is one document schema's snapshot failure, spelled the way the
+// caller reports it: the row names the document's own schema.yaml, and the
+// message carries no extraction path.
+func schemaError(inspectDir, tmpDir, docPath, verb string, err error) ParseErrors {
+	row := ParseError{File: filepath.Join(docPath, "schema.yaml"), Message: verb + ": " + err.Error()}
+	return rebaseErrors(ParseErrors{row}, inspectDir, tmpDir)
+}
+
+// relToBase returns path relative to base: the spelling a caller reports. It
+// never fails: a path it cannot relate falls back to its stripped form, and the
+// caller reports the read that follows.
+func relToBase(base, path string) string {
 	if path == "" {
 		return path
 	}
-	rel, err := filepath.Rel(tmpDir, path)
+	rel, err := filepath.Rel(base, path)
 	if err != nil {
-		return strings.TrimPrefix(path, tmpDir+string(filepath.Separator))
+		return strings.TrimPrefix(path, base+string(filepath.Separator))
 	}
 	return rel
+}
+
+// gitToplevel resolves the working-tree root of the repository containing root:
+// the boundary git archive lists paths from and an in-repo --schema-dir is mapped
+// against.
+func gitToplevel(root string) (string, error) {
+	out, err := exec.CommandContext(context.Background(), "git", "-C", root, "rev-parse", "--show-toplevel").Output()
+	if err != nil {
+		return "", fmt.Errorf("resolving the repository root of %s: %w", root, err)
+	}
+	top := strings.TrimSpace(string(out))
+	if top == "" {
+		return "", fmt.Errorf("resolving the repository root of %s: git named no work tree", root)
+	}
+	return canonicalDir(top), nil
+}
+
+// relWithin returns p relative to base, both resolved the same way, and fails
+// when p lies outside base: such a path is in no extraction of base.
+func relWithin(base, p string) (string, error) {
+	rel, err := filepath.Rel(canonicalDir(base), canonicalDir(p))
+	if err != nil {
+		return "", fmt.Errorf("resolving %s inside %s: %w", p, base, err)
+	}
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("%s is outside the repository %s", p, base)
+	}
+	return rel, nil
 }
 
 // requireTag validates that tag names a commit in the repository at root.

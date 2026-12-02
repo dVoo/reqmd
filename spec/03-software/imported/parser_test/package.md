@@ -180,3 +180,34 @@ trace: []
 
 mustRegistry indexes the given schema directories for a discovery test.
 
+### IMP-parser\_test-TestDiscover\_RelativeRootSkipsRelativeSchemaDir-f1a3091: TestDiscover\_RelativeRootSkipsRelativeSchemaDir
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/discovery_test.go
+x-reqmd.source-line: 225
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestDiscover_RelativeRootSkipsRelativeSchemaDir pins the canonical skip set:
+the registry spells its directories absolute while a walk of a relative root
+keys on paths relative to it, so `reqmd check . --schema-dir ./schemas` used to
+descend into the schema directory and report its schema.yaml as a document.
+
+### IMP-parser\_test-TestDiscover\_RelativeRootAbsoluteSymlinkVisitsOnce-ced1170: TestDiscover\_RelativeRootAbsoluteSymlinkVisitsOnce
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/discovery_test.go
+x-reqmd.source-line: 253
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestDiscover_RelativeRootAbsoluteSymlinkVisitsOnce pins the other half of the
+same mismatch: with a relative root, the cycle guard's EvalSymlinks keys stayed
+relative for real directories but absolute for an in-tree absolute link, so one
+directory was walked twice and its requirements counted twice (a false
+duplicate-ID failure).
+

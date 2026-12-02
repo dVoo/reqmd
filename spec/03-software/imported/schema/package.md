@@ -883,7 +883,7 @@ keyword the author has to look at.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/introspect.go
-x-reqmd.source-line: 28
+x-reqmd.source-line: 41
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -896,7 +896,7 @@ the attribute universe and the reporters read.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/introspect.go
-x-reqmd.source-line: 46
+x-reqmd.source-line: 59
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -911,7 +911,7 @@ cyclic $ref terminate.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/introspect.go
-x-reqmd.source-line: 52
+x-reqmd.source-line: 65
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -923,7 +923,7 @@ builtinNames is the set of injected built-in attribute names.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/introspect.go
-x-reqmd.source-line: 66
+x-reqmd.source-line: 79
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -940,7 +940,7 @@ display order.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/introspect.go
-x-reqmd.source-line: 107
+x-reqmd.source-line: 120
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -950,54 +950,201 @@ and of everything composed into it. reqCtx is true when the node is reached
 through allOf/$ref of a node that applies to every requirement, which is what
 makes its `required` list bind.
 
-### IMP-schema-mergeProperty-2f13559: mergeProperty
+### IMP-schema-unionBranches-2a198d3: unionBranches
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/introspect.go
-x-reqmd.source-line: 154
+x-reqmd.source-line: 182
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-mergeProperty accumulates the metadata of one property across every schema
-node that declares it. The outermost declaration comes first, so it wins where
-a value is not narrowed (title, description, default) and its order is kept.
+unionBranches folds the union of the given branches' projections into props. A
+branch that does not declare the name contributes no constraint, and the union
+of a constrained and an unconstrained branch is unconstrained: the value may
+come from the branch that allows anything.
+
+### IMP-schema-registerNames-61d32cf: registerNames
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect.go
+x-reqmd.source-line: 214
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+registerNames adds every property name a subtree mentions to the attribute
+universe without letting it constrain the projection: this is how a condition's
+names participate while its values stay unconstrained.
+
+### IMP-schema-mergeIntersect-85c62cd: mergeIntersect
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect.go
+x-reqmd.source-line: 239
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+mergeIntersect folds one property's constraints into the accumulator. A name
+reached through two paths that both apply is constrained by both.
+
+### IMP-schema-projectProperty-bc5be1c: projectProperty
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect.go
+x-reqmd.source-line: 257
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+projectProperty projects one property's own schema onto its metadata.
+
+The property's own declaration, its allOf branches and its $ref all apply, so
+they intersect; its anyOf/oneOf branches are alternatives, so they union. A
+property-level then/else unions only when the if is two-sided: otherwise the
+unmatched side is unconstrained, and narrowing to the stated branch would
+claim a constraint the schema does not enforce. A property-level `if` itself
+never narrows. The seen set is the cycle guard for a recursive $ref.
+
+### IMP-schema-unionProjection-edd2b3e: unionProjection
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect.go
+x-reqmd.source-line: 306
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+unionProjection is the union of the given branches' property projections, nil
+when no branch is present.
+
+### IMP-schema-typeList-e6934ac: typeList
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect.go
+x-reqmd.source-line: 323
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+typeList renders a schema's `type` as its canonical list, nil when unstated.
+
+### IMP-schema-enumValues-d73869f: enumValues
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect.go
+x-reqmd.source-line: 332
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+enumValues is the value set a node's enum or const states, nil when it states
+neither. A const is a one-value enum.
+
+### IMP-schema-intersectProperty-aa231c4: intersectProperty
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect.go
+x-reqmd.source-line: 346
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+intersectProperty narrows base by leaf. leaf's unstated fields (nil types,
+nil enum, empty title/description, nil default/items) state nothing, so they
+leave base as it was — that is what makes the zero PropertyInfo the identity of
+this operation and lets registerNames participate without constraining.
+
+### IMP-schema-unionProperty-72400b2: unionProperty
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect.go
+x-reqmd.source-line: 384
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+unionProperty is the projection of one name across the branches of a union.
+The branches are the alternatives a value may come from, so a type or enum
+appears only when every branch states one: an unconstrained branch allows
+everything, and intersecting the statements instead would fabricate a
+constraint the schema does not enforce.
+
+Items follows the same rule one level down: an array's element schema appears
+only when every branch states one, and is then the union of those item
+projections. A branch that states no items allows any element, so copying one
+branch's items would claim a constraint the schema does not enforce.
 
 ### IMP-schema-intersectTypes-b12c5d6: intersectTypes
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/introspect.go
-x-reqmd.source-line: 200
+x-reqmd.source-line: 435
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-intersectTypes narrows the accumulated types to those the node also allows. A
-node that omits `type` does not narrow, and the first declaration's canonical
-order is kept.
+intersectTypes narrows the accumulated types to those the node also allows,
+keeping the first declaration's canonical order. integer is a subset of number,
+so number ∩ integer = integer. An empty result stays an empty, non-nil list:
+a contradictory composition is visible as "no common type" rather than quietly
+becoming an unconstrained one.
+
+### IMP-schema-unionTypes-6f90800: unionTypes
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect.go
+x-reqmd.source-line: 458
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+unionTypes returns the types either side allows, in first-declaration order.
+integer is a subset of number, so their union is number.
 
 ### IMP-schema-intersectEnum-d1492b4: intersectEnum
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/introspect.go
-x-reqmd.source-line: 216
+x-reqmd.source-line: 482
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 intersectEnum narrows the accumulated enum to the values the node also
-accepts, keeping the order of the declaration that came first: the document's
-own leaf declaration. A Const is a one-value enum.
+accepts, keeping the order of the declaration that came first.
+
+### IMP-schema-unionEnum-84971a2: unionEnum
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect.go
+x-reqmd.source-line: 496
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+unionEnum returns the values either side allows, in first-declaration order.
 
 ### IMP-schema-schemaTitle-d510b0f: schemaTitle
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/introspect.go
-x-reqmd.source-line: 231
+x-reqmd.source-line: 508
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1010,7 +1157,7 @@ because "$id — title" is what names a document that declares only an id.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/introspect.go
-x-reqmd.source-line: 254
+x-reqmd.source-line: 531
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1030,7 +1177,7 @@ says nothing.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/introspect.go
-x-reqmd.source-line: 266
+x-reqmd.source-line: 543
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1118,6 +1265,191 @@ trace: []
 
 TestCompile_DefaultsAndConst: Const is a one-value enum, and the outer
 declaration's default wins over an inherited one.
+
+### IMP-schema-TestCompile\_AnyOfUnionsTypes-f583106: TestCompile\_AnyOfUnionsTypes
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect_test.go
+x-reqmd.source-line: 253
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_AnyOfUnionsTypes: anyOf branches are alternatives, so a property
+constrained by them may be of any of their types. The enum is unknowable when
+one branch states none, and must stay nil rather than be narrowed to the other
+branch's values.
+
+### IMP-schema-TestCompile\_UnionAcrossBranches-822dc60: TestCompile\_UnionAcrossBranches
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect_test.go
+x-reqmd.source-line: 303
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_UnionAcrossBranches: several object-level anyOf/oneOf branches that
+declare the same property are alternatives too, so their projections union
+instead of intersecting to nothing.
+
+### IMP-schema-TestCompile\_OneOfUnionsEnums-b86a81f: TestCompile\_OneOfUnionsEnums
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect_test.go
+x-reqmd.source-line: 326
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_OneOfUnionsEnums: when every branch states values, the union is the
+set the property may take.
+
+### IMP-schema-TestCompile\_AllOfIntegerNarrowsNumber-b16aa7f: TestCompile\_AllOfIntegerNarrowsNumber
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect_test.go
+x-reqmd.source-line: 350
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_AllOfIntegerNarrowsNumber pins the type lattice: integer is a
+subset of number, so their intersection is integer.
+
+### IMP-schema-TestCompile\_IfDoesNotNarrow-5dfa1ba: TestCompile\_IfDoesNotNarrow
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect_test.go
+x-reqmd.source-line: 374
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_IfDoesNotNarrow: an `if` tests a value; it never constrains it,
+and a one-sided then/else says nothing about the values the other side allows.
+`{if: X, then: A}` also accepts every value X does not match, so the projection
+must not claim A's enum — Validate({kind: y}) succeeds while a narrowed
+projection would report A's values as the only ones.
+
+### IMP-schema-TestCompile\_TwoSidedIfUnionsThenElse-2730684: TestCompile\_TwoSidedIfUnionsThenElse
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect_test.go
+x-reqmd.source-line: 442
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_TwoSidedIfUnionsThenElse: with both branches present the value does
+come from one alternative or the other, so the then and else metadata union
+instead of narrowing to the first branch.
+
+### IMP-schema-TestUnionProperty\_Items-c5088b5: TestUnionProperty\_Items
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect_test.go
+x-reqmd.source-line: 478
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestUnionProperty_Items pins the items rule: an array's element schema is only
+projected when every branch states one (then it is the union of the item
+projections), because a branch that states no items allows any element.
+
+### IMP-schema-TestCompile\_AnyOfItemsIsNotCopiedFromOneBranch-f681f38: TestCompile\_AnyOfItemsIsNotCopiedFromOneBranch
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect_test.go
+x-reqmd.source-line: 503
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_AnyOfItemsIsNotCopiedFromOneBranch: the same rule through a real
+compilation, where the unsound answer used to be visible: anyOf [{items:
+string}, {items: integer}] projects no item type while [1] validates.
+
+### IMP-schema-TestCompile\_PrefixItemsIsNotAnItemType-22eeac3: TestCompile\_PrefixItemsIsNotAnItemType
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect_test.go
+x-reqmd.source-line: 541
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_PrefixItemsIsNotAnItemType: with `prefixItems` the `items`
+schema describes only the elements after the tuple prefix, so it is not the
+array's element schema. Projecting it would reject a value the compiled
+schema accepts ([1, "s"] below), which is the same unsoundness the union
+rule guards against. The projection therefore states no item type, and every
+value the schema accepts is accepted when the projection is applied as a
+schema of its own.
+
+### IMP-schema-projectionSchema-2e92242: projectionSchema
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect_test.go
+x-reqmd.source-line: 602
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+projectionSchema renders the projected metadata of the given properties back as
+a JSON Schema: exactly the types, enums and item schemas the projection states.
+Applied to a value the compiled schema accepts, it is the soundness check.
+
+### IMP-schema-projectedValue-8694ee9: projectedValue
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect_test.go
+x-reqmd.source-line: 614
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+projectedValue renders one projected property's stated metadata as a schema.
+
+### IMP-schema-TestCompile\_ContradictoryCompositionKeepsWhatItHas-6cc1336: TestCompile\_ContradictoryCompositionKeepsWhatItHas
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect_test.go
+x-reqmd.source-line: 634
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_ContradictoryCompositionKeepsWhatItHas: an empty intersection is a
+real answer ("no common type"), not a reason to fabricate one.
+
+### IMP-schema-TestPropertyNames\_BuiltinTailOrder-35cdb3b: TestPropertyNames\_BuiltinTailOrder
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/introspect_test.go
+x-reqmd.source-line: 666
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestPropertyNames_BuiltinTailOrder pins the complete built-in tail: a
+projection of a schema with no own properties is exactly the six injected
+attributes in display order. A prefix-only assertion would let a reordering
+of builtinDefs (or a name dropped from the injected set) through.
 
 ## internal/schema/load.go
 ### IMP-schema-Fetcher-5bc5673: Fetcher
@@ -1425,7 +1757,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/load.go
-x-reqmd.source-line: 325
+x-reqmd.source-line: 335
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1623,7 +1955,7 @@ silently weaker rule set, so it is refused; restating 2020-12 is allowed.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/refs_test.go
-x-reqmd.source-line: 489
+x-reqmd.source-line: 494
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1637,7 +1969,7 @@ the injected built-ins, and reject anything else.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/refs_test.go
-x-reqmd.source-line: 523
+x-reqmd.source-line: 528
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1652,7 +1984,7 @@ the base's point of view, and closing the whole object is the leaf's job.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/refs_test.go
-x-reqmd.source-line: 554
+x-reqmd.source-line: 559
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1666,7 +1998,7 @@ recompiles instead of serving a stale schema.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/refs_test.go
-x-reqmd.source-line: 607
+x-reqmd.source-line: 612
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1679,7 +2011,7 @@ property order, because a decoded map has already lost it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/refs_test.go
-x-reqmd.source-line: 628
+x-reqmd.source-line: 633
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1692,7 +2024,7 @@ against no registry at all, which is the shape every existing schema has.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/refs_test.go
-x-reqmd.source-line: 653
+x-reqmd.source-line: 658
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1707,7 +2039,7 @@ the second document validates against the first one's bytes.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/refs_test.go
-x-reqmd.source-line: 707
+x-reqmd.source-line: 712
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1722,7 +2054,7 @@ explicitly configured schema directory outside the repository stays readable.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/refs_test.go
-x-reqmd.source-line: 816
+x-reqmd.source-line: 821
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1732,13 +2064,89 @@ byte-different but JSON-identical (map keys are sorted), and it decides the
 projection's column order, so it must not be a cache hit. A byte-identical
 schema still is one.
 
+### IMP-schema-TestCompile\_RejectsNestedSchema-e4e2cce: TestCompile\_RejectsNestedSchema
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/refs_test.go
+x-reqmd.source-line: 864
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_RejectsNestedSchema pins the dialect rule for a nested resource: an
+empty $schema passes the "accepted dialect" test at the root (it means the
+default draft) but names no dialect when it appears below the root, where the
+library would fail later as an unresolved remote ref and name the wrong
+problem.
+
+### IMP-schema-TestCompile\_RejectsNestedXReqmd-84bd334: TestCompile\_RejectsNestedXReqmd
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/refs_test.go
+x-reqmd.source-line: 882
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_RejectsNestedXReqmd pins the no-silent-drop policy: x-reqmd is read
+once, at the document root, so a nested one is rejected instead of ignored.
+
+### IMP-schema-TestNewSchemaRegistry\_SkipsNonMappingSchemas-8888f4a: TestNewSchemaRegistry\_SkipsNonMappingSchemas
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/refs_test.go
+x-reqmd.source-line: 903
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestNewSchemaRegistry_SkipsNonMappingSchemas: a schema directory may hold files
+that are valid YAML but not mappings at the top level (a values.yaml list).
+Such a file declares no $id, so it indexes nothing; it must not fail every
+command.
+
+### IMP-schema-TestCompile\_RegistryBoundaryIsPartOfTheCompilation-2eb8a39: TestCompile\_RegistryBoundaryIsPartOfTheCompilation
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/refs_test.go
+x-reqmd.source-line: 925
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCompile_RegistryBoundaryIsPartOfTheCompilation pins the registry's
+fingerprint: inspectRoot is the fallback repository boundary of a compilation,
+so two registries that bound a relative $ref differently must not share one.
+A shared compilation let a schema resolve a ref it may not read, or fail one it
+may.
+
+### IMP-schema-TestRegistry\_ConfinedJoinStaysInsideTheSchemaDir-f06f0a9: TestRegistry\_ConfinedJoinStaysInsideTheSchemaDir
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/refs_test.go
+x-reqmd.source-line: 955
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestRegistry_ConfinedJoinStaysInsideTheSchemaDir pins the boundary of a
+prefix-mapped sibling reference: it is the indexed schema directory, not the
+repository and not the declaring file's directory. Removing the real-path
+check from confinedJoin would resolve the symlink below and compile a file
+from outside the vendor directory, so this test is the guard's regression.
+
 ## internal/schema/registry.go
 ### IMP-schema-SchemaRegistry-f103c40: SchemaRegistry
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/registry.go
-x-reqmd.source-line: 33
+x-reqmd.source-line: 34
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -1753,7 +2161,7 @@ concurrent use.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/registry.go
-x-reqmd.source-line: 127
+x-reqmd.source-line: 154
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1768,7 +2176,7 @@ registry cannot be tricked into reading a file outside its own tree.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/registry.go
-x-reqmd.source-line: 152
+x-reqmd.source-line: 179
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1782,20 +2190,23 @@ definition, never a document directory.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/registry.go
-x-reqmd.source-line: 161
+x-reqmd.source-line: 191
 x-reqmd.symbol-kind: method
 trace: []
 ```
 
-computeFingerprint hashes the indexed directories and $id mappings. File
-contents are not part of it: a dependency's bytes are checked per hit.
+computeFingerprint hashes the indexed directories, the $id mappings and the
+inspected tree. File contents are not part of it: a dependency's bytes are
+checked per hit. The tree is part of it because inspectRoot is the fallback
+repository boundary of a compilation: two registries that bound a relative
+$ref differently must not share one compilation.
 
 #### IMP-schema-index-83e1a94: index
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/registry.go
-x-reqmd.source-line: 177
+x-reqmd.source-line: 208
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1809,24 +2220,25 @@ so it is not indexed here.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/registry.go
-x-reqmd.source-line: 209
+x-reqmd.source-line: 241
 x-reqmd.symbol-kind: method
 trace: []
 ```
 
 bounds returns the directories a file $ref of one compilation may resolve
-inside: the repository root above dir, else the inspected tree root, else dir
-itself, plus every indexed schema directory (an explicitly configured one may
-live outside the repository, and that is exactly what it is for). It is
-nil-safe: a compilation without a registry still has its own directory as a
-boundary.
+inside: the repository root above dir, else the registry's boundary (the tree
+it was built for: a snapshot's extracted repository, or the working tree's
+inspected root), else dir itself, plus every indexed schema directory (an
+explicitly configured one may live outside the repository, and that is exactly
+what it is for). It is nil-safe: a compilation without a registry still has its
+own directory as a boundary.
 
 ### IMP-schema-idPrefixMapping-a556f15: idPrefixMapping
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/registry.go
-x-reqmd.source-line: 54
+x-reqmd.source-line: 57
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -1840,7 +2252,7 @@ never leave it, neither through `..` nor through a symlink.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/registry.go
-x-reqmd.source-line: 66
+x-reqmd.source-line: 69
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1857,7 +2269,7 @@ registry is empty and only relative file refs resolve.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/registry.go
-x-reqmd.source-line: 77
+x-reqmd.source-line: 87
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1870,25 +2282,36 @@ explicit directory that lives inside repoRoot is indexed from the snapshot's
 own copy, so a tag-tree ref can never read uncommitted working-tree bytes. An
 explicit directory outside repoRoot stays as configured.
 
+snapshotRoot is the extracted repository (the archive of repoRoot), and
+inspectRoot is the tree being inspected inside it: the upward auto-discovery
+walk starts there and stops at snapshotRoot, while snapshotRoot itself is the
+boundary a compiled schema's file $ref may resolve inside. A spec root that is
+a repository subdirectory therefore still reaches a sibling vendored directory,
+exactly as the working-tree compilation does.
+
 ### IMP-schema-newRegistry-5152a01: newRegistry
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/registry.go
-x-reqmd.source-line: 94
+x-reqmd.source-line: 118
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-newRegistry builds the registry. stopDir is where the upward discovery walk
-ends; empty means "the VCS root".
+newRegistry builds the registry. walkRoot is where the upward discovery walk
+starts and stopDir is where it ends; empty stopDir means "the VCS root".
+boundary is the tree a compiled schema's file $ref may resolve inside, empty
+meaning walkRoot. A snapshot splits the two roles: the walk starts at the
+inspected spec root, while a ref may reach anything in the extracted
+repository.
 
 ### IMP-schema-snapshotPath-6d2747f: snapshotPath
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/registry.go
-x-reqmd.source-line: 114
+x-reqmd.source-line: 141
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1901,7 +2324,7 @@ when it lives inside the compared repository. inRepo reports which happened.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/registry.go
-x-reqmd.source-line: 228
+x-reqmd.source-line: 260
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1916,7 +2339,7 @@ repository, never outside it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/registry.go
-x-reqmd.source-line: 245
+x-reqmd.source-line: 277
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1930,7 +2353,7 @@ a symlinked directory can never smuggle a read past it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/registry.go
-x-reqmd.source-line: 261
+x-reqmd.source-line: 293
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1943,7 +2366,7 @@ when missing), then auto-discovered .reqmd/schemas directories nearest first.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/registry.go
-x-reqmd.source-line: 295
+x-reqmd.source-line: 327
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1956,7 +2379,7 @@ names that exist. A candidate that does not exist yet indexes nothing.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/registry.go
-x-reqmd.source-line: 310
+x-reqmd.source-line: 342
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1972,7 +2395,7 @@ extracted snapshot's discovery inside the snapshot.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/registry.go
-x-reqmd.source-line: 337
+x-reqmd.source-line: 369
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1981,24 +2404,25 @@ isVCSRoot reports whether dir holds a VCS checkout root (.jj or .git). The
 auto-discovery walk never climbs past it, so a schema registry in a parent
 project is never picked up by accident.
 
-### IMP-schema-isSchemaFile-b0aad11: isSchemaFile
+### IMP-schema-IsSchemaFile-6a810b1: IsSchemaFile
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/registry.go
-x-reqmd.source-line: 347
+x-reqmd.source-line: 380
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-isSchemaFile reports whether p has a schema file extension.
+IsSchemaFile reports whether p has a schema file extension: the files a
+registry indexes are exactly the files an event can edit.
 
 ### IMP-schema-topLevelID-a1c7a62: topLevelID
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/registry.go
-x-reqmd.source-line: 359
+x-reqmd.source-line: 392
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2013,7 +2437,7 @@ error, because a broken vendored schema is a mistake, not an ignorable file.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/registry.go
-x-reqmd.source-line: 375
+x-reqmd.source-line: 415
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2027,7 +2451,7 @@ absolute URL with something after the authority gets a prefix: mapping
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/registry.go
-x-reqmd.source-line: 388
+x-reqmd.source-line: 428
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2040,7 +2464,7 @@ only when it stays inside rootDir, with symlinks resolved.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/registry.go
-x-reqmd.source-line: 409
+x-reqmd.source-line: 449
 x-reqmd.symbol-kind: function
 trace: []
 ```

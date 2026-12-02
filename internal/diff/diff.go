@@ -3,6 +3,7 @@
 package diff
 
 import (
+	"reflect"
 	"sort"
 	"strings"
 
@@ -192,18 +193,23 @@ func Diff(docs1, docs2 []model.Document, schemas1, schemas2 map[string]map[strin
 		result.Documents = append(result.Documents, dd)
 	}
 
-	result.Schemas = SchemasWithDiffer(differ, schemas1, schemas2)
+	result.Schemas = SchemasWithDiffer(schemas1, schemas2)
 
 	return result
 }
 
-// SchemasWithDiffer compares two sets of schemas using the provided differ. The
-// sets are each document's compiled property projection, not the raw schema.yaml
-// map: only the compiled form has followed a $ref, so only it can report a change
-// confined to a composed base schema. The result shape is the raw-map one
-// (property paths, plus the added/removed top-level keys of a schema that
-// appeared or vanished).
-func SchemasWithDiffer(differ *r3diff.Differ, schemas1, schemas2 map[string]map[string]any) []SchemaDiff {
+// SchemasWithDiffer compares two sets of schemas. The sets are each document's
+// compiled property projection, not the raw schema.yaml map: only the compiled
+// form has followed a $ref, so only it can report a change confined to a composed
+// base schema. The result shape is the raw-map one (property paths, plus the
+// added/removed top-level keys of a schema that appeared or vanished).
+//
+// The comparison is a recursive walk of the maps, not a generic structure differ:
+// a property that appears or vanishes is reported leaf by leaf
+// (properties.risk.type, properties.risk.required, …), and a `type` or `enum`
+// list is an unordered set, so reordering an enum is not a change and gaining a
+// value is one line instead of a cascade of shifted indexes.
+func SchemasWithDiffer(schemas1, schemas2 map[string]map[string]any) []SchemaDiff {
 	allPaths := make(map[string]bool)
 	for p := range schemas1 {
 		allPaths[p] = true
@@ -225,19 +231,7 @@ func SchemasWithDiffer(differ *r3diff.Differ, schemas1, schemas2 map[string]map[
 		case s1 != nil && s2 == nil:
 			sd.Removed = topLevelKeys(s1)
 		case s1 != nil && s2 != nil:
-			changelog, err := differ.Diff(s1, s2)
-			if err == nil {
-				for _, c := range changelog {
-					if len(c.Path) == 0 {
-						continue
-					}
-					sd.Changes = append(sd.Changes, SchemaChange{
-						Path:   strings.Join(c.Path, "."),
-						OldVal: c.From,
-						NewVal: c.To,
-					})
-				}
-			}
+			sd.Changes = schemaChanges(s1, s2)
 		}
 
 		if len(sd.Changes) > 0 || len(sd.Added) > 0 || len(sd.Removed) > 0 {
@@ -249,6 +243,115 @@ func SchemasWithDiffer(differ *r3diff.Differ, schemas1, schemas2 map[string]map[
 		return results[i].Path < results[j].Path
 	})
 	return results
+}
+
+// schemaChanges reports one SchemaChange per leaf of the two projections that
+// differs, walking their keys in sorted order so the report is deterministic.
+func schemaChanges(m1, m2 map[string]any) []SchemaChange {
+	var out []SchemaChange
+	diffMaps("", m1, m2, &out)
+	return out
+}
+
+// diffMaps walks the union of two maps' keys. A side that is missing counts as an
+// empty map, so the walk descends whenever every present side is a map and at
+// least one is non-empty. A leaf is anything else: a scalar, a list, or a map so
+// empty that it holds no leaf of its own — which is why an unconstrained `{}`
+// property is reported once, at its own path, rather than vanishing into a
+// comparison of two empty maps.
+func diffMaps(prefix string, m1, m2 map[string]any, out *[]SchemaChange) {
+	for _, key := range unionKeys(m1, m2) {
+		path := key
+		if prefix != "" {
+			path = prefix + "." + key
+		}
+
+		oldVal, oldOK := m1[key]
+		if oldVal == nil {
+			oldOK = false // a nil value says as much as an absent key
+		}
+		newVal, newOK := m2[key]
+		if newVal == nil {
+			newOK = false
+		}
+
+		oldMap, oldIsMap := oldVal.(map[string]any)
+		newMap, newIsMap := newVal.(map[string]any)
+		if (!oldOK || oldIsMap) && (!newOK || newIsMap) && len(oldMap)+len(newMap) > 0 {
+			diffMaps(path, oldMap, newMap, out)
+			continue
+		}
+
+		if valuesEqual(oldVal, newVal) {
+			continue
+		}
+		*out = append(*out, SchemaChange{Path: path, OldVal: oldVal, NewVal: newVal})
+	}
+}
+
+// unionKeys returns the sorted union of two maps' keys.
+func unionKeys(m1, m2 map[string]any) []string {
+	keys := make([]string, 0, len(m1)+len(m2))
+	seen := make(map[string]bool, len(m1)+len(m2))
+	for _, m := range []map[string]any{m1, m2} {
+		for k := range m {
+			if !seen[k] {
+				seen[k] = true
+				keys = append(keys, k)
+			}
+		}
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// valuesEqual reports whether two projection leaves are the same value. A `type`
+// or `enum` list is a set — the projection gives it no meaningful order — so a
+// reorder is no change. Everything else compares structurally.
+func valuesEqual(a, b any) bool {
+	if setA, ok := asSet(a); ok {
+		setB, ok := asSet(b)
+		return ok && sameSet(setA, setB)
+	}
+	return reflect.DeepEqual(a, b)
+}
+
+// asSet normalizes a projection list to a slice of values. `type` is a []string
+// and `enum` a []any, and the two compare as the same kind of set.
+func asSet(v any) ([]any, bool) {
+	switch vals := v.(type) {
+	case []string:
+		out := make([]any, len(vals))
+		for i, item := range vals {
+			out[i] = item
+		}
+		return out, true
+	case []any:
+		return vals, true
+	}
+	return nil, false
+}
+
+// sameSet reports whether two value lists hold the same elements, in any order.
+func sameSet(a, b []any) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	matched := make([]bool, len(b))
+	for _, x := range a {
+		found := false
+		for j, y := range b {
+			if !matched[j] && reflect.DeepEqual(x, y) {
+				matched[j] = true
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
 }
 
 func topLevelKeys(m map[string]any) []string {

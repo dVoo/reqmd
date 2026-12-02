@@ -1,11 +1,17 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/dVoo/reqmd/internal/diff"
 	"github.com/dVoo/reqmd/internal/filter"
@@ -83,6 +89,9 @@ func runBaselineDiff(cmd *cobra.Command, args []string, opts baselineDiffOptions
 	// Each snapshot builds its own registry from the invocation's explicit schema
 	// directories, so a tag tree reads its own vendored bytes.
 	schemaDirs := schemaDirectories(cmd)
+	if err := checkSchemaDirsAtRefs(root, schemaDirs, tag1, tag2); err != nil {
+		return err
+	}
 	docs1, schemas1, err := parser.DiscoverAtTag(root, tag1, schemaDirs)
 	if err != nil {
 		return snapshotFailure(cmd, tag1, err)
@@ -131,6 +140,65 @@ func runBaselineDiff(cmd *cobra.Command, args []string, opts baselineDiffOptions
 	result.Submodules = diff.Submodules(subs1, subs2)
 
 	return writeDiff(cmd.OutOrStdout(), opts.jsonOutput, result)
+}
+
+// checkSchemaDirsAtRefs rejects an explicit --schema-dir that exists nowhere:
+// not in the working tree and not in either snapshot. A directory that only an
+// older or newer tag has is ordinary history and stays a silent skip inside the
+// snapshot registry, but a typo must fail like every other command fails instead
+// of silently reporting no schema changes.
+func checkSchemaDirsAtRefs(root string, dirs []string, refs ...string) error {
+	for _, dir := range dirs {
+		st, err := os.Stat(dir)
+		if err == nil {
+			if !st.IsDir() {
+				return fmt.Errorf("schema directory %s: not a directory", dir)
+			}
+			continue
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("schema directory %s: %w", dir, err)
+		}
+		rel, ok := repoRelative(root, dir)
+		if !ok || !slices.ContainsFunc(refs, func(ref string) bool { return gitPathExists(root, ref, rel) }) {
+			return fmt.Errorf("schema directory %s: %w", dir, err)
+		}
+	}
+	return nil
+}
+
+// repoRelative renders dir relative to the repository root of root, reporting
+// false when it lies outside it (such a directory can exist in no snapshot).
+func repoRelative(root, dir string) (string, bool) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", false
+	}
+	real, err := filepath.EvalSymlinks(abs)
+	if err == nil {
+		abs = real
+	}
+	top := new(bytes.Buffer)
+	out := exec.CommandContext(context.Background(), "git", "-C", root, "rev-parse", "--show-toplevel")
+	out.Stdout = top
+	if err := out.Run(); err != nil {
+		return "", false
+	}
+	repo := strings.TrimSpace(top.String())
+	if real, err := filepath.EvalSymlinks(repo); err == nil {
+		repo = real
+	}
+	rel, err := filepath.Rel(repo, abs)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return filepath.ToSlash(rel), true
+}
+
+// gitPathExists reports whether rel exists in ref's tree. git resolves
+// <ref>:<path> from the repository root, which is why repoRelative names it.
+func gitPathExists(root, ref, rel string) bool {
+	return exec.CommandContext(context.Background(), "git", "-C", root, "cat-file", "-e", ref+":"+rel).Run() == nil
 }
 
 // snapshotFailure reports a snapshot that could not be read. A snapshot whose

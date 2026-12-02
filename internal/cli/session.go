@@ -140,15 +140,16 @@ func formatMS(d time.Duration) string {
 	return fmt.Sprintf("%dms", d.Milliseconds())
 }
 
-// changeLabel names what one cycle moved. A results-only cycle re-reads no
-// document file but does change verdicts and counts, so it must not be
-// reported as "0 files changed".
+// changeLabel names what one cycle moved. Changed counts documents — a cycle
+// that re-reads several files of one document reports one — and a results-only
+// cycle re-reads no document at all but does change verdicts and counts, so it
+// must not be reported as "0 documents changed".
 func changeLabel(res workspace.Result) string {
 	var parts []string
 	if res.Changed > 0 {
-		unit := "files"
+		unit := "documents"
 		if res.Changed == 1 {
-			unit = "file"
+			unit = "document"
 		}
 		parts = append(parts, fmt.Sprintf("%d %s", res.Changed, unit))
 	}

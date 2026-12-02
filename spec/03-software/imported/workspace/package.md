@@ -249,6 +249,99 @@ vendored directory moves the compilation's dependency set, so the watch roots
 have to follow it. Otherwise an edit in the newly referenced directory is never
 observed and the resident report stays stale while a cold check fails.
 
+### IMP-workspace-TestApply\_RelativeRootAndSchemaDirReloads-4bd2bfe: TestApply\_RelativeRootAndSchemaDirReloads
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/workspace/schemadep_test.go
+x-reqmd.source-line: 436
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestApply_RelativeRootAndSchemaDirReloads pins that one spelling governs the
+resident session: with Root "." and SchemaDirs "./schemas", an edit event for
+the dependency (spelled the way a relative watcher root reports it) must be
+recognised as a schema change and recompile the document, exactly as
+`reqmd watch <abs>` does.
+
+### IMP-workspace-filterBrokenLeaf-12478e3: filterBrokenLeaf
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/workspace/schemadep_test.go
+x-reqmd.source-line: 474
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+filterBrokenLeaf composes a vendored base that does not exist yet: the document
+schema starts out uncompilable, which is what makes --filter compile
+permissively at startup.
+
+### IMP-workspace-filterBaseWithoutNosuch-c87eac1: filterBaseWithoutNosuch
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/workspace/schemadep_test.go
+x-reqmd.source-line: 486
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+filterBaseWithoutNosuch is the repaired base without the attribute the filter
+names, so repairing the $ref turns the permissive filter compile into a strict
+one that fails.
+
+### IMP-workspace-filterLeafWithNosuch-d18cdfe: filterLeafWithNosuch
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/workspace/schemadep_test.go
+x-reqmd.source-line: 498
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+filterLeafWithNosuch is the leaf schema declaring the attribute the filter
+names: that edit repairs a filter compile failure mid-session, from the
+document's own schema rather than from a vendored dependency.
+
+### IMP-workspace-filterHardwareSchema-bcd8a15: filterHardwareSchema
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/workspace/schemadep_test.go
+x-reqmd.source-line: 513
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+filterHardwareSchema is a second document, discovered by the same cycle that
+repairs the composed base. It is the directory a failed cycle stages and a
+later successful one must load.
+
+### IMP-workspace-TestApply\_FailedCycleReportsNothingAndConverges-6ff30c3: TestApply\_FailedCycleReportsNothingAndConverges
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/workspace/schemadep_test.go
+x-reqmd.source-line: 530
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestApply_FailedCycleReportsNothingAndConverges is the resident-session
+contract for a cycle that cannot be applied: the session stays alive, the
+report and its counts stay at the last successful cycle (no unfiltered answer,
+no half-applied tree), and once the cause is fixed the next cycle produces the
+report and requirement counts a cold run over the same tree produces —
+including the document directory the failed cycle discovered.
+
+The filter is the cause: while the schema is broken the filter compiles
+permissively (the schema error already decides the exit code), and repairing
+the $ref turns "nosuch" into an unknown attribute the strict compile rejects.
+
 ## internal/workspace/watcher.go
 ### IMP-workspace-PollInterval-380daec: PollInterval
 ```yaml reqmd
@@ -310,7 +403,7 @@ duplicate event and a plain touch all resolve to the right minimal work.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/watcher.go
-x-reqmd.source-line: 86
+x-reqmd.source-line: 92
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -323,7 +416,7 @@ be installed before handing the channel back.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/watcher.go
-x-reqmd.source-line: 89
+x-reqmd.source-line: 95
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -335,7 +428,7 @@ watchFsnotify is the event-driven implementation.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/watcher.go
-x-reqmd.source-line: 266
+x-reqmd.source-line: 272
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -353,7 +446,7 @@ tool metadata, and watching a .git tree costs thousands of watches.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/watcher.go
-x-reqmd.source-line: 285
+x-reqmd.source-line: 291
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -370,7 +463,7 @@ the moment the tree's shape changed.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/watcher.go
-x-reqmd.source-line: 324
+x-reqmd.source-line: 330
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -384,7 +477,7 @@ discovery chain is always absolute.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/watcher.go
-x-reqmd.source-line: 338
+x-reqmd.source-line: 344
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -397,7 +490,7 @@ upwards from the root.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/watcher.go
-x-reqmd.source-line: 342
+x-reqmd.source-line: 348
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -410,7 +503,7 @@ opts.Root, nearest first, whether or not it exists.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/watcher.go
-x-reqmd.source-line: 354
+x-reqmd.source-line: 360
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -424,7 +517,7 @@ permission problem must not make the whole tree unwatchable.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/watcher.go
-x-reqmd.source-line: 372
+x-reqmd.source-line: 378
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -438,7 +531,7 @@ cannot report its own creation, so only the session can name it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/watcher.go
-x-reqmd.source-line: 377
+x-reqmd.source-line: 383
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -452,7 +545,7 @@ file), and every extra directory a schema resolution depends on.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/watcher.go
-x-reqmd.source-line: 402
+x-reqmd.source-line: 408
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -464,7 +557,7 @@ extraRoots returns the session's schema directories as they are now.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/watcher.go
-x-reqmd.source-line: 412
+x-reqmd.source-line: 418
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -478,7 +571,7 @@ installed is picked up without a restart.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/watcher.go
-x-reqmd.source-line: 422
+x-reqmd.source-line: 428
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -490,7 +583,7 @@ isDir reports whether path exists and is a directory.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/watcher.go
-x-reqmd.source-line: 429
+x-reqmd.source-line: 435
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -503,7 +596,7 @@ and reports the exact paths that changed instead of forcing a full rebuild.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/watcher.go
-x-reqmd.source-line: 469
+x-reqmd.source-line: 475
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -515,7 +608,7 @@ snapshotMtimes records the modification time of every watched file.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/watcher.go
-x-reqmd.source-line: 490
+x-reqmd.source-line: 496
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -529,7 +622,7 @@ reports and manual result documents).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/watcher.go
-x-reqmd.source-line: 504
+x-reqmd.source-line: 510
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -623,7 +716,7 @@ Result summarises one update.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 133
+x-reqmd.source-line: 135
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -635,7 +728,7 @@ Workspace is a resident spec tree plus its last check result.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 194
+x-reqmd.source-line: 209
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -647,7 +740,7 @@ Report returns the latest check report. It is rebuilt by every Apply.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 200
+x-reqmd.source-line: 215
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -662,7 +755,7 @@ demand.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 211
+x-reqmd.source-line: 226
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -674,7 +767,7 @@ DocEntry returns the resident document for a directory, or nil.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 223
+x-reqmd.source-line: 238
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -688,7 +781,7 @@ against these, so it never serves text newer than the graph it renders with.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 242
+x-reqmd.source-line: 257
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -700,7 +793,7 @@ Graph returns the graph built by the last check.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 245
+x-reqmd.source-line: 260
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -712,7 +805,7 @@ CheckResults returns the findings of the last check.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 248
+x-reqmd.source-line: 263
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -724,7 +817,7 @@ allDocs lists the resident documents in directory order.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 261
+x-reqmd.source-line: 276
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -738,7 +831,7 @@ attributes and the disjoint-check set identical to a cold run's.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 277
+x-reqmd.source-line: 292
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -753,7 +846,7 @@ which is what a changed projection set requires.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 358
+x-reqmd.source-line: 377
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -769,7 +862,7 @@ schema that does not compile.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 389
+x-reqmd.source-line: 408
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -777,12 +870,27 @@ trace: []
 schemaLoadFailed records a schema that could not be read or parsed. The
 document keeps listing its requirement rows, all unvalidated.
 
+#### IMP-workspace-schemaBroken-f00c58d: schemaBroken
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/workspace/workspace.go
+x-reqmd.source-line: 422
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+schemaBroken reports whether any resident document's schema failed to load or
+compile. Such a document has no dependency list — a compile that never got as
+far as resolving a ref records none — so a file an event names cannot be
+attributed to it by path; only the failure itself says a recompile is needed.
+
 #### IMP-workspace-rebuildRegistry-5ea0045: rebuildRegistry
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 398
+x-reqmd.source-line: 429
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -796,7 +904,7 @@ or edited $id resolves before the affected schemas are recompiled.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 412
+x-reqmd.source-line: 443
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -812,7 +920,7 @@ reused when the bytes it loaded are still the same.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 427
+x-reqmd.source-line: 458
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -828,7 +936,7 @@ can announce it, without a tree walk per batch.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 441
+x-reqmd.source-line: 472
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -842,20 +950,21 @@ dependency. They may live outside Root, inside .reqmd, or in another project.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 464
+x-reqmd.source-line: 534
 x-reqmd.symbol-kind: method
 trace: []
 ```
 
 isSchemaPath reports whether path can only affect schema compilation: a
-dependency of a compiled schema, or a file inside a schema registry directory.
+dependency of a compiled schema (in the broken-schema case the file a relative
+$ref names), or a file inside a schema registry directory.
 
 #### IMP-workspace-loadFiles-dc4c8e6: loadFiles
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 493
+x-reqmd.source-line: 573
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -870,7 +979,7 @@ the failures an edit already survives.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 522
+x-reqmd.source-line: 602
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -883,7 +992,7 @@ file's parse error and returned.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 538
+x-reqmd.source-line: 618
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -896,7 +1005,7 @@ per-directory workers, so every access to parseErrors takes its mutex.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 545
+x-reqmd.source-line: 625
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -908,7 +1017,7 @@ dropParseError forgets one file's failure.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 553
+x-reqmd.source-line: 633
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -921,7 +1030,7 @@ re-reading all of its files replaces.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 566
+x-reqmd.source-line: 646
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -935,7 +1044,7 @@ stored differ from what `check` streams.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 601
+x-reqmd.source-line: 681
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -950,7 +1059,7 @@ per-file facts.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 619
+x-reqmd.source-line: 699
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -958,12 +1067,25 @@ trace: []
 FilterWarnings returns the --relaxed-filter warnings produced when the
 filter was compiled. The caller prints them once, as a cold check does.
 
+#### IMP-workspace-compiledFilter-66f0cea: compiledFilter
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/workspace/workspace.go
+x-reqmd.source-line: 703
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+compiledFilter is the resident --filter expression, nil when no filter is
+active. It is read on every projection, so it has one accessor.
+
 #### IMP-workspace-compileFilter-a431bce: compileFilter
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 624
+x-reqmd.source-line: 718
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -972,12 +1094,17 @@ compileFilter compiles the --filter expression once, against the attributes
 the schemas declare. The expression then runs per requirement in project,
 while that requirement's attribute map is alive, so no later pass needs it.
 
+filterCompiled is only set by a compile that succeeded: a session that cannot
+evaluate its filter must not evaluate unfiltered, so every cycle retries this
+(see Apply) until it succeeds. A failed compile also drops the previous
+filter, which was checked against a schema picture that has since moved.
+
 #### IMP-workspace-relaxedWarnings-d375b3b: relaxedWarnings
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 650
+x-reqmd.source-line: 746
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -992,7 +1119,7 @@ or unknown.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 673
+x-reqmd.source-line: 770
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1006,7 +1133,7 @@ fact, whose values were copied while the attribute map was alive.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 683
+x-reqmd.source-line: 780
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1018,19 +1145,41 @@ loadResults (re)loads ephemeral verification results.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 697
+x-reqmd.source-line: 803
 x-reqmd.symbol-kind: method
 trace: []
 ```
 
 Apply folds a debounced change set into the resident tree and re-checks.
 
+A cycle that fails leaves the report and the snapshot exactly as the last
+successful cycle produced them and reports the error to the caller, which is
+what keeps a resident session honest: it never reports a tree it could not
+check, and it stays alive for the next edit. It also marks the session dirty,
+so the next cycle re-reads the tree (discover with staleAll) instead of
+patching a half-applied state: that is what loads a document directory a
+failed cycle had already staged, and what makes the next successful cycle
+produce the report a cold run over the same tree produces.
+
+#### IMP-workspace-apply-7e03029: apply
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/workspace/workspace.go
+x-reqmd.source-line: 811
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+apply is Apply's body: one cycle, with no promise about the state it leaves
+behind when it fails (Apply owns that promise).
+
 #### IMP-workspace-reloadFile-f5970f8: reloadFile
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 826
+x-reqmd.source-line: 962
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1041,27 +1190,12 @@ It reports whether the document's content changed. The hash is compared
 before the file is parsed, so a duplicate watcher event or a content-identical
 touch costs one read and nothing else.
 
-#### IMP-workspace-reparseDoc-5a6a0a9: reparseDoc
-```yaml reqmd
-status: approved
-x-reqmd.imported: true
-x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 865
-x-reqmd.symbol-kind: method
-trace: []
-```
-
-reparseDoc re-reads and re-projects every file of a document. A schema change
-invalidates each requirement's validation and every projected disjoint value,
-and the attribute maps those came from are gone, so the document is re-parsed
-rather than re-validated: a full re-read is exactly loadFiles.
-
 #### IMP-workspace-removeFile-3c5fc85: removeFile
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 870
+x-reqmd.source-line: 998
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1073,7 +1207,7 @@ removeFile drops a deleted file from its document. The caller reassembles.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 885
+x-reqmd.source-line: 1013
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1089,7 +1223,7 @@ the whole parent directory would swallow every edit beside the file.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 898
+x-reqmd.source-line: 1026
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1103,7 +1237,7 @@ never drift from a cold `check` run.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 950
+x-reqmd.source-line: 1078
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1120,14 +1254,11 @@ what those facts carry for the graph to read.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 966
+x-reqmd.source-line: 1091
 x-reqmd.symbol-kind: method
 trace: []
 ```
 
-docFacts projects the resident entries onto the graph's input form. The
-per-file fact slices are shared, never copied: only the small document
-records are assembled per refresh.
 docFacts assembles the resident facts one document at a time. The slices are
 fresh, so a caller may rewrite a file's requirement list without touching the
 resident facts the graph is built from.
@@ -1137,7 +1268,7 @@ resident facts the graph is built from.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 997
+x-reqmd.source-line: 1122
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1148,15 +1279,15 @@ view `check` reports from — it prunes the streamed facts the same way — so a
 resident session renders the same rows as a cold run: a requirement row needs
 a matching declaration in that document, not merely a matching ID somewhere.
 The resident facts keep every declaration, because the graph resolves trace
-references against the whole tree and detects duplicate IDs from it, so a
-filtered session copies the matching declarations instead of pruning its own.
+references against the whole tree and detects duplicate IDs from it, so the
+prune runs on a cloned requirement list and never edits the resident one.
 
 #### IMP-workspace-parseErrorList-04826c4: parseErrorList
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 1016
+x-reqmd.source-line: 1141
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1169,7 +1300,7 @@ the report is identical whatever order the edits arrived in.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 166
+x-reqmd.source-line: 173
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1182,7 +1313,7 @@ describes that cold run.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 215
+x-reqmd.source-line: 230
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -1195,7 +1326,7 @@ state was built.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 328
+x-reqmd.source-line: 347
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1205,12 +1336,66 @@ parser.Discover does, so a cold watch/serve start costs what a cold check
 costs. The error reported is the first entry in walk order regardless of
 completion order.
 
+### IMP-workspace-absPath-97923c3: absPath
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/workspace/workspace.go
+x-reqmd.source-line: 495
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+absPath renders p absolute, unchanged when it cannot be resolved. It is what
+Open applies once to Root, SchemaDirs and ResultsPaths.
+
+### IMP-workspace-absolutePaths-4389b13: absolutePaths
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/workspace/workspace.go
+x-reqmd.source-line: 508
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+absolutePaths renders every path of a copy of paths absolute, so the caller's
+slice is never written through.
+
+### IMP-workspace-canonicalPath-d44b25d: canonicalPath
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/workspace/workspace.go
+x-reqmd.source-line: 523
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+canonicalPath is the spelling a path comparison uses: absolute with symlinks
+resolved. A path that cannot be resolved falls back to its cleaned absolute
+form, because a comparison still has to answer and the read that follows
+reports the real failure.
+
+### IMP-workspace-withinPath-f251b2c: withinPath
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/workspace/workspace.go
+x-reqmd.source-line: 556
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+withinPath reports whether p is dir itself or below it, comparing canonical
+forms so `./schemas/x.yaml` and `/abs/schemas/x.yaml` agree.
+
 ### IMP-workspace-isReqmdPath-469e056: isReqmdPath
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace.go
-x-reqmd.source-line: 485
+x-reqmd.source-line: 565
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1804,4 +1989,187 @@ trace: []
 TestIsIgnoredName_OnlyEditorArtifacts pins what the ignore list is for: the
 temp and lock names an editor leaves in the same event batch as the real file.
 A dotted name is not one of them.
+
+### IMP-workspace-brokenFileAttr-b522528: brokenFileAttr
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/workspace/workspace_test.go
+x-reqmd.source-line: 1296
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+brokenFileAttr is a reqmd block that does not parse, so the file is a parse
+error of its document.
+
+### IMP-workspace-TestApply\_DeletedDocDirDropsParseErrors-a3ef3cd: TestApply\_DeletedDocDirDropsParseErrors
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/workspace/workspace_test.go
+x-reqmd.source-line: 1302
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestApply_DeletedDocDirDropsParseErrors: a document directory that vanished is
+no longer a document, so the file failures it used to contribute must vanish
+too. Leaving them behind kept PARSE ERROR rows and exit 2 alive forever in a
+session whose tree a cold run would call clean.
+
+### IMP-workspace-TestApply\_UnreadableSchemaRecovers-6bbf028: TestApply\_UnreadableSchemaRecovers
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/workspace/workspace_test.go
+x-reqmd.source-line: 1332
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestApply_UnreadableSchemaRecovers: a schema read that failed must not leave
+the last successful hash behind. With the stale hash kept, the next event
+carrying the same bytes short-circuited the hash check and the failure became
+permanent.
+
+### IMP-workspace-TestApply\_BrokenRelativeRefRecovers-68be4d4: TestApply\_BrokenRelativeRefRecovers
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/workspace/workspace_test.go
+x-reqmd.source-line: 1373
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestApply_BrokenRelativeRefRecovers: a document schema whose relative $ref does
+not resolve records no dependency (it never got that far), so the file the ref
+names is not a schema path. While a schema is broken, any schema file event has
+to recompile, or the document could never be repaired by creating the file.
+
+### IMP-workspace-TestOpen\_BrokenSchemaCompilesFilterPermissively-33128d7: TestOpen\_BrokenSchemaCompilesFilterPermissively
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/workspace/workspace_test.go
+x-reqmd.source-line: 1419
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestOpen_BrokenSchemaCompilesFilterPermissively: a schema that does not
+compile leaves the declared attribute set incomplete, so a --filter expression
+naming a name no schema declares is not "unknown" — the schema error is the
+finding. The session must stay resident (exit 2, never 1) and print no
+unknown-attribute warning.
+
+### IMP-workspace-inlineSchema-784a30a: inlineSchema
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/workspace/workspace_test.go
+x-reqmd.source-line: 1453
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+inlineSchema is a document schema that declares the filter's attributes
+inline, i.e. what "repair by inlining" produces instead of composing a
+vendored base. withNosuch decides whether the attribute the --filter names is
+declared: without it, a strict filter compile fails.
+
+### IMP-workspace-coldAnswer-bf126c8: coldAnswer
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/workspace/workspace_test.go
+x-reqmd.source-line: 1474
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+coldAnswer opens a fresh workspace with the given options and returns its
+report text, its exit code and the error the cold run fails with, so a
+resident cycle can be compared with what `reqmd check` says about the same
+tree.
+
+### IMP-workspace-applyCycle-7374a3e: applyCycle
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/workspace/workspace_test.go
+x-reqmd.source-line: 1486
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+applyCycle applies one non-rescan batch naming paths and fails unless the
+cycle was rejected with the filter compile failure, returning that error so a
+caller can compare it with the cold run's.
+
+### IMP-workspace-assertMatchesColdRun-7d68f16: assertMatchesColdRun
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/workspace/workspace_test.go
+x-reqmd.source-line: 1500
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+assertMatchesColdRun fails unless the resident report and exit code are exactly
+what a cold run over the same tree produces.
+
+### IMP-workspace-TestApply\_DocumentSchemaEditRecompilesFilter-fa9bfd6: TestApply\_DocumentSchemaEditRecompilesFilter
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/workspace/workspace_test.go
+x-reqmd.source-line: 1521
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestApply_DocumentSchemaEditRecompilesFilter is the inline-repair direction of
+the filter-invalidation bug: a document's own schema.yaml edit moves the
+declared attribute set exactly as a vendored base edit does, so the compiled
+--filter has to be rebuilt with it. The resident session starts with an
+uncompilable schema (which relaxes the filter compile) and repairs it by
+inlining the properties: the filter now compiles strictly and fails, which is
+a cycle that cannot be applied, not a filtered view to publish.
+
+### IMP-workspace-TestApply\_RemovedDeclarationInvalidatesFilter-86e580f: TestApply\_RemovedDeclarationInvalidatesFilter
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/workspace/workspace_test.go
+x-reqmd.source-line: 1558
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestApply_RemovedDeclarationInvalidatesFilter is the other direction: the
+filter compiles strictly at startup, and deleting the declaration it depends
+on must fail the cycle that sees the edit rather than keep validating against
+the attribute picture the filter was compiled with.
+
+### IMP-workspace-TestApply\_NonFilterFailureReReadsTheTree-c0456a5: TestApply\_NonFilterFailureReReadsTheTree
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/workspace/workspace_test.go
+x-reqmd.source-line: 1597
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestApply_NonFilterFailureReReadsTheTree pins the dirty branch: a cycle can
+fail for a reason other than the --filter (here a results read), and the next
+cycle cannot trust the tree it left behind. The failed batch also named a file
+of a document directory that did not exist yet, which is what makes the cycle
+a rescan; the failure arrives before the walk, so the directory is not even
+staged. The fix — the results file comes back — names only that file, so an
+incremental cycle that trusted the half-applied tree would never read the new
+document directory and would report a tree a cold run does not.
 

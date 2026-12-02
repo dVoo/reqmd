@@ -335,7 +335,7 @@ confirmation prompt offered.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 21
+x-reqmd.source-line: 22
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -349,7 +349,7 @@ writeFile creates a temp dir, writes content, and returns the dir path
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 35
+x-reqmd.source-line: 36
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -363,7 +363,7 @@ validate the attrs strictly.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 43
+x-reqmd.source-line: 44
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -379,7 +379,7 @@ edits in Apply.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 60
+x-reqmd.source-line: 61
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -391,7 +391,7 @@ Build
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 75
+x-reqmd.source-line: 76
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -401,7 +401,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 89
+x-reqmd.source-line: 90
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -411,7 +411,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 100
+x-reqmd.source-line: 101
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -421,7 +421,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 115
+x-reqmd.source-line: 116
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -433,7 +433,7 @@ Apply: file rewrite semantics
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 152
+x-reqmd.source-line: 153
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -443,7 +443,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 170
+x-reqmd.source-line: 171
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -453,7 +453,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 212
+x-reqmd.source-line: 213
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -463,7 +463,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 237
+x-reqmd.source-line: 238
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -480,7 +480,7 @@ pinned sibling.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 295
+x-reqmd.source-line: 296
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -490,7 +490,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 321
+x-reqmd.source-line: 322
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -500,7 +500,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 371
+x-reqmd.source-line: 372
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -512,7 +512,7 @@ newRefFrom
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 397
+x-reqmd.source-line: 398
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -528,7 +528,7 @@ stale pin behind.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 448
+x-reqmd.source-line: 449
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -540,7 +540,7 @@ FormatText
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 455
+x-reqmd.source-line: 456
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -550,7 +550,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 474
+x-reqmd.source-line: 475
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -562,7 +562,7 @@ JSON output
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 510
+x-reqmd.source-line: 511
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -575,7 +575,7 @@ to ensure Build preserves it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 537
+x-reqmd.source-line: 538
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -588,7 +588,7 @@ existing permissions instead of forcing a default mode.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 570
+x-reqmd.source-line: 571
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -605,7 +605,7 @@ into "applied 3 changes".
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 617
+x-reqmd.source-line: 618
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -619,7 +619,7 @@ so both are rewritten and the apply report says one.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 642
+x-reqmd.source-line: 643
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -633,7 +633,7 @@ rewriting it deleted the suppression's reason without a trace.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 687
+x-reqmd.source-line: 688
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -647,7 +647,7 @@ delta and Apply kept finding nothing to write — forever.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 722
+x-reqmd.source-line: 723
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -662,7 +662,7 @@ delta permanently unapplied.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 757
+x-reqmd.source-line: 758
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -674,7 +674,7 @@ mdBlock renders a requirement heading plus its raw ```reqmd block body.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 768
+x-reqmd.source-line: 769
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -683,4 +683,33 @@ Applicable: the count the prompt and the summary may promise
 TestApplicable_ExcludesPredated pins that the prompt's count is the number of
 pins Apply will write. Predated findings are surfaced in the change list and
 skipped, so counting them promised work the run could not do.
+
+### IMP-repin-composedBase-3f69028: composedBase
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/repin/repin_test.go
+x-reqmd.source-line: 788
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+composedBase is a vendored shared schema: the downstream document composes it
+by canonical $id, so repin only works over a tree whose schema *compiles*
+through the registry.
+
+### IMP-repin-TestBuild\_ComposedSchemaCompiles-63eab55: TestBuild\_ComposedSchemaCompiles
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/repin/repin_test.go
+x-reqmd.source-line: 802
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestBuild_ComposedSchemaCompiles drives repin over a composed schema: the
+document schema has no properties of its own, so a run without schema
+composition support would be the failure path. Build proposes the delta,
+Apply rewrites it, and a second Build is a no-op.
 

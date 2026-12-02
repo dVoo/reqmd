@@ -11,7 +11,7 @@ Compare requirement baselines between two git tags — no checkout needed.
 `reqmd baseline diff <root> <refA> [<refB>]` extracts the repository at `<root>` (usually `.`) at each ref — `<refB>` defaults to `HEAD` — via `git archive | tar`, parses both versions through the standard pipeline, and produces a semantic diff:
 
 - **Requirements**: added (`+`), removed (`-`), modified (`~`) with attribute-level detail. A requirement that moved to another section is a modification as well: it is reported as a `parent:` delta, because the section it sits under is part of what the requirement says. Unchanged requirements are not listed.
-- **Schemas**: new/removed top-level keys, changed values such as `required`
+- **Schemas**: the compiled property projection — a property added or removed, and per property a change to its `type`, `enum`, `required` flag or array `items`. A property that appears or vanishes is reported leaf by leaf, and a `type` or `enum` list is compared as a set, so a reorder is not a change.
 - **Submodules**: added/removed/updated submodule pins, when the tree has submodules (read with `git ls-tree` at each tag)
 
 The diff result itself is informational, not validation: an empty diff, a huge one, or newly added requirements never changes the exit code. Real failures do exit non-zero — a missing git repository, an unreadable tag, a parse error, or an invalid `--filter` expression.
@@ -43,12 +43,13 @@ Example output (illustrative — there is no tag pair with a usable diff in the 
 
 --- Schema Changes ---
 02-system/
-  ~ required: [priority, status] → [priority, risk, status]
+  ~ properties.priority.required: <nil> → true
+  ~ properties.risk.type: <nil> → [string]
 
 Summary: 1 added, 1 removed, 2 modified, 1 unchanged
 ```
 
-One block per document directory (`--- <dir>/ ---`), one line per changed requirement, then indented lines for each attribute delta: `key: old → new`, or `key: value (new)` / `key: value (removed)` when the attribute appeared or vanished. A `parent:` delta means the requirement now lives under a different section even though its attributes did not change. A changed heading title is a `title:` delta on a modified requirement, and an array-element change is keyed by path — `variant[1]: "Sport" (new)` — so you can tell which element moved.
+One block per document directory (`--- <dir>/ ---`), one line per changed requirement, then indented lines for each attribute delta: `key: old → new`, or `key: value (new)` / `key: value (removed)` when the attribute appeared or vanished. A `parent:` delta means the requirement now lives under a different section even though its attributes did not change. A changed heading title is a `title:` delta on a modified requirement, and an array-element change is keyed by path — `variant[1]: "Sport" (new)` — so you can tell which element moved. A schema delta is `properties.<attribute>.<field>: old → new`, and a `type` or `enum` list prints as a set (`[A, B] → [A, B, C]`).
 
 With `--filter`, the expression is compiled **once** over both snapshots' schemas, so filtering on an attribute that only the newer ref declares works; `--relaxed-filter` warns a single time when no snapshot declares it.
 

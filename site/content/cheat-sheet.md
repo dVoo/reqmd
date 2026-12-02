@@ -23,13 +23,13 @@ reqmd check spec/ --filter 'priority == "Critical"'   # only matching requiremen
 reqmd check quickstart/14-variant-management/ --disjoint-check variant   # ERROR on cross-configuration trace links
 ```
 
-**Exit codes:** 0 = all valid, 1 = validation errors, 2 = a parse error — a `.md` file that cannot be read or parsed (broken `reqmd` YAML, unclosed frontmatter, a non-regular file) or a `schema.yaml` that does not compile. A parse error is a `PARSE ERROR` row in the report, not an abort: the command still prints its normal output and exits 2, and `--json` always emits the report with `parse_errors` filled and `"exit_code": 2`. A command that cannot run also exits 1, and that is not a verdict on the requirements: an unusable flag value (a `--schema-dir` that does not exist), an unreadable root, or a tree with no `schema.yaml`. Nothing was validated, so read the message — it names the directory, root or missing schema — instead of treating the 1 as "your requirements are invalid".
+**Exit codes:** 0 = all valid, 1 = validation errors, 2 = a parse error — a `.md` file that cannot be read or parsed (broken `reqmd` YAML, unclosed frontmatter, a non-regular file) or a document's `schema.yaml` that does not compile (not valid JSON Schema, a wrong `$schema`, a `$ref` that resolves to nothing). A parse error is a `PARSE ERROR` row in the report, not an abort: the command still prints its normal output and exits 2, and `--json` always emits the report with `parse_errors` filled and `"exit_code": 2`. A command that cannot run also exits 1, and that is not a verdict on the requirements: an unusable flag value (a `--schema-dir` that does not exist), an unreadable root, or a tree with no `schema.yaml`. **A schema *directory* that cannot be indexed — invalid YAML, or one `$id` declared by two files — is in that exit-1 class, not the exit-2 one**: the registry every document compiles against is built once per invocation, so the failure is a broken input to the run rather than a finding about a document, and the message names the offending file. Nothing was validated, so read the message — it names the directory, root or missing schema — instead of treating the 1 as "your requirements are invalid".
 
 **Accounting:** `summary.total` counts distinct requirement IDs (a duplicated ID is one requirement), `valid + invalid == total`, and a requirement carrying any ERROR is invalid once. A document whose schema failed to compile is reported as unvalidated — the text says `not validated: schema did not compile`, the JSON omits that requirement's `valid` field, and its requirements are left out of `total`/`valid`/`invalid`.
 
 **Checks run:** schema validation, broken references, circular dependencies, missing coverage (`requires-trace-from`), version-pin staleness, missing verdict, failing verdict, disjoint attributes (`--disjoint-check`).
 
-**Verification results:** CTRF `extra.x-reqmd` supports `id` (bind directly to a measure), `case` (stable case identity), `verifies` (requirements a synthesized test case exercises) and `description` (case body). Verdicts roll up strictly over a measure's own results plus its approved downstream test cases (any `fail` → fail, else inconclusive → inconclusive, else skipped → skipped, else pass); deferred/rejected measures are skipped. Uninstrumented tests are skipped silently; a test that declares `x-reqmd` but binds nothing warns as `unbound-result` (silence it with `--ignore unbound-result`). Result-attributed findings appear in the `Verification results` section / JSON `results` array.
+**Verification results:** CTRF `extra.x-reqmd` supports `id` (bind directly to a measure), `case` (stable case identity), `verifies` (requirements a synthesized test case exercises) and `description` (case body). Verdicts roll up strictly over a measure's own results plus its approved downstream test cases (any `fail` → fail, else inconclusive → inconclusive, else skipped → skipped, else pass); deferred/rejected measures are skipped. A manual-results `schema.yaml` compiles against the invocation's single registry — the `.reqmd/schemas/` directories discovered from the spec root plus `--schema-dir`/`REQMD_SCHEMA_DIR` — so it may compose a vendored base by `$id` or by a relative `$ref` confined to the repository boundary; a results directory never gets an auto-discovered `.reqmd/schemas/` of its own. Uninstrumented tests are skipped silently; a test that declares `x-reqmd` but binds nothing warns as `unbound-result` (silence it with `--ignore unbound-result`). Result-attributed findings appear in the `Verification results` section / JSON `results` array.
 
 **Filters:** `--filter "<expr>"` scopes the check to requirements matching an expr-lang expression (see [Filter expressions](#filter-expressions)). Coverage is computed within the filtered subset, so a filtered-out requirement can neither require nor provide coverage. `--disjoint-check <attr>` verifies that every trace link has at least one overlapping value for the named array attribute (zero intersection → ERROR). With `--json`, the summary gains a `"filter"` field recording the active expression.
 
@@ -145,9 +145,15 @@ Summary: 5 total, 5 valid, 0 invalid, 0 parse errors, 1 warnings
 The interactive form of `check`: the process stays in the foreground until
 Ctrl-C, re-parses only the file that changed, and re-runs the **complete**
 check pass over the whole tree, so cross-document trace refs resolve exactly as
-in a cold run. Once it starts it never exits non-zero — a watch session reports
+in a cold run. Each cycle reports how many **documents** changed (a cycle that
+re-reads several files of one document counts it once), never a raw file count. A
+results-only cycle says `results changed` in text mode, while `--json` reports
+`"changed": 0` and carries no `results` field — the reloaded verdicts show in the
+counts, not in a flag. Once it starts it never exits
+non-zero — a watch session reports
 what is wrong and keeps watching. A session that cannot start at all (an
-unusable `--schema-dir`, an unreadable root) exits 1 like any other command,
+unusable `--schema-dir`, an unreadable root, a `--filter` that does not compile
+against the schemas on disk) exits 1 like any other command,
 because nothing was checked. Its policy flags are exactly those of `reqmd check`.
 
 ```sh
@@ -160,6 +166,28 @@ reqmd watch spec/ --json --debounce 500ms  # one NDJSON event per cycle
 writes one NDJSON event per cycle. Everything else is a `check` policy flag:
 `--strict`, `--results`, `--filter`, `--relaxed-filter`, `--disjoint-check`,
 `--ignore`.
+
+A cycle that cannot be applied — the `--filter` stopped compiling once a schema
+was repaired, a schema directory that cannot be indexed — is one such event with
+`"event": "error"`, the message, and `"exit_code": 1` (the code a cold run fails
+the same problem with). Its `reqs`, `errors` and `warnings` are `0` by
+construction — the event publishes no report — so read `exit_code` and `error`,
+never the counts. The previous cycle's report and counts stay as they were
+rather than being replaced by a tree the session could not check, the session
+stays alive, and the next cycle re-reads the whole tree, so it converges on what
+a cold `check` would report. While it has no compiled filter the session never
+evaluates the tree unfiltered.
+
+One difference from `check` is worth knowing: a document directory reachable
+only through an in-tree symlink is found by `check`, because discovery follows
+the link, but is **not watched** — the directory walk that installs the watches
+does not descend a symlink. An edit there is not picked up by an ordinary edit
+elsewhere either, because an incremental cycle re-reads only the paths its batch
+names: it is observed only by a cycle that re-reads the whole tree — an edit to
+or the deletion of a document's own `schema.yaml`, an event under `.reqmd` or a
+schema directory, a schema directory appearing, a new document directory
+appearing, a cycle recovering from a failure or from a `--filter` that no longer
+compiles, a watcher overflow, or a restart.
 
 ### `reqmd ls` — list all content
 
@@ -295,10 +323,8 @@ reqmd serve spec/
   serving http://localhost:8080
   watching spec/ ...
   initial build: <N> reqs, <M> docs
-  file changed: spec/02-system/features.md
-  rebuilt: <N> reqs (48ms)
-  file changed: spec/02-system/schema.yaml
-  rebuilt: <N> reqs (52ms)
+  [10:24:11] 1 document changed: ✅  <N> reqs, 0 errors, 0 warnings (48ms)
+  [10:24:19] 1 document changed: ✅  <N> reqs, 0 errors, 0 warnings (52ms)
 ```
 {{< /details >}}
 
@@ -473,7 +499,21 @@ reqmd baseline diff . v1.0 v2.0 --filter '"Base" in variant'   # one configurati
 
 The spec root is the first positional argument; `<refB>` defaults to `HEAD`. With `--filter`, both snapshots are scoped to matching requirements before diffing.
 
-Reports added, removed, and modified requirements (with attribute-level detail), schema changes, and submodule pin changes. A requirement that moved to a different section is reported as a `parent:` change, a changed heading title as a `title:` change on a modified requirement, and an array-element change keyed by path (`variant[1]: "Sport" (new)`) rather than by a bare index. The filter is compiled once over both snapshots' schemas, so `--filter` on an attribute that only the newer ref declares still works (`--relaxed-filter` warns once for an attribute neither declares). Unchanged requirements are not listed. The diff itself is informational — a big or empty diff never changes the exit code — but a missing git repo, an unreadable tag, a parse error, or an invalid filter exits non-zero.
+Reports added, removed, and modified requirements (with attribute-level detail),
+schema changes, and submodule pin changes. A requirement that moved to a
+different section is reported as a `parent:` change, a changed heading title as a
+`title:` change on a modified requirement, and an array-element change keyed by
+path (`variant[1]: "Sport" (new)`) rather than by a bare index. Schema changes are
+the **compiled property projection**: a property added or removed, and per property
+a change to `type`, `enum`, the `required` flag or array `items` — not "any schema
+edit", so a comment or a reordered `properties` block that leaves the projection
+identical reports nothing, while a change confined to a composed base schema is
+reported. The filter is compiled once over both snapshots' schemas, so `--filter`
+on an attribute that only the newer ref declares still works (`--relaxed-filter`
+warns once for an attribute neither declares). Unchanged requirements are not
+listed. The diff itself is informational — a big or empty diff never changes the
+exit code — but a missing git repo, an unreadable tag, a parse error, or an
+invalid filter exits non-zero.
 
 {{< details summary="Example output (illustrative — the shapes are the ones the command prints)" >}}
 ```text
@@ -492,7 +532,12 @@ Reports added, removed, and modified requirements (with attribute-level detail),
 
 --- Schema Changes ---
 02-system/
-  ~ required: [priority, status] → [priority, risk, status]
+  ~ properties.asil.enum: [A, B] → [A, B, C]
+  ~ properties.asil.required: <nil> → true
+  ~ properties.notes: <nil> → {}
+  ~ properties.owner.type: <nil> → [string]
+  ~ properties.safety_relevant.type: [boolean, string] → [string]
+  ~ properties.variant.items.enum: [Base] → [Base, Premium]
 
 --- Submodule Changes ---
   vendor/spec-a:  a1b2c3d  →  e4f5g6h  (updated)
@@ -502,7 +547,11 @@ Summary: 1 added, 1 removed, 2 modified, 1 unchanged
 
 One `--- <dir>/ ---` block per document, one line per changed requirement, then
 indented attribute deltas (`key: old → new`, or `key: value (new)` /
-`key: value (removed)`). The `--- Schema Changes ---` and
+`key: value (removed)`). A schema delta is `properties.<attribute>.<field>: old →
+new`, one line per leaf (`type`, `enum`, `required`, `items.enum`, …); a `type` or
+`enum` list prints as a set with comma-space separators, so a reorder prints
+nothing and a new member names the whole set, while an unconstrained `{}`
+property prints once at its own path. The `--- Schema Changes ---` and
 `--- Submodule Changes ---` sections appear only when there is something to say.
 {{< /details >}}
 
@@ -647,7 +696,21 @@ line: it becomes part of the target and is rejected.
 inherits (`check`, `ls`, `stats`, `export`, `baseline`, `repin`, `watch`,
 `serve`): repeatable, merged with `REQMD_SCHEMA_DIR` (an OS path list), and it
 indexes a vendored schema directory by `$id` without ever treating it as a
-document directory.
+document directory — however the root is spelled (relative, `.` or absolute).
+`watch` and `serve` also watch those directories and every file a compiled schema
+loaded, so a vendored base edit re-checks live, again whatever spelling of the
+root the session was started with. A listed directory that does not exist is an
+error (exit 1) on a working-tree command, and a listed directory that exists but
+lies **outside** the compared repository stays indexed as configured for both
+snapshots of `baseline diff`, because a snapshot can only read what its own tree
+contains. `baseline diff` is the exception that
+proves the rule: a directory missing from the working tree *and* from both
+compared snapshots is that same error, while a directory that exists in the
+working tree but not at an older tag is skipped for that snapshot, because the
+tag predates it rather than misconfiguring the run. A directory that is in
+neither compared snapshot — never committed, or committed only after the ref —
+is skipped for **both** snapshots, because each snapshot reads its own tree and
+never the working tree.
 
 ## The `schema.yaml` file
 
@@ -724,12 +787,13 @@ A relative `$ref` resolves against the file that declares it; a canonical
 `https://` `$id` resolves offline through `.reqmd/schemas/` (found walking up to
 the VCS root) or `--schema-dir`. The base may not carry `x-reqmd`, must not set
 `additionalProperties: false` (it would reject the leaf's own attributes), must
-be Draft 2020-12, and should not be named `schema.yaml`: that name marks a
-document directory, so a base outside a schema directory makes discovery treat
-its directory as a document — it shows up in `ls` as a document with no
-requirements, and any `.md` beside it is parsed against the base. Inside
-`.reqmd/schemas/` or a `--schema-dir` the name is allowed — the file is indexed
-by `$id` and the directory is skipped — but it still reads as a document. A
+be Draft 2020-12, and must not be named `schema.yaml` outside a schema
+directory: there the name marks a *document* directory, so a base called
+`schema.yaml` would turn its own directory into a document with no requirements,
+and any `.md` beside it would be parsed against the base. Inside `.reqmd/schemas/`
+or a `--schema-dir` the name means nothing — discovery skips the directory
+entirely, and the file is reachable only by the `$id` it declares or by a
+relative `$ref` — so `schema.yaml` is a fine name there. A
 reference to a
 missing file, an absolute path, a `file:` URL or an unvendored remote `$id` is a
 parse error (exit 2), never a silently unvalidated document. Composed

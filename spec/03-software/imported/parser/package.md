@@ -1090,7 +1090,7 @@ report to carry. Only an unreadable root, a root with no document, or a
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/facts.go
-x-reqmd.source-line: 246
+x-reqmd.source-line: 251
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -1105,7 +1105,7 @@ files to keep the cores busy.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/facts.go
-x-reqmd.source-line: 350
+x-reqmd.source-line: 353
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1125,7 +1125,7 @@ a regular file is reported and skipped.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/facts.go
-x-reqmd.source-line: 406
+x-reqmd.source-line: 409
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1138,7 +1138,7 @@ which is what the --filter typo check validates against.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/facts.go
-x-reqmd.source-line: 412
+x-reqmd.source-line: 415
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1151,7 +1151,7 @@ attribute-set helpers read.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/facts.go
-x-reqmd.source-line: 430
+x-reqmd.source-line: 433
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1172,7 +1172,7 @@ re-rendered once the requirements have contributed.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/facts.go
-x-reqmd.source-line: 450
+x-reqmd.source-line: 451
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1184,7 +1184,7 @@ schemaFailed reports whether any document's schema failed to load or compile.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/facts.go
-x-reqmd.source-line: 457
+x-reqmd.source-line: 458
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1198,7 +1198,7 @@ exist yet.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/facts.go
-x-reqmd.source-line: 463
+x-reqmd.source-line: 464
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1211,7 +1211,7 @@ projection, whose parsed tree is dropped before it returns.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/facts.go
-x-reqmd.source-line: 488
+x-reqmd.source-line: 489
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2879,7 +2879,7 @@ to EOF included — and nothing else.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/git.go
-x-reqmd.source-line: 25
+x-reqmd.source-line: 31
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2893,36 +2893,115 @@ indexed, and an explicitly configured schema directory is indexed from its
 snapshot copy when it lives inside the compared repository. Its directories are
 therefore excluded from the snapshot's document discovery too.
 
+The compared repository is root's git work tree, not root itself: root is
+usually the spec tree, which is a subdirectory of the repository whose history
+is being compared. The whole repository is extracted, documents are discovered
+inside root's snapshot subtree, and the returned document paths are relative to
+root — the spelling the diff reports.
+
 ### IMP-parser-rewriteNodeSources-3e563ee: rewriteNodeSources
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/git.go
-x-reqmd.source-line: 120
+x-reqmd.source-line: 143
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 rewriteNodeSources applies fn to the Source of every node in the tree.
 
-### IMP-parser-relToTmpDir-abe620e: relToTmpDir
+### IMP-parser-rebaseErrors-8091543: rebaseErrors
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/git.go
-x-reqmd.source-line: 128
+x-reqmd.source-line: 156
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-relToTmpDir returns path relative to the temp extraction directory.
+rebaseErrors rewrites the extraction paths a snapshot's parse errors embed
+into the spelling the caller reports: the file relative to the inspected spec
+root, and every temp path inside the message — bare or inside a file:// URL —
+relative to the spec root or, for a file outside it, to the repository root.
+Neither a row nor its message may name the temp extraction directory: it is
+unreadable to the developer and differs on every run.
+
+### IMP-parser-rebaseMessage-607f533: rebaseMessage
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/git.go
+x-reqmd.source-line: 166
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+rebaseMessage strips the extraction roots from a message, in both spellings
+the schema library uses: a bare path and a file:// URL.
+
+### IMP-parser-schemaError-4f02aa3: schemaError
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/git.go
+x-reqmd.source-line: 178
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+schemaError is one document schema's snapshot failure, spelled the way the
+caller reports it: the row names the document's own schema.yaml, and the
+message carries no extraction path.
+
+### IMP-parser-relToBase-41d3d37: relToBase
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/git.go
+x-reqmd.source-line: 186
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+relToBase returns path relative to base: the spelling a caller reports. It
+never fails: a path it cannot relate falls back to its stripped form, and the
+caller reports the read that follows.
+
+### IMP-parser-gitToplevel-aa380ab: gitToplevel
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/git.go
+x-reqmd.source-line: 200
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+gitToplevel resolves the working-tree root of the repository containing root:
+the boundary git archive lists paths from and an in-repo --schema-dir is mapped
+against.
+
+### IMP-parser-relWithin-2f9af6c: relWithin
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/git.go
+x-reqmd.source-line: 214
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+relWithin returns p relative to base, both resolved the same way, and fails
+when p lies outside base: such a path is in no extraction of base.
 
 ### IMP-parser-requireTag-eed3c7d: requireTag
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/git.go
-x-reqmd.source-line: 140
+x-reqmd.source-line: 226
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2934,7 +3013,7 @@ requireTag validates that tag names a commit in the repository at root.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/git.go
-x-reqmd.source-line: 153
+x-reqmd.source-line: 239
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2950,7 +3029,7 @@ or the git command fails.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/git.go
-x-reqmd.source-line: 182
+x-reqmd.source-line: 268
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3185,7 +3264,7 @@ inside one must not turn its directory into a document.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 366
+x-reqmd.source-line: 372
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3206,12 +3285,33 @@ A directory named .reqmd is tool metadata and is never descended into, and
 neither is any directory in skip (the schema registry's directories, compared
 with symlinks resolved).
 
+Both sets are keyed on canonicalDir: the registry spells its directories
+absolute, so a relative root would otherwise never match the skip set (and a
+relative root plus an in-tree absolute symlink would visit one directory
+twice). The walked path itself stays as spelled, because it is what the caller
+reports.
+
+### IMP-parser-canonicalDir-84b9b29: canonicalDir
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/parser.go
+x-reqmd.source-line: 422
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+canonicalDir is the one spelling every directory comparison uses: absolute
+with symlinks resolved. A path that cannot be resolved falls back to its
+cleaned absolute form, because the walk still has to key on something
+comparable and the read that follows reports the failure.
+
 ### IMP-parser-DocDirs-ddc1502: DocDirs
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 423
+x-reqmd.source-line: 437
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3226,7 +3326,7 @@ without re-reading file contents.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 428
+x-reqmd.source-line: 442
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3238,7 +3338,7 @@ MDFiles returns the .md files of a document directory, sorted by name.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 431
+x-reqmd.source-line: 445
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3250,7 +3350,7 @@ ParseSchema decodes a schema.yaml document.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 441
+x-reqmd.source-line: 455
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3263,7 +3363,7 @@ It returns the raw schema map before any x-reqmd extraction.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 455
+x-reqmd.source-line: 469
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -3280,7 +3380,7 @@ well under a millisecond so chunking cannot help. Cross-file parallelism
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 458
+x-reqmd.source-line: 472
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -3292,7 +3392,7 @@ ParseOptions tunes a parse.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 482
+x-reqmd.source-line: 496
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3306,7 +3406,7 @@ them to detect no-op events) avoid a second read.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 488
+x-reqmd.source-line: 502
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3319,7 +3419,7 @@ scanner leaves it to the caller, which knows the path.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 495
+x-reqmd.source-line: 509
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3329,7 +3429,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 557
+x-reqmd.source-line: 571
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -3344,7 +3444,7 @@ dropped.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 614
+x-reqmd.source-line: 628
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3362,7 +3462,7 @@ boundaries is preserved.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 810
+x-reqmd.source-line: 824
 x-reqmd.symbol-kind: function
 trace:
   - SW-PAR-002
@@ -3381,7 +3481,7 @@ adding a subsection never changes a node's kind.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 838
+x-reqmd.source-line: 852
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3395,7 +3495,7 @@ level L or deeper.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 847
+x-reqmd.source-line: 861
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -3408,7 +3508,7 @@ root-split pre-scan.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 853
+x-reqmd.source-line: 867
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3421,7 +3521,7 @@ Used by the root-split pre-scan to replicate requirement nesting.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 879
+x-reqmd.source-line: 893
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3451,7 +3551,7 @@ If only 0 or 1 roots are found, the caller parses the whole file serially.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 947
+x-reqmd.source-line: 961
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3464,7 +3564,7 @@ openFence has already accepted.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 958
+x-reqmd.source-line: 972
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3478,7 +3578,7 @@ no allocation.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 972
+x-reqmd.source-line: 986
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3495,7 +3595,7 @@ would misread a setext requirement's fence.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 987
+x-reqmd.source-line: 1001
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3509,7 +3609,7 @@ returns (heading, "").
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 1000
+x-reqmd.source-line: 1014
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -3525,7 +3625,7 @@ drops the markers, resolves the escapes and decodes the entities.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 1009
+x-reqmd.source-line: 1023
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3543,7 +3643,7 @@ through mdParser instead of being read raw.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 1036
+x-reqmd.source-line: 1050
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3568,7 +3668,7 @@ different from the full parse's.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 1077
+x-reqmd.source-line: 1091
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -3584,7 +3684,7 @@ heading got. Inline parsers are CommonMark's, so markup is read identically.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 1092
+x-reqmd.source-line: 1106
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3594,7 +3694,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 1114
+x-reqmd.source-line: 1128
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3608,7 +3708,7 @@ language must survive the round-trip.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 1122
+x-reqmd.source-line: 1136
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3623,7 +3723,7 @@ a fence once the body Markdown is rendered again.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 1134
+x-reqmd.source-line: 1148
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3636,7 +3736,7 @@ the delimiters the exporter needs to render it again.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 1148
+x-reqmd.source-line: 1162
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3646,7 +3746,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 1166
+x-reqmd.source-line: 1180
 x-reqmd.symbol-kind: function
 trace: []
 ```

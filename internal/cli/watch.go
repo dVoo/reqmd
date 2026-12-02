@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -19,13 +20,20 @@ import (
 // an editor or IDE can drive a status bar without parsing the full report. The
 // findings themselves are one `check --json` away.
 type watchEvent struct {
-	Event      string `json:"event"` // "initial" | "update" | "error"
-	Changed    int    `json:"changed"`
-	Reqs       int    `json:"reqs"`
-	Errors     int    `json:"errors"`
-	Warnings   int    `json:"warnings"`
-	ExitCode   int    `json:"exit_code"`
-	DurationMS int64  `json:"duration_ms"`
+	Event   string `json:"event"` // "initial" | "update" | "error"
+	Changed int    `json:"changed"`
+	// Reqs, Errors and Warnings describe the report the cycle published. An
+	// error event publishes none (the cycle could not be applied and the last
+	// good report is still the current one), so they are 0 by construction
+	// there rather than a measurement of the tree.
+	Reqs     int `json:"reqs"`
+	Errors   int `json:"errors"`
+	Warnings int `json:"warnings"`
+	// ExitCode is the code the same tree would fail with in a cold run. An error
+	// event carries 1: the cycle could not be applied at all, which is a
+	// command-level failure, not a verdict on the requirements.
+	ExitCode   int   `json:"exit_code"`
+	DurationMS int64 `json:"duration_ms"`
 	// Error carries the failure of a cycle that could not be applied
 	// (event "error"), so a consumer never mistakes a broken tree for an idle
 	// one.
@@ -52,12 +60,17 @@ against the complete tree, so trace references across documents resolve
 exactly as in a cold check. Once it has started, the process stays in the
 foreground until Ctrl-C and never exits non-zero: a watch session reports what
 is wrong and keeps watching, because the developer is about to fix it. A
-session that cannot start at all (an unreadable root, an unusable --schema-dir)
-exits 1 like any other command, because nothing was checked.
+session that cannot start at all (an unreadable root, an unusable --schema-dir, a
+--filter that does not compile against the schemas on disk) exits 1 like any
+other command, because nothing was checked.
 
 The policy flags are exactly those of ` + "`reqmd check`" + `. With --json, one
 NDJSON event is written per cycle (initial, then one per change batch), plus one
-error event for a cycle that could not be applied.`,
+error event for a cycle that could not be applied (a --filter that stopped
+compiling against the schemas, say); that event carries exit_code 1. Such a
+cycle leaves the previous report and exit code untouched rather than reporting a
+tree it could not check, the session stays alive, and the next cycle that can be
+applied re-reads the tree and converges on what a cold check reports.`,
 		Example: `  reqmd watch spec/
   reqmd watch spec/ --json --strict --ignore version-pin
   reqmd watch spec/ --json --debounce 500ms`,
@@ -95,7 +108,12 @@ error event for a cycle that could not be applied.`,
 func runWatch(root string, opts checkOptions, debounce time.Duration, out io.Writer) error {
 	ctx, cancel := signalContext()
 	defer cancel()
+	return runWatchContext(ctx, root, opts, debounce, out)
+}
 
+// runWatchContext is runWatch with a caller-owned context, so the resident loop
+// can be driven (and stopped) without a process signal.
+func runWatchContext(ctx context.Context, root string, opts checkOptions, debounce time.Duration, out io.Writer) error {
 	ws, res, err := workspace.Open(workspace.Options{
 		Root:           root,
 		ResultsPaths:   opts.resultsPaths,
@@ -197,9 +215,14 @@ func writeWatchEvent(out io.Writer, event string, res workspace.Result, report *
 	})
 }
 
-// writeWatchError emits the event for a cycle that could not be applied.
+// writeWatchError emits the event for a cycle that could not be applied. Its
+// exit_code is the one a cold run over the same tree fails with: a cycle that
+// cannot be applied is a command-level failure (most often a --filter that no
+// longer compiles against the schemas), which is exit 1, never a verdict on the
+// requirements and never 0 — a consumer must not read "0 errors, exit 0" while
+// the tree stopped being checkable.
 func writeWatchError(out io.Writer, err error) error {
-	return writeWatchLine(out, watchEvent{Event: "error", Error: err.Error()})
+	return writeWatchLine(out, watchEvent{Event: "error", ExitCode: 1, Error: err.Error()})
 }
 
 // writeWatchLine writes one marshalled NDJSON line.

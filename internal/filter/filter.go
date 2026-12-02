@@ -411,9 +411,52 @@ func InSet(set map[string]struct{}, reqID string) bool {
 	return ok
 }
 
+// TreeFilter is the one rule every pipeline reading a tree applies to --filter,
+// so the streamed check, the shared tree loader and the resident workspace
+// cannot drift apart about a broken schema or about what deserves a warning.
+//
+// A document whose schema did not compile has no knowable property projection,
+// so the declared set is incomplete and "unknown attribute" would name the wrong
+// problem: the run already fails with the schema error's own exit code (2). The
+// expression is therefore compiled permissively in that case. Warnings are only
+// ever rendered for an explicitly requested --relaxed-filter, because a warning
+// beside the schema error that caused the relaxation is noise.
+type TreeFilter struct {
+	// Filter is the compiled expression, nil when no filter is active.
+	Filter *Filter
+	// explicit records that --relaxed-filter was given, which is the only case
+	// that renders warnings.
+	explicit bool
+}
+
+// CompileTree compiles expr against the schema-declared attribute set,
+// permissively when --relaxed-filter was given or when a schema failed to
+// compile. It returns an empty TreeFilter when expr is empty.
+func CompileTree(expr string, declared map[string]struct{}, explicitRelaxed, schemaFailed bool) (*TreeFilter, error) {
+	if expr == "" {
+		return &TreeFilter{}, nil
+	}
+	f, err := CompileDeclared(expr, declared, explicitRelaxed || schemaFailed)
+	if err != nil {
+		return nil, err
+	}
+	return &TreeFilter{Filter: f, explicit: explicitRelaxed}, nil
+}
+
+// Warnings renders the tree rule's warnings: none unless --relaxed-filter was
+// given explicitly. declared is the schema-declared set, found the attribute
+// names the requirements carry.
+func (t *TreeFilter) Warnings(declared, found map[string]struct{}) []string {
+	if t == nil || t.Filter == nil || !t.explicit {
+		return nil
+	}
+	return t.Filter.Warnings(declared, found)
+}
+
 // CompileDeclared compiles expr against the schema-declared attribute set alone.
-// It is what a caller that must compile before any requirement is loaded uses:
-// the streamed check and the resident workspace both do.
+// It is the strict-mode body CompileTree delegates to, which is what every caller
+// that must compile before any requirement is loaded goes through: the streamed
+// check, the shared tree loader and the resident workspace alike.
 //
 // Strict mode needs no more. In relaxed mode an undeclared-but-present name is
 // decided after the requirements are read, so this compile reports every

@@ -296,12 +296,22 @@ func checkPortableNode(doc any, where string, root bool) error {
 		// and the library would honour the other dialect for that subtree while
 		// the document claims 2020-12 — a silently weaker rule set (draft-07, for
 		// one, ignores keywords next to $ref and accepts tuple items). The
-		// document root is checked by normalizeSchemaVersion instead.
+		// document root is checked by normalizeSchemaVersion instead, which is
+		// also why an empty $schema only counts as "the default draft" there: a
+		// nested empty one passes the dialect test and then fails later as an
+		// unresolved remote ref, naming the wrong problem.
 		if !root {
 			if raw, ok := v["$schema"]; ok {
-				if version, isString := raw.(string); !isString || !acceptedDialect(version) {
-					return fmt.Errorf("%s: nested $schema %v: a schema below the document root must stay on JSON Schema Draft 2020-12", where, raw)
+				version, isString := raw.(string)
+				if !isString || strings.TrimSpace(version) == "" || !acceptedDialect(version) {
+					return fmt.Errorf("%s: nested $schema %v: a schema below the document root must declare JSON Schema Draft 2020-12", where, raw)
 				}
+			}
+			// x-reqmd is a document-level extension: reqmd reads it once, at the
+			// root. Accepting it below the root would silently drop it, so it is
+			// rejected instead.
+			if _, ok := v["x-reqmd"]; ok {
+				return fmt.Errorf("%s: x-reqmd is only allowed at the top level of a document's schema.yaml", where)
 			}
 		}
 		for _, k := range slices.Sorted(maps.Keys(v)) {

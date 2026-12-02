@@ -63,7 +63,7 @@ The review confirmed the requirement is satisfied.
 		t.Fatalf("write results.md: %v", err)
 	}
 
-	results, err := loadManualDir(dir)
+	results, err := loadManualDir(dir, nil)
 	if err != nil {
 		t.Fatalf("loadManualDir: %v", err)
 	}

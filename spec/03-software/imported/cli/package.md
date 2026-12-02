@@ -8,7 +8,7 @@
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline.go
-x-reqmd.source-line: 19
+x-reqmd.source-line: 25
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -18,7 +18,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline.go
-x-reqmd.source-line: 28
+x-reqmd.source-line: 34
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -28,7 +28,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline.go
-x-reqmd.source-line: 65
+x-reqmd.source-line: 71
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -40,17 +40,59 @@ baselineDiffOptions are the flags of `baseline diff`.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline.go
-x-reqmd.source-line: 71
+x-reqmd.source-line: 77
 x-reqmd.symbol-kind: function
 trace: []
 ```
+
+### IMP-cli-checkSchemaDirsAtRefs-5aca599: checkSchemaDirsAtRefs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/baseline.go
+x-reqmd.source-line: 150
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+checkSchemaDirsAtRefs rejects an explicit --schema-dir that exists nowhere:
+not in the working tree and not in either snapshot. A directory that only an
+older or newer tag has is ordinary history and stays a silent skip inside the
+snapshot registry, but a typo must fail like every other command fails instead
+of silently reporting no schema changes.
+
+### IMP-cli-repoRelative-18609a3: repoRelative
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/baseline.go
+x-reqmd.source-line: 172
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+repoRelative renders dir relative to the repository root of root, reporting
+false when it lies outside it (such a directory can exist in no snapshot).
+
+### IMP-cli-gitPathExists-d381f02: gitPathExists
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/baseline.go
+x-reqmd.source-line: 200
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+gitPathExists reports whether rel exists in ref's tree. git resolves
+<ref>:<path> from the repository root, which is why repoRelative names it.
 
 ### IMP-cli-snapshotFailure-b190d03: snapshotFailure
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline.go
-x-reqmd.source-line: 141
+x-reqmd.source-line: 209
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -66,7 +108,7 @@ tag, an unreadable root, an unusable --schema-dir — stays a plain error (exit
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline.go
-x-reqmd.source-line: 151
+x-reqmd.source-line: 219
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -79,7 +121,7 @@ writeDiff renders the diff in the requested format to w.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 12
+x-reqmd.source-line: 16
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -93,7 +135,7 @@ missing second ref diffs against HEAD.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 63
+x-reqmd.source-line: 67
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -106,7 +148,7 @@ attribute, so a filter on `variant` is undeclared for that snapshot.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 74
+x-reqmd.source-line: 78
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -122,7 +164,7 @@ carrying the new attribute appears as added, and the reversed diff mirrors it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 116
+x-reqmd.source-line: 120
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -136,7 +178,7 @@ once per snapshot.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 145
+x-reqmd.source-line: 149
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -149,7 +191,7 @@ compose, and composedBase is that vendored file.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 147
+x-reqmd.source-line: 151
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -159,7 +201,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 161
+x-reqmd.source-line: 165
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -172,7 +214,7 @@ canonical $id.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 174
+x-reqmd.source-line: 178
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -183,12 +225,41 @@ edit confined to a composed base is reported. The working tree is left with a
 broken base: a snapshot that read it instead of the tag's copy would fail the
 whole run.
 
+### IMP-cli-deltaSchema-0a6d9a4: deltaSchema
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/baseline_test.go
+x-reqmd.source-line: 240
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+deltaSchema renders a schema whose projection exercises every leaf shape the
+baseline diff prints: a type set that gains a branch, a required flag and an
+array's items enum.
+
+### IMP-cli-TestBaselineDiff\_SchemaDeltaShapes-1a437b5: TestBaselineDiff\_SchemaDeltaShapes
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/baseline_test.go
+x-reqmd.source-line: 261
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestBaselineDiff_SchemaDeltaShapes drives the shapes the docs promise through
+the command: a type set that gains a member, a required flag that flips, and an
+array's items enum that widens. Each is one line naming the whole set, so a
+reviewer reads the change rather than an index that shifted.
+
 ### IMP-cli-TestBaselineDiff\_InRepoSchemaDirIsNotADocument-d110b9a: TestBaselineDiff\_InRepoSchemaDirIsNotADocument
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 226
+x-reqmd.source-line: 312
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -197,6 +268,193 @@ TestBaselineDiff_InRepoSchemaDirIsNotADocument: a --schema-dir that lives
 inside the repository is a shared definition, never a document directory, and
 that has to hold for the extracted snapshots too — the exclusion list is made
 of snapshot paths, not working-tree ones.
+
+### IMP-cli-brokenFilterSchema-bc4e327: brokenFilterSchema
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/baseline_test.go
+x-reqmd.source-line: 350
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+brokenFilterSchema composes a $ref that does not resolve, so the document's
+schema fails to compile.
+
+### IMP-cli-writeBrokenSchemaSpec-f6bfe1b: writeBrokenSchemaSpec
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/baseline_test.go
+x-reqmd.source-line: 362
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+writeBrokenSchemaSpec creates a single-document tree whose schema cannot
+compile.
+
+### IMP-cli-TestCheckCmd\_BrokenSchemaFilterExitsTwo-cfba415: TestCheckCmd\_BrokenSchemaFilterExitsTwo
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/baseline_test.go
+x-reqmd.source-line: 374
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCheckCmd_BrokenSchemaFilterExitsTwo pins the tree rule on the streamed
+pipeline: a filter naming an attribute no schema declares is not an error while
+a schema is broken (that error already sets exit 2), and it must not warn
+either — relaxation came from the failure, not from --relaxed-filter.
+
+### IMP-cli-TestListCmd\_BrokenSchemaFilterIsPermissive-6225b75: TestListCmd\_BrokenSchemaFilterIsPermissive
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/baseline_test.go
+x-reqmd.source-line: 391
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestListCmd_BrokenSchemaFilterIsPermissive is the same rule on the content-tree
+pipeline: the filter compiles permissively and prints no spurious warning.
+
+### IMP-cli-TestBaselineDiff\_UnknownSchemaDirIsAnError-f3a59b3: TestBaselineDiff\_UnknownSchemaDirIsAnError
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/baseline_test.go
+x-reqmd.source-line: 409
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestBaselineDiff_UnknownSchemaDirIsAnError: a --schema-dir that exists in the
+working tree and in neither snapshot is a typo. Every other command exits 1 for
+it, so baseline diff must too instead of silently reporting no schema changes.
+
+### IMP-cli-TestBaselineDiff\_HistoricalSchemaDirIsSkipped-6d217ba: TestBaselineDiff\_HistoricalSchemaDirIsSkipped
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/baseline_test.go
+x-reqmd.source-line: 437
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestBaselineDiff_HistoricalSchemaDirIsSkipped: a --schema-dir that a snapshot
+predates (or lost) is history, not a typo, so the diff stays quiet about it.
+
+### IMP-cli-nestedBase-02ec55d: nestedBase
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/baseline_test.go
+x-reqmd.source-line: 463
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+nestedBase is the vendored base of the subdirectory tests: an $id-addressed
+schema directory inside the repository, below the repository root and beside
+the spec tree.
+
+### IMP-cli-nestedLeaf-ce53618: nestedLeaf
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/baseline_test.go
+x-reqmd.source-line: 477
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+nestedLeaf composes it by canonical $id, which only a registry that indexed the
+schema directory resolves.
+
+### IMP-cli-writeNestedRepo-944c0f1: writeNestedRepo
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/baseline_test.go
+x-reqmd.source-line: 487
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+writeNestedRepo commits a spec tree in a repository subdirectory whose schema
+composes an in-repo vendored base, and tags v1 and v2 with an enum-only change
+between them. It returns the repository root; the spec root is "spec".
+
+### IMP-cli-TestBaselineDiff\_SpecSubdirectoryInRepoSchemaDir-2e773c9: TestBaselineDiff\_SpecSubdirectoryInRepoSchemaDir
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/baseline_test.go
+x-reqmd.source-line: 515
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestBaselineDiff_SpecSubdirectoryInRepoSchemaDir: <root> is the spec tree, a
+repository subdirectory, and --schema-dir ./vendored points at a sibling of it.
+The compared repository is the git work tree, so that directory is in the
+repository: it is read from each snapshot, and the spec root's own subtree is
+what is discovered. Reading it from the working tree instead would either miss
+the enum change or abort on the broken working-tree copy below.
+
+### IMP-cli-TestBaselineDiff\_InRepoSchemaDirOnlyAtTag-a218094: TestBaselineDiff\_InRepoSchemaDirOnlyAtTag
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/baseline_test.go
+x-reqmd.source-line: 546
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestBaselineDiff_InRepoSchemaDirOnlyAtTag: the same layout, but the vendored
+directory is gone from the working tree. It is still part of both snapshots, so
+the diff reads it there; a registry that treated it as outside the repository
+would keep the working-tree path and fail on a directory that exists only at the
+tags.
+
+### IMP-cli-TestBaselineDiff\_SpecRootMissingAtTag-c2dc788: TestBaselineDiff\_SpecRootMissingAtTag
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/baseline_test.go
+x-reqmd.source-line: 569
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestBaselineDiff_SpecRootMissingAtTag: a ref that predates the spec tree has
+nothing to compare, and the failure names that repository path and the ref —
+never the temp directory the snapshot was extracted into — so the message
+stays a snapshot discovery error a caller can act on.
+
+### IMP-cli-TestBaselineDiff\_ParseErrorNamesNoTempPath-d1f2d1f: TestBaselineDiff\_ParseErrorNamesNoTempPath
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/baseline_test.go
+x-reqmd.source-line: 606
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestBaselineDiff_ParseErrorNamesNoTempPath: a tag whose document schema does
+not compile is an ordinary parse error (exit 2) that the diff reports row by
+row. Both the file and the message must be spelled the way the caller knows
+the tree — the spec root, never the temp extraction directory a snapshot is
+read from — or a developer cannot act on the row and the same failure looks
+different on every run.
 
 ## internal/cli/check.go
 ### IMP-cli-newCheckCmd-22608ab: newCheckCmd
@@ -227,7 +485,7 @@ pipeline signature stays readable as flags are added.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check.go
-x-reqmd.source-line: 110
+x-reqmd.source-line: 113
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -245,6 +503,9 @@ and the exit code are computed.
 
 opts.strict, when true, makes any WARNING-level finding fail the run.
 
+reg is the invocation's schema registry: a manual-results schema composes a
+vendored $id through the same registry the tree's schemas use.
+
 The report is streamed to w as soon as it is complete, so the whole rendered
 report never sits in memory next to the graph.
 
@@ -253,7 +514,7 @@ report never sits in memory next to the graph.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check.go
-x-reqmd.source-line: 198
+x-reqmd.source-line: 201
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -263,7 +524,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check.go
-x-reqmd.source-line: 248
+x-reqmd.source-line: 251
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2480,7 +2741,7 @@ directory.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/schema_dirs_test.go
-x-reqmd.source-line: 436
+x-reqmd.source-line: 440
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2491,6 +2752,41 @@ schema would resolve in a session differently than in a check. The missing
 directory fails the open, so the command never starts its loop — which is what
 makes this assertion terminating: a session that dropped the flag would watch
 or serve instead of failing.
+
+The session runs in a goroutine because a dropped flag never returns. Cleanup
+owns it: on failure the goroutine is waited for (and reported if it is still
+running), so a regression cannot leak a live watcher into the rest of the run.
+
+### IMP-cli-TestSchemaDir\_FlagAndEnvSameDirectory-5cac093: TestSchemaDir\_FlagAndEnvSameDirectory
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/schema_dirs_test.go
+x-reqmd.source-line: 484
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestSchemaDir_FlagAndEnvSameDirectory: supplying one directory through both
+--schema-dir and REQMD_SCHEMA_DIR is one entry, not two. The registry
+deduplicates on the resolved path, so the second spelling must not turn the
+directory's own $id into a duplicate-$id error and must not disable it.
+
+### IMP-cli-TestSchemaDir\_RelativeRoot-d70d9e0: TestSchemaDir\_RelativeRoot
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/schema_dirs_test.go
+x-reqmd.source-line: 510
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestSchemaDir_RelativeRoot: the discovery exclusion and the composed-schema
+resolution hold when the root is spelled relatively, which is how an editor
+and a shell usually spell it. The registry's directories are absolute and
+resolved on both sides, so a relative root cannot reintroduce the directory as
+a document.
 
 ## internal/cli/schemaflags.go
 ### IMP-cli-schemaDirUsage-2938f0a: schemaDirUsage
@@ -3484,21 +3780,22 @@ formatMS renders a duration as whole milliseconds.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/session.go
-x-reqmd.source-line: 146
+x-reqmd.source-line: 147
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-changeLabel names what one cycle moved. A results-only cycle re-reads no
-document file but does change verdicts and counts, so it must not be
-reported as "0 files changed".
+changeLabel names what one cycle moved. Changed counts documents — a cycle
+that re-reads several files of one document reports one — and a results-only
+cycle re-reads no document at all but does change verdicts and counts, so it
+must not be reported as "0 documents changed".
 
 ### IMP-cli-exitOnFindings-1df4cfc: exitOnFindings
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/session.go
-x-reqmd.source-line: 163
+x-reqmd.source-line: 164
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3511,7 +3808,7 @@ no error, findings are carried by reporter.ExitCodeError which main translates.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/session.go
-x-reqmd.source-line: 171
+x-reqmd.source-line: 172
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3658,7 +3955,7 @@ and information items (containers + info blocks) — in document order.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/testutil_test.go
-x-reqmd.source-line: 16
+x-reqmd.source-line: 19
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3670,7 +3967,7 @@ writeFile writes content to rel under dir, creating parent directories.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/testutil_test.go
-x-reqmd.source-line: 30
+x-reqmd.source-line: 33
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3679,12 +3976,36 @@ runCmd executes a cobra command with args, capturing stdout+stderr. Errors and
 usage are silenced the way the root command silences them, so what a test sees
 is what main prints, not cobra's own "Error:" line.
 
+### IMP-cli-ansiSeq-6d04997: ansiSeq
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/testutil_test.go
+x-reqmd.source-line: 46
+x-reqmd.symbol-kind: var
+trace: []
+```
+
+ansiSeq matches the color escapes the text reporters emit.
+
+### IMP-cli-stripANSI-f6ad5d0: stripANSI
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/testutil_test.go
+x-reqmd.source-line: 49
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+stripANSI removes the color escapes, so a test pins the text a terminal shows.
+
 ### IMP-cli-mdReq-02dc542: mdReq
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/testutil_test.go
-x-reqmd.source-line: 43
+x-reqmd.source-line: 54
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3696,7 +4017,7 @@ mdReq renders a requirement heading plus its ```reqmd YAML block.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/testutil_test.go
-x-reqmd.source-line: 50
+x-reqmd.source-line: 61
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -3710,7 +4031,7 @@ built-ins injected automatically, so they need no declaration.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/testutil_test.go
-x-reqmd.source-line: 64
+x-reqmd.source-line: 75
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -3723,7 +4044,7 @@ verifySchema adds the custom `verify` attribute used by measures in the
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/testutil_test.go
-x-reqmd.source-line: 81
+x-reqmd.source-line: 92
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3736,7 +4057,7 @@ SW-002 (Premium). Returns the spec root.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/testutil_test.go
-x-reqmd.source-line: 93
+x-reqmd.source-line: 104
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3749,7 +4070,7 @@ writeDisjointSpec creates a two-doc spec whose only trace link (SW-001
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/testutil_test.go
-x-reqmd.source-line: 106
+x-reqmd.source-line: 117
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3763,7 +4084,7 @@ schema declares `x-reqmd.disjoint-check: variant`.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/testutil_test.go
-x-reqmd.source-line: 119
+x-reqmd.source-line: 130
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3777,7 +4098,7 @@ traces to it. Returns the root.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/testutil_test.go
-x-reqmd.source-line: 131
+x-reqmd.source-line: 142
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3790,7 +4111,7 @@ writeMeasureSpec creates a single-doc spec with one Base measure
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/testutil_test.go
-x-reqmd.source-line: 141
+x-reqmd.source-line: 152
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3803,13 +4124,54 @@ the given outcome tracing to measureID. Returns the results dir.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/testutil_test.go
-x-reqmd.source-line: 161
+x-reqmd.source-line: 172
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 gitHelper returns a closure that runs git commands in dir with a
 hermetic identity, failing the test on any error.
+
+### IMP-cli-captureStderr-33a488f: captureStderr
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/testutil_test.go
+x-reqmd.source-line: 189
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+captureStderr runs fn with os.Stderr redirected and returns what was written.
+Filter warnings are printed straight to stderr (they are not part of a
+command's output stream), so this is the only way to assert on them.
+
+The pipe is drained while fn runs: a pipe buffers 64 KiB, so reading only
+after fn returns deadlocks a command that writes more than that.
+
+### IMP-cli-captured-9794e5d: captured
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/testutil_test.go
+x-reqmd.source-line: 197
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+### IMP-cli-TestCaptureStderrDrainsConcurrently-5b6d802: TestCaptureStderrDrainsConcurrently
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/testutil_test.go
+x-reqmd.source-line: 224
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCaptureStderrDrainsConcurrently pins the concurrent read: a command that
+writes more than the pipe's 64 KiB buffer would block forever on the write if
+the read only started after it returned.
 
 ## internal/cli/version\_test.go
 ### IMP-cli-TestVersionFlagAlwaysExists-97ff59a: TestVersionFlagAlwaysExists
@@ -3833,7 +4195,7 @@ plain `go build` produces, so before this a dev build answered
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/watch.go
-x-reqmd.source-line: 21
+x-reqmd.source-line: 22
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -3847,7 +4209,7 @@ findings themselves are one `check --json` away.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/watch.go
-x-reqmd.source-line: 35
+x-reqmd.source-line: 43
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3857,7 +4219,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/watch.go
-x-reqmd.source-line: 95
+x-reqmd.source-line: 108
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3868,12 +4230,25 @@ session reports what is wrong and keeps watching, because the developer is
 about to fix it. A session that cannot start returns the failure, because
 nothing was checked.
 
+### IMP-cli-runWatchContext-603ef4e: runWatchContext
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/watch.go
+x-reqmd.source-line: 116
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+runWatchContext is runWatch with a caller-owned context, so the resident loop
+can be driven (and stopped) without a process signal.
+
 ### IMP-cli-printWatchUpdate-65e3bf8: printWatchUpdate
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/watch.go
-x-reqmd.source-line: 155
+x-reqmd.source-line: 173
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3887,7 +4262,7 @@ deliberately not reprinted — on a large tree it would drown the terminal.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/watch.go
-x-reqmd.source-line: 185
+x-reqmd.source-line: 203
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3899,19 +4274,24 @@ writeWatchEvent emits one compact NDJSON line for the cycle.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/watch.go
-x-reqmd.source-line: 201
+x-reqmd.source-line: 224
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-writeWatchError emits the event for a cycle that could not be applied.
+writeWatchError emits the event for a cycle that could not be applied. Its
+exit_code is the one a cold run over the same tree fails with: a cycle that
+cannot be applied is a command-level failure (most often a --filter that no
+longer compiles against the schemas), which is exit 1, never a verdict on the
+requirements and never 0 — a consumer must not read "0 errors, exit 0" while
+the tree stopped being checkable.
 
 ### IMP-cli-writeWatchLine-a903007: writeWatchLine
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/watch.go
-x-reqmd.source-line: 206
+x-reqmd.source-line: 229
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3924,7 +4304,7 @@ writeWatchLine writes one marshalled NDJSON line.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/watch_test.go
-x-reqmd.source-line: 18
+x-reqmd.source-line: 23
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3939,14 +4319,140 @@ counts on top would report two errors for one bad attribute.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/watch_test.go
-x-reqmd.source-line: 50
+x-reqmd.source-line: 57
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 TestWriteWatchErrorEmitsEvent pins the failure channel: when a cycle cannot be
 applied, an NDJSON consumer must learn it, or it keeps the last good counts
-while the tree stopped being checkable.
+while the tree stopped being checkable. The event carries exit_code 1 — the code
+a cold run fails a command-level cycle error with — never 0, which would read as
+"the tree is fine".
+
+### IMP-cli-syncBuffer-f2c3fbe: syncBuffer
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/watch_test.go
+x-reqmd.source-line: 86
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+syncBuffer is a bytes.Buffer safe for concurrent use: the resident loop writes
+from its own goroutine while the test polls what it has written so far.
+
+#### IMP-cli-Write-764c527: Write
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/watch_test.go
+x-reqmd.source-line: 91
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+#### IMP-cli-String-8659c01: String
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/watch_test.go
+x-reqmd.source-line: 97
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+#### IMP-cli-events-bf71bc9: events
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/watch_test.go
+x-reqmd.source-line: 105
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+events parses the NDJSON lines written so far, ignoring a line that is still
+being written.
+
+### IMP-cli-waitForEvent-05f1613: waitForEvent
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/watch_test.go
+x-reqmd.source-line: 125
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+waitForEvent polls the resident loop's output until an event matching want
+appears. The loop is fed by a real filesystem watcher, so an edit made before
+the watcher was installed is simply lost: the caller rewrites (with different
+bytes, since an identical write is a no-op) while this waits.
+
+### IMP-cli-watchFilterSchema-6db3527: watchFilterSchema
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/watch_test.go
+x-reqmd.source-line: 143
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+watchFilterSchema declares the attribute the filter names, until the schema is
+written without it. note makes two spellings of the same state differ, which is
+what lets the test re-deliver an edit the watcher never saw.
+
+### IMP-cli-TestRunWatch\_SurvivesAFilterFailureEndToEnd-b4abc5b: TestRunWatch\_SurvivesAFilterFailureEndToEnd
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/watch_test.go
+x-reqmd.source-line: 168
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestRunWatch_SurvivesAFilterFailureEndToEnd drives the resident loop the way a
+developer does: `watch --json` on a tree whose --filter compiles, then a schema
+edit that removes the declaration the filter names. The cycle cannot be
+applied, so the loop must emit the error event (exit_code 1, the message), stay
+alive, and converge on the cold answer once the declaration is back — a
+resident session that exited, or that reported a tree it could not check, would
+leave the developer with a false verdict.
+
+### IMP-cli-runWatchAgain-4189a95: runWatchAgain
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/watch_test.go
+x-reqmd.source-line: 238
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+runWatchAgain rewrites the schema with the declaration restored until the loop
+reports an applied cycle, and returns that event. A rewritten schema that the
+watcher never saw is retried with a different description, because an
+identical write is a no-op for the resident cycle.
+
+### IMP-cli-TestWatch\_UncompilableFilterExitsOne-b6fbe97: TestWatch\_UncompilableFilterExitsOne
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/watch_test.go
+x-reqmd.source-line: 259
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestWatch_UncompilableFilterExitsOne pins the documented startup-failure list:
+a --filter that does not compile against the schemas on disk is a session that
+cannot start, so `watch` reports it and exits 1 like any other command that
+could not run — it never starts a loop that would have to evaluate the tree
+unfiltered.
 
 ## reqmd-code/internal/cli/extract.go
 ### IMP-cli-extractFlags-e5f6c43: extractFlags

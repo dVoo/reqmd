@@ -192,7 +192,7 @@ This is a byte-level check — no JSON decode of the contents.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 24
+x-reqmd.source-line: 25
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -204,7 +204,7 @@ Outcome is the reqmd verdict axis derived from a verification result.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 27
+x-reqmd.source-line: 28
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -216,7 +216,7 @@ Verification result outcomes.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 27
+x-reqmd.source-line: 28
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -228,7 +228,7 @@ Verification result outcomes.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 27
+x-reqmd.source-line: 28
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -240,7 +240,7 @@ Verification result outcomes.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 27
+x-reqmd.source-line: 28
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -252,7 +252,7 @@ Verification result outcomes.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 43
+x-reqmd.source-line: 44
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -272,7 +272,7 @@ test cases.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 79
+x-reqmd.source-line: 80
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -288,7 +288,7 @@ latest-wins merging.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 85
+x-reqmd.source-line: 86
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -300,7 +300,7 @@ resultKeyFor computes the merge key for a result.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 98
+x-reqmd.source-line: 99
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -319,7 +319,7 @@ identity).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 122
+x-reqmd.source-line: 123
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -333,7 +333,7 @@ indistinguishable.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 139
+x-reqmd.source-line: 145
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -343,12 +343,17 @@ LoadMerged loads results from the given paths and merges them by
 warnings as graph findings, and an error. When paths is empty/nil, returns
 (nil, nil, nil) — callers should check for nil before calling Synthesize.
 
+reg is the invocation's one schema registry: a manual-results document
+schema composes a vendored $id exactly like a spec document's, so it resolves
+through the same registry, and the registry's directories are never results
+documents.
+
 ### IMP-verify-loadResults-2484b4c: loadResults
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 160
+x-reqmd.source-line: 166
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -369,7 +374,7 @@ errors abort loading.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 193
+x-reqmd.source-line: 199
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -382,7 +387,7 @@ root, refusing paths that escape it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 212
+x-reqmd.source-line: 218
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -395,7 +400,7 @@ already needed, so loadCTRFData does not read it a second time.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 222
+x-reqmd.source-line: 228
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -411,7 +416,7 @@ loudly rather than followed.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 266
+x-reqmd.source-line: 272
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -430,7 +435,7 @@ and, if it passes, for the full parse.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 325
+x-reqmd.source-line: 331
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -443,7 +448,7 @@ parser pipeline and extracts result attrs from each requirement.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 346
+x-reqmd.source-line: 352
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -457,7 +462,7 @@ result). Result attributes are tool-owned and namespaced under x-reqmd.*.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/verify/results.go
-x-reqmd.source-line: 383
+x-reqmd.source-line: 389
 x-reqmd.symbol-kind: function
 trace: []
 ```

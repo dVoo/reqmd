@@ -433,6 +433,10 @@ func TestSchemaDir_MissingDirectoryExitsOne(t *testing.T) {
 // directory fails the open, so the command never starts its loop — which is what
 // makes this assertion terminating: a session that dropped the flag would watch
 // or serve instead of failing.
+//
+// The session runs in a goroutine because a dropped flag never returns. Cleanup
+// owns it: on failure the goroutine is waited for (and reported if it is still
+// running), so a regression cannot leak a live watcher into the rest of the run.
 func TestWatchServe_SchemaDirReachesTheWorkspace(t *testing.T) {
 	root := writeVariantSpec(t)
 	missing := filepath.Join(t.TempDir(), "absent")
@@ -443,14 +447,95 @@ func TestWatchServe_SchemaDirReachesTheWorkspace(t *testing.T) {
 				_, err := runCmd(t, NewRootCmd(""), name, root, "--schema-dir", missing)
 				done <- err
 			}()
-			select {
-			case err := <-done:
-				if err == nil || !strings.Contains(err.Error(), missing) {
-					t.Fatalf("%s with a missing --schema-dir = %v, want the error to name %s", name, err, missing)
+			finished := false
+			wait := func(d time.Duration) (error, bool) {
+				select {
+				case err := <-done:
+					finished = true
+					return err, true
+				case <-time.After(d):
+					return nil, false
 				}
-			case <-time.After(30 * time.Second):
+			}
+			t.Cleanup(func() {
+				if finished {
+					return
+				}
+				if _, ok := wait(5 * time.Second); !ok {
+					t.Errorf("%s is still running after the test: the missing --schema-dir never failed the open", name)
+				}
+			})
+
+			err, ok := wait(30 * time.Second)
+			if !ok {
 				t.Fatalf("%s started its loop despite the missing --schema-dir: the flag never reached workspace.Open", name)
 			}
+			if err == nil || !strings.Contains(err.Error(), missing) {
+				t.Fatalf("%s with a missing --schema-dir = %v, want the error to name %s", name, err, missing)
+			}
 		})
+	}
+}
+
+// TestSchemaDir_FlagAndEnvSameDirectory: supplying one directory through both
+// --schema-dir and REQMD_SCHEMA_DIR is one entry, not two. The registry
+// deduplicates on the resolved path, so the second spelling must not turn the
+// directory's own $id into a duplicate-$id error and must not disable it.
+func TestSchemaDir_FlagAndEnvSameDirectory(t *testing.T) {
+	baseDir := t.TempDir()
+	writeFile(t, baseDir, "base.yaml", composedBase)
+	root := t.TempDir()
+	writeFile(t, root, "sw/schema.yaml", composedLeafSchema(composedBaseID, "sw"))
+	writeFile(t, root, "sw/sw.md", "# Software\n\n"+
+		mdReq("SW-001", "Parser", "asil: A\nowner: team-a\nvariant: [Base]\n"))
+
+	t.Setenv("REQMD_SCHEMA_DIR", baseDir)
+	out, err := runCmd(t, NewRootCmd(""), "check", root, "--schema-dir", baseDir)
+	if err != nil {
+		t.Fatalf("the same directory via flag and env failed: %v\n%s", err, out)
+	}
+	if strings.Contains(out, "declared by two files") {
+		t.Fatalf("the same directory was indexed twice:\n%s", out)
+	}
+	if !strings.Contains(out, "1 valid") {
+		t.Fatalf("the composed document did not validate:\n%s", out)
+	}
+}
+
+// TestSchemaDir_RelativeRoot: the discovery exclusion and the composed-schema
+// resolution hold when the root is spelled relatively, which is how an editor
+// and a shell usually spell it. The registry's directories are absolute and
+// resolved on both sides, so a relative root cannot reintroduce the directory as
+// a document.
+func TestSchemaDir_RelativeRoot(t *testing.T) {
+	root := writeComposedSpec(t, ".reqmd/schemas/base.yaml", composedBaseID)
+	// A listed schema directory that also holds a schema.yaml: indexed only
+	// because it is named, and never a document — even from a relative root.
+	writeFile(t, root, "vendored/schema.yaml", `$schema: https://json-schema.org/draft/2020-12/schema
+title: Vendored
+type: object
+properties:
+  asil:
+    type: string
+`)
+	t.Chdir(root)
+
+	out, err := runCmd(t, NewRootCmd(""), "ls", ".", "--schema-dir", "./vendored")
+	if err != nil {
+		t.Fatalf("ls . --schema-dir ./vendored failed: %v\n%s", err, out)
+	}
+	if strings.Contains(out, "vendored") {
+		t.Fatalf("a relative root reintroduced the schema directory as a document:\n%s", out)
+	}
+	if !strings.Contains(out, "team-a") || !strings.Contains(out, "team-b") {
+		t.Fatalf("the composed attributes are missing from the relative-root listing:\n%s", out)
+	}
+
+	out, err = runCmd(t, NewRootCmd(""), "check", ".", "--schema-dir", "./vendored")
+	if err != nil {
+		t.Fatalf("check . --schema-dir ./vendored failed: %v\n%s", err, out)
+	}
+	if strings.Contains(out, "PARSE ERROR") {
+		t.Fatalf("the relative root produced a parse error:\n%s", out)
 	}
 }

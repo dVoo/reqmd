@@ -363,22 +363,21 @@ func findDocDirs(root string, schemaDirs []string) ([]string, error) {
 // A directory named .reqmd is tool metadata and is never descended into, and
 // neither is any directory in skip (the schema registry's directories, compared
 // with symlinks resolved).
+//
+// Both sets are keyed on canonicalDir: the registry spells its directories
+// absolute, so a relative root would otherwise never match the skip set (and a
+// relative root plus an in-tree absolute symlink would visit one directory
+// twice). The walked path itself stays as spelled, because it is what the caller
+// reports.
 func WalkDirs(root string, skip []string, fn func(dir string) error) error {
 	skipped := make(map[string]bool, len(skip))
 	for _, dir := range skip {
-		if real, err := filepath.EvalSymlinks(dir); err == nil {
-			skipped[real] = true
-		} else {
-			skipped[filepath.Clean(dir)] = true
-		}
+		skipped[canonicalDir(dir)] = true
 	}
 	seen := make(map[string]bool)
 	var walk func(dir string) error
 	walk = func(dir string) error {
-		real, err := filepath.EvalSymlinks(dir)
-		if err != nil {
-			return err
-		}
+		real := canonicalDir(dir)
 		if seen[real] || skipped[real] {
 			return nil
 		}
@@ -414,6 +413,21 @@ func WalkDirs(root string, skip []string, fn func(dir string) error) error {
 		return nil
 	}
 	return walk(root)
+}
+
+// canonicalDir is the one spelling every directory comparison uses: absolute
+// with symlinks resolved. A path that cannot be resolved falls back to its
+// cleaned absolute form, because the walk still has to key on something
+// comparable and the read that follows reports the failure.
+func canonicalDir(dir string) string {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return filepath.Clean(dir)
+	}
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		return real
+	}
+	return abs
 }
 
 // DocDirs returns every directory under root that contains a schema.yaml, in

@@ -217,3 +217,53 @@ func mustRegistry(t *testing.T, dirs []string, root string) *schema.SchemaRegist
 	}
 	return reg
 }
+
+// TestDiscover_RelativeRootSkipsRelativeSchemaDir pins the canonical skip set:
+// the registry spells its directories absolute while a walk of a relative root
+// keys on paths relative to it, so `reqmd check . --schema-dir ./schemas` used to
+// descend into the schema directory and report its schema.yaml as a document.
+func TestDiscover_RelativeRootSkipsRelativeSchemaDir(t *testing.T) {
+	root := t.TempDir()
+	writeDiscoveryFile(t, filepath.Join(root, "schemas", "schema.yaml"), plainSchema)
+	writeDiscoveryFile(t, filepath.Join(root, "spec", "schema.yaml"), discoverySchema)
+	writeDiscoveryFile(t, filepath.Join(root, "spec", "a.md"), discoveryDoc)
+
+	t.Chdir(root)
+	reg, err := schema.NewSchemaRegistry([]string{"./schemas"}, ".")
+	if err != nil {
+		t.Fatalf("NewSchemaRegistry: %v", err)
+	}
+	docs, err := parser.Discover(".", parser.ParseOptions{Registry: reg})
+	if err != nil {
+		t.Fatalf("Discover(.): %v", err)
+	}
+	if len(docs) != 1 {
+		t.Fatalf("documents = %d, want 1 (the schema directory is not a document)", len(docs))
+	}
+	if got := requirementIDs(docs); len(got) != 1 {
+		t.Errorf("requirements = %v, want the one in spec/", got)
+	}
+}
+
+// TestDiscover_RelativeRootAbsoluteSymlinkVisitsOnce pins the other half of the
+// same mismatch: with a relative root, the cycle guard's EvalSymlinks keys stayed
+// relative for real directories but absolute for an in-tree absolute link, so one
+// directory was walked twice and its requirements counted twice (a false
+// duplicate-ID failure).
+func TestDiscover_RelativeRootAbsoluteSymlinkVisitsOnce(t *testing.T) {
+	root := t.TempDir()
+	writeDiscoveryFile(t, filepath.Join(root, "spec", "schema.yaml"), discoverySchema)
+	writeDiscoveryFile(t, filepath.Join(root, "spec", "a.md"), discoveryDoc)
+	if err := os.Symlink(filepath.Join(root, "spec"), filepath.Join(root, "spec", "self")); err != nil {
+		t.Fatalf("symlink: %v", err)
+	}
+
+	t.Chdir(root)
+	docs, err := parser.Discover(".", parser.ParseOptions{})
+	if err != nil {
+		t.Fatalf("Discover(.): %v", err)
+	}
+	if got := requirementIDs(docs); len(got) != 1 {
+		t.Errorf("requirements = %v, want 1 (the linked directory is visited once)", got)
+	}
+}

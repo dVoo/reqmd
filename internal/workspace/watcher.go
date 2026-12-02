@@ -47,6 +47,12 @@ var errWatcherUnavailable = errors.New("fsnotify unavailable")
 // an atomic editor save (write temp, rename over the target), a deletion, a
 // duplicate event and a plain touch all resolve to the right minimal work.
 func Watch(ctx context.Context, opts WatchOptions) (<-chan ChangeSet, error) {
+	// The same one spelling the resident state uses: a relative root would
+	// otherwise report every event relative to it, while the resident documents
+	// and schema dependencies are absolute (Open). A path an event names must
+	// name the same file a cold run reads.
+	opts.Root = absPath(opts.Root)
+	opts.ResultsPaths = absolutePaths(opts.ResultsPaths)
 	logf := opts.Logf
 	if logf == nil {
 		logf = func(string, ...any) {}

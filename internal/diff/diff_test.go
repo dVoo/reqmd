@@ -1,22 +1,19 @@
 package diff
 
 import (
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dVoo/reqmd/internal/model"
+	"github.com/dVoo/reqmd/internal/schema"
 
-	r3diff "github.com/r3labs/diff/v3"
+	"gopkg.in/yaml.v3"
 )
-
-// newDiffer builds the r3labs differ the schema comparison runs on.
-func newDiffer(t *testing.T) *r3diff.Differ {
-	t.Helper()
-	d, err := r3diff.NewDiffer()
-	if err != nil {
-		t.Fatalf("NewDiffer: %v", err)
-	}
-	return d
-}
 
 func TestDiff_Empty(t *testing.T) {
 	result := Diff(nil, nil, nil, nil, "v1", "v2")
@@ -341,45 +338,191 @@ func TestDiff_ArrayElementKey(t *testing.T) {
 	assertKey(t, reverse, "variant[1]", "C", "B")
 }
 
-func TestSchemas_AddedProperty(t *testing.T) {
-	schemas1 := map[string]map[string]any{
-		"doc1": {"properties": map[string]any{"a": "string"}},
+// projection builds a one-document schema set from a property map, the shape the
+// compiled projection has when it reaches the diff.
+func projection(props map[string]any) map[string]map[string]any {
+	return map[string]map[string]any{"doc": {"properties": props}}
+}
+
+// schemaLines renders a schema diff's changes as `path: old → new`, the exact
+// lines the reporter prints.
+func schemaLines(t *testing.T, schemas1, schemas2 map[string]map[string]any) []string {
+	t.Helper()
+	var lines []string
+	for _, sd := range SchemasWithDiffer(schemas1, schemas2) {
+		for _, ch := range sd.Changes {
+			lines = append(lines, ch.Path+": "+showValue(ch.OldVal)+" → "+showValue(ch.NewVal))
+		}
 	}
-	schemas2 := map[string]map[string]any{
-		"doc1": {"properties": map[string]any{"a": "string", "b": "string"}},
+	return lines
+}
+
+// showValue mirrors the reporter's leaf rendering so a shape can be pinned once,
+// here, without importing the package that renders it.
+func showValue(v any) string {
+	switch val := v.(type) {
+	case nil:
+		return "<nil>"
+	case string:
+		return `"` + val + `"`
+	case []string:
+		return "[" + strings.Join(val, ", ") + "]"
+	case []any:
+		parts := make([]string, len(val))
+		for i, item := range val {
+			parts[i] = fmt.Sprintf("%v", item)
+		}
+		return "[" + strings.Join(parts, ", ") + "]"
+	case map[string]any:
+		if len(val) == 0 {
+			return "{}"
+		}
 	}
-	result := SchemasWithDiffer(newDiffer(t), schemas1, schemas2)
-	if len(result) != 1 {
-		t.Fatalf("expected 1 schema diff, got %d", len(result))
+	return fmt.Sprintf("%v", v)
+}
+
+// TestSchemas_Shapes pins every shape the baseline diff prints for a schema
+// change: a property added or removed is reported leaf by leaf, a `type` or
+// `enum` list is a set (so a reorder is no change), and an unconstrained `{}`
+// property is one line rather than none.
+func TestSchemas_Shapes(t *testing.T) {
+	risk := map[string]any{
+		"type":     []string{"string"},
+		"enum":     []any{"low", "high"},
+		"required": true,
 	}
-	if len(result[0].Changes) == 0 {
-		t.Fatal("expected at least one change")
+
+	for _, tc := range []struct {
+		name     string
+		old, new map[string]any
+		want     []string
+	}{
+		{
+			name: "property added with several members",
+			old:  map[string]any{},
+			new:  map[string]any{"risk": risk},
+			want: []string{
+				"properties.risk.enum: <nil> → [low, high]",
+				"properties.risk.required: <nil> → true",
+				"properties.risk.type: <nil> → [string]",
+			},
+		},
+		{
+			name: "unconstrained property added",
+			old:  map[string]any{},
+			new:  map[string]any{"notes": map[string]any{}},
+			want: []string{"properties.notes: <nil> → {}"},
+		},
+		{
+			name: "property removed",
+			old:  map[string]any{"risk": risk},
+			new:  map[string]any{},
+			want: []string{
+				"properties.risk.enum: [low, high] → <nil>",
+				"properties.risk.required: true → <nil>",
+				"properties.risk.type: [string] → <nil>",
+			},
+		},
+		{
+			name: "unconstrained property removed",
+			old:  map[string]any{"notes": map[string]any{}},
+			new:  map[string]any{},
+			want: []string{"properties.notes: {} → <nil>"},
+		},
+		{
+			name: "type set gains a member",
+			old:  map[string]any{"owner": map[string]any{"type": []string{"string"}}},
+			new:  map[string]any{"owner": map[string]any{"type": []string{"string", "integer"}}},
+			want: []string{"properties.owner.type: [string] → [string, integer]"},
+		},
+		{
+			name: "enum set gains a member",
+			old:  map[string]any{"asil": map[string]any{"enum": []any{"A", "B"}}},
+			new:  map[string]any{"asil": map[string]any{"enum": []any{"A", "B", "C"}}},
+			want: []string{"properties.asil.enum: [A, B] → [A, B, C]"},
+		},
+		{
+			name: "enum reordered",
+			old:  map[string]any{"asil": map[string]any{"enum": []any{"A", "B", "C"}}},
+			new:  map[string]any{"asil": map[string]any{"enum": []any{"C", "A", "B"}}},
+			want: nil,
+		},
+		{
+			name: "type reordered",
+			old:  map[string]any{"owner": map[string]any{"type": []string{"string", "integer"}}},
+			new:  map[string]any{"owner": map[string]any{"type": []string{"integer", "string"}}},
+			want: nil,
+		},
+		{
+			name: "required flipped on",
+			old:  map[string]any{"priority": map[string]any{"type": []string{"string"}}},
+			new:  map[string]any{"priority": map[string]any{"type": []string{"string"}, "required": true}},
+			want: []string{"properties.priority.required: <nil> → true"},
+		},
+		{
+			name: "required flipped off",
+			old:  map[string]any{"priority": map[string]any{"type": []string{"string"}, "required": true}},
+			new:  map[string]any{"priority": map[string]any{"type": []string{"string"}}},
+			want: []string{"properties.priority.required: true → <nil>"},
+		},
+		{
+			name: "items gain an enum",
+			old:  map[string]any{"variant": map[string]any{"type": []string{"array"}, "items": map[string]any{"type": []string{"string"}}}},
+			new:  map[string]any{"variant": map[string]any{"type": []string{"array"}, "items": map[string]any{"type": []string{"string"}, "enum": []any{"Base", "Premium"}}}},
+			want: []string{"properties.variant.items.enum: <nil> → [Base, Premium]"},
+		},
+		{
+			name: "items enum widened",
+			old:  map[string]any{"variant": map[string]any{"items": map[string]any{"enum": []any{"Base"}}}},
+			new:  map[string]any{"variant": map[string]any{"items": map[string]any{"enum": []any{"Base", "Premium"}}}},
+			want: []string{"properties.variant.items.enum: [Base] → [Base, Premium]"},
+		},
+		{
+			name: "enum before type on one property",
+			old:  map[string]any{"asil": map[string]any{"type": []string{"string"}, "enum": []any{"A"}}},
+			new:  map[string]any{"asil": map[string]any{"type": []string{"string", "integer"}, "enum": []any{"A", "B"}}},
+			want: []string{
+				"properties.asil.enum: [A] → [A, B]",
+				"properties.asil.type: [string] → [string, integer]",
+			},
+		},
+		{
+			name: "no change",
+			old:  map[string]any{"risk": risk},
+			new:  map[string]any{"risk": risk},
+			want: nil,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := schemaLines(t, projection(tc.old), projection(tc.new))
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("changes = %q, want %q", got, tc.want)
+			}
+			// A schema comparison is a set comparison in both directions: the
+			// reverse reports the same lines, mirrored.
+			var mirrored []string
+			for _, line := range schemaLines(t, projection(tc.new), projection(tc.old)) {
+				mirrored = append(mirrored, line)
+			}
+			if len(mirrored) != len(tc.want) {
+				t.Errorf("reverse changes = %q, want %d mirrored lines", mirrored, len(tc.want))
+			}
+		})
 	}
 }
 
-func TestSchemas_RemovedProperty(t *testing.T) {
-	schemas1 := map[string]map[string]any{
-		"doc1": {"properties": map[string]any{"a": "string", "b": "string"}},
+// TestSchemas_TopLevelKeys pins the coarse half of the shape: a schema that
+// appeared or vanished reports its top-level keys instead of a leaf walk.
+func TestSchemas_TopLevelKeys(t *testing.T) {
+	result := SchemasWithDiffer(
+		map[string]map[string]any{"doc": nil},
+		map[string]map[string]any{"doc": {"properties": map[string]any{"a": "string"}}},
+	)
+	if len(result) != 1 || !slices.Equal(result[0].Added, []string{"properties"}) {
+		t.Fatalf("result = %+v, want one added top-level key", result)
 	}
-	schemas2 := map[string]map[string]any{
-		"doc1": {"properties": map[string]any{"a": "string"}},
-	}
-	result := SchemasWithDiffer(newDiffer(t), schemas1, schemas2)
-	if len(result) != 1 {
-		t.Fatalf("expected 1 schema diff, got %d", len(result))
-	}
-}
-
-func TestSchemas_ChangedRequired(t *testing.T) {
-	schemas1 := map[string]map[string]any{
-		"doc1": {"required": []any{"a"}},
-	}
-	schemas2 := map[string]map[string]any{
-		"doc1": {"required": []any{"a", "b"}},
-	}
-	result := SchemasWithDiffer(newDiffer(t), schemas1, schemas2)
-	if len(result) != 1 {
-		t.Fatalf("expected 1 schema diff, got %d", len(result))
+	if len(result[0].Changes) != 0 {
+		t.Errorf("changes = %+v, want none beside the top-level keys", result[0].Changes)
 	}
 }
 
@@ -390,7 +533,7 @@ func TestSchemas_NoChange(t *testing.T) {
 	schemas2 := map[string]map[string]any{
 		"doc1": {"properties": map[string]any{"a": "string"}},
 	}
-	result := SchemasWithDiffer(newDiffer(t), schemas1, schemas2)
+	result := SchemasWithDiffer(schemas1, schemas2)
 	if len(result) != 0 {
 		t.Fatalf("expected 0 schema diffs, got %d", len(result))
 	}
@@ -549,5 +692,102 @@ func TestSubmodules_SortedOutput(t *testing.T) {
 	}
 	if result[2].Path != "z/vendor" {
 		t.Errorf("expected third result z/vendor, got %s", result[2].Path)
+	}
+}
+
+// compiledProjection writes a leaf schema composing base.yaml and returns the
+// compiled property projection — the shape baseline diff actually compares.
+func compiledProjection(t *testing.T, base, leaf string) map[string]any {
+	t.Helper()
+	dir := t.TempDir()
+	for name, body := range map[string]string{"base.yaml": base, "schema.yaml": leaf} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatalf("writing %s: %v", name, err)
+		}
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "schema.yaml"))
+	if err != nil {
+		t.Fatalf("reading schema.yaml: %v", err)
+	}
+	var doc any
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("decoding schema.yaml: %v", err)
+	}
+	reg, err := schema.NewSchemaRegistry(nil, dir)
+	if err != nil {
+		t.Fatalf("NewSchemaRegistry: %v", err)
+	}
+	c, err := schema.Compile(doc, dir, reg)
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	return schema.Projection(c)
+}
+
+// TestSchemas_CompiledProjection is the unit-level pin for the shape baseline
+// diff compares: two compiled projections, so a delta a composed base owns is
+// visible. The CLI test pins the wiring; this one pins the comparison itself.
+func TestSchemas_CompiledProjection(t *testing.T) {
+	// The new base also moves the required flag off asil and onto a property it
+	// introduces, so the projection shows both a removed and an added constraint.
+	base := func(owner bool) string {
+		required := "[asil]"
+		extra := ""
+		if owner {
+			required = "[owner]"
+			extra = "  owner:\n    type: string\n"
+		}
+		return `$schema: https://json-schema.org/draft/2020-12/schema
+type: object
+required: ` + required + `
+properties:
+  asil:
+    type: string
+    enum: [A, B]
+` + extra
+	}
+	leaf := func(itemEnum string) string {
+		items := "    items:\n      type: string\n"
+		if itemEnum != "" {
+			items = "    items:\n      type: string\n      enum: [" + itemEnum + "]\n"
+		}
+		return `$schema: https://json-schema.org/draft/2020-12/schema
+type: object
+allOf:
+  - $ref: ./base.yaml
+properties:
+  variant:
+    type: array
+` + items
+	}
+
+	before := compiledProjection(t, base(false), leaf(""))
+	after := compiledProjection(t, base(true), leaf("Base, Premium"))
+
+	schemas1 := map[string]map[string]any{"doc": before}
+	schemas2 := map[string]map[string]any{"doc": after}
+
+	paths := make(map[string]bool)
+	for _, sd := range SchemasWithDiffer(schemas1, schemas2) {
+		for _, ch := range sd.Changes {
+			paths[ch.Path] = true
+		}
+	}
+	// owner exists only in the new base: the projection carries it, so the diff
+	// sees a property the leaf's own schema.yaml never mentions.
+	if !slices.ContainsFunc(slices.Collect(maps.Keys(paths)), func(p string) bool { return strings.Contains(p, "owner") }) {
+		t.Errorf("changes = %v, want a delta naming the composed property owner", paths)
+	}
+	if !slices.ContainsFunc(slices.Collect(maps.Keys(paths)), func(p string) bool { return strings.Contains(p, "variant.items") }) {
+		t.Errorf("changes = %v, want a delta naming the array items change", paths)
+	}
+	if !slices.ContainsFunc(slices.Collect(maps.Keys(paths)), func(p string) bool { return strings.Contains(p, "asil.required") }) {
+		t.Errorf("changes = %v, want a delta naming asil's new required flag", paths)
+	}
+
+	// An identical projection reports nothing, which is what makes a schema
+	// delta mean "the projection changed", not "the file changed".
+	if got := SchemasWithDiffer(schemas1, map[string]map[string]any{"doc": before}); len(got) != 0 {
+		t.Errorf("identical projections produced %+v", got)
 	}
 }

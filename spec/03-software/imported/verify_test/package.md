@@ -57,6 +57,74 @@ trace: []
 TestLoadMerged_RejectsNonRegularResultsFile pins that a results entry which is
 not a regular file is reported instead of read: reading a FIFO blocks forever.
 
+## internal/verify/results\_registry\_test.go
+### IMP-verify\_test-vendoredResultsBase-babd29b: vendoredResultsBase
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/verify/results_registry_test.go
+x-reqmd.source-line: 15
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+vendoredResultsBase is a shared results schema reachable only through its $id:
+a manual-results document composes it exactly like a spec document composes a
+vendored base.
+
+### IMP-verify\_test-manualResultsSchema-bae3546: manualResultsSchema
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/verify/results_registry_test.go
+x-reqmd.source-line: 31
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+manualResultsSchema composes the base by its canonical $id.
+
+### IMP-verify\_test-manualResultDoc-c46a31a: manualResultDoc
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/verify/results_registry_test.go
+x-reqmd.source-line: 41
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+manualResultDoc is one manual-results requirement.
+
+### IMP-verify\_test-TestLoadMerged\_ComposesVendoredID-3ffffdb: TestLoadMerged\_ComposesVendoredID
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/verify/results_registry_test.go
+x-reqmd.source-line: 57
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestLoadMerged_ComposesVendoredID: the manual-results walk loads its schemas
+through the invocation's one registry, so a results schema that composes a
+vendored $id compiles instead of telling the user to vendor what they already
+vendored.
+
+### IMP-verify\_test-TestLoadMerged\_SchemaDirIsNotAResultsDocument-4787269: TestLoadMerged\_SchemaDirIsNotAResultsDocument
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/verify/results_registry_test.go
+x-reqmd.source-line: 94
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestLoadMerged_SchemaDirIsNotAResultsDocument: the results walk skips the
+registry's directories, so a schema directory that happens to live inside the
+results tree is never discovered as a results document.
+
 ## internal/verify/verify\_test.go
 ### IMP-verify\_test-writeFixture-e0c0c1b: writeFixture
 ```yaml reqmd

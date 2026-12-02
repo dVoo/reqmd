@@ -228,12 +228,17 @@ func StreamFacts(root string, opts FactsOptions) (*Facts, error) {
 	factOpts := opts.Fact
 	factOpts.DisjointAttrs = disjoint
 
-	f, found, err := compileFactsFilter(plans, opts)
+	tf, found, err := compileFactsFilter(plans, opts)
 	if err != nil {
 		return nil, err
 	}
-	// Only a relaxed filter can reference an attribute no schema declares, so
-	// only then is the presence of a referenced name worth recording.
+	var f *filter.Filter
+	if tf != nil {
+		f = tf.Filter
+	}
+	// Only an explicitly relaxed filter can reference an attribute no schema
+	// declares, so only then is the presence of a referenced name worth
+	// recording.
 	var refs []string
 	if f != nil && opts.RelaxedFilter {
 		refs = f.Refs()
@@ -325,13 +330,11 @@ func StreamFacts(root string, opts FactsOptions) (*Facts, error) {
 		return nil, filterErr
 	}
 
-	if f != nil && opts.RelaxedFilter {
-		// The relaxed warnings depend on which referenced attributes some
-		// requirement actually declares, which is only known now. The refs were
-		// collected when the expression compiled, so rendering the warnings from
-		// f is what reproduces a whole-tree pass's warnings.
-		facts.FilterWarnings = f.Warnings(declaredAttrs(plans), found)
-	}
+	// The relaxed warnings depend on which referenced attributes some
+	// requirement actually declares, which is only known now. The refs were
+	// collected when the expression compiled, and the shared tree rule renders
+	// them only for an explicit --relaxed-filter.
+	facts.FilterWarnings = tf.Warnings(declaredAttrs(plans), found)
 	if len(parseErrors) > 0 {
 		return facts, parseErrors.sorted()
 	}
@@ -427,23 +430,21 @@ func planDocuments(plans []docPlan) []model.Document {
 // mode the "present on a requirement" half of the relaxed rule is only knowable
 // after the stream, so the expression compiles first and the warnings are
 // re-rendered once the requirements have contributed.
-func compileFactsFilter(plans []docPlan, opts FactsOptions) (*filter.Filter, map[string]struct{}, error) {
+func compileFactsFilter(plans []docPlan, opts FactsOptions) (*filter.TreeFilter, map[string]struct{}, error) {
 	if opts.FilterExpr == "" {
 		return nil, nil, nil
 	}
-	// A document whose schema does not compile has no knowable property
-	// projection, so the declared set is incomplete and "unknown attribute"
-	// would name the wrong problem: the run already exits 2 for the schema
-	// error. The expression is compiled permissively instead.
-	relaxed := opts.RelaxedFilter || schemaFailed(plans)
-	f, err := filter.CompileDeclared(opts.FilterExpr, declaredAttrs(plans), relaxed)
+	// filter.CompileTree is the shared rule: a schema that did not compile
+	// relaxes the compile, and only an explicit --relaxed-filter warns.
+	failed := schemaFailed(plans)
+	tf, err := filter.CompileTree(opts.FilterExpr, declaredAttrs(plans), opts.RelaxedFilter, failed)
 	if err != nil {
 		return nil, nil, &FilterError{Expr: opts.FilterExpr, Err: err}
 	}
-	if relaxed {
-		return f, make(map[string]struct{}, 8), nil
+	if opts.RelaxedFilter || failed {
+		return tf, make(map[string]struct{}, 8), nil
 	}
-	return f, nil, nil
+	return tf, nil, nil
 }
 
 // schemaFailed reports whether any document's schema failed to load or compile.

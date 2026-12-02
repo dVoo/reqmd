@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/dVoo/reqmd/internal/graph"
+	"github.com/dVoo/reqmd/internal/schema"
 )
 
 // ---------------------------------------------------------------------------
@@ -778,5 +779,68 @@ func TestApplicable_ExcludesPredated(t *testing.T) {
 	}
 	if changes, files := Applicable(nil); changes != 0 || files != 0 {
 		t.Errorf("Applicable(nil) = (%d, %d), want (0, 0)", changes, files)
+	}
+}
+
+// composedBase is a vendored shared schema: the downstream document composes it
+// by canonical $id, so repin only works over a tree whose schema *compiles*
+// through the registry.
+const composedBase = `$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://example.test/repin/base.json
+title: Shared base
+type: object
+properties:
+  asil:
+    type: string
+    enum: [A, B]
+`
+
+// TestBuild_ComposedSchemaCompiles drives repin over a composed schema: the
+// document schema has no properties of its own, so a run without schema
+// composition support would be the failure path. Build proposes the delta,
+// Apply rewrites it, and a second Build is a no-op.
+func TestBuild_ComposedSchemaCompiles(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, ".reqmd/schemas/base.yaml", composedBase)
+	writeFile(t, root, "upstream/schema.yaml", `$schema: https://json-schema.org/draft/2020-12/schema
+type: object
+x-reqmd:
+  document-id: up
+  level: system-requirements
+  id-prefix: UP-
+`)
+	writeFile(t, root, "upstream/up.md", "## UP-001\n```reqmd\nversion: 3\n```\nThe upstream.\n")
+	writeFile(t, root, "downstream/schema.yaml", `$schema: https://json-schema.org/draft/2020-12/schema
+type: object
+allOf:
+  - $ref: https://example.test/repin/base.json
+x-reqmd:
+  document-id: dn
+  level: software-requirements
+  id-prefix: DN-
+`)
+	writeFile(t, root, "downstream/dn.md",
+		"## DN-001\n```reqmd\nasil: A\ntrace: [UP-001~1]\n```\nThe downstream.\n")
+
+	reg, err := schema.NewSchemaRegistry(nil, root)
+	if err != nil {
+		t.Fatalf("NewSchemaRegistry: %v", err)
+	}
+	res, err := Build(root, false, reg)
+	if err != nil {
+		t.Fatalf("Build over a composed schema: %v", err)
+	}
+	if len(res.Deltas) != 1 || res.Deltas[0].Kind != "outdated" || res.Deltas[0].NewPin != 3 {
+		t.Fatalf("Build = %+v, want one outdated delta pinning UP-001~3", res)
+	}
+	if _, err := Apply(root, res.Deltas); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	again, err := Build(root, false, reg)
+	if err != nil {
+		t.Fatalf("Build after Apply: %v", err)
+	}
+	if len(again.Deltas) != 0 {
+		t.Errorf("Build after Apply = %+v, want no deltas", again)
 	}
 }

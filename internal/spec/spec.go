@@ -169,16 +169,17 @@ func Load(root string, opts Options) (*Result, error) {
 
 	res := &Result{Docs: docs, ExportDocs: docs, ParseErrors: parseErrors}
 	if opts.Filter != "" {
-		// A document whose schema does not compile has no knowable property
-		// projection, so the declared set is incomplete and "unknown attribute"
-		// would name the wrong problem: the run already exits 2 for the schema
-		// error. The expression is compiled permissively instead.
-		relaxed := opts.RelaxedFilter || schemaFailed(parseErrors)
-		f, warnings, ferr := filter.CompileForDocs(docs, opts.Filter, relaxed)
+		// filter.CompileTree is the one --filter rule: a schema that did not
+		// compile leaves the declared set incomplete, so the expression compiles
+		// permissively (the schema error already sets exit 2) and warnings are
+		// rendered only for an explicit --relaxed-filter.
+		declared := filter.BuildValidAttrs(docs)
+		tf, ferr := filter.CompileTree(opts.Filter, declared, opts.RelaxedFilter, schemaFailed(parseErrors))
 		if ferr != nil {
 			return nil, fmt.Errorf("compiling filter %q: %w", opts.Filter, ferr)
 		}
-		res.FilterWarnings = warnings
+		f := tf.Filter
+		res.FilterWarnings = tf.Warnings(declared, filter.BuildFoundAttrs(docs))
 		res.ExportDocs, _, err = f.FilterDocsAndIDs(docs)
 		if err != nil {
 			return nil, fmt.Errorf("applying filter %q: %w", opts.Filter, err)
@@ -194,7 +195,7 @@ func Load(root string, opts Options) (*Result, error) {
 	// slice so the append never writes past Docs.
 	graphDocs := docs
 	if len(opts.ResultsPaths) > 0 {
-		merged, _, lerr := verify.LoadMerged(opts.ResultsPaths)
+		merged, _, lerr := verify.LoadMerged(opts.ResultsPaths, opts.Registry)
 		if lerr != nil {
 			return nil, fmt.Errorf("loading verification results: %w", lerr)
 		}

@@ -102,7 +102,7 @@ resolving:
 
 ````markdown
 ## DOORS-1: Brakes module
-```reqmd
+```yaml reqmd
 status: approved
 priority: High
 trace: []

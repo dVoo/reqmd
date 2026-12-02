@@ -52,7 +52,7 @@ func TestLoadCTRF_PassFail(t *testing.T) {
 		"extra": {"x-reqmd": {"id": "TST-002"}}
 	}`))
 
-	merged, warnings, err := verify.LoadMerged([]string{path})
+	merged, warnings, err := verify.LoadMerged([]string{path}, nil)
 	if err != nil {
 		t.Fatalf("LoadMerged: %v", err)
 	}
@@ -86,7 +86,7 @@ func TestLoadCTRF_UninstrumentedTestSkippedSilently(t *testing.T) {
 		"extra": {}
 	}`))
 
-	merged, warnings, err := verify.LoadMerged([]string{path})
+	merged, warnings, err := verify.LoadMerged([]string{path}, nil)
 	if err != nil {
 		t.Fatalf("LoadMerged: %v", err)
 	}
@@ -110,7 +110,7 @@ func TestLoadCTRF_UnboundResultWarns(t *testing.T) {
 		"extra": {"x-reqmd": {"case": "BOOT-TIME"}}
 	}`))
 
-	merged, warnings, err := verify.LoadMerged([]string{path})
+	merged, warnings, err := verify.LoadMerged([]string{path}, nil)
 	if err != nil {
 		t.Fatalf("LoadMerged: %v", err)
 	}
@@ -138,7 +138,7 @@ func TestLoadCTRF_VersionPinPreserved(t *testing.T) {
 		"extra": {"x-reqmd": {"id": "TST-001~3"}}
 	}`))
 
-	merged, _, err := verify.LoadMerged([]string{path})
+	merged, _, err := verify.LoadMerged([]string{path}, nil)
 	if err != nil {
 		t.Fatalf("LoadMerged: %v", err)
 	}
@@ -161,7 +161,7 @@ func TestLoadCTRF_FlakyIsInconclusive(t *testing.T) {
 		"extra": {"x-reqmd": {"id": "TST-001"}}
 	}`))
 
-	merged, _, err := verify.LoadMerged([]string{path})
+	merged, _, err := verify.LoadMerged([]string{path}, nil)
 	if err != nil {
 		t.Fatalf("LoadMerged: %v", err)
 	}
@@ -213,7 +213,7 @@ func TestLoadMerged_NonCTRFJsonSkipped(t *testing.T) {
 		"extra": {"x-reqmd": {"id": "TST-001"}}
 	}`))
 
-	merged, _, err := verify.LoadMerged([]string{dir})
+	merged, _, err := verify.LoadMerged([]string{dir}, nil)
 	if err != nil {
 		t.Fatalf("LoadMerged: %v", err)
 	}
@@ -230,7 +230,7 @@ func TestLoadMerged_PlainJsonCTRFShapeAccepted(t *testing.T) {
 		"extra": {"x-reqmd": {"id": "TST-001"}}
 	}`))
 
-	merged, _, err := verify.LoadMerged([]string{dir})
+	merged, _, err := verify.LoadMerged([]string{dir}, nil)
 	if err != nil {
 		t.Fatalf("LoadMerged: %v", err)
 	}
@@ -245,7 +245,7 @@ func TestLoadCTRF_ResultsArrayRejected(t *testing.T) {
 	dir := t.TempDir()
 	writeFixture(t, filepath.Join(dir, "report.ctrf.json"), `{"results": []}`)
 
-	_, _, err := verify.LoadMerged([]string{dir})
+	_, _, err := verify.LoadMerged([]string{dir}, nil)
 	if err == nil || !strings.Contains(err.Error(), "not a CTRF report") {
 		t.Fatalf("err = %v, want error containing %q", err, "not a CTRF report")
 	}
@@ -257,7 +257,7 @@ func TestLoadCTRF_ResultsArrayJsonSkippedSilently(t *testing.T) {
 	dir := t.TempDir()
 	writeFixture(t, filepath.Join(dir, "coverage.json"), `{"results": []}`)
 
-	merged, _, err := verify.LoadMerged([]string{dir})
+	merged, _, err := verify.LoadMerged([]string{dir}, nil)
 	if err != nil {
 		t.Fatalf("LoadMerged: %v", err)
 	}
@@ -272,7 +272,7 @@ func TestLoadCTRF_MalformedJSONError(t *testing.T) {
 	dir := t.TempDir()
 	writeFixture(t, filepath.Join(dir, "report.ctrf.json"), `{.`)
 
-	_, _, err := verify.LoadMerged([]string{dir})
+	_, _, err := verify.LoadMerged([]string{dir}, nil)
 	if err == nil || !strings.Contains(err.Error(), "parsing CTRF") {
 		t.Fatalf("err = %v, want error containing %q", err, "parsing CTRF")
 	}
@@ -322,7 +322,7 @@ func TestLoadCTRF_IDWithCase_RecordsCaseKey(t *testing.T) {
 		"extra": {"x-reqmd": {"id": "TEST-001", "case": "BOOT-TIME"}}
 	}`))
 
-	merged, _, err := verify.LoadMerged([]string{path})
+	merged, _, err := verify.LoadMerged([]string{path}, nil)
 	if err != nil {
 		t.Fatalf("LoadMerged: %v", err)
 	}
@@ -352,7 +352,7 @@ func TestLoadCTRF_CaseAndVerifies_SynthesizesCaseBinding(t *testing.T) {
 		}}
 	}`))
 
-	merged, _, err := verify.LoadMerged([]string{path})
+	merged, _, err := verify.LoadMerged([]string{path}, nil)
 	if err != nil {
 		t.Fatalf("LoadMerged: %v", err)
 	}
@@ -388,7 +388,7 @@ func TestLoadCTRF_VerifiesOnly_ImplicitCaseFromSuiteName(t *testing.T) {
 			}
 		}`)
 	}
-	merged, _, err := verify.LoadMerged([]string{dir})
+	merged, _, err := verify.LoadMerged([]string{dir}, nil)
 	if err != nil {
 		t.Fatalf("LoadMerged: %v", err)
 	}
@@ -474,7 +474,7 @@ func TestLoadCTRF_TieBreakIsOrderIndependent(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "report.ctrf.json")
 		writeFixture(t, path, ctrfReport(order[0]+","+order[1]))
 
-		merged, _, err := verify.LoadMerged([]string{path})
+		merged, _, err := verify.LoadMerged([]string{path}, nil)
 		if err != nil {
 			t.Fatalf("LoadMerged: %v", err)
 		}
@@ -524,7 +524,7 @@ func TestLoadCTRF_NonObjectXReqmdWarnsUnbound(t *testing.T) {
 			"extra": {"x-reqmd": `+block+`}
 		}`))
 
-		merged, warnings, err := verify.LoadMerged([]string{path})
+		merged, warnings, err := verify.LoadMerged([]string{path}, nil)
 		if err != nil {
 			t.Fatalf("x-reqmd %s: LoadMerged: %v", block, err)
 		}
@@ -552,7 +552,7 @@ func TestLoadCTRF_FractionalStartStop(t *testing.T) {
 		{"name":"t3","status":"failed","start":1741000030,"stop":null,"extra":{"x-reqmd":{"id":"SW-003"}}}
 	]}}`)
 
-	merged, _, err := verify.LoadMerged([]string{path})
+	merged, _, err := verify.LoadMerged([]string{path}, nil)
 	if err != nil {
 		t.Fatalf("LoadMerged: %v", err)
 	}

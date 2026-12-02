@@ -31,7 +31,7 @@ func TestLoadMerged_FollowsSymlinkedResultsDir(t *testing.T) {
 		t.Fatalf("symlink: %v", err)
 	}
 
-	merged, _, err := verify.LoadMerged([]string{latest})
+	merged, _, err := verify.LoadMerged([]string{latest}, nil)
 	if err != nil {
 		t.Fatalf("LoadMerged: %v", err)
 	}
@@ -57,7 +57,7 @@ func TestLoadMerged_SymlinkedSubdirVisitedOnce(t *testing.T) {
 		t.Fatalf("symlink: %v", err)
 	}
 
-	merged, _, err := verify.LoadMerged([]string{dir})
+	merged, _, err := verify.LoadMerged([]string{dir}, nil)
 	if err != nil {
 		t.Fatalf("LoadMerged: %v", err)
 	}
@@ -77,7 +77,7 @@ func TestLoadMerged_RejectsNonRegularResultsFile(t *testing.T) {
 		t.Fatalf("mkfifo: %v", err)
 	}
 
-	_, _, err := verify.LoadMerged([]string{dir})
+	_, _, err := verify.LoadMerged([]string{dir}, nil)
 	if err == nil || !strings.Contains(err.Error(), "not a regular file") {
 		t.Fatalf("err = %v, want a not-a-regular-file error", err)
 	}

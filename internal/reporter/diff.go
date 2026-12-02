@@ -168,6 +168,13 @@ func formatValue(v any) string {
 			parts[i] = fmt.Sprintf("%v", item)
 		}
 		return fmt.Sprintf("[%s]", strings.Join(parts, ", "))
+	case []string:
+		return fmt.Sprintf("[%s]", strings.Join(val, ", "))
+	case map[string]any:
+		if len(val) == 0 {
+			return "{}"
+		}
+		return fmt.Sprintf("%v", val)
 	default:
 		return fmt.Sprintf("%v", val)
 	}

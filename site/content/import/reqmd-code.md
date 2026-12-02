@@ -41,18 +41,19 @@ Requirements are rendered one `.md` file per package (`package.md`), under an
 <!-- reqmd: generated -->
 
 ## internal/cli/check_test.go
-### IMP-cli-BenchmarkRunValidationPipeline-80e6286: BenchmarkRunValidationPipeline
-```reqmd
+### IMP-cli-TestCheckCmd\_FilterBuiltinTraceVar-b98cd83: TestCheckCmd\_FilterBuiltinTraceVar
+```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check_test.go
-x-reqmd.source-line: 19
+x-reqmd.source-line: 91
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
-BenchmarkRunValidationPipeline measures the cost of the full validation
-pipeline against the spec/ fixture.
+TestCheckCmd_FilterBuiltinTraceVar verifies the RFC §2.3 built-in
+attribute `trace` is accepted by the typo check even though it is not
+declared in the fixture schema.
 ````
 
 The ID format is `IMP-<package>-<symbol>-<7charhash>`. The hash is computed

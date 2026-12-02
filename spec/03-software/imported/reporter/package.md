@@ -271,7 +271,7 @@ formatValue renders an attribute value for display.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/diff_test.go
-x-reqmd.source-line: 10
+x-reqmd.source-line: 11
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -281,7 +281,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/diff_test.go
-x-reqmd.source-line: 39
+x-reqmd.source-line: 40
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -291,10 +291,60 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/diff_test.go
-x-reqmd.source-line: 51
+x-reqmd.source-line: 52
 x-reqmd.symbol-kind: function
 trace: []
 ```
+
+### IMP-reporter-TestFormatValue-fdb9c5e: TestFormatValue
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/reporter/diff_test.go
+x-reqmd.source-line: 75
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestFormatValue pins each leaf rendering: a list is comma-space separated (so
+a type list and an enum list read alike), an empty constraint map is `{}`, and
+an absent value is `<nil>`.
+
+### IMP-reporter-plain-b76a606: plain
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/reporter/diff_test.go
+x-reqmd.source-line: 99
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+plain strips the ANSI colors FormatDiff emits, so a test can pin the text a
+terminal shows.
+
+### IMP-reporter-ansiSeq-510c8f8: ansiSeq
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/reporter/diff_test.go
+x-reqmd.source-line: 103
+x-reqmd.symbol-kind: var
+trace: []
+```
+
+### IMP-reporter-TestFormatDiff\_SchemaShapes-ce5564e: TestFormatDiff\_SchemaShapes
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/reporter/diff_test.go
+x-reqmd.source-line: 107
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestFormatDiff_SchemaShapes pins the `  ~ <path>: <old> → <new>` block the
+command prints for every schema delta shape.
 
 ## internal/reporter/reporter.go
 ### IMP-reporter-ValidationError-7751545: ValidationError

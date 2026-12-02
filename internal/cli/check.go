@@ -105,9 +105,12 @@ type checkOptions struct {
 //
 // opts.strict, when true, makes any WARNING-level finding fail the run.
 //
+// reg is the invocation's schema registry: a manual-results schema composes a
+// vendored $id through the same registry the tree's schemas use.
+//
 // The report is streamed to w as soon as it is complete, so the whole rendered
 // report never sits in memory next to the graph.
-func runFactsPipeline(facts *parser.Facts, fileParseErrors parser.ParseErrors, opts checkOptions, w io.Writer) error {
+func runFactsPipeline(facts *parser.Facts, fileParseErrors parser.ParseErrors, opts checkOptions, reg *schema.SchemaRegistry, w io.Writer) error {
 	// --filter scoping. The stream evaluated the expression once per
 	// requirement, while its attribute map was alive, and recorded the match.
 	// spec.ViewFromFacts folds that record into the one view every command
@@ -130,7 +133,7 @@ func runFactsPipeline(facts *parser.Facts, fileParseErrors parser.ParseErrors, o
 	graphDocs := facts.Docs
 	var resultWarnings []graph.CheckResult
 	if len(opts.resultsPaths) > 0 {
-		merged, warnings, err := verify.LoadMerged(opts.resultsPaths)
+		merged, warnings, err := verify.LoadMerged(opts.resultsPaths, reg)
 		if err != nil {
 			return fmt.Errorf("loading verification results: %w", err)
 		}
@@ -241,7 +244,7 @@ func validateDir(root string, opts checkOptions, w io.Writer) error {
 		}
 	}
 	opts.root = root
-	return runFactsPipeline(facts, fileErrors, opts, w)
+	return runFactsPipeline(facts, fileErrors, opts, reg, w)
 }
 
 // writeReport streams the report to w in text or JSON form.
