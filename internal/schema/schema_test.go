@@ -445,7 +445,7 @@ func TestCompile_RejectsMalformedKeywordShapes(t *testing.T) {
 		},
 		"items-as-string": {
 			map[string]any{"items": "string"},
-			"items must be an object, got a string",
+			"items must be a boolean or an object, got a string",
 		},
 		"additionalProperties-as-string": {
 			map[string]any{"additionalProperties": "false"},

@@ -681,3 +681,198 @@ additionalProperties: false
 		}
 	}
 }
+
+// TestCompile_RequiredWithoutPropertiesEntry: a `required` name that has no
+// `properties` entry is still a declared attribute — the schema demands it — so
+// it must enter the attribute universe, flagged required, with nothing stated
+// about its value. Otherwise `ls`, `stats`, CSV columns and a strict `--filter`
+// refuse to see an attribute the schema requires.
+func TestCompile_RequiredWithoutPropertiesEntry(t *testing.T) {
+	c, err := Compile(map[string]any{
+		"$schema":  Draft2020Schema,
+		"type":     "object",
+		"required": []any{"owner"},
+	}, t.TempDir(), nil)
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	owner, ok := propsByName(t, c)["owner"]
+	if !ok {
+		t.Fatal("required-only attribute `owner` is missing from the projection")
+	}
+	if !owner.Required {
+		t.Error("owner.Required = false, want true")
+	}
+	if owner.Types != nil || owner.Enum != nil {
+		t.Errorf("owner states types %v / enum %v, want nothing", owner.Types, owner.Enum)
+	}
+	if err := c.Validate(map[string]any{}); err == nil {
+		t.Error("Validate({}) accepted an instance missing a required attribute")
+	}
+}
+
+// TestCompile_SharedDefsAcrossUnionBranches: two alternatives that $ref the same
+// $defs entry are still two branches. A walk memo shared across them made the
+// second branch look like it stated nothing, so the union erased the constraint
+// and the projection claimed an unrestricted attribute.
+func TestCompile_SharedDefsAcrossUnionBranches(t *testing.T) {
+	defs := map[string]any{
+		"stringKind": map[string]any{
+			"properties": map[string]any{"kind": map[string]any{"type": "string", "enum": []any{"a"}}},
+		},
+		"intKind": map[string]any{
+			"properties": map[string]any{"kind": map[string]any{"type": "integer"}},
+		},
+	}
+	c, err := Compile(map[string]any{
+		"$schema": Draft2020Schema,
+		"type":    "object",
+		"$defs":   defs,
+		"oneOf": []any{
+			map[string]any{"$ref": "#/$defs/stringKind"},
+			map[string]any{"$ref": "#/$defs/stringKind"},
+		},
+	}, t.TempDir(), nil)
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	kind := propsByName(t, c)["kind"]
+	if want := []string{"string"}; !slices.Equal(kind.Types, want) {
+		t.Errorf("kind.Types = %v, want %v (both branches state string)", kind.Types, want)
+	}
+	if want := []any{"a"}; !slices.Equal(kind.Enum, want) {
+		t.Errorf("kind.Enum = %v, want %v (both branches state a)", kind.Enum, want)
+	}
+
+	// A property-level oneOf sharing one $defs entry: the two branches narrow
+	// the same name differently, so the projection is the union of both.
+	c, err = Compile(map[string]any{
+		"$schema": Draft2020Schema,
+		"type":    "object",
+		"$defs": map[string]any{
+			"s": map[string]any{"type": "string", "enum": []any{"safety"}},
+			"p": map[string]any{"type": "string", "enum": []any{"performance"}},
+		},
+		"properties": map[string]any{
+			"kind": map[string]any{"oneOf": []any{
+				map[string]any{"$ref": "#/$defs/s"},
+				map[string]any{"$ref": "#/$defs/p"},
+			}},
+		},
+	}, t.TempDir(), nil)
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	if want := []any{"safety", "performance"}; !slices.Equal(propsByName(t, c)["kind"].Enum, want) {
+		t.Errorf("kind.Enum = %v, want %v", propsByName(t, c)["kind"].Enum, want)
+	}
+}
+
+// TestCompile_AlgebraNumericEqualityAndPruning covers the projection algebra:
+// numbers compare by mathematical value, so an int enum member and a float
+// projection member are one value; an enum is intersected with a stated const;
+// an intersected type list is a set; and an enum is pruned to the values its
+// type admits.
+func TestCompile_AlgebraNumericEqualityAndPruning(t *testing.T) {
+	c, err := Compile(map[string]any{
+		"$schema": Draft2020Schema,
+		"type":    "object",
+		"properties": map[string]any{
+			// 1 (YAML int) and 1.0 (JSON float) are one enum value.
+			"count": map[string]any{
+				"enum":  []any{1, 2},
+				"allOf": []any{map[string]any{"enum": []any{1.0}}},
+			},
+			// enum ∩ const.
+			"mode": map[string]any{
+				"enum":  []any{"a", "b"},
+				"const": "b",
+			},
+			// The same narrowed type reached from both sides is reported once.
+			"size": map[string]any{
+				"type":  []any{"number", "integer"},
+				"allOf": []any{map[string]any{"type": []any{"integer"}}},
+			},
+			// A value the type forbids is not part of the value set.
+			"kind": map[string]any{
+				"type": "string",
+				"enum": []any{"a", 3, true},
+			},
+		},
+	}, t.TempDir(), nil)
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	props := propsByName(t, c)
+	if want := []any{1}; !JSONEqual(props["count"].Enum, want) {
+		t.Errorf("count.Enum = %v, want %v", props["count"].Enum, want)
+	}
+	if want := []any{"b"}; !slices.Equal(props["mode"].Enum, want) {
+		t.Errorf("mode.Enum = %v, want %v (enum ∩ const)", props["mode"].Enum, want)
+	}
+	if want := []string{"integer"}; !slices.Equal(props["size"].Types, want) {
+		t.Errorf("size.Types = %v, want %v (deduplicated)", props["size"].Types, want)
+	}
+	if want := []any{"a"}; !slices.Equal(props["kind"].Enum, want) {
+		t.Errorf("kind.Enum = %v, want %v (pruned to the type)", props["kind"].Enum, want)
+	}
+}
+
+// TestCompile_PruneEnumAcrossObjectComposition: the enum and the narrowed type
+// can be stated by different subschemas of one object — a base allOf branch or
+// $ref states `enum: [1, "high"]`, a leaf states `type: integer` — and the
+// merged projection must drop the value the type rules out. Only the
+// property-level projection pruned its own result, so the object-level
+// intersection kept "high" and `baseline diff`/the column lists reported a value
+// the schema can never accept. The same holds one level down, inside `items`.
+func TestCompile_PruneEnumAcrossObjectComposition(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		schema map[string]any
+	}{
+		{
+			name: "allOf branch states the enum, leaf states the type",
+			schema: map[string]any{
+				"type": "object",
+				"allOf": []any{map[string]any{
+					"properties": map[string]any{"level": map[string]any{"enum": []any{1, "high"}}},
+				}},
+				"properties": map[string]any{"level": map[string]any{"type": "integer"}},
+			},
+		},
+		{
+			name: "array items merged across allOf",
+			schema: map[string]any{
+				"type": "object",
+				"allOf": []any{map[string]any{
+					"properties": map[string]any{"levels": map[string]any{
+						"type":  "array",
+						"items": map[string]any{"enum": []any{1, "high"}},
+					}},
+				}},
+				"properties": map[string]any{"levels": map[string]any{
+					"items": map[string]any{"type": "integer"},
+				}},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := Compile(tc.schema, ".", nil)
+			if err != nil {
+				t.Fatalf("Compile: %v", err)
+			}
+			props := propsByName(t, c)
+			prop := props["level"]
+			if tc.name == "array items merged across allOf" {
+				prop = props["levels"]
+				if prop.Items == nil {
+					t.Fatal("levels has no item projection")
+				}
+				prop = *prop.Items
+			}
+			if want := []any{1}; !slices.Equal(prop.Enum, want) {
+				t.Errorf("Enum = %#v, want %#v (the string is impossible for an integer)", prop.Enum, want)
+			}
+		})
+	}
+}

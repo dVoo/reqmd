@@ -1,6 +1,7 @@
 package reporter
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -787,7 +788,7 @@ func TestFormatListTo_Golden(t *testing.T) {
 		want string
 	}{
 		{
-			name: "sections, titles, missing and multi-line attributes",
+			name: "sections, titles, missing and sanitized multi-line attributes",
 			docs: []DocumentSummary{{
 				Path: "spec/example", Properties: []string{"note", "status"}, ReqCount: 2, ItemCount: 1,
 				Rows: []NodeRow{
@@ -796,7 +797,9 @@ func TestFormatListTo_Golden(t *testing.T) {
 					{Kind: model.KindRequirement, ID: "REQ-002", Attrs: map[string]any{"status": "draft"}},
 				},
 			}},
-			want: "=== spec/example ===\nType       | ID                       | note         | status       | \n----------------------------------------------------------------------\nsection    | Preamble                 |              |              | \nreq        | REQ-001: First           | line one\nline two | approved     | \nreq        | REQ-002                  |              | draft        | \n\n",
+			// A multi-line value is sanitized: the row stays one line with a
+			// fixed column count.
+			want: "=== spec/example ===\nType       | ID                       | note         | status       | \n----------------------------------------------------------------------\nsection    | Preamble                 |              |              | \nreq        | REQ-001: First           | line one line two | approved     | \nreq        | REQ-002                  |              | draft        | \n\n",
 		},
 		{
 			name: "value wider than its column",
@@ -822,5 +825,104 @@ func TestFormatListTo_Golden(t *testing.T) {
 				t.Errorf("FormatList bytes differ from the pinned table\n--- got ---\n%q", got)
 			}
 		})
+	}
+}
+
+// TestFormatListTo_SanitizesMultilineAndPipe: a value carrying a newline,
+// carriage return, tab or pipe used to break the row grid — the extra line had no
+// columns at all and a pipe read as a separator. Each run of them collapses to a
+// single space, so every row is one line with the header's column count.
+func TestFormatListTo_SanitizesMultilineAndPipe(t *testing.T) {
+	docs := []DocumentSummary{{
+		Path: "spec/example", Properties: []string{"note", "status"}, ReqCount: 2,
+		Rows: []NodeRow{
+			{Kind: model.KindRequirement, ID: "REQ-001", Attrs: map[string]any{"note": "a\r\nb\tc|d", "status": "approved"}},
+			{Kind: model.KindRequirement, ID: "REQ-002", Attrs: map[string]any{"note": "plain", "status": "draft"}},
+		},
+	}}
+	var buf bytes.Buffer
+	if err := FormatListTo(&buf, docs); err != nil {
+		t.Fatalf("FormatListTo: %v", err)
+	}
+	out := buf.String()
+	if strings.ContainsAny(out, "\r\t") {
+		t.Errorf("output carries a carriage return or tab: %q", out)
+	}
+	// header, separator, two rows, the document heading and the trailing blank.
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	if len(lines) != 5 {
+		t.Fatalf("lines = %d, want 4 table lines + heading:\n%s", len(lines), out)
+	}
+	for _, line := range lines[1:] {
+		if strings.HasPrefix(line, "---") {
+			continue
+		}
+		// Type, ID and the document's properties, each with a trailing
+		// separator.
+		if got, want := strings.Count(line, "|"), len(docs[0].Properties)+2; got != want {
+			t.Errorf("line %q has %d separators, want %d", line, got, want)
+		}
+	}
+	if !strings.Contains(out, "a b c d") {
+		t.Errorf("sanitized value missing from output:\n%s", out)
+	}
+}
+
+// TestFormatListTo_SanitizesIDTitleAndPropertyNames: the ID/title column and the
+// header row were printed raw, so a heading like `## R-1 | alpha: beta<TAB>` or a
+// schema property named `a|b` added a column and the table stopped being a fixed
+// grid. Both now go through sanitizeCell, so every row carries exactly the
+// header's cell count — and a title without those characters is unchanged.
+func TestFormatListTo_SanitizesIDTitleAndPropertyNames(t *testing.T) {
+	docs := []DocumentSummary{{
+		Path: "spec/example", Properties: []string{"a|b\tc", "status"}, ReqCount: 2,
+		Rows: []NodeRow{
+			{Kind: model.KindRequirement, ID: "R-1 | alpha", Title: "beta\tgamma\ndelta", Attrs: map[string]any{"a|b\tc": "x", "status": "approved"}},
+			{Kind: model.KindRequirement, ID: "REQ-002", Title: "Plain title", Attrs: map[string]any{"status": "draft"}},
+		},
+	}}
+	var buf strings.Builder
+	if err := FormatListTo(&buf, docs); err != nil {
+		t.Fatalf("FormatListTo: %v", err)
+	}
+	out := buf.String()
+	if strings.ContainsAny(out, "\r\t") {
+		t.Errorf("output carries a carriage return or tab: %q", out)
+	}
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	// Document heading, header, separator, two rows.
+	if len(lines) != 5 {
+		t.Fatalf("lines = %d, want 5:\n%s", len(lines), out)
+	}
+	wantCells := len(docs[0].Properties) + 3 // Type, ID + one per property + the empty tail
+	for _, line := range lines[1:] {
+		if strings.HasPrefix(line, "---") {
+			continue
+		}
+		if got := len(strings.Split(line, "|")); got != wantCells {
+			t.Errorf("line %q has %d cells, want %d", line, got, wantCells)
+		}
+	}
+	if !strings.Contains(out, "R-1 alpha: beta gamma delta") {
+		t.Errorf("sanitized ID/title cell missing from output:\n%s", out)
+	}
+	// A plain ID and title is byte-identical to the unsanitized rendering.
+	plain := DocumentSummary{
+		Path: "spec/plain", Properties: []string{"status"}, ReqCount: 1,
+		Rows: []NodeRow{
+			{Kind: model.KindRequirement, ID: "REQ-001", Title: "First", Attrs: map[string]any{"status": "approved"}},
+		},
+	}
+	var plainBuf strings.Builder
+	if err := FormatListTo(&plainBuf, []DocumentSummary{plain}); err != nil {
+		t.Fatalf("FormatListTo: %v", err)
+	}
+	want := "=== spec/plain ===\n" +
+		"Type       | ID                       | status       | \n" +
+		"-------------------------------------------------------\n" +
+		"req        | REQ-001: First           | approved     | \n" +
+		"\n"
+	if got := plainBuf.String(); got != want {
+		t.Errorf("plain table changed\n--- got ---\n%q\n--- want ---\n%q", got, want)
 	}
 }

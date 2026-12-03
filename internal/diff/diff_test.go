@@ -448,6 +448,18 @@ func TestSchemas_Shapes(t *testing.T) {
 			want: nil,
 		},
 		{
+			name: "enum numbers spelled differently",
+			old:  map[string]any{"count": map[string]any{"enum": []any{1, 2}}},
+			new:  map[string]any{"count": map[string]any{"enum": []any{2.0, 1.0}}},
+			want: nil,
+		},
+		{
+			name: "object-valued enum member reordered",
+			old:  map[string]any{"mode": map[string]any{"enum": []any{map[string]any{"k": 1, "v": "a"}}}},
+			new:  map[string]any{"mode": map[string]any{"enum": []any{map[string]any{"v": "a", "k": 1.0}}}},
+			want: nil,
+		},
+		{
 			name: "type reordered",
 			old:  map[string]any{"owner": map[string]any{"type": []string{"string", "integer"}}},
 			new:  map[string]any{"owner": map[string]any{"type": []string{"integer", "string"}}},

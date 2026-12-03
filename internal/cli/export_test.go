@@ -423,3 +423,34 @@ func writeChainedSpec(t *testing.T, n int) string {
 	writeFile(t, root, "big/big.md", b.String())
 	return root
 }
+
+// nonJSONSchema declares a float attribute a YAML document can set to a
+// non-finite value (.nan/.inf), which the page model JSON cannot encode.
+const nonJSONSchema = `$schema: "https://json-schema.org/draft/2020-12/schema"
+type: object
+properties:
+  ratio:
+    type: number
+x-reqmd:
+  document-id: a
+`
+
+// TestExportHTML_NonJSONAttrLeavesNoFile: a page whose model cannot encode fails
+// the export and leaves no truncated page behind.
+func TestExportHTML_NonJSONAttrLeavesNoFile(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "a/schema.yaml", nonJSONSchema)
+	writeFile(t, root, "a/doc.md", "# A\n\n"+mdReq("R-1", "Ratio", "ratio: .nan\n"))
+	outDir := filepath.Join(t.TempDir(), "out")
+
+	_, err := runCmd(t, NewRootCmd(""), "export", "html", root, "-o", outDir)
+	if err == nil {
+		t.Fatal("export html accepted a non-JSON attribute value")
+	}
+	if !strings.Contains(err.Error(), "encoding the page model") {
+		t.Errorf("error = %v, want the page-model encoding failure", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(outDir, "a-requirements.html")); !os.IsNotExist(statErr) {
+		t.Fatalf("failed export left a page on disk (stat err = %v)", statErr)
+	}
+}

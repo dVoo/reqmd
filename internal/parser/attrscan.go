@@ -197,7 +197,13 @@ func decodeAttrYAML(src string) (map[string]any, error) {
 				// scalar, which this scanner cannot reproduce.
 				return nil, errUnsupported
 			}
-			itemText := strings.TrimSpace(nextTrim[1:])
+			itemText := nextTrim[1:]
+			// A block sequence entry is `-` or `- <value>`; `-foo` is a plain
+			// scalar, which yaml.v3 reads as the string "-foo".
+			if itemText != "" && itemText[0] != ' ' {
+				return nil, errUnsupported
+			}
+			itemText = strings.TrimSpace(itemText)
 			if itemText == "" {
 				items = append(items, nil)
 			} else {

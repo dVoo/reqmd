@@ -3,11 +3,11 @@
 package diff
 
 import (
-	"reflect"
 	"sort"
 	"strings"
 
 	"github.com/dVoo/reqmd/internal/model"
+	"github.com/dVoo/reqmd/internal/schema"
 
 	r3diff "github.com/r3labs/diff/v3"
 )
@@ -307,13 +307,14 @@ func unionKeys(m1, m2 map[string]any) []string {
 
 // valuesEqual reports whether two projection leaves are the same value. A `type`
 // or `enum` list is a set — the projection gives it no meaningful order — so a
-// reorder is no change. Everything else compares structurally.
+// reorder is no change, and a number reads the same however it is spelled.
+// Everything else compares structurally.
 func valuesEqual(a, b any) bool {
 	if setA, ok := asSet(a); ok {
 		setB, ok := asSet(b)
 		return ok && sameSet(setA, setB)
 	}
-	return reflect.DeepEqual(a, b)
+	return schema.JSONEqual(a, b)
 }
 
 // asSet normalizes a projection list to a slice of values. `type` is a []string
@@ -341,7 +342,7 @@ func sameSet(a, b []any) bool {
 	for _, x := range a {
 		found := false
 		for j, y := range b {
-			if !matched[j] && reflect.DeepEqual(x, y) {
+			if !matched[j] && schema.JSONEqual(x, y) {
 				matched[j] = true
 				found = true
 				break

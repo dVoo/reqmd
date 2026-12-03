@@ -214,6 +214,67 @@ func TestApply_NoOpTouchDoesNothing(t *testing.T) {
 	}
 }
 
+// TestApply_SchemaEditInvalidatesDisjointCheck: a resident session that already
+// carries a disjoint-check set must re-validate it even though the set itself did
+// not change. Editing schema.yaml so the attribute is gone or no longer an array
+// used to hit syncDisjoint's unchanged-set early return, so watch/serve stayed
+// green on a tree a cold check rejects.
+func TestApply_SchemaEditInvalidatesDisjointCheck(t *testing.T) {
+	const variantProps = `  variant:
+    type: %s
+    items:
+      type: string
+`
+	tests := []struct {
+		name  string
+		props string
+		want  string
+	}{
+		{
+			name:  "attribute retyped to a string",
+			props: fmt.Sprintf(variantProps, "string"),
+			want:  `disjoint-check attribute "variant" is not an array in any schema.yaml`,
+		},
+		{
+			name:  "attribute removed from the schema",
+			props: "  owner:\n    type: string\n",
+			want:  `disjoint-check attribute "variant" is declared in no schema.yaml`,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			schema := func(props string) string {
+				return `$schema: "https://json-schema.org/draft/2020-12/schema"
+title: "Variant Requirements"
+type: object
+properties:
+` + props + "x-reqmd:\n  document-id: sw\n  id-prefix: SW-\n  disjoint-check: variant\n"
+			}
+			root := t.TempDir()
+			write(t, root, "sw/schema.yaml", schema(fmt.Sprintf(variantProps, "array")))
+			write(t, root, "sw/sw.md", "# Software\n\n## SW-001: Client\n```reqmd\nstatus: approved\nvariant: [Base]\n```\n")
+
+			ws, _, err := Open(Options{Root: root})
+			if err != nil {
+				t.Fatalf("Open on a valid disjoint-check set: %v", err)
+			}
+
+			schemaPath := filepath.Join(root, "sw", "schema.yaml")
+			write(t, root, "sw/schema.yaml", schema(tc.props))
+			_, gotErr := ws.Apply(ChangeSet{Paths: []string{schemaPath}})
+			if gotErr == nil || !strings.Contains(gotErr.Error(), tc.want) {
+				t.Fatalf("Apply error = %v, want one containing %q", gotErr, tc.want)
+			}
+
+			// The resident session must fail exactly where a cold run fails.
+			_, _, coldErr := Open(Options{Root: root})
+			if coldErr == nil || coldErr.Error() != gotErr.Error() {
+				t.Errorf("cold run error = %v, want the resident error %v", coldErr, gotErr)
+			}
+		})
+	}
+}
+
 // TestOpen_OnlyTouchedFileIsReparsed proves the per-file granularity: editing
 // one file of a document leaves the other file's parsed nodes untouched (same
 // pointer), so a large document does not pay for a full re-parse.

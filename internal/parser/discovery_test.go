@@ -1,6 +1,8 @@
 package parser_test
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -186,7 +188,9 @@ func TestDocDirs_SkipsReqmdAndSchemaDirs(t *testing.T) {
 	writeDiscoveryFile(t, filepath.Join(root, ".reqmd", "schemas", "schema.yaml"), plainSchema)
 	writeDiscoveryFile(t, filepath.Join(root, ".reqmd", "schemas", "base.yaml"), plainSchema)
 	vendored := filepath.Join(root, "vendored")
-	writeDiscoveryFile(t, filepath.Join(vendored, "schema.yaml"), discoverySchema)
+	// A vendored schema is indexed by $id, so it must not reuse the document's
+	// (that collision is its own compile error).
+	writeDiscoveryFile(t, filepath.Join(vendored, "schema.yaml"), plainSchema)
 	writeDiscoveryFile(t, filepath.Join(vendored, "base.yaml"), plainSchema)
 
 	dirs, err := parser.DocDirs(root, []string{vendored})
@@ -265,5 +269,140 @@ func TestDiscover_RelativeRootAbsoluteSymlinkVisitsOnce(t *testing.T) {
 	}
 	if got := requirementIDs(docs); len(got) != 1 {
 		t.Errorf("requirements = %v, want 1 (the linked directory is visited once)", got)
+	}
+}
+
+// outlineOf renders an assembled tree as indented lines, so one assertion can
+// pin a whole document's structure (level, kind, title, id, parent, body).
+func outlineOf(nodes []*model.Node) []string {
+	var out []string
+	var walk func(nodes []*model.Node, depth int)
+	walk = func(nodes []*model.Node, depth int) {
+		for _, n := range nodes {
+			out = append(out, fmt.Sprintf("%s%d %s title=%q id=%q parent=%q body=%q",
+				strings.Repeat("  ", depth), n.Level, n.Kind, n.Title, n.ID, n.ParentID, n.Body))
+			walk(n.Children, depth+1)
+		}
+	}
+	walk(nodes, 0)
+	return out
+}
+
+// multiFileDoc writes a document whose four .md files each carry their own h1
+// and prose, the shape a merged document takes on disk.
+func multiFileDoc(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	dir := filepath.Join(root, "doc")
+	req := func(id, title string) string {
+		return fmt.Sprintf("## %s: %s\n\n```reqmd\nstatus: approved\n```\n\n", id, title)
+	}
+	writeDiscoveryFile(t, filepath.Join(dir, "schema.yaml"), discoverySchema)
+	writeDiscoveryFile(t, filepath.Join(dir, "01-intro.md"),
+		"# Doc Title\n\nIntro prose.\n\n"+req("REQ-001", "First"))
+	writeDiscoveryFile(t, filepath.Join(dir, "02-chap.md"),
+		"# Chapter One\n\nprose two\n\n"+req("REQ-002", "Second")+"### REQ-003: Third\n\n```reqmd\nstatus: approved\n```\n")
+	writeDiscoveryFile(t, filepath.Join(dir, "03-noh1.md"), req("REQ-004", "Fourth"))
+	writeDiscoveryFile(t, filepath.Join(dir, "04-preprose.md"),
+		"leading prose\n\n# Chapter Two\n\nprose four\n\n"+req("REQ-005", "Fifth"))
+	return root
+}
+
+// TestDiscover_MultiFileH1StaysSection pins that only the first file's h1 is the
+// document title: a later file's h1 is a level-1 section, so its title survives
+// and its prose attaches to it instead of becoming an untitled preamble. Both
+// parse paths (block parser and the body-less byte scanner) must agree.
+func TestDiscover_MultiFileH1StaysSection(t *testing.T) {
+	root := multiFileDoc(t)
+
+	cases := []struct {
+		name string
+		opts parser.ParseOptions
+		want []string
+	}{
+		{
+			name: "block parser",
+			opts: parser.ParseOptions{},
+			want: []string{
+				`0 section title="" id="" parent="" body="Intro prose."`,
+				`2 req title="First" id="REQ-001" parent="" body=""`,
+				`1 section title="Chapter One" id="" parent="" body="prose two"`,
+				`  2 req title="Second" id="REQ-002" parent="" body=""`,
+				`    3 req title="Third" id="REQ-003" parent="REQ-002" body=""`,
+				`2 req title="Fourth" id="REQ-004" parent="" body=""`,
+				`0 section title="" id="" parent="" body="leading prose"`,
+				`1 section title="Chapter Two" id="" parent="" body="prose four"`,
+				`  2 req title="Fifth" id="REQ-005" parent="" body=""`,
+			},
+		},
+		{
+			name: "body-less scan",
+			opts: parser.ParseOptions{DropBodies: true, EmitHeadinglessRoot: true},
+			want: []string{
+				`0 section title="" id="" parent="" body=""`,
+				`2 req title="First" id="REQ-001" parent="" body=""`,
+				`1 section title="Chapter One" id="" parent="" body=""`,
+				`  2 req title="Second" id="REQ-002" parent="" body=""`,
+				`    3 req title="Third" id="REQ-003" parent="REQ-002" body=""`,
+				`2 req title="Fourth" id="REQ-004" parent="" body=""`,
+				`0 section title="" id="" parent="" body=""`,
+				`1 section title="Chapter Two" id="" parent="" body=""`,
+				`  2 req title="Fifth" id="REQ-005" parent="" body=""`,
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			docs, err := parser.Discover(root, tc.opts)
+			if err != nil {
+				t.Fatalf("Discover: %v", err)
+			}
+			if len(docs) != 1 {
+				t.Fatalf("documents = %d, want 1", len(docs))
+			}
+			if docs[0].Title != "Doc Title" {
+				t.Errorf("document title = %q, want the first file's h1", docs[0].Title)
+			}
+			got := outlineOf(docs[0].Nodes)
+			if strings.Join(got, "\n") != strings.Join(tc.want, "\n") {
+				t.Errorf("tree =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(tc.want, "\n"))
+			}
+		})
+	}
+}
+
+// TestDiscover_DisjointCheckDoesNotMaskSchemaError: a schema that failed to
+// compile contributes no properties, so validating x-reqmd.disjoint-check
+// against the remaining schemas reported "declared in no schema.yaml" and hid
+// the schema's own PARSE ERROR (exit 2). The set is validated only when every
+// schema compiled, the rule --filter already follows.
+func TestDiscover_DisjointCheckDoesNotMaskSchemaError(t *testing.T) {
+	root := t.TempDir()
+	writeDiscoveryFile(t, filepath.Join(root, "spec", "schema.yaml"), `$schema: https://json-schema.org/draft/2020-12/schema
+type: object
+properties:
+  owner:
+    type: string
+x-reqmd:
+  document-id: demo
+  disjoint-check: variant
+`)
+	writeDiscoveryFile(t, filepath.Join(root, "spec", "a.md"), discoveryDoc)
+	writeDiscoveryFile(t, filepath.Join(root, "other", "schema.yaml"), "title: [unclosed\n")
+	writeDiscoveryFile(t, filepath.Join(root, "other", "b.md"), discoveryDoc)
+
+	_, err := parser.Discover(root, parser.ParseOptions{})
+	if err == nil {
+		t.Fatal("Discover accepted a tree whose schema does not compile")
+	}
+	if strings.Contains(err.Error(), "disjoint-check attribute") {
+		t.Fatalf("Discover masks the schema failure: %v", err)
+	}
+	var parseErrs parser.ParseErrors
+	if !errors.As(err, &parseErrs) {
+		t.Fatalf("Discover error = %v (%T), want a ParseErrors", err, err)
+	}
+	if !strings.Contains(err.Error(), "compiling schema: ") {
+		t.Fatalf("Discover error does not report the schema failure: %v", err)
 	}
 }

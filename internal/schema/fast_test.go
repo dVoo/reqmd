@@ -359,6 +359,16 @@ func TestFastValidatorEligibility(t *testing.T) {
 		{"additionalProperties true", func(m map[string]any) { m["additionalProperties"] = true }, true, false},
 		{"additionalProperties false", func(m map[string]any) { m["additionalProperties"] = false }, true, false},
 		{"root without type", func(m map[string]any) { delete(m, "type") }, false, false},
+		{"default", func(m map[string]any) {
+			m["default"] = map[string]any{"v": "x"}
+			m["properties"] = map[string]any{"v": map[string]any{"type": "string", "default": "x"}}
+		}, true, false},
+		{"property named format", func(m map[string]any) {
+			m["properties"] = map[string]any{"format": map[string]any{"type": "string"}}
+		}, true, false},
+		{"additionalProperties empty schema", func(m map[string]any) {
+			m["additionalProperties"] = map[string]any{}
+		}, true, false},
 		{"allOf", func(m map[string]any) { m["allOf"] = []any{map[string]any{"type": "object"}} }, false, false},
 		{"anyOf", func(m map[string]any) { m["anyOf"] = []any{map[string]any{"type": "object"}} }, false, false},
 		{"oneOf", func(m map[string]any) { m["oneOf"] = []any{map[string]any{"type": "object"}} }, false, false},

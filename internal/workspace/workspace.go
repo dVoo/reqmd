@@ -329,7 +329,11 @@ func (w *Workspace) discover(staleAll bool) error {
 	if err := w.compileFilter(); err != nil {
 		return err
 	}
-	if w.syncDisjoint() || staleAll {
+	changed, err := w.syncDisjoint()
+	if err != nil {
+		return err
+	}
+	if changed || staleAll {
 		// Every resident fact was projected with the old set, and the attribute
 		// maps it read are gone, so the whole tree is re-parsed.
 		pending = w.allDocs()
@@ -765,15 +769,34 @@ func (w *Workspace) relaxedWarnings() []string {
 }
 
 // syncDisjoint recomputes the disjoint-check attribute set from the resident
-// schemas and reports whether it changed. A change invalidates every projected
-// fact, whose values were copied while the attribute map was alive.
-func (w *Workspace) syncDisjoint() bool {
+// schemas, rejects a set the schemas cannot support, and reports whether it
+// changed. A change invalidates every projected fact, whose values were copied
+// while the attribute map was alive.
+func (w *Workspace) syncDisjoint() (bool, error) {
 	attrs := model.CollectDisjointAttrs(w.schemaDocs(), w.opts.DisjointChecks)
+	// Validate before the equality short-circuit: an edit to schema.yaml can
+	// leave a set the session already carried unsupportable — the declaring
+	// schema dropped the attribute, or retyped it from array to string —
+	// without changing the set itself, and a cold check fails on that tree.
+	// A schema that did not compile is reported as a PARSE ERROR instead, so
+	// it must not mask that error (see compileFilter).
+	if len(attrs) > 0 && !w.schemaBroken() {
+		entries := w.allDocs()
+		compiled := make([]*schema.Compiled, 0, len(entries))
+		for _, entry := range entries {
+			if entry.Compiled != nil {
+				compiled = append(compiled, entry.Compiled)
+			}
+		}
+		if err := schema.ValidateDisjointAttrs(attrs, compiled); err != nil {
+			return false, err
+		}
+	}
 	if slices.Equal(attrs, w.disjoint) {
-		return false
+		return false, nil
 	}
 	w.disjoint = attrs
-	return true
+	return true, nil
 }
 
 // loadResults (re)loads ephemeral verification results.

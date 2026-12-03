@@ -415,6 +415,8 @@ body.toc-resizing { cursor: col-resize; user-select: none; }
 }
 .toolbar__row { display: flex; gap: 0.55rem; align-items: center; flex-wrap: wrap; }
 .toolbar__chips { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+.toolbar__note { margin: 0; font-size: 0.75rem; color: var(--fg-muted); }
+.toolbar__note code { font-size: 0.7rem; }
 
 .search {
   flex: 1 1 16rem; min-width: 11rem; height: 2.15rem;
@@ -608,12 +610,45 @@ body.toc-resizing { cursor: col-resize; user-select: none; }
 
 .attrs { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 0.45rem 1.25rem; margin: 0 0 0.75rem; }
 .attrs__row { display: flex; gap: 0.55rem; align-items: baseline; min-width: 0; }
-.attrs__row dt { color: var(--fg-muted); font-size: 0.75rem; min-width: 5.5rem; flex: none; }
-.attrs__row dd { margin: 0; font-size: 0.8125rem; min-width: 0; }
-.attrs__row--undeclared dt::after { content: " ?"; color: var(--inconclusive); }
+.attrs__row--block { grid-column: 1 / -1; flex-direction: column; gap: 0.3rem; align-items: stretch; }
+.attrs__row > dt { color: var(--fg-muted); font-size: 0.75rem; min-width: 5.5rem; flex: none; }
+.attrs__row > dd { margin: 0; font-size: 0.8125rem; min-width: 0; }
+.attrs__row--undeclared > dt::after { content: " ?"; color: var(--inconclusive); }
 .attr__pills { display: inline-flex; flex-wrap: wrap; gap: 0.3rem; }
 .attr__pill { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0 0.4rem; font-size: 0.75rem; }
-.attr__nested { margin: 0; max-height: 12rem; overflow: auto; background: var(--surface-2); border: 1px solid var(--border); padding: 0.45rem; border-radius: var(--radius-sm); font-size: 0.75rem; }
+.attr__link { overflow-wrap: anywhere; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset: 2px; }
+.attr__map { margin: 0; padding: 0.1rem 0 0.1rem 0.75rem; border-left: 2px solid var(--border); display: grid; gap: 0.25rem; }
+.attr__map-row { display: flex; gap: 0.55rem; align-items: baseline; min-width: 0; }
+.attr__map-row--block { flex-direction: column; gap: 0.2rem; align-items: stretch; }
+.attr__map-key { flex: none; min-width: 5.5rem; color: var(--fg-muted); font-family: var(--mono); font-size: 0.75rem; }
+.attr__map-val { margin: 0; min-width: 0; font-size: 0.8125rem; }
+.attr__table-wrap { overflow-x: auto; max-width: 100%; }
+.attr__table { border-collapse: collapse; width: 100%; font-size: 0.75rem; }
+.attr__table th { background: var(--surface-2); color: var(--fg-muted); font-family: var(--mono); font-weight: 500; text-align: left; padding: 0.2rem 0.45rem; border-bottom: 1px solid var(--border); }
+.attr__table td { padding: 0.2rem 0.45rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+.attr__table tbody tr:last-child > td { border-bottom: 0; }
+.attr__table tbody tr:nth-child(even) { background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
+.grid__detail .attr__table th { background: var(--surface-3); }
+.grid__detail .attr__table tbody tr:nth-child(even) { background: color-mix(in srgb, var(--surface) 60%, transparent); }
+.attr__empty { color: var(--fg-subtle); }
+.attr__items { list-style: none; margin: 0; padding: 0 0 0 0.75rem; border-left: 2px solid var(--border); }
+.attr__item { display: flex; gap: 0.55rem; align-items: baseline; padding: 0.35rem 0; border-bottom: 1px solid var(--border); }
+.attr__item:first-child { padding-top: 0.1rem; }
+.attr__item:last-child { padding-bottom: 0.1rem; border-bottom: 0; }
+.attr__item-idx { flex: none; min-width: 1.6rem; color: var(--fg-subtle); font-family: var(--mono); font-size: 0.7rem; font-variant-numeric: tabular-nums; }
+.attr__item > .attr__map { flex: 1; min-width: 0; border-left: 0; padding: 0; }
+.attr__list { margin: 0; padding-left: 1.15rem; display: grid; gap: 0.15rem; }
+.attr__fold { min-width: 0; }
+.attr__fold-toggle {
+  display: flex; align-items: center; gap: 0.45rem;
+  list-style: none; cursor: pointer;
+  font-size: 0.75rem; color: var(--fg-muted);
+}
+.attr__fold-toggle::-webkit-details-marker { display: none; }
+.attr__fold-toggle::before { content: "▸"; font-size: 0.7rem; color: var(--fg-subtle); }
+.attr__fold[open] > .attr__fold-toggle::before { content: "▾"; }
+.attr__fold-toggle:hover { color: var(--fg); }
+.attr__json { font-family: var(--mono); font-size: 0.75rem; word-break: break-all; }
 
 .rationale { color: var(--fg-muted); font-size: 0.85rem; margin-bottom: 0.6rem; }
 .evidence { margin-bottom: 0.6rem; }
@@ -653,15 +688,15 @@ details[open] > .item__head::before { content: "▾"; }
 /* ── table view ── */
 .table-scroll { overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-xs); }
 .grid { border-collapse: collapse; width: 100%; font-size: 0.8125rem; }
-.grid th, .grid td { padding: 0.45rem 0.7rem; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
-.grid thead th {
+.grid > thead > tr > th, .grid > tbody > tr > td { padding: 0.45rem 0.7rem; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+.grid > thead > tr > th {
   position: sticky; top: 0; z-index: 1;
   background: var(--surface-2); color: var(--fg-muted);
   font-size: 0.6875rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em;
   border-bottom: 1px solid var(--border);
 }
-.grid tbody tr:last-child td { border-bottom: 0; }
-.grid tbody tr:hover { background: color-mix(in srgb, var(--surface-2) 70%, transparent); }
+.grid > tbody > tr:last-child > td { border-bottom: 0; }
+.grid > tbody > tr:hover { background: color-mix(in srgb, var(--surface-2) 70%, transparent); }
 .grid th.sortable { cursor: pointer; user-select: none; }
 .grid th.sortable:hover { color: var(--fg); }
 .grid th.is-sorted { color: var(--accent); }
@@ -966,4 +1001,7 @@ body[data-view="trace"] .toc__link { cursor: pointer; }
      the children of a closed <details> nor its summary affordance usefully. */
   details:not([open]) > *:not(summary) { display: block !important; }
   .item--section > details > summary { list-style: none; }
+  .attr__table-wrap { overflow: visible; }
+  .attr__item { break-inside: avoid; }
+  .attr__link { color: inherit; }
 }

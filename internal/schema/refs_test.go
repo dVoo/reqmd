@@ -429,6 +429,51 @@ func TestCompile_RefTargetContentRules(t *testing.T) {
 	}
 }
 
+// TestCompile_ExternalRefBooleanItems: Draft 2020-12 allows a boolean schema
+// for `items` (`items: false` seals a prefixItems tuple). The shape check used
+// to demand an object and rejected a perfectly valid external $ref target.
+func TestCompile_ExternalRefBooleanItems(t *testing.T) {
+	leaf := "$schema: https://json-schema.org/draft/2020-12/schema\ntype: object\n$ref: base.yaml\n"
+	base := `$schema: https://json-schema.org/draft/2020-12/schema
+type: object
+properties:
+  pair:
+    type: array
+    prefixItems:
+      - type: string
+      - type: integer
+    items: false
+`
+	dir := writeTree(t, map[string]string{"schema.yaml": leaf, "base.yaml": base})
+	if _, err := compileDir(t, dir, nil); err != nil {
+		t.Fatalf("Compile() with external items: false: %v", err)
+	}
+}
+
+// TestCompile_NestedExternalRefAllowsBuiltinNames: only the root object's
+// attribute namespace is reserved. A nested object schema (here the `release`
+// attribute) is a different namespace, so its `status` and `version` fields are
+// ordinary attributes and must not be read as a built-in redefinition.
+func TestCompile_NestedExternalRefAllowsBuiltinNames(t *testing.T) {
+	doc := `$schema: https://json-schema.org/draft/2020-12/schema
+type: object
+properties:
+  release:
+    $ref: base.yaml
+`
+	base := `$schema: https://json-schema.org/draft/2020-12/schema
+type: object
+properties:
+  version: { type: string }
+  status: { type: string }
+`
+	dir := writeTree(t, map[string]string{"schema.yaml": doc, "base.yaml": base})
+	c := mustCompileDir(t, dir, nil)
+	if err := c.Validate(map[string]any{"release": map[string]any{"version": "1.2.3", "status": "ga"}}); err != nil {
+		t.Errorf("Validate(nested release): %v", err)
+	}
+}
+
 // TestCompile_NestedDialectRejected: a resource nested below the document root
 // may declare its own $schema, and the library would honour that dialect for the
 // subtree while the document claims 2020-12. A subtree on another draft is a
@@ -705,6 +750,40 @@ allOf:
 	}
 }
 
+// TestCompile_DocumentIDCollidesWithRegistry: the document's own $id is the
+// same canonical URL a vendored schema answers for, so the compiler resolves the
+// document's refs into the vendored file and reports a reference cycle at
+// validation time. It must be a compile error naming both files.
+func TestCompile_DocumentIDCollidesWithRegistry(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		"vendor/base.yaml": `$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://example.com/schemas/requirement.json
+type: object
+properties:
+  owner: { type: string }
+`,
+		"doc/schema.yaml": `$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://example.com/schemas/requirement.json
+type: object
+allOf:
+  - $ref: https://example.com/schemas/requirement.json
+`,
+	})
+	reg, err := NewSchemaRegistry([]string{filepath.Join(root, "vendor")}, "")
+	if err != nil {
+		t.Fatalf("NewSchemaRegistry: %v", err)
+	}
+	_, err = compileDir(t, filepath.Join(root, "doc"), reg)
+	if err == nil {
+		t.Fatal("a document $id colliding with a vendored $id compiled")
+	}
+	for _, want := range []string{"declared by two files", filepath.Join(root, "doc", "schema.yaml"), filepath.Join(root, "vendor", "base.yaml")} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not mention %q", err, want)
+		}
+	}
+}
+
 // TestCompile_RepositoryBoundary: a relative $ref may climb out of the checked
 // subtree but never out of the repository. A file outside is rejected even
 // though it exists and is readable — lexically, and through a symlink — while an
@@ -792,6 +871,139 @@ properties:
 			t.Fatal("a symlink out of the repository resolved")
 		} else if !strings.Contains(err.Error(), "escapes the repository root") {
 			t.Errorf("error %q is not the boundary rejection", err)
+		}
+	})
+
+	t.Run("a missing ref outside the repository is rejected as an escape", func(t *testing.T) {
+		parent := writeTree(t, map[string]string{
+			"repo/.jj/keep":         "",
+			"repo/spec/schema.yaml": leafRef("../../secret/missing.yaml"),
+		})
+		doc := filepath.Join(parent, "repo", "spec")
+		reg, err := NewSchemaRegistry(nil, doc)
+		if err != nil {
+			t.Fatalf("NewSchemaRegistry: %v", err)
+		}
+		_, err = compileDir(t, doc, reg)
+		if err == nil || !strings.Contains(err.Error(), "escapes the repository root") {
+			t.Fatalf("error = %v, want a boundary escape", err)
+		}
+	})
+
+	t.Run("a dangling symlink whose target is outside the repository is an escape", func(t *testing.T) {
+		parent := writeTree(t, map[string]string{
+			"repo/.jj/keep":         "",
+			"repo/spec/schema.yaml": leafRef("link.yaml"),
+		})
+		doc := filepath.Join(parent, "repo", "spec")
+		missing := filepath.Join(parent, "secret", "missing.yaml")
+		if err := os.Symlink(missing, filepath.Join(doc, "link.yaml")); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		reg, err := NewSchemaRegistry(nil, doc)
+		if err != nil {
+			t.Fatalf("NewSchemaRegistry: %v", err)
+		}
+		_, err = compileDir(t, doc, reg)
+		if err == nil {
+			t.Fatal("a dangling symlink out of the repository compiled")
+		}
+		// The answer must not depend on the target existing: reporting its
+		// lstat error would turn the compiler into an existence oracle for
+		// paths it is not allowed to read.
+		if !strings.Contains(err.Error(), "escapes the repository root") {
+			t.Errorf("error %q is not the boundary rejection", err)
+		}
+		for _, leaked := range []string{"lstat", missing} {
+			if strings.Contains(err.Error(), leaked) {
+				t.Errorf("error %q leaks %q", err, leaked)
+			}
+		}
+	})
+
+	t.Run("a dangling symlink inside the repository stays a missing file", func(t *testing.T) {
+		dir := writeTree(t, map[string]string{
+			".jj/keep":         "",
+			"spec/schema.yaml": leafRef("link.yaml"),
+		})
+		doc := filepath.Join(dir, "spec")
+		if err := os.Symlink(filepath.Join(doc, "missing.yaml"), filepath.Join(doc, "link.yaml")); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		reg, err := NewSchemaRegistry(nil, doc)
+		if err != nil {
+			t.Fatalf("NewSchemaRegistry: %v", err)
+		}
+		_, err = compileDir(t, doc, reg)
+		if err == nil {
+			t.Fatal("a dangling symlink inside the repository compiled")
+		}
+		if strings.Contains(err.Error(), "escapes the repository root") {
+			t.Errorf("error %q claims an escape that did not happen", err)
+		}
+		if !strings.Contains(err.Error(), "no such file or directory") {
+			t.Errorf("error %q is not the missing-file error", err)
+		}
+	})
+
+	t.Run("a dangling symlinked directory whose target is outside the repository is an escape", func(t *testing.T) {
+		parent := writeTree(t, map[string]string{
+			"repo/.jj/keep":         "",
+			"repo/spec/schema.yaml": leafRef("dirlink/base.yaml"),
+		})
+		doc := filepath.Join(parent, "repo", "spec")
+		missing := filepath.Join(parent, "secret", "missing_dir")
+		if err := os.Symlink(missing, filepath.Join(doc, "dirlink")); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		reg, err := NewSchemaRegistry(nil, doc)
+		if err != nil {
+			t.Fatalf("NewSchemaRegistry: %v", err)
+		}
+		_, err = compileDir(t, doc, reg)
+		if err == nil {
+			t.Fatal("a $ref through a dangling directory symlink out of the repository compiled")
+		}
+		// A dangling link in the middle of the path decides where the rest of
+		// the path would live exactly as a dangling leaf does, so it must get
+		// the same boundary answer instead of the target's lstat error.
+		if !strings.Contains(err.Error(), "escapes the repository root") {
+			t.Errorf("error %q is not the boundary rejection", err)
+		}
+		if strings.Contains(err.Error(), filepath.Dir(missing)) {
+			t.Errorf("error %q leaks the outside prefix", err)
+		}
+	})
+
+	t.Run("a relative dangling symlink reached through a symlinked directory is an escape", func(t *testing.T) {
+		parent := writeTree(t, map[string]string{
+			"repo/.jj/keep":           "",
+			"repo/spec/a/schema.yaml": leafRef("b/c/sub/link.yaml"),
+			"repo/spec/a/b/c/keep":    "",
+		})
+		doc := filepath.Join(parent, "repo", "spec", "a")
+		// sub resolves to doc, so `sub/link.yaml` is doc/link.yaml, whose target
+		// resolves against doc — not against the logical path through sub.
+		if err := os.Symlink(doc, filepath.Join(doc, "b", "c", "sub")); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		missing := filepath.Join(parent, "outside", "missing.yaml")
+		if err := os.Symlink(filepath.Join("..", "..", "..", "outside", "missing.yaml"), filepath.Join(doc, "link.yaml")); err != nil {
+			t.Fatalf("creating the dangling link: %v", err)
+		}
+		reg, err := NewSchemaRegistry(nil, doc)
+		if err != nil {
+			t.Fatalf("NewSchemaRegistry: %v", err)
+		}
+		_, err = compileDir(t, doc, reg)
+		if err == nil {
+			t.Fatal("a $ref through a dangling relative symlink out of the repository compiled")
+		}
+		if !strings.Contains(err.Error(), "escapes the repository root") {
+			t.Errorf("error %q is not the boundary rejection", err)
+		}
+		if strings.Contains(err.Error(), missing) {
+			t.Errorf("error %q leaks %q", err, missing)
 		}
 	})
 
@@ -1011,5 +1223,72 @@ properties:
 	got, ok := reg.Lookup("https://example.test/reg/%2e%2e/base.json")
 	if !ok || got != filepath.Join(vendor, "base.json") {
 		t.Errorf("Lookup(../base.json) = %q, %v; want the neutralised sibling", got, ok)
+	}
+}
+
+// TestCompile_DocumentIDCollidesWithRegistry_TrailingHash: a document $id with
+// an empty fragment (`…requirement.json#`) names the same canonical URL as the
+// fragmentless vendored $id — the registry's index compares them that way — so
+// the collision must be reported instead of reproducing the reference cycle.
+func TestCompile_DocumentIDCollidesWithRegistry_TrailingHash(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		"vendor/base.yaml": `$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://example.com/schemas/requirement.json
+type: object
+properties:
+  owner: { type: string }
+`,
+		"doc/schema.yaml": `$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://example.com/schemas/requirement.json#
+type: object
+allOf:
+  - $ref: https://example.com/schemas/requirement.json
+`,
+	})
+	reg, err := NewSchemaRegistry([]string{filepath.Join(root, "vendor")}, "")
+	if err != nil {
+		t.Fatalf("NewSchemaRegistry: %v", err)
+	}
+	_, err = compileDir(t, filepath.Join(root, "doc"), reg)
+	if err == nil {
+		t.Fatal("a document $id differing from the vendored $id only by a trailing # compiled")
+	}
+	if !strings.Contains(err.Error(), "declared by two files") {
+		t.Errorf("error = %v, want a two-files collision", err)
+	}
+}
+
+// TestCompile_DocumentIDCollisionSurvivesCompileCache: the collision check runs
+// before the compile cache, because a schema whose own bytes are unchanged can
+// still collide when the vendored file it names changes. Both files start
+// byte-identical — which is the one legal overlap — so the first compile is
+// cached; editing the vendored copy while it keeps its $id must then collide
+// instead of returning the cached compilation.
+func TestCompile_DocumentIDCollisionSurvivesCompileCache(t *testing.T) {
+	const shared = `$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://example.com/schemas/requirement.json
+type: object
+properties:
+  owner: { type: string }
+`
+	root := writeTree(t, map[string]string{
+		"vendor/base.yaml": shared,
+		"doc/schema.yaml":  shared,
+	})
+	reg, err := NewSchemaRegistry([]string{filepath.Join(root, "vendor")}, "")
+	if err != nil {
+		t.Fatalf("NewSchemaRegistry: %v", err)
+	}
+	if _, err := compileDir(t, filepath.Join(root, "doc"), reg); err != nil {
+		t.Fatalf("byte-identical copies are one schema and must compile: %v", err)
+	}
+
+	vendored := filepath.Join(root, "vendor", "base.yaml")
+	if err := os.WriteFile(vendored, []byte(shared+"additionalProperties: false\n"), 0o644); err != nil {
+		t.Fatalf("writing %s: %v", vendored, err)
+	}
+	_, err = compileDir(t, filepath.Join(root, "doc"), reg)
+	if err == nil || !strings.Contains(err.Error(), "declared by two files") {
+		t.Fatalf("error = %v, want the collision the edited vendored copy introduced", err)
 	}
 }

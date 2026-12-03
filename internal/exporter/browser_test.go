@@ -1241,3 +1241,352 @@ window.addEventListener('load', function () {
 		t.Errorf("single-character query returned %d items; too broad", len(single))
 	}
 }
+
+// exportNestedAttrFixture exports a document whose attribute shapes are the
+// ones that used to render as escaped JSON: a nested object, an array of
+// objects, and a scalar array long enough to fold.
+func exportNestedAttrFixture(t *testing.T) string {
+	t.Helper()
+	tags := make([]any, 9)
+	for i := range tags {
+		tags[i] = fmt.Sprintf("tag-%d", i)
+	}
+	doc := model.Document{
+		Path:        "/test/shapes",
+		SchemaTitle: "Shapes",
+		XReqmd:      &model.XReqmd{DocumentID: "shapes", Level: "system"},
+		Properties:  []string{"status", "metadata", "interfaces", "tags"},
+		Nodes: []*model.Node{
+			{Kind: model.KindRequirement, ID: "VIEW-001", Level: 3, Title: "Nested shapes", Body: "Body.",
+				Attrs: map[string]any{
+					"status": "approved",
+					"metadata": map[string]any{
+						"source": "legacy",
+						"envs":   map[string]any{"de": "Hallo", "en": "Hello"},
+					},
+					"interfaces": []any{
+						map[string]any{"name": "api", "port": 8080},
+						map[string]any{"name": "ui", "port": 443},
+					},
+					"tags": tags,
+				}},
+		},
+	}
+	path := filepath.Join(t.TempDir(), "shapes-requirements.html")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := RenderDocPage(f, DocPageSpec{Graph: graphFor(t, doc), Doc: doc, Properties: doc.Properties}); err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// TestHTMLExportBrowserNestedAttributes verifies the static attribute markup
+// survives both views: objects and object arrays render as real elements, the
+// app's sticky/sortable table rules do not leak into the nested table, and a
+// folded list stays shut until the reader opens it.
+func TestHTMLExportBrowserNestedAttributes(t *testing.T) {
+	chrome := findChrome(t)
+	pagePath := exportNestedAttrFixture(t)
+
+	const harness = `<script>
+window.addEventListener('load', function () {
+  var out = { errors: [] };
+  try {
+    var r = window.reqmd;
+    r.setView('document');
+    var panel = document.querySelector('[data-view-panel="document"]');
+    Array.prototype.forEach.call(panel.querySelectorAll('details.req__detail'), function (d) { d.open = true; });
+    var card = document.getElementById('VIEW-001');
+    out.docTable = !!card.querySelector('.attr__table');
+    out.docMap = !!card.querySelector('.attr__map');
+    // Escaped markup leaks out as literal text in textContent.
+    out.leakedMarkup = card.textContent.indexOf('<pre') !== -1 ||
+      card.textContent.indexOf('<dl class="attr__map"') !== -1;
+
+    r.setView('table');
+    document.querySelector('#req-table .row-toggle').click();
+    var detail = document.querySelector('.grid__detail');
+    out.detailTable = !!detail && !!detail.querySelector('.attr__table');
+    out.detailMap = !!detail && !!detail.querySelector('.attr__map');
+    var th = detail && detail.querySelector('.attr__table thead th');
+    out.thPosition = th ? getComputedStyle(th).position : null;
+    out.thTransform = th ? getComputedStyle(th).textTransform : null;
+
+    r.setView('document');
+    var fold = document.querySelector('#VIEW-001 .attr__fold');
+    out.foldPresent = !!fold;
+    out.foldClosed = !!fold && fold.open === false;
+    out.foldSummary = fold ? fold.querySelector('summary').textContent : null;
+    fold.querySelector('summary').click();
+    out.foldOpenAfterClick = fold.open === true;
+  } catch (e) { out.errors.push(String((e && e.stack) || e)); }
+  document.title = 'RESULT:' + JSON.stringify(out);
+});
+</script>`
+	result := runHeadless(t, chrome, pagePath, "", nil, harness)
+	assertNoJSErrors(t, result)
+	for _, k := range []string{"docTable", "docMap", "detailTable", "detailMap", "foldPresent", "foldClosed", "foldOpenAfterClick"} {
+		if result[k] != true {
+			t.Errorf("%s = %v, want true", k, result[k])
+		}
+	}
+	if result["leakedMarkup"] != false {
+		t.Error("attribute markup is showing up as escaped text")
+	}
+	if got := result["thPosition"]; got != "static" {
+		t.Errorf("nested table header position = %v, want static (the app's sticky rule leaked in)", got)
+	}
+	if got, _ := result["foldSummary"].(string); got != "9 items" {
+		t.Errorf("fold summary = %q, want \"9 items\"", got)
+	}
+}
+
+// exportStructuredAttrFixture exports a document whose attributes are the
+// shapes the filter menus, the search box, and the table used to lose: an
+// object, an array of objects, a mixed string-or-object attribute, and a
+// depth-3 nested object.
+func exportStructuredAttrFixture(t *testing.T) string {
+	t.Helper()
+	doc := model.Document{
+		Path:        "/test/structured",
+		SchemaTitle: "Structured",
+		XReqmd:      &model.XReqmd{DocumentID: "structured", Level: "system"},
+		Properties:  []string{"meta", "risks", "tags", "fixes", "details"},
+		Nodes: []*model.Node{
+			{Kind: model.KindRequirement, ID: "REQ-001", Level: 3, Title: "Billing export", Body: "The export is the only place account names leave the system.",
+				Attrs: map[string]any{
+					"status": "approved",
+					"meta": map[string]any{
+						"owner": "billing-team",
+						"team":  "finance",
+						"links": []any{"https://example.com/billing", "https://example.com/exports"},
+					},
+					"risks": []any{
+						map[string]any{"severity": "high", "mitigation": map[string]any{"owner": "billing-team"}},
+						map[string]any{"severity": "low", "mitigation": map[string]any{"owner": "platform-team"}},
+					},
+					"tags":  []any{"billing", "export"},
+					"fixes": "SW-001",
+					"details": map[string]any{
+						"stage": map[string]any{"phase": map[string]any{"leaf": "deep-dive-token"}},
+					},
+				}},
+			{Kind: model.KindRequirement, ID: "REQ-002", Level: 3, Title: "Ledger reconciliation", Body: "Nightly reconciliation compares every posted entry.",
+				Attrs: map[string]any{
+					"status": "approved",
+					"meta":   map[string]any{"owner": "ledger-team"},
+					"risks":  []any{map[string]any{"severity": "critical"}},
+					"tags":   []any{"ledger"},
+					"fixes":  map[string]any{"commit": "abc123"},
+					"details": map[string]any{
+						"stage": map[string]any{"phase": map[string]any{"leaf": "other-token"}},
+					},
+				}},
+			{Kind: model.KindRequirement, ID: "REQ-003", Level: 3, Title: "Minimal shape", Body: "No optional shapes.",
+				Attrs: map[string]any{"status": "approved", "tags": []any{"misc"}}},
+			{Kind: model.KindRequirement, ID: "REQ-004", Level: 3, Title: "Another minimal shape", Body: "Still no optional shapes.",
+				Attrs: map[string]any{"status": "approved", "tags": []any{"misc2"}}},
+		},
+	}
+	path := filepath.Join(t.TempDir(), "structured-requirements.html")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := RenderDocPage(f, DocPageSpec{Graph: graphFor(t, doc), Doc: doc, Properties: doc.Properties}); err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// TestHTMLExportBrowserStructuredAttrs covers the parts of structured-attribute
+// support that only exist in the client: nested search, compact table cells,
+// and a table column that survives on the strength of its summary.
+func TestHTMLExportBrowserStructuredAttrs(t *testing.T) {
+	chrome := findChrome(t)
+	pagePath := exportStructuredAttrFixture(t)
+
+	const harness = `<script>
+window.addEventListener('load', function () {
+  var out = { errors: [] };
+  function groups() {
+    return Array.prototype.map.call(document.querySelectorAll('[data-filter-group]'),
+      function (g) { return g.getAttribute('data-filter-group'); });
+  }
+  function rows() {
+    return document.querySelectorAll('#req-table tbody tr.grid__row').length;
+  }
+  function colIndex(label) {
+    var ths = document.querySelectorAll('#req-table thead th');
+    for (var i = 0; i < ths.length; i++) {
+      if (ths[i].textContent.indexOf(label) === 0) return i;
+    }
+    return -1;
+  }
+  function search(q) {
+    var r = window.reqmd;
+    r.setSearch(q);
+    return rows();
+  }
+  try {
+    var r = window.reqmd;
+    out.groups = groups();
+    out.note = !!document.querySelector('.toolbar__note');
+    out.noteText = (document.querySelector('.toolbar__note') || {}).textContent || '';
+
+    // Structure and links are server-rendered: the card carries them before
+    // any script runs, and the detail row inherits them by cloning it.
+    function attrRow(root, name) {
+      return root ? root.querySelector('[data-attr="' + name + '"]') : null;
+    }
+    var card = document.getElementById('REQ-001');
+    var risks = attrRow(card, 'risks');
+    out.cardItems = !!(risks && risks.querySelector('.attr__items'));
+    out.cardTable = !!(risks && risks.querySelector('.attr__table'));
+    out.cardIdx = (risks && risks.querySelector('.attr__item-idx') || {}).textContent || '';
+    var cardLink = card && card.querySelector('a.attr__link');
+    out.linkHref = cardLink ? cardLink.getAttribute('href') : null;
+    out.linkText = cardLink ? cardLink.textContent : null;
+    var cardMap = card && card.querySelector('.attr__map');
+    out.mapBg = cardMap ? getComputedStyle(cardMap).backgroundColor : null;
+
+    r.setView('table');
+    out.allRows = rows();
+    out.leafValue = search('billing-team');
+    out.nestedKey = search('mitigation');
+    out.depthThree = search('deep-dive-token');
+    search('');
+
+    out.heads = Array.prototype.map.call(document.querySelectorAll('#req-table thead th'),
+      function (th) { return th.textContent.trim(); });
+    var cellTexts = Array.prototype.map.call(document.querySelectorAll('#req-table tbody td'),
+      function (td) { return td.textContent; });
+    out.objectLeak = cellTexts.some(function (t) { return t.indexOf('[object Object]') !== -1; });
+
+    var metaIdx = colIndex('Meta'), risksIdx = colIndex('Risks');
+    var firstRow = document.querySelector('#req-table tbody tr.grid__row');
+    out.metaCell = metaIdx >= 0 ? firstRow.children[metaIdx].textContent : null;
+    out.risksCell = risksIdx >= 0 ? firstRow.children[risksIdx].textContent : null;
+
+    var risksTh = document.querySelectorAll('#req-table thead th')[risksIdx];
+    if (risksTh) {
+      risksTh.click();
+      out.sortedFirst = (document.querySelector('#req-table tbody tr.grid__row') || {}).getAttribute
+        ? document.querySelector('#req-table tbody tr.grid__row').getAttribute('data-id') : null;
+      risksTh.click();
+      out.sortedAgain = document.querySelector('#req-table tbody tr.grid__row').getAttribute('data-id');
+    }
+
+    // The expanded detail row clones the card, so it must show the same
+    // box-free hierarchy and the same links.
+    var toggle = document.querySelector('#req-table tr.grid__row[data-id="REQ-001"] .row-toggle');
+    if (toggle) toggle.click();
+    var detail = document.querySelector('#req-table tr.grid__detail');
+    out.detailOpen = !!detail;
+    var detailRisks = attrRow(detail, 'risks');
+    out.detailItems = !!(detailRisks && detailRisks.querySelector('.attr__items'));
+    out.detailTable = !!(detailRisks && detailRisks.querySelector('.attr__table'));
+    var detailLink = detail && detail.querySelector('a.attr__link');
+    out.detailHref = detailLink ? detailLink.getAttribute('href') : null;
+    var detailMap = detail && detail.querySelector('.attr__map');
+    out.detailMapBg = detailMap ? getComputedStyle(detailMap).backgroundColor : null;
+  } catch (e) { out.errors.push(String((e && e.stack) || e)); }
+  document.title = 'RESULT:' + JSON.stringify(out);
+});
+</script>`
+	result := runHeadless(t, chrome, pagePath, "", nil, harness)
+	assertNoJSErrors(t, result)
+
+	filters := stringSet(t, result["groups"])
+	for _, attr := range []string{"meta", "risks", "fixes", "details"} {
+		if filters[attr] {
+			t.Errorf("%q kept a filter menu; structured attributes have no chip text", attr)
+		}
+	}
+	if !filters["tags"] {
+		t.Errorf("tags lost its filter menu; got %v", result["groups"])
+	}
+	if result["note"] != true {
+		t.Fatal("toolbar note missing")
+	}
+	if note, _ := result["noteText"].(string); !strings.Contains(note, "Meta, Risks") {
+		t.Errorf("toolbar note = %q, want the formatted structured attribute labels", note)
+	}
+
+	if result["allRows"] != float64(4) {
+		t.Fatalf("table rows = %v, want 4", result["allRows"])
+	}
+	// Nested leaf, nested key, and a depth-3 leaf are all searchable text.
+	for _, tc := range []struct{ name, key string }{
+		{"nested leaf value", "leafValue"},
+		{"nested key name", "nestedKey"},
+		{"depth-3 leaf", "depthThree"},
+	} {
+		if result[tc.key] != float64(1) {
+			t.Errorf("search for the %s matched %v rows, want 1", tc.name, result[tc.key])
+		}
+	}
+
+	if result["objectLeak"] != false {
+		t.Error("a table cell still renders [object Object]")
+	}
+	meta, _ := result["metaCell"].(string)
+	if meta == "" {
+		t.Error("the meta column was hidden or blank although half the rows carry it")
+	}
+	if !strings.Contains(meta, "owner: ") {
+		t.Errorf("meta cell = %q, want a key: value summary", meta)
+	}
+	if got, _ := result["risksCell"].(string); got != "2 items" {
+		t.Errorf("risks cell = %q, want \"2 items\"", got)
+	}
+	if result["sortedFirst"] == result["sortedAgain"] {
+		t.Error("sorting the risks column did not reorder rows")
+	}
+
+	// The nested risks array must stack, never table: a table cell cannot hold
+	// a box without losing its own boundary.
+	if result["cardItems"] != true {
+		t.Error("the card's nested risks array did not render .attr__items")
+	}
+	if result["cardTable"] != false {
+		t.Error("the card's nested risks array still renders a table")
+	}
+	if idx, _ := result["cardIdx"].(string); idx != "#1" {
+		t.Errorf("first stacked item index = %q, want #1", idx)
+	}
+	if href, _ := result["linkHref"].(string); href != "https://example.com/billing" {
+		t.Errorf("card link href = %q, want the raw URL", href)
+	}
+	if text, _ := result["linkText"].(string); text != "https://example.com/billing" {
+		t.Errorf("card link text = %q, want the raw URL", text)
+	}
+	if bg, _ := result["mapBg"].(string); bg != "rgba(0, 0, 0, 0)" {
+		t.Errorf("card .attr__map background = %q, want fully transparent", bg)
+	}
+
+	if result["detailOpen"] != true {
+		t.Fatal("expanding REQ-001 did not add a .grid__detail row")
+	}
+	if result["detailItems"] != true {
+		t.Error("the detail row's nested risks array did not render .attr__items")
+	}
+	if result["detailTable"] != false {
+		t.Error("the detail row's nested risks array still renders a table")
+	}
+	if href, _ := result["detailHref"].(string); href != "https://example.com/billing" {
+		t.Errorf("detail row link href = %q, want the raw URL", href)
+	}
+	if bg, _ := result["detailMapBg"].(string); bg != "rgba(0, 0, 0, 0)" {
+		t.Errorf("detail row .attr__map background = %q, want fully transparent", bg)
+	}
+}

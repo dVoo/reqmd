@@ -223,8 +223,18 @@ func StreamFacts(root string, opts FactsOptions) (*Facts, error) {
 	}
 
 	// The disjoint-check set must be known before the first file is parsed,
-	// because the values are projected while the attribute map exists.
+	// because the values are projected while the attribute map exists. A name
+	// the schemas cannot support would silently project nothing, so it is
+	// rejected here, before any requirement is read. A schema that did not
+	// compile declares no properties here and is reported as a PARSE ERROR
+	// (exit 2) instead, so it must not mask that error with "declared in no
+	// schema.yaml" — the same relaxation filter.CompileTree applies.
 	disjoint := collectDisjointAttrs(opts.Fact.DisjointAttrs, plans)
+	if len(disjoint) > 0 && !schemaFailed(plans) {
+		if err := schema.ValidateDisjointAttrs(disjoint, planCompiled(plans)); err != nil {
+			return nil, err
+		}
+	}
 	factOpts := opts.Fact
 	factOpts.DisjointAttrs = disjoint
 
@@ -418,6 +428,16 @@ func planDocuments(plans []docPlan) []model.Document {
 		docs[i] = model.Document{Path: plans[i].dir, XReqmd: plans[i].xr, Properties: plans[i].compiled.PropertyNames()}
 	}
 	return docs
+}
+
+// planCompiled lists the schemas the plans compiled, for the checks that read the
+// projected property metadata rather than names alone.
+func planCompiled(plans []docPlan) []*schema.Compiled {
+	out := make([]*schema.Compiled, len(plans))
+	for i := range plans {
+		out[i] = plans[i].compiled
+	}
+	return out
 }
 
 // compileFactsFilter compiles the --filter expression against the

@@ -40,7 +40,7 @@ func (c *CSV) Export(w io.Writer, doc model.Document, propOrder []string) (err e
 	hasVerdicts := c.verdicts != nil
 	header := make([]string, 0, 4+len(propOrder)+2+3)
 	header = append(header, "Type", "ID", "Title")
-	header = append(header, propOrder...)
+	header = append(header, propertyColumns(propOrder, hasVerdicts)...)
 	header = append(header, "Body", "Rationale")
 	if hasVerdicts {
 		header = append(header, "Verdict", "Verdict Source", "Verdict Cases")
@@ -91,4 +91,32 @@ func (c *CSV) Export(w io.Writer, doc model.Document, propOrder []string) (err e
 		}
 	}
 	return nil
+}
+
+// metaColumns are the fixed CSV headers, plus the verdict ones when they are
+// active. A schema may declare a property with one of these names.
+var metaColumns = map[string]struct{}{
+	"Type": {}, "ID": {}, "Title": {}, "Body": {}, "Rationale": {},
+	"Verdict": {}, "Verdict Source": {}, "Verdict Cases": {},
+}
+
+// propertyColumns renders the user-property headers. Two columns with the same
+// header make every consumer's type inference and column selection ambiguous, so
+// a property whose name collides with a fixed meta column is qualified with
+// `attr:`. Only a colliding property is renamed: the ordinary column set is
+// unchanged.
+func propertyColumns(propOrder []string, hasVerdicts bool) []string {
+	out := make([]string, len(propOrder))
+	for i, name := range propOrder {
+		if _, collides := metaColumns[name]; !collides {
+			out[i] = name
+			continue
+		}
+		if !hasVerdicts && strings.HasPrefix(name, "Verdict") {
+			out[i] = name
+			continue
+		}
+		out[i] = "attr:" + name
+	}
+	return out
 }

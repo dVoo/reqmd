@@ -12,6 +12,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"net/url"
 	"os"
@@ -46,6 +47,19 @@ func (f fileFetcher) Fetch(canonicalURL string) ([]byte, string, error) {
 		return nil, "", err
 	}
 	real, err := filepath.EvalSymlinks(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		// A missing file must not answer "does this path exist?" differently
+		// depending on which side of the boundary it sits: compare the path
+		// where it would live, so a ref outside the repository is an escape
+		// either way, and report the missing file only inside the boundary.
+		// A dangling symlink points at its target's location, so the chain is
+		// followed first: classifying by the link's own path would answer
+		// "missing inside the boundary" and leak the target's lstat error.
+		if real = resolveMissing(p); !f.within(real) {
+			return nil, "", f.escape(canonicalURL)
+		}
+		return nil, "", err
+	}
 	if err != nil {
 		return nil, "", err
 	}
@@ -64,6 +78,61 @@ func (f fileFetcher) Fetch(canonicalURL string) ([]byte, string, error) {
 		return nil, "", err
 	}
 	return raw, real, nil
+}
+
+// resolveMissing returns the canonical form of a path that does not exist: the
+// symlink-resolved longest existing ancestor joined with the remaining cleaned
+// tail, so a missing path is compared against a boundary where it would live.
+// Components are resolved left to right and a symlink is followed at every step,
+// not only at the leaf: a dangling link in the middle of the path points where
+// the rest of the path would live just as much as a dangling leaf does, and a
+// relative link reached through a symlinked directory resolves against that
+// directory's real location. A symlinked root (macOS /var → /private/var)
+// resolves the same way it does for an existing file.
+func resolveMissing(p string) string {
+	if abs, err := filepath.Abs(p); err == nil {
+		p = abs
+	}
+	volume := filepath.VolumeName(p)
+	dir := volume + string(filepath.Separator)
+	rest := strings.TrimPrefix(p[len(volume):], string(filepath.Separator))
+	for _, name := range strings.Split(rest, string(filepath.Separator)) {
+		switch name {
+		case "", ".":
+			continue
+		case "..":
+			dir = filepath.Dir(dir)
+			continue
+		}
+		dir = followLink(filepath.Join(dir, name))
+	}
+	return dir
+}
+
+// danglingLinkHops bounds how many symlinks one path component is followed
+// through, matching the kernel's own limit for one path lookup.
+const danglingLinkHops = 40
+
+// followLink follows the symlink chain at p, resolving each relative target
+// against the link's own directory, and returns the path the chain ends at. A
+// target that exists is canonicalized, so a link into a symlinked directory
+// compares where the file really lives. Anything that is not a symlink — a
+// missing component included — is returned unchanged.
+func followLink(p string) string {
+	for range danglingLinkHops {
+		target, err := os.Readlink(p)
+		if err != nil {
+			return p
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(p), target)
+		}
+		p = filepath.Clean(target)
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			return real
+		}
+	}
+	return p
 }
 
 // escape is the fail-closed answer for a file ref outside the compilation's

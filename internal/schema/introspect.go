@@ -29,7 +29,6 @@ package schema
 // `prefixItems`, where `items` describes only the elements after the prefix.
 
 import (
-	"reflect"
 	"slices"
 	"sort"
 
@@ -126,10 +125,20 @@ func walkObject(sch *jsonschema.Schema, reqCtx bool, props map[string]*PropertyI
 		return
 	}
 	visited[key] = true
+	// Scoped to this recursion branch: a $defs entry shared by two union
+	// branches must be walked for each branch, or the second one looks like a
+	// branch that states nothing and the union erases the constraint. The key
+	// still guards a cycle, because it is present while the node is on the
+	// stack.
+	defer delete(visited, key)
 
 	if reqCtx {
 		for _, name := range sch.Required {
 			required[name] = true
+			// A required name need not have a properties entry of its own: the
+			// requirement alone declares the attribute, so it belongs in the
+			// projection (with nothing stated about its value).
+			mergeIntersect(props, name, PropertyInfo{})
 		}
 	}
 	for name, sub := range sch.Properties {
@@ -219,6 +228,9 @@ func registerNames(sch *jsonschema.Schema, props map[string]*PropertyInfo, seen 
 	for name := range sch.Properties {
 		mergeIntersect(props, name, PropertyInfo{})
 	}
+	for _, name := range sch.Required {
+		mergeIntersect(props, name, PropertyInfo{})
+	}
 	registerNames(sch.Ref, props, seen)
 	for _, sub := range sch.AllOf {
 		registerNames(sub, props, seen)
@@ -259,6 +271,10 @@ func projectProperty(sch *jsonschema.Schema, seen map[*jsonschema.Schema]bool) P
 		return PropertyInfo{}
 	}
 	seen[sch] = true
+	// Scoped to this recursion branch, for the same reason as walkObject's
+	// visited set: a $defs entry shared by sibling union branches must be
+	// projected for each of them.
+	defer delete(seen, sch)
 
 	out := PropertyInfo{
 		Types:       typeList(sch.Types),
@@ -298,7 +314,33 @@ func projectProperty(sch *jsonschema.Schema, seen map[*jsonschema.Schema]bool) P
 			out = intersectProperty(out, *union)
 		}
 	}
-	return out
+	return pruneEnum(out)
+}
+
+// pruneEnum drops enum values the node's type list forbids. A value the type
+// rules out can never be accepted, and the projection is read as fact by
+// `baseline diff` and the column lists, so it must not be reported. A
+// contradictory composition (empty intersection) states no allowed type at all,
+// so it keeps the enum it has.
+func pruneEnum(p PropertyInfo) PropertyInfo {
+	if len(p.Types) == 0 || p.Enum == nil {
+		return p
+	}
+	kept := make([]any, 0, len(p.Enum))
+	for _, v := range p.Enum {
+		t, ok := jsonTypeOf(v)
+		if !ok {
+			continue
+		}
+		switch {
+		case slices.Contains(p.Types, t):
+			kept = append(kept, v)
+		case t == "number" && slices.Contains(p.Types, "integer") && isInteger(v):
+			kept = append(kept, v)
+		}
+	}
+	p.Enum = kept
+	return p
 }
 
 // unionProjection is the union of the given branches' property projections, nil
@@ -327,16 +369,22 @@ func typeList(types *jsonschema.Types) []string {
 	return types.ToStrings()
 }
 
-// enumValues is the value set a node's enum or const states, nil when it states
-// neither. A const is a one-value enum.
+// enumValues is the value set a node's enum and const state, nil when it states
+// neither. A const is a one-value enum, and stating both intersects them: a value
+// has to be one of the enum's and the const.
 func enumValues(sch *jsonschema.Schema) []any {
-	if sch.Enum != nil {
-		return slices.Clone(sch.Enum.Values)
+	enum := sch.Enum
+	if enum == nil {
+		if sch.Const != nil {
+			return []any{*sch.Const}
+		}
+		return nil
 	}
+	vals := slices.Clone(enum.Values)
 	if sch.Const != nil {
-		return []any{*sch.Const}
+		return intersectEnum(vals, []any{*sch.Const})
 	}
-	return nil
+	return vals
 }
 
 // intersectProperty narrows base by leaf. leaf's unstated fields (nil types,
@@ -368,7 +416,11 @@ func intersectProperty(base, leaf PropertyInfo) PropertyInfo {
 		merged := intersectProperty(items, *leaf.Items)
 		out.Items = &merged
 	}
-	return out
+	// The intersection can leave an enum value the narrowed type forbids (an
+	// allOf/$ref that states the enum, a leaf that states the type), and the
+	// projection is read as fact elsewhere, so prune here as projectProperty
+	// does at its own end.
+	return pruneEnum(out)
 }
 
 // unionProperty is the projection of one name across the branches of a union.
@@ -440,14 +492,22 @@ func intersectTypes(base, leaf []string) []string {
 		return slices.Clone(base)
 	}
 	out := make([]string, 0, len(base))
+	seen := make(map[string]bool, len(base))
 	for _, t := range base {
 		switch {
 		case slices.Contains(leaf, t):
-			out = append(out, t)
 		case t == "number" && slices.Contains(leaf, "integer"):
-			out = append(out, "integer")
+			t = "integer"
 		case t == "integer" && slices.Contains(leaf, "number"):
-			out = append(out, "integer")
+			t = "integer"
+		default:
+			continue
+		}
+		// Two branches may name the same narrowed type (integer ∩ number and
+		// number ∩ integer both end as integer), so the result is a set.
+		if !seen[t] {
+			seen[t] = true
+			out = append(out, t)
 		}
 	}
 	return out
@@ -485,7 +545,7 @@ func intersectEnum(base, leaf []any) []any {
 	}
 	out := make([]any, 0, len(base))
 	for _, v := range base {
-		if slices.ContainsFunc(leaf, func(w any) bool { return reflect.DeepEqual(v, w) }) {
+		if slices.ContainsFunc(leaf, func(w any) bool { return JSONEqual(v, w) }) {
 			out = append(out, v)
 		}
 	}
@@ -496,7 +556,7 @@ func intersectEnum(base, leaf []any) []any {
 func unionEnum(base, leaf []any) []any {
 	out := slices.Clone(base)
 	for _, v := range leaf {
-		if !slices.ContainsFunc(out, func(w any) bool { return reflect.DeepEqual(v, w) }) {
+		if !slices.ContainsFunc(out, func(w any) bool { return JSONEqual(v, w) }) {
 			out = append(out, v)
 		}
 	}

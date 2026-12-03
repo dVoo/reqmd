@@ -277,20 +277,21 @@ func indexHrefFor(pagePath, indexPath string) string {
 	return filepath.ToSlash(rel)
 }
 
-// writeHTMLFile creates path, runs write, and reports both the write and close
-// error so a truncated export is never reported as written.
+// writeHTMLFile creates path, runs write, and removes the file again when the
+// write or the close fails, so a failed export ships no truncated page.
 func writeHTMLFile(path string, write func(io.Writer) error) error {
 	f, err := os.Create(path)
 	if err != nil {
 		return fmt.Errorf("creating %s: %w", path, err)
 	}
-	writeErr := write(f)
-	closeErr := f.Close()
-	if writeErr != nil {
-		return fmt.Errorf("exporting %s: %w", path, writeErr)
+	if err := write(f); err != nil {
+		_ = f.Close()
+		_ = os.Remove(path)
+		return fmt.Errorf("exporting %s: %w", path, err)
 	}
-	if closeErr != nil {
-		return fmt.Errorf("closing %s: %w", path, closeErr)
+	if err := f.Close(); err != nil {
+		_ = os.Remove(path)
+		return fmt.Errorf("closing %s: %w", path, err)
 	}
 	return nil
 }

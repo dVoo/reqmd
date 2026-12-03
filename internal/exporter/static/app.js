@@ -38,25 +38,41 @@
 
   function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
 
+  // Attribute search/table limits: deep values stay searchable, but one
+  // attribute must never own the search box or a table cell.
+  var MAX_ATTR_SEARCH_DEPTH = 8;
+  var MAX_CELL_KEYS = 2;
+  var MAX_CELL_VAL_LEN = 24;
+  var MAX_CELL_LEN = 60;
+
+  // collectSearchTokens flattens an attribute value into searchable text: every
+  // key and every leaf both match, depth-bounded as a cycle guard.
+  function collectSearchTokens(v, out, depth) {
+    if (v === null || v === undefined || depth > MAX_ATTR_SEARCH_DEPTH) return;
+    if (Array.isArray(v)) {
+      v.forEach(function (item) { collectSearchTokens(item, out, depth + 1); });
+      return;
+    }
+    if (typeof v === 'object') {
+      Object.keys(v).forEach(function (k) {
+        out.push(k);
+        collectSearchTokens(v[k], out, depth + 1);
+      });
+      return;
+    }
+    out.push(String(v));
+  }
+
   function attrValues(node) {
     if (!node.attrs) return [];
     var out = [];
     Object.keys(node.attrs).forEach(function (k) {
-      var v = node.attrs[k];
-      if (Array.isArray(v)) {
-        v.forEach(function (item) {
-          if (item !== null && typeof item !== 'object') out.push(String(item));
-        });
-      } else if (v !== null && typeof v === 'object') {
-        // nested objects are not searchable text
-      } else if (v !== undefined && v !== null) {
-        out.push(String(v));
-      }
+      collectSearchTokens(node.attrs[k], out, 0);
     });
     return out;
   }
 
-  // ── shareable URL state (pure; exercised by url_state.test.js) ──
+  // ── shareable URL state (pure; mirrors the filter chips the page renders) ──
   // Filters are repeated `f=attr:value` parameters. Only the first colon is
   // structural, so values may contain colons, commas, and any Unicode text.
   function decodeFilters(pairs) {
@@ -298,6 +314,7 @@
     };
     var visibleSet = new Set();
     var bodyTextCache = {};
+    var searchHayCache = {};
 
     var views = document.querySelectorAll('[data-view-panel]');
     function panel(name) {
@@ -369,11 +386,19 @@
       return text;
     }
 
+    // searchHay is the cheap half of matches(): id, title, and every attribute
+    // key and leaf. Cached because search re-runs on every keystroke.
+    function searchHay(node) {
+      if (searchHayCache[node.id] !== undefined) return searchHayCache[node.id];
+      var text = (node.id + ' ' + (node.title || '') + ' ' + attrValues(node).join(' ')).toLowerCase();
+      searchHayCache[node.id] = text;
+      return text;
+    }
+
     function matches(node) {
       var q = state.query.trim().toLowerCase();
       if (q) {
-        var hay = node.id + ' ' + (node.title || '') + ' ' + attrValues(node).join(' ');
-        if (hay.toLowerCase().indexOf(q) === -1 && bodyText(node.id).indexOf(q) === -1) return false;
+        if (searchHay(node).indexOf(q) === -1 && bodyText(node.id).indexOf(q) === -1) return false;
       }
       var names = Object.keys(state.filters);
       for (var i = 0; i < names.length; i++) {
@@ -390,12 +415,14 @@
         }
         var value = node.attrs ? node.attrs[attr] : undefined;
         var hit = false;
-        if (value !== undefined && value !== null) {
-          if (Array.isArray(value)) {
-            hit = value.some(function (v) { return selected.indexOf(String(v)) !== -1; });
-          } else {
-            hit = selected.indexOf(String(value)) !== -1;
-          }
+        // A compound can never equal a chip or a hand-edited URL filter, so it
+        // must not match through String()'s useless default either.
+        if (Array.isArray(value)) {
+          hit = value.some(function (v) {
+            return v !== null && typeof v !== 'object' && selected.indexOf(String(v)) !== -1;
+          });
+        } else if (value !== null && typeof value !== 'object') {
+          hit = selected.indexOf(String(value)) !== -1;
         }
         if (!hit) return false;
       }
@@ -567,7 +594,11 @@
     function labelFor(attr) {
       if (attr === 'state.coverage') return 'Coverage';
       if (attr === 'state.verdict') return 'Verdict';
-      return attr.replace(/[-_]/g, ' ').replace(/^./, function (c) { return c.toUpperCase(); });
+      // Same rule as the server-side formatAttrLabel: split on - and _, title-case
+      // each part, join with a space (test-cases -> "Test Cases").
+      return attr.split(/[-_]+/).filter(function (p) { return p !== ''; }).map(function (p) {
+        return p.charAt(0).toUpperCase() + p.slice(1);
+      }).join(' ');
     }
 
     // ── TOC filtering + scroll spy ──
@@ -670,7 +701,11 @@
           }
         });
       }, { rootMargin: '-72px 0px -70% 0px' });
-      document.querySelectorAll('.req, .item').forEach(function (n) { observer.observe(n); });
+      // Only observed elements with a link: an untitled preamble has no outline
+      // entry, and observing it would clear the active marker of a real one.
+      document.querySelectorAll('.req, .item').forEach(function (n) {
+        if (links[n.id]) observer.observe(n);
+      });
     }
 
     // scrollSpySuspended is set while a programmatic reveal is running, so the
@@ -717,6 +752,40 @@
       return defs;
     }
 
+    // summarizeAttrValue turns any attribute shape into one compact cell: a
+    // readable identity for objects, a count for compounds it cannot inline.
+    function summarizeAttrValue(v) {
+      if (v === null || v === undefined) return '';
+      if (typeof v !== 'object') return String(v);
+      if (Array.isArray(v)) {
+        var items = [], compound = false;
+        v.forEach(function (item) {
+          if (item === null || item === undefined) return;
+          if (typeof item === 'object') { compound = true; return; }
+          items.push(String(item));
+        });
+        if (!compound) return items.join(', ');
+        return v.length === 1 ? '1 item' : v.length + ' items';
+      }
+      var keys = Object.keys(v);
+      if (!keys.length) return '{}';
+      // Scalar keys read as an identity; compound keys are detail.
+      function rank(k) { return v[k] !== null && typeof v[k] === 'object' ? 1 : 0; }
+      keys.sort(function (a, b) { return rank(a) - rank(b) || a.localeCompare(b); });
+      var parts = keys.slice(0, MAX_CELL_KEYS).map(function (k) {
+        var val = v[k];
+        if (Array.isArray(val)) return k + ': [' + val.length + ']';
+        if (val !== null && typeof val === 'object') return k + ': {' + Object.keys(val).length + '}';
+        var text = String(val);
+        if (text.length > MAX_CELL_VAL_LEN) text = text.slice(0, MAX_CELL_VAL_LEN - 1) + '\u2026';
+        return k + ': ' + text;
+      });
+      var summary = parts.join(', ');
+      if (keys.length > MAX_CELL_KEYS) summary += ' +' + (keys.length - MAX_CELL_KEYS);
+      if (summary.length > MAX_CELL_LEN) summary = summary.slice(0, MAX_CELL_LEN - 1) + '\u2026';
+      return summary;
+    }
+
     function cellValue(node, key) {
       switch (key) {
         case 'id': return node.id;
@@ -728,11 +797,7 @@
         case 'down': return (node.down || []).length;
         default: {
           var name = key.slice(5);
-          var v = node.attrs ? node.attrs[name] : undefined;
-          if (Array.isArray(v)) return v.join(', ');
-          if (v === null || v === undefined) return '';
-          if (typeof v === 'object') return '';
-          return String(v);
+          return summarizeAttrValue(node.attrs ? node.attrs[name] : undefined);
         }
       }
     }
@@ -2082,15 +2147,6 @@
         if (row) navigate(row.getAttribute('data-href'));
       });
     }
-  }
-
-  if (typeof module !== 'undefined' && module.exports) {
-    module.exports = {
-      decodeFilters: decodeFilters,
-      encodeFilters: encodeFilters,
-      encodeUrlState: encodeUrlState,
-      decodeUrlState: decodeUrlState
-    };
   }
 
   if (typeof document !== 'undefined') {

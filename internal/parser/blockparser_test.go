@@ -230,6 +230,10 @@ func TestBlockParserAdversarialFixtures(t *testing.T) {
 		"yaml reqmd fence":              "## REQ-001: Alt fence\n\n```yaml reqmd\nstatus: approved\ntrace: [STK-001]\n```\n",
 		"no trailing newline":           "## REQ-001: No newline at EOF\n\n```reqmd\nstatus: approved\n```",
 		"crlf file":                     "# CRLF Title\r\n\r\n## REQ-001: Windows line endings\r\n\r\n```reqmd\r\nstatus: approved\r\n```\r\n\r\nProse.\r\n",
+		"crlf list":                     "## REQ-001: List\r\n\r\n```reqmd\r\nstatus: approved\r\n```\r\n\r\n- first\r\n- second\r\n",
+		"crlf fence":                    "## REQ-001: Fence\r\n\r\n```reqmd\r\nstatus: approved\r\n```\r\n\r\n```go\r\nfmt.Println(1)\r\n```\r\n",
+		"crlf blockquote":               "## REQ-001: Quote\r\n\r\n```reqmd\r\nstatus: approved\r\n```\r\n\r\n> quoted\r\n",
+		"crlf table":                    "## REQ-001: Table\r\n\r\n```reqmd\r\nstatus: approved\r\n```\r\n\r\n| a | b |\r\n| - | - |\r\n| 1 | 2 |\r\n",
 		"plain prose":                   "Intro prose before any heading.\n\n## REQ-001: After prose" + attr,
 		"unclosed frontmatter":          "---\ntitle: never closed\n\n## REQ-001: Swallowed" + attr,
 		"frontmatter":                   "---\ntitle: Frontmatter title\nowner: spec\n---\n\n# Doc Title\n\n## REQ-001: Has frontmatter" + attr,
@@ -240,6 +244,30 @@ func TestBlockParserAdversarialFixtures(t *testing.T) {
 	for name, src := range fixtures {
 		t.Run(name, func(t *testing.T) {
 			compareParseModes(t, name, []byte(src))
+		})
+	}
+}
+
+// TestBodiesCarryNoCarriageReturns: a CRLF source must not leak \r into the body.
+// The body is Markdown that is rendered again, and a stray \r inside a list,
+// fence, blockquote or table cell ended up in exported CSV and HTML text.
+func TestBodiesCarryNoCarriageReturns(t *testing.T) {
+	for _, c := range []struct{ name, src string }{
+		{"list", "## REQ-001: List\r\n\r\n```reqmd\r\nstatus: approved\r\n```\r\n\r\n- first\r\n- second\r\n"},
+		{"fence", "## REQ-001: Fence\r\n\r\n```reqmd\r\nstatus: approved\r\n```\r\n\r\n```go\r\nfmt.Println(1)\r\n```\r\n"},
+		{"blockquote", "## REQ-001: Quote\r\n\r\n```reqmd\r\nstatus: approved\r\n```\r\n\r\n> quoted\r\n"},
+		{"table", "## REQ-001: Table\r\n\r\n```reqmd\r\nstatus: approved\r\n```\r\n\r\n| a | b |\r\n| - | - |\r\n| 1 | 2 |\r\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			nodes, _, _, err := ParseSrc([]byte(c.src), "crlf.md", ParseOptions{})
+			if err != nil {
+				t.Fatalf("ParseSrc: %v", err)
+			}
+			for _, n := range nodes {
+				if strings.Contains(n.Body, "\r") {
+					t.Errorf("body of %s carries a carriage return: %q", n.ID, n.Body)
+				}
+			}
 		})
 	}
 }

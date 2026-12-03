@@ -195,6 +195,21 @@ func TestDecodeAttrYAML_ParityWithYAMLv3(t *testing.T) {
 		"trace:\n  - \"A\" # inline comment\n",
 		// A `#` inside quotes is a literal, not a comment.
 		"title: \"a # b\" # trailing\n",
+		// Anything after the closing quote is not this scanner's business: a
+		// trailing comment (the value is "foo"), a second quoted scalar
+		// (invalid YAML), and escaped or adjacent quotes in flow items.
+		"title: \"foo\" # \"bar\"\n",
+		"title: 'a' 'b'\n",
+		`trace: ["a\"x", "b"]` + "\n",
+		`trace: ["a\"x", "b"] # c` + "\n",
+		// Empty flow items: a trailing comma is allowed, the rest is not.
+		"trace: [a, ]\n",
+		"trace: [a, , b]\n",
+		// `-` alone starts a block entry; `-foo` is a plain scalar.
+		"tags:\n  - foo\n",
+		"tags:\n  - foo # trailing\n",
+		"tags:\n  -\n",
+		"tags:\n  -foo\n",
 		// Comments inside the block, indented or not.
 		"status: approved # trailing\n  # indented comment\n\npriority: High\n",
 		// Quoted scalars that look like other types stay strings.
@@ -397,6 +412,49 @@ func TestDecodeAttrYAML_TrailingCommentIsUnsupported(t *testing.T) {
 	} {
 		if _, err := decodeAttrYAML(src); !errors.Is(err, errUnsupported) {
 			t.Errorf("%q: err = %v, want errUnsupported", src, err)
+		}
+	}
+}
+
+// TestDecodeAttrs_FlowSequenceParity pins the flow-sequence shapes the scanner
+// used to answer alone: a sequence followed by a comment or by a second value
+// closes at the wrong place, and a sequence item holding two quoted scalars is
+// not one item. Each shape must reach yaml.v3 (which either accepts the value
+// the scanner could not reproduce, or rejects the YAML) instead of being
+// silently rewritten.
+func TestDecodeAttrs_FlowSequenceParity(t *testing.T) {
+	// yaml.v3 accepts these; the scanner must defer to it and agree on the
+	// result. `[a, b] # [c]` used to come back as ["a", "b]"].
+	for _, tc := range []struct {
+		src  string
+		want []any
+	}{
+		{src: "trace: [A, B] # [C]\n", want: []any{"A", "B"}},
+		{src: "trace: [A, B] # comment\n", want: []any{"A", "B"}},
+	} {
+		if _, err := decodeAttrYAML(tc.src); !errors.Is(err, errUnsupported) {
+			t.Errorf("%q: err = %v, want errUnsupported", tc.src, err)
+		}
+		m, err := decodeAttrs(tc.src)
+		if err != nil {
+			t.Fatalf("decodeAttrs(%q): %v", tc.src, err)
+		}
+		if !reflect.DeepEqual(m["trace"], tc.want) {
+			t.Errorf("decodeAttrs(%q)[trace] = %#v, want %#v", tc.src, m["trace"], tc.want)
+		}
+	}
+
+	// yaml.v3 rejects these; the scanner must not accept them as one item.
+	for _, src := range []string{
+		"trace: [A] [B]\n",
+		`trace: ["A" "B"]` + "\n",
+		"trace: ['A' 'B']\n",
+	} {
+		if _, err := decodeAttrYAML(src); !errors.Is(err, errUnsupported) {
+			t.Errorf("%q: err = %v, want errUnsupported", src, err)
+		}
+		if _, err := decodeAttrs(src); err == nil {
+			t.Errorf("decodeAttrs(%q) = nil error, want a parse error", src)
 		}
 	}
 }

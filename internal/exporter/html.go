@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"html"
 	"io/fs"
+	"regexp"
 	"strings"
 
 	"github.com/dVoo/reqmd/internal/graph"
@@ -165,9 +166,21 @@ func hasMermaidFence(doc ast.Node, src []byte) bool {
 // pageBufferSize is the buffered-writer size for one exported page.
 const pageBufferSize = 32 * 1024
 
-// renderModelJSON writes the shared view model the client renders from.
-func renderModelJSON(b *bufio.Writer, m pageModel) {
-	data, _ := json.Marshal(m)
+// encodeModelJSON encodes the shared view model the client renders from. A value
+// JSON cannot encode (a non-finite YAML float such as `.nan` or `.inf`) fails the
+// page instead of emitting an empty model: the client would render a page whose
+// table, trace and coverage views are silently blank. It runs before any page
+// byte is written, so a failure leaves the caller's writer untouched.
+func encodeModelJSON(m pageModel) ([]byte, error) {
+	data, err := json.Marshal(m)
+	if err != nil {
+		return nil, fmt.Errorf("encoding the page model: %w", err)
+	}
+	return data, nil
+}
+
+// renderModelJSON writes the pre-encoded view model.
+func renderModelJSON(b *bufio.Writer, data []byte) {
 	_, _ = fmt.Fprintf(b, "<script type=\"application/json\" id=\"req-model\">%s</script>\n", data)
 }
 
@@ -189,38 +202,226 @@ func formatAttrLabel(s string) string {
 	return strings.Join(parts, " ")
 }
 
-// formatAttrHTML renders an attribute value as rich HTML for the card grid.
-// Arrays become inline pill tags. Nested maps become a compact <pre> JSON block.
-// All output is already HTML-escaped where needed by the caller.
+// attrLinkRe matches the linkable spans of an attribute value, in order:
+// http(s) URLs, mailto: links, then bare emails. The body classes are ASCII and
+// exclude the markup delimiters, so a hostile value cannot extend a match into
+// an attribute; the boundary guards live in linkifyAttrText.
+var attrLinkRe = regexp.MustCompile(
+	`https?://[^\s<>"'\x60]+` +
+		`|mailto:[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}` +
+		`|[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
+
+// linkifyAttrText escapes s and links its URL and email spans. Matching runs on
+// the raw string and each span is escaped exactly once, so a query `&` becomes
+// one `&amp;` and a quote in the value closes the attribute instead of opening
+// a second one.
+func linkifyAttrText(s string) string {
+	locs := attrLinkRe.FindAllStringIndex(s, -1)
+	if len(locs) == 0 {
+		return html.EscapeString(s)
+	}
+	var sb strings.Builder
+	prev := 0
+	for _, loc := range locs {
+		start, end := loc[0], loc[1]
+		link := trimAttrLinkTrail(s[start:end])
+		if link == "" || !attrLinkAllowed(s, start, end, link) {
+			continue // boundary rejected it: it stays plain text
+		}
+		sb.WriteString(html.EscapeString(s[prev:start]))
+		if isHTTPAttrLink(link) {
+			fmt.Fprintf(&sb, `<a class="attr__link" href="%s" target="_blank" rel="noopener noreferrer">%s</a>`,
+				html.EscapeString(link), html.EscapeString(link))
+		} else {
+			href, text := link, link
+			if strings.HasPrefix(href, "mailto:") {
+				text = strings.TrimPrefix(href, "mailto:")
+			} else {
+				href = "mailto:" + href
+			}
+			fmt.Fprintf(&sb, `<a class="attr__link" href="%s">%s</a>`, html.EscapeString(href), html.EscapeString(text))
+		}
+		prev = start + len(link)
+	}
+	sb.WriteString(html.EscapeString(s[prev:]))
+	return sb.String()
+}
+
+// trimAttrLinkTrail drops the sentence punctuation and unmatched closing
+// brackets a URL picks up from surrounding prose, keeping balanced pairs such
+// as a Wikipedia-style Foo_(bar).
+func trimAttrLinkTrail(link string) string {
+	openers := map[byte]byte{')': '(', ']': '[', '}': '{'}
+	for len(link) > 0 {
+		last := link[len(link)-1]
+		switch last {
+		case '.', ',', ';', ':', '!', '?':
+			link = link[:len(link)-1]
+		case ')', ']', '}':
+			if strings.Count(link, string(openers[last])) >= strings.Count(link, string(last)) {
+				return link
+			}
+			link = link[:len(link)-1]
+		default:
+			return link
+		}
+	}
+	return link
+}
+
+// attrLinkAllowed applies the boundaries a regexp without lookaround cannot: no
+// link inside a word, and no bare email inside a path or an SSH remote
+// (git@host:org/repo), where it is an address no reader can click.
+func attrLinkAllowed(s string, start, end int, link string) bool {
+	if start > 0 && isASCIIAlnum(s[start-1]) {
+		return false
+	}
+	if strings.HasPrefix(link, "mailto:") || isHTTPAttrLink(link) {
+		return true
+	}
+	if start > 0 && strings.ContainsRune("._%+-/:", rune(s[start-1])) {
+		return false
+	}
+	rest := s[end:]
+	if strings.HasPrefix(rest, "/") || (len(rest) > 1 && rest[0] == ':') {
+		return false
+	}
+	return true
+}
+
+func isHTTPAttrLink(link string) bool {
+	return strings.HasPrefix(link, "http://") || strings.HasPrefix(link, "https://")
+}
+
+func isASCIIAlnum(c byte) bool {
+	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9'
+}
+
+// Attribute value rendering limits: long arrays and deeply nested compounds
+// fold into <details> so one attribute cannot own the card.
+const (
+	maxAttrInlineItems = 8
+	maxAttrFoldDepth   = 3
+	maxAttrDepth       = 8
+	// maxAttrTableCols is where a wide table stops beating stacked blocks: past
+	// six columns every cell wraps and the row stops reading as one record.
+	maxAttrTableCols = 6
+)
+
+// formatAttrHTML renders an attribute value as static HTML for the card grid.
+// No JavaScript is involved, so it also prints and works from file://.
 func formatAttrHTML(v any) string {
+	return formatAttrValue(v, 0)
+}
+
+// formatAttrValue renders one attribute value at nesting depth depth.
+func formatAttrValue(v any, depth int) string {
 	switch val := v.(type) {
+	case nil:
+		return `<em>null</em>`
 	case string:
-		return html.EscapeString(val)
-	case bool, int, int64, float64:
+		return linkifyAttrText(val)
+	case bool, int, int64, uint, uint64, float64:
 		return model.FormatScalar(v)
-	case []any:
-		if len(val) == 0 {
-			return "—"
-		}
-		return attrPillsHTML(val)
 	case []string:
-		if len(val) == 0 {
-			return "—"
-		}
 		items := make([]any, len(val))
 		for i, s := range val {
 			items[i] = s
 		}
-		return attrPillsHTML(items)
+		return formatAttrValue(items, depth)
+	case []any:
+		if len(val) == 0 {
+			return "—"
+		}
+		if depth >= maxAttrDepth {
+			return attrJSONFallbackHTML(v)
+		}
+		var body string
+		switch classifySlice(val) {
+		case sliceAllScalar:
+			body = attrPillsHTML(val)
+		case sliceAllObject:
+			// An empty key union (e.g. [{}]) leaves a table with no columns.
+			cols := attrColumns(val)
+			switch {
+			case len(cols) == 0:
+				body = attrListHTML(val, depth)
+			case len(cols) <= maxAttrTableCols && isFlatObjectSlice(val):
+				body = attrTableHTML(val, depth)
+			default:
+				body = attrItemsHTML(val, depth)
+			}
+		default:
+			body = attrListHTML(val, depth)
+		}
+		if len(val) > maxAttrInlineItems || depth >= maxAttrFoldDepth {
+			return attrFoldHTML(fmt.Sprintf("%d %s", len(val), plural(len(val), "item")), body)
+		}
+		return body
 	case map[string]any:
-		b, _ := json.MarshalIndent(val, "", "  ")
-		return fmt.Sprintf(`<pre class="attr__nested">%s</pre>`, html.EscapeString(string(b)))
+		if len(val) == 0 {
+			return "—"
+		}
+		if depth >= maxAttrDepth {
+			return attrJSONFallbackHTML(v)
+		}
+		body := attrMapHTML(val, depth)
+		if depth >= maxAttrFoldDepth {
+			return attrFoldHTML(fmt.Sprintf("%d %s", len(val), plural(len(val), "field")), body)
+		}
+		return body
 	default:
 		return ""
 	}
 }
 
-// attrPillsHTML renders an array attribute value as inline pill tags.
+// attrSliceKind classifies an array so the renderer picks one shape for it.
+type attrSliceKind uint8
+
+const (
+	sliceAllScalar attrSliceKind = iota
+	sliceAllObject
+	sliceMixed
+)
+
+// classifySlice reports whether every item is a scalar, every item is a map, or
+// the array mixes shapes (nested arrays count as neither).
+func classifySlice(items []any) attrSliceKind {
+	var scalars, objects bool
+	for _, item := range items {
+		switch item.(type) {
+		case map[string]any:
+			objects = true
+		case []any, []string:
+			return sliceMixed
+		default: // nil renders as a scalar and is a valid pill
+			scalars = true
+		}
+	}
+	switch {
+	case scalars && objects:
+		return sliceMixed
+	case objects:
+		return sliceAllObject
+	default:
+		return sliceAllScalar
+	}
+}
+
+// attrColumns returns the sorted union of keys across a slice of maps.
+func attrColumns(items []any) []string {
+	seen := make(map[string]struct{}, len(items))
+	for _, item := range items {
+		if m, ok := item.(map[string]any); ok {
+			for k := range m {
+				seen[k] = struct{}{}
+			}
+		}
+	}
+	return sortedKeys(seen)
+}
+
+// attrPillsHTML renders a slice of scalars as inline pills.
 func attrPillsHTML(items []any) string {
 	var sb strings.Builder
 	sb.WriteString(`<span class="attr__pills">`)
@@ -229,18 +430,143 @@ func attrPillsHTML(items []any) string {
 			sb.WriteByte(' ')
 		}
 		sb.WriteString(`<span class="attr__pill">`)
-		switch it := item.(type) {
-		case string:
-			sb.WriteString(html.EscapeString(it))
-		case nil:
+		if item == nil {
 			sb.WriteString(`<em>null</em>`)
-		default:
-			sb.WriteString(html.EscapeString(formatAttrHTML(it)))
+		} else if s, ok := item.(string); ok {
+			sb.WriteString(linkifyAttrText(s))
+		} else {
+			sb.WriteString(html.EscapeString(model.FormatScalar(item)))
 		}
 		sb.WriteString(`</span>`)
 	}
 	sb.WriteString(`</span>`)
 	return sb.String()
+}
+
+// attrMapHTML renders one object as a nested definition list. Keys stay raw:
+// patternProperties keys (de, en) and CLI filter paths must match literally.
+func attrMapHTML(m map[string]any, depth int) string {
+	var sb strings.Builder
+	sb.WriteString(`<dl class="attr__map">`)
+	for _, k := range sortedKeys(m) {
+		v := m[k]
+		class := "attr__map-row"
+		if isBlockAttrValue(v) {
+			class += " attr__map-row--block"
+		}
+		// The newline keeps key and value apart in textContent search text.
+		fmt.Fprintf(&sb, "\n<div class=\"%s\"><dt class=\"attr__map-key\">%s</dt><dd class=\"attr__map-val\">%s</dd></div>",
+			class, html.EscapeString(k), formatAttrValue(v, depth+1))
+	}
+	sb.WriteString(`
+</dl>`)
+	return sb.String()
+}
+
+// attrTableHTML renders a slice of objects as a table over the union of keys.
+// The wrapper scrolls horizontally on screen and keeps the print rule for a
+// closed <details> from forcing display:block onto the table.
+func attrTableHTML(items []any, depth int) string {
+	cols := attrColumns(items)
+	var sb strings.Builder
+	sb.WriteString(`<div class="attr__table-wrap"><table class="attr__table"><thead><tr>`)
+	for _, col := range cols {
+		fmt.Fprintf(&sb, `<th scope="col">%s</th>`, html.EscapeString(col))
+	}
+	sb.WriteString(`</tr></thead><tbody>`)
+	for _, item := range items {
+		m, _ := item.(map[string]any)
+		sb.WriteString(`<tr>`)
+		for _, col := range cols {
+			v, ok := m[col]
+			if !ok {
+				sb.WriteString(`<td class="attr__empty">—</td>`)
+				continue
+			}
+			fmt.Fprintf(&sb, `<td>%s</td>`, formatAttrValue(v, depth+1))
+		}
+		sb.WriteString(`</tr>`)
+	}
+	sb.WriteString(`</tbody></table></div>`)
+	return sb.String()
+}
+
+// isFlatObjectSlice reports whether every item is an object and every value
+// renders inline, the only shape a table cell can hold without floating a box
+// of its own inside a borderless cell.
+func isFlatObjectSlice(items []any) bool {
+	for _, item := range items {
+		m, ok := item.(map[string]any)
+		if !ok {
+			return false
+		}
+		for _, v := range m {
+			if isBlockAttrValue(v) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// attrItemsHTML renders a slice of objects as stacked blocks: the shape for
+// items too wide or too nested for a table. It keeps the caller's depth, so
+// swapping a table for blocks costs no nesting level and hides nothing.
+func attrItemsHTML(items []any, depth int) string {
+	var sb strings.Builder
+	sb.WriteString(`<ol class="attr__items">`)
+	for i, item := range items {
+		m, _ := item.(map[string]any)
+		fmt.Fprintf(&sb, `<li class="attr__item"><span class="attr__item-idx" aria-hidden="true">#%d</span>`, i+1)
+		if len(m) == 0 {
+			sb.WriteString(`<span class="attr__empty">—</span>`)
+		} else {
+			sb.WriteString(attrMapHTML(m, depth))
+		}
+		sb.WriteString(`</li>`)
+	}
+	sb.WriteString(`</ol>`)
+	return sb.String()
+}
+
+// attrListHTML renders a slice of mixed shapes as a bullet list.
+func attrListHTML(items []any, depth int) string {
+	var sb strings.Builder
+	sb.WriteString(`<ul class="attr__list">`)
+	for _, item := range items {
+		fmt.Fprintf(&sb, `<li>%s</li>`, formatAttrValue(item, depth+1))
+	}
+	sb.WriteString(`</ul>`)
+	return sb.String()
+}
+
+// attrFoldHTML wraps a compound value in a native disclosure.
+func attrFoldHTML(summary, innerHTML string) string {
+	return fmt.Sprintf(`<details class="attr__fold"><summary class="attr__fold-toggle">%s</summary>%s</details>`, summary, innerHTML)
+}
+
+// attrJSONFallbackHTML is the terminal rendering for values too deep to expand.
+func attrJSONFallbackHTML(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil { // cyclic synthetic data has no compact form
+		return ""
+	}
+	return fmt.Sprintf(`<code class="attr__json">%s</code>`, html.EscapeString(string(b)))
+}
+
+// isBlockAttrValue reports whether a value renders as a block element, so the
+// grid row spans both columns instead of squeezing it beside its label.
+func isBlockAttrValue(v any) bool {
+	switch val := v.(type) {
+	case map[string]any:
+		return len(val) > 0
+	case []string:
+		return len(val) > maxAttrInlineItems
+	case []any:
+		return len(val) > maxAttrInlineItems || (len(val) > 0 && classifySlice(val) != sliceAllScalar)
+	default:
+		return false
+	}
 }
 
 // renderChainGraph writes the Document Stack chain as HTML to b.

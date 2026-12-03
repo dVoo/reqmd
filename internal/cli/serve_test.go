@@ -525,3 +525,56 @@ func writeCTRFStatus(t *testing.T, path, status string) {
 	t.Helper()
 	writeFile(t, filepath.Dir(path), filepath.Base(path), `{"results":{"tool":{"name":"go-test"},"summary":{"tests":1,"passed":1,"failed":0,"pending":0,"skipped":0,"other":0,"start":1700000000000,"stop":1700000000500},"tests":[{"name":"TestBase","status":"`+status+`","duration":5,"extra":{"x-reqmd":{"id":"SW-001"}}}]}}`)
 }
+
+// TestServeMultiFileH1Section pins that serve reads a document's bodies the way
+// `export html` does: a document's later .md file keeps its h1 as a titled
+// section, so the page shows a section heading and an outline entry instead of
+// an untitled preamble.
+func TestServeMultiFileH1Section(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "doc/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: doc\n")
+	writeFile(t, root, "doc/01-intro.md", "# Doc Title\n\nIntro prose.\n\n"+mdReq("REQ-001", "First", "status: approved\n"))
+	writeFile(t, root, "doc/02-chap.md", "# Chapter One\n\nChapter prose.\n\n"+mdReq("REQ-002", "Second", "status: approved\n"))
+
+	srv, _, err := newServeData(root, nil, nil)
+	if err != nil {
+		t.Fatalf("newServeData: %v", err)
+	}
+
+	// The export path is the reference: whatever Discover builds, serve renders.
+	docs, err := parser.Discover(root, parser.ParseOptions{})
+	if err != nil {
+		t.Fatalf("Discover: %v", err)
+	}
+	if len(docs) != 1 || docs[0].Title != "Doc Title" {
+		t.Fatalf("docs = %d, want one titled document", len(docs))
+	}
+	var chapter *model.Node
+	for _, n := range docs[0].Nodes {
+		if n.Title == "Chapter One" {
+			chapter = n
+		}
+	}
+	if chapter == nil || chapter.Level != 1 {
+		t.Fatalf("the second file's h1 is not a level-1 section in the exported tree")
+	}
+
+	target := "/" + exporter.OutputPaths(docs)[docs[0].Path]
+	rec := serveGet(t, srv, target)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("%s status = %d, want 200", target, rec.Code)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, `<h2 class="item__title">Chapter One</h2>`) {
+		t.Error("served page does not render the second file's h1 as a section heading")
+	}
+	if !strings.Contains(body, `data-toc-for="sec-chapter-one"`) {
+		t.Error("served outline has no entry for the second file's h1")
+	}
+	if strings.Contains(body, `<span class="toc__title"></span>`) {
+		t.Error("served outline holds an entry with an empty label")
+	}
+	if !strings.Contains(body, "Chapter prose.") || !strings.Contains(body, "Intro prose.") {
+		t.Error("served page lost the prose of one of the files")
+	}
+}

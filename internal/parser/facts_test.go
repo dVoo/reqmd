@@ -395,19 +395,25 @@ func TestStreamFacts_ProjectionOptions(t *testing.T) {
 // that values are only stored where the requirement declares them.
 func TestStreamFacts_DisjointAttrs(t *testing.T) {
 	root := writeFactsTree(t)
-	facts, err := StreamFacts(root, FactsOptions{Fact: model.FactOptions{DisjointAttrs: []string{"variant", "asil"}}})
+	facts, err := StreamFacts(root, FactsOptions{Fact: model.FactOptions{DisjointAttrs: []string{"variant"}}})
 	if err != nil {
 		t.Fatalf("StreamFacts: %v", err)
 	}
-	if got := strings.Join(facts.DisjointAttrs, ","); got != "asil,variant" {
+	if got := strings.Join(facts.DisjointAttrs, ","); got != "variant" {
 		t.Fatalf("disjoint attrs = %q, want the merged, sorted set", got)
 	}
 	sys := firstReq(t, factDoc(t, facts, "sys"))
 	if got := strings.Join(sys.Disjoint["variant"], ","); got != "Premium" {
 		t.Errorf("SYS-001 variant = %q, want Premium", got)
 	}
-	if _, ok := sys.Disjoint["asil"]; ok {
-		t.Error("an absent attribute must not be stored: it means applies-to-all")
+	if _, ok := sys.Disjoint["variant"]; !ok {
+		t.Error("a declared attribute must be stored")
+	}
+	// A disjoint-check name no schema declares cannot be projected, so it is a
+	// startup error rather than a silently empty check.
+	if _, err := StreamFacts(root, FactsOptions{Fact: model.FactOptions{DisjointAttrs: []string{"asil"}}}); err == nil ||
+		!strings.Contains(err.Error(), `disjoint-check attribute "asil" is declared in no schema.yaml`) {
+		t.Fatalf("StreamFacts(asil) error = %v, want an undeclared-attribute rejection", err)
 	}
 }
 
@@ -473,19 +479,20 @@ req/bad.md:
 
 // TestDiscover_CollectsParseErrors pins the same contract on the content-tree
 // path every listing and export reads: a file that does not parse is a collected
-// failure and the documents around it still come back.
+// failure and the documents around it still come back. The parsing file sorts
+// first, because a document's title comes from its first file.
 func TestDiscover_CollectsParseErrors(t *testing.T) {
 	root := writeFactsSpec(t, `
 req/schema.yaml:
   $schema: "https://json-schema.org/draft/2020-12/schema"
   type: object
-req/good.md:
+req/a-good.md:
   # Good
 
   ## R-001: fine
 
   `+"```reqmd\nstatus: approved\n```\n"+`
-req/bad.md:
+req/b-bad.md:
   # Bad
 
   ## R-002: broken
@@ -497,7 +504,7 @@ req/bad.md:
 	if !errors.As(err, &parseErrors) {
 		t.Fatalf("error = %v, want the collected parse errors", err)
 	}
-	if len(parseErrors) != 1 || !strings.HasSuffix(parseErrors[0].File, "bad.md") {
+	if len(parseErrors) != 1 || !strings.HasSuffix(parseErrors[0].File, "b-bad.md") {
 		t.Fatalf("parse errors = %v, want exactly the broken file", parseErrors)
 	}
 	if len(docs) != 1 {

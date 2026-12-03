@@ -548,3 +548,37 @@ func TestJSONExportResultsWithoutResults(t *testing.T) {
 		t.Errorf("expected empty output without --results, got %q", buf.String())
 	}
 }
+
+// TestJSONExportRequirements_NonStringVerifyPreserved: `verify` is promoted to a
+// top-level string column, but only a string value has one. A list of
+// verification methods (verify: [test, inspection]) used to be dropped from both
+// the column and the attrs envelope, so the export lost the data outright.
+func TestJSONExportRequirements_NonStringVerifyPreserved(t *testing.T) {
+	doc := model.Document{
+		Path:       "/test/doc",
+		Properties: []string{"status", "verify"},
+		Nodes: []*model.Node{{
+			ID:    "ME-001",
+			Attrs: map[string]any{"status": "approved", "verify": []any{"test", "inspection"}},
+		}},
+	}
+	docs := []model.Document{doc}
+	j := &JSON{}
+	rows := encodeRows(t, func(w *bufio.Writer) error {
+		return j.ExportRequirements(w, docs, jsonOrdinals(docs))
+	})
+	if len(rows) != 1 {
+		t.Fatalf("rows = %d, want 1", len(rows))
+	}
+	if got := rows[0]["verify"]; got != "" {
+		t.Errorf("promoted verify column = %v, want \"\" for a non-string value", got)
+	}
+	attrs, ok := rows[0]["attrs"].(map[string]any)
+	if !ok {
+		t.Fatalf("attrs = %#v, want the envelope", rows[0]["attrs"])
+	}
+	got, ok := attrs["verify"].([]any)
+	if !ok || len(got) != 2 || got[0] != "test" || got[1] != "inspection" {
+		t.Errorf("attrs.verify = %#v, want [test inspection]", attrs["verify"])
+	}
+}

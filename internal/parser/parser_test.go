@@ -1259,3 +1259,47 @@ func TestParseMD_ChunkedFrontmatterSeparatorRule(t *testing.T) {
 		}
 	}
 }
+
+// TestParseMD_H1AsSection covers the multi-file document mode: a later file's
+// h1 stays a level-1 section so its title survives and its prose attaches to it,
+// while both level-1 rejections still hold and the file contributes no title.
+func TestParseMD_H1AsSection(t *testing.T) {
+	opts := ParseOptions{AllowChunking: true, H1AsSection: true}
+	rejects := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{"second h1", "# One\n\nprose\n\n# Two\n\nmore prose\n", "second level-1 heading"},
+		{"late h1", "## REQ-001\n```reqmd\nid: REQ-001\n```\n\n# Late title\n", "second level-1 heading"},
+		{"h1 requirement", "# TOP\n```reqmd\nid: TOP\n```\n", "level 2 or higher"},
+	}
+	for _, tc := range rejects {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, _, err := parseMDFile([]byte(tc.src), "test.md", opts)
+			if err == nil {
+				t.Fatalf("expected an error, got nil")
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("error = %q, want mention of %q", err, tc.want)
+			}
+		})
+	}
+
+	nodes, title, _, err := parseMDFile([]byte("# Chapter One\n\nprose\n\n## REQ-001: First\n```reqmd\nid: REQ-001\n```\n"), "test.md", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if title != "" {
+		t.Errorf("title = %q, want none: a later file contributes no document title", title)
+	}
+	if len(nodes) != 1 || nodes[0].Kind != model.KindSection || nodes[0].Level != 1 || nodes[0].Title != "Chapter One" {
+		t.Fatalf("roots = %v, want one level-1 section carrying the h1 text", nodes)
+	}
+	if nodes[0].Body != "prose" {
+		t.Errorf("section body = %q, want the prose that follows the h1", nodes[0].Body)
+	}
+	if len(nodes[0].Children) != 1 || nodes[0].Children[0].ID != "REQ-001" || nodes[0].Children[0].ParentID != "" {
+		t.Errorf("children = %v, want REQ-001 nested with no requirement parent", nodes[0].Children)
+	}
+}

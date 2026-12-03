@@ -638,7 +638,7 @@ func (s *serveData) loadDocBodies(snap *serveSnapshot, docIdx uint32) (model.Doc
 		if sha256.Sum256(src) != file.Hash {
 			return model.Document{}, errStaleBodies
 		}
-		nodes, title, meta, err := parser.ParseSrc(src, file.Path, parser.ParseOptions{AllowChunking: true})
+		nodes, title, meta, err := parser.ParseSrc(src, file.Path, parser.ParseOptions{AllowChunking: true, H1AsSection: i > 0})
 		if err != nil {
 			return model.Document{}, err
 		}

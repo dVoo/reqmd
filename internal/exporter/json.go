@@ -293,7 +293,12 @@ func remainingAttrs(attrs map[string]any) map[string]any {
 	out := make(map[string]any, len(attrs))
 	for k, v := range attrs {
 		if _, promoted := promotedAttrs[k]; promoted {
-			continue
+			// `verify` is promoted only when it is a string: a non-string value
+			// (a list of verification methods, say) has no top-level column, so
+			// dropping it here would lose it from the export entirely.
+			if _, isString := v.(string); k != model.AttrVerify || isString {
+				continue
+			}
 		}
 		out[k] = v
 	}

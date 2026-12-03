@@ -7,7 +7,7 @@ import (
 
 // FormatScalar converts a primitive scalar value to its string
 // representation. It handles the types that YAML decoding produces for
-// attribute values: string, bool, int, int64, float64. Non-scalar types
+// attribute values: string, bool, int, int64, uint, uint64, float64. Non-scalar types
 // (slices, maps) return "" — callers should handle those with
 // encoding/json or a domain-specific renderer.
 //
@@ -23,6 +23,10 @@ func FormatScalar(v any) string {
 		return strconv.Itoa(val)
 	case int64:
 		return strconv.FormatInt(val, 10)
+	case uint:
+		return strconv.FormatUint(uint64(val), 10)
+	case uint64:
+		return strconv.FormatUint(val, 10)
 	case float64:
 		return strconv.FormatFloat(val, 'f', -1, 64)
 	default:
@@ -107,7 +111,7 @@ func AttrInt(attrs map[string]any, key string) int {
 // "" so a table cell never shows Go syntax.
 func FormatAttr(v any) string {
 	switch v.(type) {
-	case string, bool, int, int64, float64:
+	case string, bool, int, int64, uint, uint64, float64:
 		return FormatScalar(v)
 	case []any, []string, map[string]any:
 		b, err := json.Marshal(v)

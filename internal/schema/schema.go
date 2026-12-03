@@ -24,6 +24,7 @@
 package schema
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -118,12 +119,19 @@ func Compile(schemaRaw any, schemaPath string, reg *SchemaRegistry) (*Compiled, 
 		return nil, err
 	}
 
+	// A document may not redefine a built-in attribute: reqmd injects them, so
+	// the root object's own properties are checked here (where the user's map is
+	// still intact) and the composed subschemas once the schema has compiled.
+	if props, ok := norm["properties"].(map[string]any); ok {
+		if err := RejectBuiltinRedefinition(props); err != nil {
+			return nil, err
+		}
+	}
+
 	// Validate the x-reqmd extension block strictly before anything reads it,
 	// and harvest x-reqmd.additional-status-values (extensions to the built-in
-	// status enum). Must run BEFORE InjectBuiltins so a user-defined
-	// `properties.status` is still rejected by Normalize (built-in
-	// redefinition), but the additions themselves are appended to the built-in's
-	// enum AFTER injection.
+	// status enum). Must run BEFORE InjectBuiltins so the additions are appended
+	// to the built-in's enum AFTER injection.
 	xr, additions, err := ParseXReqmd(norm, schemaPath)
 	if err != nil {
 		return nil, err
@@ -152,6 +160,32 @@ func Compile(schemaRaw any, schemaPath string, reg *SchemaRegistry) (*Compiled, 
 		regFP = reg.fp
 	}
 	key := compileCacheKey(sha256.Sum256(schemaBytes), absBaseDir, regFP, authored)
+
+	// A document's $id is a canonical URL too. When a vendored schema already
+	// answers for it, the compiler resolves the document's refs into that schema
+	// instead of this file and reports a reference cycle at validation time;
+	// name both files at compile time instead. Two byte-identical files are the
+	// same schema reached under two paths (a vendored copy of a document's own
+	// schema), so resolving to either is harmless.
+	//
+	// This runs before the compile cache: a schema whose bytes and authored order
+	// are unchanged can still collide because a vendored file with the same $id
+	// appeared or was edited, and the registry fingerprint deliberately excludes
+	// file contents (see SchemaRegistry.computeFingerprint).
+	leafID, _ := norm["$id"].(string)
+	// The registry indexes `topLevelID`, which drops a trailing empty fragment,
+	// so `https://example.com/req#` and `https://example.com/req` are one
+	// canonical URL here too.
+	leafID = strings.TrimSuffix(leafID, "#")
+	if leafID != "" {
+		if p, ok := reg.Lookup(leafID); ok {
+			self := realPath(filepath.Join(absBaseDir, "schema.yaml"))
+			if vendored := realPath(p); vendored != self && !sameFileContent(self, vendored) {
+				return nil, fmt.Errorf("schema $id %q is declared by two files: %s and %s", leafID, self, vendored)
+			}
+		}
+	}
+
 	if c := lookupCompiled(key); c != nil {
 		if depsUnchanged(c.DepHashes) {
 			return c, nil
@@ -161,7 +195,6 @@ func Compile(schemaRaw any, schemaPath string, reg *SchemaRegistry) (*Compiled, 
 		dropCompiled(key)
 	}
 
-	leafID, _ := norm["$id"].(string)
 	// A directory name is user data: `a#b`, `a%b` or a newline inside it must
 	// stay a path segment, never a fragment, escape or control character.
 	baseURI := pathToFileURL(filepath.Join(absBaseDir, "schema.yaml"))
@@ -175,6 +208,9 @@ func Compile(schemaRaw any, schemaPath string, reg *SchemaRegistry) (*Compiled, 
 	if err != nil {
 		return nil, fmt.Errorf("invalid schema: %w", err)
 	}
+	if err := rejectRootBuiltins(sch); err != nil {
+		return nil, err
+	}
 
 	compiled := &Compiled{
 		sch:       sch,
@@ -187,6 +223,20 @@ func Compile(schemaRaw any, schemaPath string, reg *SchemaRegistry) (*Compiled, 
 	compiled.Props = extractProperties(sch, authored)
 	storeCompiled(key, compiled)
 	return compiled, nil
+}
+
+// sameFileContent reports whether two paths hold the same bytes. It is how a
+// schema reached under two paths is told apart from two files claiming one $id.
+func sameFileContent(a, b string) bool {
+	left, err := os.ReadFile(a)
+	if err != nil {
+		return false
+	}
+	right, err := os.ReadFile(b)
+	if err != nil {
+		return false
+	}
+	return bytes.Equal(left, right)
 }
 
 // newCompiler returns a compiler for reqmd's dialect: JSON Schema Draft
@@ -625,14 +675,6 @@ func Normalize(raw any) (map[string]any, error) {
 	if err := validateKeywordShapes(norm); err != nil {
 		return nil, err
 	}
-
-	// Check for built-in redefinition in properties
-	if props, ok := norm["properties"].(map[string]any); ok {
-		if err := RejectBuiltinRedefinition(props); err != nil {
-			return nil, err
-		}
-	}
-
 	return norm, nil
 }
 
@@ -773,9 +815,13 @@ func validateKeywordShapes(m map[string]any) error {
 	}
 	if v, ok := m["items"]; ok {
 		// Draft 2020-12 replaced the tuple form with prefixItems; the library's
-		// meta-validation rejects an array here, so say so up front.
-		if _, isObject := v.(map[string]any); !isObject {
-			return fmt.Errorf("items must be an object, got %s", jsonShape(v))
+		// meta-validation rejects an array here, so say so up front. A boolean
+		// `items: false` (or `true`) is a valid schema, like
+		// additionalProperties.
+		switch v.(type) {
+		case bool, map[string]any:
+		default:
+			return fmt.Errorf("items must be a boolean or an object, got %s", jsonShape(v))
 		}
 	}
 	if v, ok := m["additionalProperties"]; ok {

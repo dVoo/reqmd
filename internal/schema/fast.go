@@ -54,7 +54,7 @@ type fastSchema struct {
 // by a future library version) disqualifies the schema.
 var fastRootFields = map[string]struct{}{
 	"ID": {}, "DraftVersion": {}, "Location": {},
-	"Title": {}, "Description": {}, "Comment": {},
+	"Title": {}, "Description": {}, "Comment": {}, "Default": {},
 	"Deprecated": {}, "ReadOnly": {}, "WriteOnly": {}, "Examples": {},
 	"Types": {}, "Required": {}, "Properties": {}, "AdditionalProperties": {},
 }
@@ -62,8 +62,8 @@ var fastRootFields = map[string]struct{}{
 // fastPropFields are the only fields a property subschema may set.
 var fastPropFields = map[string]struct{}{
 	"DraftVersion": {}, "Location": {}, "Bool": {},
-	"Comment": {},
-	"Title":   {}, "Description": {}, "Deprecated": {}, "ReadOnly": {}, "WriteOnly": {}, "Examples": {},
+	"Comment": {}, "Default": {},
+	"Title": {}, "Description": {}, "Deprecated": {}, "ReadOnly": {}, "WriteOnly": {}, "Examples": {},
 	"Types": {}, "Enum": {}, "Const": {},
 	"Minimum": {}, "Maximum": {}, "ExclusiveMinimum": {}, "ExclusiveMaximum": {},
 	"MinLength": {}, "MaxLength": {}, "Pattern": {},
@@ -113,7 +113,19 @@ func hasFormatKeyword(v any) bool {
 		if _, ok := v["format"]; ok {
 			return true
 		}
-		for _, sub := range v {
+		for key, sub := range v {
+			if key == "properties" {
+				// The keys of a properties map are attribute names, not
+				// keywords: an attribute named `format` asserts nothing.
+				if props, ok := sub.(map[string]any); ok {
+					for _, prop := range props {
+						if hasFormatKeyword(prop) {
+							return true
+						}
+					}
+					continue
+				}
+			}
 			if hasFormatKeyword(sub) {
 				return true
 			}
@@ -128,14 +140,19 @@ func hasFormatKeyword(v any) bool {
 	return false
 }
 
-// fastAdditionalProperties classifies additionalProperties. Only the absent,
-// `true` and `false` forms are handled; a real subschema is out of scope.
+// fastAdditionalProperties classifies additionalProperties. The absent form,
+// `true`/`false`, and the compiled `{}`/`false` subschema (which the library
+// represents as a boolean schema) are handled; a real subschema is out of scope.
 func fastAdditionalProperties(addl any) (deny, ok bool) {
 	switch a := addl.(type) {
 	case nil:
 		return false, true
 	case bool:
 		return !a, true
+	case *jsonschema.Schema:
+		if a != nil && a.Bool != nil {
+			return !*a.Bool, true
+		}
 	}
 	return false, false
 }
@@ -418,6 +435,40 @@ func numberRat(v any) (*big.Rat, bool) {
 	}
 	rat, ok := new(big.Rat).SetString(fmt.Sprint(v))
 	return rat, ok
+}
+
+// JSONEqual reports whether two JSON values are equal in the library's sense:
+// numbers compare by mathematical value (1, 1.0 and int64(1) are one value),
+// arrays and objects element by element, everything else by type and value.
+// Schema enums and projected types are compared with it, so one number spelled
+// by YAML and by JSON does not read as a change.
+func JSONEqual(a, b any) bool {
+	switch x := a.(type) {
+	case []any:
+		y, ok := b.([]any)
+		if !ok || len(x) != len(y) {
+			return false
+		}
+		for i := range x {
+			if !JSONEqual(x[i], y[i]) {
+				return false
+			}
+		}
+		return true
+	case map[string]any:
+		y, ok := b.(map[string]any)
+		if !ok || len(x) != len(y) {
+			return false
+		}
+		for k, xv := range x {
+			yv, ok := y[k]
+			if !ok || !JSONEqual(xv, yv) {
+				return false
+			}
+		}
+		return true
+	}
+	return jsonEqual(a, b)
 }
 
 // jsonEqual reports whether v equals the schema literal, in the library's

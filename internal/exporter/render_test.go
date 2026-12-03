@@ -160,8 +160,50 @@ func TestBuildFiltersOmitsSingleValueAttrs(t *testing.T) {
 		{ID: "B", Attrs: map[string]any{"status": "approved", "owner": "alice"}},
 	}
 	doc := model.Document{Path: "/d"}
-	if got := buildFilters(reqs, doc); len(got) != 0 {
+	got, omitted := buildFilters(reqs, doc)
+	if len(got) != 0 {
 		t.Errorf("filters = %v, want empty (single distinct values)", got)
+	}
+	if len(omitted) != 0 {
+		t.Errorf("omitted = %v, want empty (nothing structured)", omitted)
+	}
+}
+
+// TestBuildFilters_ExcludesStructuredAndMixedAttrs guards the whole attribute:
+// one structured value anywhere disqualifies the menu, and scalar arrays and
+// trace keep their existing treatment.
+func TestBuildFilters_ExcludesStructuredAndMixedAttrs(t *testing.T) {
+	reqs := []*model.Node{
+		{ID: "A", Attrs: map[string]any{
+			"meta":   map[string]any{"owner": "billing-team"},
+			"risks":  []any{map[string]any{"severity": "high"}, map[string]any{"severity": "low"}},
+			"matrix": []any{[]any{1, 2}, []any{3, 4}},
+			"fixes":  "SW-001",
+			"tags":   []any{"billing", "export"},
+			"trace":  []any{"remote/REMOTE-001"},
+			"status": "approved",
+			"owner":  "alice",
+		}},
+		{ID: "B", Attrs: map[string]any{
+			"fixes":  map[string]any{"commit": "abc"},
+			"tags":   []any{"ledger"},
+			"status": "draft",
+			"owner":  "bob",
+		}},
+	}
+	filters, omitted := buildFilters(reqs, model.Document{Path: "/d"})
+
+	for _, attr := range []string{"meta", "risks", "matrix", "fixes"} {
+		if _, ok := filters[attr]; ok {
+			t.Errorf("filters contains %q; structured attributes must not get a menu", attr)
+		}
+	}
+	if got, want := filters["tags"], []string{"billing", "export", "ledger"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("tags filter = %v, want %v", got, want)
+	}
+	wantOmitted := []string{"fixes", "matrix", "meta", "risks"}
+	if !reflect.DeepEqual(omitted, wantOmitted) {
+		t.Errorf("omitted = %v, want %v", omitted, wantOmitted)
 	}
 }
 
@@ -173,10 +215,14 @@ func TestBuildFiltersStatusOrdering(t *testing.T) {
 		{ID: "D", Attrs: map[string]any{"status": "zzz"}},
 	}
 	doc := model.Document{XReqmd: &model.XReqmd{AdditionalStatusValues: []string{"review"}}}
-	got := buildFilters(reqs, doc)["status"]
+	filters, omitted := buildFilters(reqs, doc)
+	got := filters["status"]
 	want := []string{"draft", "approved", "review", "zzz"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("status filter = %v, want %v", got, want)
+	}
+	if len(omitted) != 0 {
+		t.Errorf("omitted = %v, want empty", omitted)
 	}
 }
 
@@ -192,6 +238,8 @@ func TestNormalizeAttrValue(t *testing.T) {
 		{"bool", true, []string{"true"}},
 		{"string slice", []string{"a", "b"}, []string{"a", "b"}},
 		{"any slice", []any{"a", 1, nil, map[string]any{"x": 1}}, []string{"a", "1"}},
+		{"nested array slice", []any{[]any{1, 2}, "ok"}, []string{"ok"}},
+		{"string slice element", []any{[]string{"a"}, "ok"}, []string{"ok"}},
 		{"map", map[string]any{"x": 1}, nil},
 		{"empty any slice", []any{}, []string{}},
 	}
@@ -230,10 +278,12 @@ func TestItemHeadingTagNativeLevels(t *testing.T) {
 		{3, false, "h3"},
 		{6, false, "h6"},
 		{7, false, "h6"},
+		{2, true, "h3"},
 		{3, true, "h3"},
 		{4, true, "h4"},
 		{7, true, "h6"},
-		// A nested node with no recorded level still renders below the title.
+		// A nested node at the document's own heading depth still renders below
+		// the title: an h2 child of a level-1 section is an h3.
 		{0, true, "h3"},
 		{1, true, "h3"},
 	}

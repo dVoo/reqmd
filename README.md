@@ -239,7 +239,7 @@ is never dropped. Headings nest folder-like, and whether a section renders as
 a folder or a leaf is derived from its children — never stored:
 
 ```markdown
-# System Overview                      ← section (folder)
+# System Overview                      ← document title
 
 Intro prose.                           ← section (headingless leaf)
 
@@ -259,6 +259,15 @@ document structure in `ls`, `stats`, CSV, and HTML exports (including the
 sidebar TOC). `--filter` prunes requirements and then drops sections left
 empty: a folder section keeps its place while at least one matching
 requirement is beneath it, and a prose-only leaf section always survives.
+
+When several `.md` files in one directory form a single document, only the
+first file's `#` heading is the document title; the leading `#` heading of every
+later file becomes a top-level section with that title, and the file's `##`
+headings nest beneath it — shown as a titled folder in the HTML document view
+and in the sidebar outline, and as a titled `section` row in `ls`/`stats`/CSV.
+Prose before the first `##` is the document's headingless preamble: it renders
+in the document body (at its `sec-preamble` anchor) but produces no outline
+entry, because an untitled section has nothing to label it with.
 
 ### 2. Schema files (`schema.yaml`)
 
@@ -465,7 +474,10 @@ These attributes are reserved by reqmd and injected automatically — you must
 | `version` | `int` | Version number for trace pinning (e.g. `SYS-001~3`) |
 | `status` | `enum` | Approval lifecycle. Default: `approved`. Only `approved` satisfies traceability coverage. |
 
-All built-in attributes are **optional**. Redefining them in `schema.yaml` is a compile error.
+All built-in attributes are **optional**. Redefining them in `schema.yaml` is a compile error — in the root
+`properties` and in any object subschema the root is composed of (`allOf`/`anyOf`/`oneOf`/`then`/`else`
+and their `$ref` targets). An `if` subschema is a condition, not a redefinition, so
+`if: {properties: {status: {const: review}}}` is legal.
 
 ### 3a. Per-document coverage defaults
 
@@ -596,7 +608,7 @@ x-reqmd:
 | `external` | When `true`, marks as proxy directory; untraced warnings suppressed |
 | `id-prefix` | Enforces that all requirement IDs start with this prefix; collision is an ERROR |
 | `requires-trace-from` | Document-wide default coverage expectation; inherited by requirements that don't declare their own `requires-trace-from` (see [Per-document coverage defaults](#3a-per-document-coverage-defaults)) |
-| `disjoint-check` | Names an array-typed attribute (e.g. `variant`) that trace-linked requirements must share at least one value of. Repeatable as an array. Also settable via `--disjoint-check` on `check` and `watch`. Suppression: `reqmd-suppress: [disjoint-attribute]`. |
+| `disjoint-check` | Names an array-typed attribute (e.g. `variant`) that trace-linked requirements must share at least one value of. Repeatable as an array. Also settable via `--disjoint-check` on `check` and `watch`. A name no schema in the tree declares, or one every declaring schema types as a non-array, is a startup error rather than a check that silently passes; when a schema in the tree fails to compile, its parse error (exit 2) is reported instead. Suppression: `reqmd-suppress: [disjoint-attribute]`. |
 | `additional-status-values` | Lowercase extensions to the built-in `status` enum (e.g. `[review]`). See [Status lifecycle](#4-status-lifecycle). |
 | `ignore-status` | When `true`, the document opts out of the status lifecycle (see [Opting out](#4b-opting-out-of-the-lifecycle)) |
 
@@ -732,9 +744,10 @@ reqmd check spec/ --filter 'owner == "alice"' --relaxed-filter
 
 Use it when a team keeps informal attributes in the reqmd blocks, or while
 introducing a new attribute ahead of its schema change. The HTML export
-applies the same rule to its toolbar: the filter menus are built from every
-attribute actually present on a requirement, and undeclared ones are shown
-in the card grid marked `· undeclared`.
+applies the same rule to its toolbar: the filter menus are built from the
+scalar attributes actually present on a requirement, and undeclared ones are
+shown in the card grid marked `· undeclared` (see §9a for the structured ones
+the menus leave out).
 
 > [!NOTE]
 > **The HTML export opens filtered to `status: approved`.** On first load the
@@ -743,6 +756,39 @@ in the card grid marked `· undeclared`.
 > is approved for review. To see drafts, clear the status chip in the toolbar,
 > or share an explicitly empty filter set with `?f=` — a URL that carries no
 > `f=` at all gets the default back.
+
+### 9a. Structured attributes in the HTML export
+
+`export html` and `reqmd serve` render attributes for a human reader, not for a
+machine. An object becomes a key/value list whose keys stay literal, so a
+`patternProperties` key or a field path you would write in `--filter` reads
+exactly as authored; an array of scalars stays inline pills; an array of objects
+becomes a table whose columns are the union of the item keys, with `—` where an
+item lacks one; a mixed or nested array becomes a list. An array longer than
+eight items, or a deeply nested value, folds into a `<details>` disclosure that
+prints expanded, and every rendered value is HTML-escaped — no
+`[object Object]`, and a value containing `<` shows as that text:
+
+```yaml
+risks:
+  - severity: high
+    owner: billing-team
+  - severity: low
+```
+
+renders as a two-column table (`severity`, `owner`), not as one JSON line.
+
+The toolbar's filter menus offer scalar (and scalar-list) attributes only. An
+attribute that carries an object or a nested array anywhere in the tree is left
+out of the menus entirely, and the toolbar says so in one line: those attributes
+stay searchable in the viewer (search reaches nested keys and leaf values), and
+`--filter` — `any(risks, {.severity == "high"})` — remains the full-fidelity way
+to scope on them. The Table view shows a compact summary instead of a blank
+cell, e.g. `owner: billing-team, team: finance +1`.
+
+Every other output stays machine-readable: CSV and the `ls` text table keep
+emitting a non-scalar value as compact one-line JSON, and an `export json` row
+keeps it as a JSON value inside `attrs`.
 
 ---
 
@@ -1460,6 +1506,10 @@ All export formats support `--results`:
 | Format | What `--results` adds |
 |--------|----------------------|
 | **CSV** | Three extra columns: `Verdict` (rolled-up pass/fail/skipped/inconclusive), `Verdict Source` (result file) and `Verdict Cases` (the case keys that contributed, `; `-joined) |
+
+The CSV header is `Type,ID,Title,<properties…>,Body,Rationale[,Verdict…]`. Every
+header is unique: a schema property named like one of those fixed columns
+(`Type`, `Body`, …) is emitted as `attr:Type`, `attr:Body`.
 | **HTML** | Color-coded verdict chips on measure cards — green (pass), red (fail), orange (inconclusive), gray (skipped), plus an explicit **no verdict** chip for eligible measures without a result. The rolled-up evidence list shows the contributing case, outcome, and source file. |
 | **JSON** | `results.ndjson` — one row per measure verdict (rolled-up outcome, contributing cases, source). Only with `--results`; otherwise the file is written empty. |
 

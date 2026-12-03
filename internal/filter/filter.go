@@ -18,6 +18,8 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"reflect"
+	"slices"
 	"sort"
 	"strings"
 
@@ -37,12 +39,14 @@ import (
 // check even when no schema in the tree declares them; at evaluation time
 // a requirement lacking the attribute sees nil (see AllowUndefinedVariables).
 var builtInVars = map[string]struct{}{
-	model.AttrID:          {},
-	model.AttrTitle:       {},
-	model.AttrStatus:      {},
-	model.AttrDisposition: {},
-	model.AttrTrace:       {},
-	model.AttrVersion:     {},
+	model.AttrID:                {},
+	model.AttrTitle:             {},
+	model.AttrStatus:            {},
+	model.AttrDisposition:       {},
+	model.AttrDispositionReason: {},
+	model.AttrRequiresTraceFrom: {},
+	model.AttrTrace:             {},
+	model.AttrVersion:           {},
 }
 
 // Filter is a compiled attribute filter expression. It is safe for
@@ -102,6 +106,7 @@ func compile(exprStr string, validAttrs, declaredAttrs map[string]struct{}, stri
 
 	v := &refCollector{}
 	ast.Walk(&tree.Node, v)
+	refs := v.attrs()
 
 	// Phase 2: validate that every referenced name is either a known
 	// attribute or a built-in variable. expr built-in functions never reach
@@ -110,7 +115,7 @@ func compile(exprStr string, validAttrs, declaredAttrs map[string]struct{}, stri
 	// strict mode an unknown name is an error; in relaxed mode it is a warning
 	// (and undeclared-but-allowed names warn too).
 	var warnings []string
-	for _, name := range v.refs {
+	for _, name := range refs {
 		if _, isVar := builtInVars[name]; isVar {
 			continue
 		}
@@ -130,22 +135,22 @@ func compile(exprStr string, validAttrs, declaredAttrs map[string]struct{}, stri
 
 	// Phase 3: compile to bytecode. AllowUndefinedVariables lets
 	// per-document attribute absence evaluate to nil instead of
-	// erroring at runtime.
-	program, err := expr.Compile(exprStr, expr.AllowUndefinedVariables())
+	// erroring at runtime, and the nilGuard rewrite keeps that absence from
+	// unwinding a compound expression (see nilguard.go).
+	program, err := expr.Compile(exprStr, expr.AllowUndefinedVariables(), expr.Patch(&nilGuard{}))
 	if err != nil {
 		return nil, nil, fmt.Errorf("compiling filter: %w", err)
 	}
 
 	// Dedup refs for the final list.
-	seen := make(map[string]struct{}, len(v.refs))
-	refs := make([]string, 0, len(v.refs))
-	for _, r := range v.refs {
-		if _, ok := seen[r]; ok {
-			continue
+	seen := make(map[string]struct{}, len(refs))
+	refs = slices.DeleteFunc(refs, func(name string) bool {
+		if _, ok := seen[name]; ok {
+			return true
 		}
-		seen[r] = struct{}{}
-		refs = append(refs, r)
-	}
+		seen[name] = struct{}{}
+		return false
+	})
 	sort.Strings(refs)
 
 	return &Filter{
@@ -193,9 +198,10 @@ func (f *Filter) Warnings(declared, found map[string]struct{}) []string {
 // and (false, err) if evaluation fails.
 //
 // A requirement lacking a referenced attribute sees nil there, and expr
-// only fails once that nil reaches an operator or a field access —
-// `version > 3` on a requirement without version, `meta.owner == "alice"`
-// with no meta. That requirement simply does not match, as documented.
+// only fails once that nil reaches an operator, a field access or a
+// higher-order builtin that iterates it — `version > 3` on a requirement
+// without version, `meta.owner == "alice"` with no meta, `any(risks, {...})`
+// with no risks. That requirement simply does not match, as documented.
 // Every other failure — two concrete types that do not compare, a bad
 // regexp, a function applied to the wrong type, a non-bool result — is a
 // mistake in the expression itself and stays fatal.
@@ -216,15 +222,32 @@ func (f *Filter) Match(node *model.Node) (bool, error) {
 }
 
 // isNilOperand reports whether an evaluation failure was caused by an absent
-// attribute rather than by the expression itself. expr panics on a nil operand
-// with the operand's type formatted by %T — "<nil>" for a missing attribute —
-// and the VM turns that panic into a *file.Error with no wrapped cause
-// ("invalid operation: <nil> > int", "cannot fetch owner from <nil>"). A
-// wrapped cause means a real Go error was raised inside a function or a type
-// assertion, which is a broken expression, not absence.
+// attribute rather than by the expression itself. Absence has two shapes:
+//
+//   - expr panics on a nil operand with the operand's type formatted by %T —
+//     "<nil>" for a missing attribute — and the VM turns that panic into a
+//     *file.Error with no wrapped cause ("invalid operation: <nil> > int",
+//     "cannot fetch owner from <nil>").
+//   - a higher-order builtin (any/all/none/one/count/filter/map/sum/sortBy)
+//     calls reflect.Value.Len on its operand, and on a missing or nil attribute
+//     that value is the zero Value: the recovered panic reaches the VM as a
+//     *reflect.ValueError wrapped as the *file.Error's cause, so Prev is not nil.
+//
+// The reflect case is discriminated by Kind/Method rather than by the message:
+// only the invalid-kind Len panic means "no operand to iterate". A present
+// operand of the wrong type raises the same type with a concrete Kind (or a
+// different Method), and a wrapped cause can otherwise only come from a broken
+// expression, so both stay fatal.
 func isNilOperand(err error) bool {
 	var fe *file.Error
-	return errors.As(err, &fe) && fe.Prev == nil && strings.Contains(fe.Message, "<nil>")
+	if !errors.As(err, &fe) {
+		return false
+	}
+	if fe.Prev == nil {
+		return strings.Contains(fe.Message, "<nil>")
+	}
+	var ve *reflect.ValueError
+	return errors.As(fe.Prev, &ve) && ve.Kind == reflect.Invalid && ve.Method == "reflect.Value.Len"
 }
 
 // FilterDocs returns a new []model.Document containing only matching
@@ -388,17 +411,54 @@ func CompileForDocs(docs []model.Document, expr string, allowUndeclared bool) (*
 	return CompileRelaxed(expr, valid, declared)
 }
 
-// refCollector implements ast.Visitor and collects all IdentifierNode
-// values from the expression AST. These are cross-referenced against
-// validAttrs to catch typos.
+// refCollector implements ast.Visitor and collects the attribute names the
+// expression references, so they can be cross-referenced against validAttrs to
+// catch typos. An `$env["key"]` access contributes its key — the environment map
+// itself is not an attribute — and a `let` binding contributes only the values it
+// reads, never the local name it introduces.
 type refCollector struct {
-	refs []string
+	refs   []string
+	locals map[string]struct{}
 }
 
+// envVar is the expression environment map (`$env["key"]`).
+const envVar = "$env"
+
 func (v *refCollector) Visit(node *ast.Node) {
-	if n, ok := (*node).(*ast.IdentifierNode); ok {
+	switch n := (*node).(type) {
+	case *ast.IdentifierNode:
 		v.refs = append(v.refs, n.Value)
+	case *ast.MemberNode:
+		// expr parses `$env["key"]` as a member access with a string property.
+		base, ok := n.Node.(*ast.IdentifierNode)
+		if !ok || base.Value != envVar {
+			return
+		}
+		if key, ok := n.Property.(*ast.StringNode); ok {
+			v.refs = append(v.refs, key.Value)
+		}
+	case *ast.VariableDeclaratorNode:
+		if v.locals == nil {
+			v.locals = make(map[string]struct{})
+		}
+		v.locals[n.Name] = struct{}{}
 	}
+}
+
+// attrs returns the referenced attribute names: the `$env` map and the local
+// names the expression declares itself are not attributes.
+func (v *refCollector) attrs() []string {
+	out := make([]string, 0, len(v.refs))
+	for _, name := range v.refs {
+		if name == envVar {
+			continue
+		}
+		if _, isLocal := v.locals[name]; isLocal {
+			continue
+		}
+		out = append(out, name)
+	}
+	return out
 }
 
 // InSet reports whether reqID passes the active filter set. A nil set means no

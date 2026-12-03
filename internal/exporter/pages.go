@@ -281,6 +281,13 @@ func RenderDocPage(w io.Writer, spec DocPageSpec) error {
 
 	rd := buildRenderData(view)
 	pageData := buildPageModel(view, rd, spec.Graph, spec.ResolveLink, spec.Properties)
+	// Encode the model before the first byte reaches w: a value JSON cannot
+	// encode fails the render, and encoding last would hand the caller a page
+	// head it may keep as a file.
+	modelJSON, err := encodeModelJSON(pageData)
+	if err != nil {
+		return err
+	}
 
 	indexHref := spec.IndexHref
 	if indexHref == "" {
@@ -319,7 +326,7 @@ func RenderDocPage(w io.Writer, spec DocPageSpec) error {
 	renderPalette(b)
 	renderShortcuts(b)
 
-	renderModelJSON(b, pageData)
+	renderModelJSON(b, modelJSON)
 	if diagram {
 		_, _ = b.WriteString(mermaidRuntimeOnce)
 	}

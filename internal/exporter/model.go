@@ -111,6 +111,7 @@ var coverageLabels = map[string]string{
 // powers the server-rendered TOC, the filter menus, and the view model.
 type renderData struct {
 	Filters         filterSet
+	OmittedFilters  []string
 	StatusBreakdown []statusBreakdownItem
 	Anchors         map[*model.Node]string
 	Nodes           []*model.Node
@@ -126,10 +127,12 @@ type renderData struct {
 // DOM so scroll-spy stays consistent.
 func buildRenderData(doc model.Document) *renderData {
 	reqs := doc.Requirements()
+	filters, omitted := buildFilters(reqs, doc)
 	rd := &renderData{
-		Filters: buildFilters(reqs, doc),
-		Anchors: make(map[*model.Node]string, len(reqs)),
-		Nodes:   doc.Nodes,
+		Filters:        filters,
+		OmittedFilters: omitted,
+		Anchors:        make(map[*model.Node]string, len(reqs)),
+		Nodes:          doc.Nodes,
 	}
 
 	// Stable DOM anchor for every node. Requirements use their ID; sections get a

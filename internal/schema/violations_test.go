@@ -20,7 +20,15 @@ func violationsSchema() map[string]any {
 		"properties": map[string]any{
 			"prio":   map[string]any{"type": "string", "enum": []any{"draft", "approved"}},
 			"weight": map[string]any{"type": "integer", "minimum": 10},
-			"items":  map[string]any{"type": "array", "items": map[string]any{"type": "string", "minLength": 3}},
+			"big":    map[string]any{"type": "integer", "maximum": 9007199254740992},
+			"cap":    map[string]any{"type": "integer", "maximum": 1000000},
+			"excl":   map[string]any{"type": "integer", "exclusiveMinimum": 0},
+			"pat":    map[string]any{"type": "string", "pattern": `^[a-z0-9-]+@example\.com$`},
+			"slos": map[string]any{
+				"type":       "object",
+				"properties": map[string]any{"slo.checkout": map[string]any{"type": "string", "maxLength": 3}},
+			},
+			"items": map[string]any{"type": "array", "items": map[string]any{"type": "string", "minLength": 3}},
 			"meta": map[string]any{
 				"type":       "object",
 				"properties": map[string]any{"owner": map[string]any{"type": "string", "minLength": 2}},
@@ -68,12 +76,12 @@ func TestViolationMessage(t *testing.T) {
 		{
 			name:  "allOf flattens to one line per failed subschema",
 			attrs: map[string]any{"prio": "draft", "flat": 1.5},
-			want:  "flat: got number, want integer; flat: minimum: got 1.5, want 10",
+			want:  "flat: got number, want integer; flat: minimum: must be >= 10, got 1.5",
 		},
 		{
 			name:  "allOf keeps a single failing subschema",
 			attrs: map[string]any{"prio": "draft", "weight": 3, "flat": 3},
-			want:  "flat: minimum: got 3, want 10; weight: minimum: got 3, want 10",
+			want:  "flat: minimum: must be >= 10, got 3; weight: minimum: must be >= 10, got 3",
 		},
 		{
 			name:  "anyOf is one violation, not a conjunction of alternatives",
@@ -101,9 +109,34 @@ func TestViolationMessage(t *testing.T) {
 			want:  "meta.owner: minLength: got 1, want 2; prio: value must be one of 'draft', 'approved'",
 		},
 		{
+			name:  "a numeric bound keeps its exact value past 2^53",
+			attrs: map[string]any{"prio": "draft", "big": 9007199254740993},
+			want:  "big: maximum: must be <= 9007199254740992, got 9007199254740993",
+		},
+		{
+			name:  "a large bound is not printed in scientific notation",
+			attrs: map[string]any{"prio": "draft", "cap": 1000001},
+			want:  "cap: maximum: must be <= 1000000, got 1000001",
+		},
+		{
+			name:  "an exclusive bound states its direction",
+			attrs: map[string]any{"prio": "draft", "excl": 0},
+			want:  "excl: exclusiveMinimum: must be > 0, got 0",
+		},
+		{
+			name:  "a schema regex keeps its backslashes",
+			attrs: map[string]any{"prio": "draft", "pat": "checkout-oncall"},
+			want:  "pat: 'checkout-oncall' does not match pattern '^[a-z0-9-]+@example\\.com$'",
+		},
+		{
+			name:  "a key containing a dot is bracketed",
+			attrs: map[string]any{"prio": "draft", "slos": map[string]any{"slo.checkout": "abcdef"}},
+			want:  `slos["slo.checkout"]: maxLength: got 6, want 3`,
+		},
+		{
 			name:  "two flat leaves, sorted by path",
 			attrs: map[string]any{"prio": "Draft", "weight": 3},
-			want:  "prio: value must be one of 'draft', 'approved'; weight: minimum: got 3, want 10",
+			want:  "prio: value must be one of 'draft', 'approved'; weight: minimum: must be >= 10, got 3",
 		},
 	}
 	for _, tc := range cases {
@@ -226,5 +259,109 @@ func TestViolationStatusHint(t *testing.T) {
 	)
 	if got, want := sibling.Error(), "validating attributes: status_note: additionalProperties: not allowed"; got != want {
 		t.Errorf("sibling message:\n got: %s\nwant: %s", got, want)
+	}
+}
+
+// TestViolationPropertyNamesNamesThePattern: the library replaces the nested
+// failure's kind with PropertyNames and keeps its cause, so a bare "invalid
+// propertyName" used to hide which pattern the key violated.
+func TestViolationPropertyNamesNamesThePattern(t *testing.T) {
+	c, err := Compile(map[string]any{
+		"$schema":       Draft2020Schema,
+		"type":          "object",
+		"propertyNames": map[string]any{"pattern": "^[a-z][a-z0-9-]*$"},
+	}, t.TempDir(), nil)
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	err = c.Validate(map[string]any{"RetentionOwner": "x"})
+	if err == nil {
+		t.Fatal("Validate accepted an ill-named attribute")
+	}
+	want := `validating attributes: invalid propertyName 'RetentionOwner': 'RetentionOwner' does not match pattern '^[a-z][a-z0-9-]*$'`
+	if got := err.Error(); got != want {
+		t.Errorf("propertyNames message:\n got: %s\nwant: %s", got, want)
+	}
+}
+
+// TestViolationUnevaluatedCascadeIsSuppressed: a value that violates the branch
+// that declares it also fails `unevaluatedProperties` (the property stays
+// unevaluated because the branch did not validate), and reporting both accuses a
+// declared attribute of being unknown. The concrete fault is the one to report.
+func TestViolationUnevaluatedCascadeIsSuppressed(t *testing.T) {
+	c, err := Compile(map[string]any{
+		"$schema":               Draft2020Schema,
+		"type":                  "object",
+		"unevaluatedProperties": false,
+		"if":                    map[string]any{"properties": map[string]any{"class": map[string]any{"const": "electrical"}}},
+		"then": map[string]any{
+			"required":   []any{"lockout-tag"},
+			"properties": map[string]any{"lockout-tag": map[string]any{"type": "string", "pattern": "^LOTO-[0-9]{3}$"}},
+		},
+	}, t.TempDir(), nil)
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	err = c.Validate(map[string]any{"class": "electrical", "lockout-tag": "LOTO-7"})
+	if err == nil {
+		t.Fatal("Validate accepted a lockout tag that does not match")
+	}
+	want := "validating attributes: lockout-tag: 'LOTO-7' does not match pattern '^LOTO-[0-9]{3}$'"
+	if got := err.Error(); got != want {
+		t.Errorf("cascade message:\n got: %s\nwant: %s", got, want)
+	}
+
+	// An attribute the schema never declares is exactly what the cascade is
+	// about, so it is still reported.
+	c, err = Compile(map[string]any{
+		"$schema":               Draft2020Schema,
+		"type":                  "object",
+		"properties":            map[string]any{"class": map[string]any{"type": "string"}},
+		"unevaluatedProperties": false,
+	}, t.TempDir(), nil)
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	err = c.Validate(map[string]any{"class": "mechanical", "nope": 1})
+	if err == nil {
+		t.Fatal("Validate accepted an undeclared attribute")
+	}
+	if want := "validating attributes: nope: unevaluatedProperties: not allowed"; err.Error() != want {
+		t.Errorf("unknown attribute message:\n got: %s\nwant: %s", err, want)
+	}
+}
+
+// TestViolationNestedUnevaluatedCascadeIsSuppressed: `unevaluatedProperties` in a
+// subschema is the same after-the-fact complaint as at the root, and the library
+// names it by its full subschema pointer
+// ("…/properties/nested/unevaluatedProperties"), so the cascade has to be
+// recognised by the last pointer segment. Both halves matter: the leaf that only
+// repeats a concrete fault is dropped, and the leaf that is the only explanation
+// of an undeclared key is kept.
+func TestViolationNestedUnevaluatedCascadeIsSuppressed(t *testing.T) {
+	c, err := Compile(map[string]any{
+		"$schema": Draft2020Schema,
+		"type":    "object",
+		"properties": map[string]any{
+			"mode": map[string]any{"type": "string", "enum": []any{"a", "b"}},
+			"nested": map[string]any{
+				"type":                  "object",
+				"properties":            map[string]any{"val": map[string]any{"type": "string"}},
+				"unevaluatedProperties": false,
+			},
+		},
+		"if":   map[string]any{"properties": map[string]any{"mode": map[string]any{"const": "a"}}},
+		"then": map[string]any{"properties": map[string]any{"nested": map[string]any{"properties": map[string]any{"a-val": map[string]any{"type": "string"}}}}},
+	}, t.TempDir(), nil)
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	err = c.Validate(map[string]any{"mode": "a", "nested": map[string]any{"val": "ok", "a-val": 1, "junk": true}})
+	if err == nil {
+		t.Fatal("Validate accepted attributes the nested schema rejects")
+	}
+	want := "validating attributes: nested.a-val: got number, want string; nested.junk: properties/nested/unevaluatedProperties: not allowed"
+	if got := err.Error(); got != want {
+		t.Errorf("nested cascade message:\n got: %s\nwant: %s", got, want)
 	}
 }

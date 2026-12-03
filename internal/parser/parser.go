@@ -164,6 +164,17 @@ func Discover(root string, opts ParseOptions) ([]model.Document, error) {
 	}
 	var jobs []fileJob
 	fileLists := make([][]string, len(plans))
+	// The disjoint-check attributes a schema declares must name array-typed
+	// attributes some schema in the tree declares; otherwise the gate would
+	// compare nothing and pass. A schema that did not compile is reported as a
+	// PARSE ERROR (exit 2) below and declares no properties here, so it must
+	// not mask that error with "declared in no schema.yaml".
+	disjoint := model.CollectDisjointAttrs(planDocuments(plans), nil)
+	if len(disjoint) > 0 && !schemaFailed(plans) {
+		if err := schema.ValidateDisjointAttrs(disjoint, planCompiled(plans)); err != nil {
+			return nil, err
+		}
+	}
 	for i := range plans {
 		if plans[i].schemaErr != "" {
 			parseErrors = append(parseErrors, ParseError{
@@ -198,7 +209,10 @@ func Discover(root string, opts ParseOptions) ([]model.Document, error) {
 					results[job.doc][job.file] = fileResult{perr: &perr}
 					continue
 				}
-				nodes, title, fm, parseErr := parseMDFile(src, job.path, opts)
+				// Only the first file's h1 is the document title (see mergeFiles).
+				fileOpts := opts
+				fileOpts.H1AsSection = job.file > 0
+				nodes, title, fm, parseErr := parseMDFile(src, job.path, fileOpts)
 				if parseErr != nil {
 					perr := FileError(job.path, "parsing", parseErr)
 					results[job.doc][job.file] = fileResult{perr: &perr}
@@ -488,6 +502,12 @@ type ParseOptions struct {
 	// precedes the first heading. A body-less parse drops it because it exists
 	// only to carry prose; `ls` and `stats` list it, so they need it back.
 	EmitHeadinglessRoot bool
+	// H1AsSection keeps a leading h1 as a level-1 section node instead of taking
+	// it as the document title. A document is one schema.yaml plus every .md file
+	// beside it, so only the first file's h1 is the title; a later file's h1 must
+	// stay a section, otherwise its text is dropped and its prose becomes an
+	// untitled preamble node.
+	H1AsSection bool
 }
 
 // ParseSrc parses one in-memory .md file into its content tree with the given
@@ -525,7 +545,7 @@ func parseMDFile(src []byte, sourcePath string, opts ParseOptions) ([]*model.Nod
 	// paid for parallel goldmark parses). When it declines the file, the block
 	// parser below produces the same tree.
 	if opts.DropBodies {
-		if res, ok := Scan(src, ScanOptions{EmitHeadinglessRoot: opts.EmitHeadinglessRoot}); ok {
+		if res, ok := Scan(src, ScanOptions{EmitHeadinglessRoot: opts.EmitHeadinglessRoot, H1AsSection: opts.H1AsSection}); ok {
 			if res.Err != nil {
 				return nil, "", res.Frontmatter, fmt.Errorf("%s: %w", sourcePath, res.Err)
 			}
@@ -693,12 +713,16 @@ func parseMDChunk(src []byte, sourcePath string, opts ParseOptions) ([]*model.No
 				if seenHeading {
 					return nil, "", frontmatter, fmt.Errorf("%s: heading %q is a second level-1 heading; the h1 is the document title and must be the first heading in the file", sourcePath, heading)
 				}
-				seenHeading = true
-				closeNode()
-				if title == "" {
-					title = strings.TrimSpace(heading)
+				if !opts.H1AsSection {
+					seenHeading = true
+					closeNode()
+					if title == "" {
+						title = strings.TrimSpace(heading)
+					}
+					continue
 				}
-				continue
+				// A later file of the same document: the h1 is a section so its
+				// title survives; the file contributes no document title.
 			}
 
 			seenHeading = true
@@ -1156,7 +1180,7 @@ func renderFence(info string, c *ast.CodeBlock, src []byte) string {
 		b.WriteString("\n")
 	}
 	b.WriteString("```\n\n")
-	return b.String()
+	return crlfSweep(b.String())
 }
 
 func paragraphText(p *ast.Paragraph, src []byte) string {
@@ -1210,5 +1234,15 @@ func renderBlock(src []byte, n ast.Node) string {
 	if nl := bytes.IndexByte(src[stop:], '\n'); nl >= 0 {
 		lineEnd = stop + nl
 	}
-	return strings.TrimRight(string(src[lineStart:lineEnd]), " \t")
+	return crlfSweep(strings.TrimRight(string(src[lineStart:lineEnd]), " \t"))
+}
+
+// crlfSweep removes the carriage returns of a CRLF source file. A body is
+// Markdown that is rendered again, and a stray \r inside a fence, list or table
+// leaks into the exported CSV cells and HTML text.
+func crlfSweep(s string) string {
+	if !strings.Contains(s, "\r") {
+		return s
+	}
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
 }

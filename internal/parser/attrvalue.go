@@ -194,11 +194,66 @@ func leadingSpaces(s string) int {
 func closedAtEOL(v string) bool {
 	switch v[0] {
 	case '"', '\'':
-		return v[len(v)-1] == v[0]
+		return closesAtEOL(v)
 	case '[':
-		return v[len(v)-1] == ']'
+		return flowClosesAtEOL(v)
 	}
 	return true
+}
+
+// flowClosesAtEOL reports whether the flow sequence v ends on the byte that
+// returns its opening `[` to depth zero. `[a, b]` closes at end-of-line;
+// `[a, b] # [c]` (a trailing comment) and `[a] [b]` (a second value) do not,
+// and neither may be read as a sequence. Quotes are tracked because a quoted
+// item may contain a bracket, and an escape may contain a quote.
+func flowClosesAtEOL(v string) bool {
+	depth := 0
+	inQuote := byte(0)
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		if inQuote != 0 {
+			switch {
+			case inQuote == '"' && c == '\\':
+				i++ // the escaped byte cannot close the quote
+			case c == inQuote:
+				inQuote = 0
+			}
+			continue
+		}
+		switch c {
+		case '"', '\'':
+			inQuote = c
+		case '[', '{':
+			depth++
+		case ']', '}':
+			depth--
+			if depth == 0 {
+				return i == len(v)-1
+			}
+		}
+	}
+	return false
+}
+
+// closesAtEOL reports whether the quoted scalar v ends at its closing quote,
+// scanning escapes (\") and doubled single quotes (”), so a value with
+// anything after the closing quote — a trailing comment or a second quoted
+// scalar — is outside what the scanner models.
+func closesAtEOL(v string) bool {
+	q := v[0]
+	for i := 1; i < len(v); i++ {
+		switch {
+		case q == '"' && v[i] == '\\':
+			i++ // the escaped byte cannot close the scalar
+		case v[i] == q:
+			if q == '\'' && i+1 < len(v) && v[i+1] == '\'' {
+				i++ // '' is an escaped quote, not the closing one
+				continue
+			}
+			return i == len(v)-1
+		}
+	}
+	return false
 }
 
 // parseFlowSeq parses a YAML flow sequence [item1, item2, item3] into []any.
@@ -215,12 +270,22 @@ func parseFlowSeq(s string) ([]any, error) {
 	}
 	parts := splitFlowItems(inner)
 	items := make([]any, 0, len(parts))
-	for _, part := range parts {
+	for i, part := range parts {
 		part = strings.TrimSpace(part)
 		if part == "" {
-			continue
+			// Only a trailing comma may leave an empty slot ([a, ]);
+			// yaml.v3 rejects every other one ([, a], [a, , b]).
+			if i == len(parts)-1 {
+				continue
+			}
+			return nil, errUnsupported
 		}
 		if part[0] == '"' || part[0] == '\'' {
+			if !closesAtEOL(part) {
+				// `["a" "b"]` is two scalars where one item belongs: yaml.v3
+				// rejects it, so the scanner must not invent a single item.
+				return nil, errUnsupported
+			}
 			s, err := unquoteYAML(part)
 			if err != nil {
 				return nil, err
@@ -243,10 +308,13 @@ func splitFlowItems(s string) []string {
 	depth := 0
 	inQuote := byte(0)
 	start := 0
-	for i := range len(s) {
+	for i := 0; i < len(s); i++ {
 		c := s[i]
 		if inQuote != 0 {
-			if c == inQuote {
+			switch {
+			case inQuote == '"' && c == '\\':
+				i++ // the escaped byte cannot close the item
+			case c == inQuote:
 				inQuote = 0
 			}
 			continue

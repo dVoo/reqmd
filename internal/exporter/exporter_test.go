@@ -71,7 +71,7 @@ func TestCSVExport(t *testing.T) {
 }
 
 func TestCSVExportSpecialTypes(t *testing.T) {
-	propOrder := []string{"status", "safety_relevant", "level", "trace"}
+	propOrder := []string{"status", "safety_relevant", "level", "trace", "counter"}
 	doc := model.Document{
 		Path:        "/test/doc",
 		SchemaTitle: "",
@@ -83,6 +83,7 @@ func TestCSVExportSpecialTypes(t *testing.T) {
 					"safety_relevant": true,
 					"level":           3,
 					"trace":           []string{"T1", "T2", "T3"},
+					"counter":         uint64(18446744073709551615),
 				},
 				Body: "Special types requirement.",
 			},
@@ -101,7 +102,7 @@ func TestCSVExportSpecialTypes(t *testing.T) {
 	}
 
 	header := lines[0]
-	wantHeader := "Type,ID,Title,status,safety_relevant,level,trace,Body,Rationale"
+	wantHeader := "Type,ID,Title,status,safety_relevant,level,trace,counter,Body,Rationale"
 	if header != wantHeader {
 		t.Errorf("header = %q, want %q", header, wantHeader)
 	}
@@ -116,6 +117,9 @@ func TestCSVExportSpecialTypes(t *testing.T) {
 	}
 	if !strings.Contains(row, `[""T1"",""T2"",""T3""]`) {
 		t.Errorf("row should contain escaped CSV array for []string attr, got: %s", row)
+	}
+	if !strings.Contains(row, ",18446744073709551615,") {
+		t.Errorf("row should contain the uint64 attr, got: %s", row)
 	}
 }
 
@@ -476,5 +480,42 @@ func TestCSVExportVerdicts(t *testing.T) {
 	row := lines[1]
 	if !strings.Contains(row, "fail,ci/run.ctrf.json,BOOT-TIME; SUSPEND-OK") {
 		t.Errorf("row missing verdict cells: %q", row)
+	}
+}
+
+// TestCSVExport_MetaColumnNameCollision: a schema may declare a property named
+// like a fixed CSV column (`Type`, `Body`, ...). Two identical headers make every
+// consumer's column selection ambiguous, so the property column is qualified —
+// without renaming any non-colliding column.
+func TestCSVExport_MetaColumnNameCollision(t *testing.T) {
+	doc := model.Document{
+		Path: "/test/doc",
+		Nodes: []*model.Node{{
+			ID:    "REQ-001",
+			Attrs: map[string]any{"Type": "software", "owner": "alice"},
+			Body:  "Body text.",
+		}},
+	}
+	var buf strings.Builder
+	if err := (&CSV{}).Export(&buf, doc, []string{"Type", "owner", "Body"}); err != nil {
+		t.Fatalf("CSV export failed: %v", err)
+	}
+	lines := strings.Split(strings.TrimRight(buf.String(), "\n"), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("lines = %d, want header + 1 row", len(lines))
+	}
+	wantHeader := "Type,ID,Title,attr:Type,owner,attr:Body,Body,Rationale"
+	if lines[0] != wantHeader {
+		t.Errorf("header = %q, want %q", lines[0], wantHeader)
+	}
+	seen := map[string]bool{}
+	for _, h := range strings.Split(lines[0], ",") {
+		if seen[h] {
+			t.Errorf("duplicate header %q in %q", h, lines[0])
+		}
+		seen[h] = true
+	}
+	if !strings.Contains(lines[1], "software") || !strings.Contains(lines[1], "alice") {
+		t.Errorf("row lost a cell value: %s", lines[1])
 	}
 }

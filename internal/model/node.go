@@ -127,8 +127,8 @@ const sectionPathSeparator = " / "
 
 // Document groups all content sharing a single schema.yaml. Nodes holds
 // the ordered content tree; every heading in every .md file is a node
-// except the level-1 document title (see parser). Title is the first
-// file's h1 heading, when present, and SchemaTitle is the compiled
+// except the first file's level-1 document title (see parser). Title is the
+// first file's h1 heading, when present, and SchemaTitle is the compiled
 // schema's `$id`/`title` spelling used when the file carries no h1.
 //
 // Synthetic marks documents that do not originate from authored Markdown

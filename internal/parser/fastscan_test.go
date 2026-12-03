@@ -46,7 +46,7 @@ func compareScan(t *testing.T, name string, src []byte, opts ScanOptions) {
 		t.Logf("%s: scanner declined the file (fallback)", name)
 		return
 	}
-	parseOpts := ParseOptions{DropBodies: !opts.EmitHeadinglessRoot}
+	parseOpts := ParseOptions{DropBodies: !opts.EmitHeadinglessRoot, H1AsSection: opts.H1AsSection}
 	want, wantTitle, wantMeta, wantErr := ParseSrc(src, name, parseOpts)
 
 	if (gotErr == nil) != (wantErr == nil) {
@@ -171,6 +171,26 @@ func TestScanMatchesFullParserWithHeadinglessRoot(t *testing.T) {
 	}
 	if claimed == 0 {
 		t.Fatal("the scanner declined every fixture; the headingless-root comparisons are vacuous")
+	}
+}
+
+// TestScanMatchesBlockParserWithH1Section covers the multi-file document mode,
+// where a later file's h1 is a level-1 section instead of the title: the
+// scanner must produce the same section node, title and error as the block
+// parser.
+func TestScanMatchesBlockParserWithH1Section(t *testing.T) {
+	claimed := 0
+	for name, src := range scanFixtures() {
+		t.Run(name, func(t *testing.T) {
+			before := ScanFallbacks.Load()
+			compareScan(t, name, []byte(src), ScanOptions{H1AsSection: true})
+			if ScanFallbacks.Load() == before {
+				claimed++
+			}
+		})
+	}
+	if claimed == 0 {
+		t.Fatal("the scanner declined every fixture; the H1AsSection comparisons are vacuous")
 	}
 }
 
@@ -322,8 +342,9 @@ func FuzzScanMatchesBlockParser(f *testing.F) {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, src []byte) {
-		// Alternate the option so the level-0 state machine is fuzzed too.
-		opts := ScanOptions{EmitHeadinglessRoot: len(src)%2 == 1}
+		// Alternate the options so the level-0 state machine and the multi-file
+		// h1-section mode are both fuzzed.
+		opts := ScanOptions{EmitHeadinglessRoot: len(src)%2 == 1, H1AsSection: len(src)&2 != 0}
 		compareScan(t, "fuzz.md", src, opts)
 	})
 }

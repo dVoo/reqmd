@@ -724,3 +724,120 @@ func TestCheckCmd_FilterScopesDuplicateIDDeclarations(t *testing.T) {
 		t.Fatalf("ls lists %d requirements, check counted %d", listed, rep.Summary.Total)
 	}
 }
+
+// TestCheckCmd_DisjointCheckUnknownOrNonArrayErrors: a disjoint-check name no
+// schema declares (a typo, or a rename that missed the schema) used to make the
+// gate compare nothing and pass silently. A name declared as something other than
+// an array is just as unusable. Both are startup errors naming the attribute.
+func TestCheckCmd_DisjointCheckUnknownOrNonArrayErrors(t *testing.T) {
+	nonArraySchema := `$schema: "https://json-schema.org/draft/2020-12/schema"
+title: "Test Requirements"
+type: object
+properties:
+  variant:
+    type: string
+`
+	for _, tc := range []struct {
+		name   string
+		schema string
+		flags  []string
+		want   string
+	}{
+		{
+			name:   "flag names an undeclared attribute",
+			schema: variantSchema,
+			flags:  []string{"--disjoint-check", "variants"},
+			want:   `disjoint-check attribute "variants" is declared in no schema.yaml`,
+		},
+		{
+			name:   "schema declares a non-array attribute",
+			schema: variantSchema + "\nx-reqmd:\n  document-id: sw\n  disjoint-check: priority\n",
+			want:   `disjoint-check attribute "priority" is declared in no schema.yaml`,
+		},
+		{
+			name:   "a declared non-array attribute",
+			schema: nonArraySchema + "\nx-reqmd:\n  document-id: sw\n  disjoint-check: variant\n",
+			want:   `disjoint-check attribute "variant" is not an array in any schema.yaml`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFile(t, root, "sw/schema.yaml", tc.schema)
+			writeFile(t, root, "sw/sw.md", "# Software\n\n"+mdReq("SW-001", "Base client", "status: approved\nvariant: [Base]\n"))
+			args := append(append([]string{}, tc.flags...), root)
+			out, err := runCmd(t, newCheckCmd(), args...)
+			if err == nil {
+				t.Fatalf("check accepted a disjoint-check set the schemas cannot support:\n%s", out)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("error = %v, want one containing %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// TestCheckCmd_DisjointCheckDoesNotMaskSchemaError: a schema that does not
+// compile is a PARSE ERROR (exit 2), and it declares none of its properties. The
+// disjoint-check set was validated against the remaining schemas first, so a
+// broken schema.yaml aborted the run with exit 1 and "declared in no
+// schema.yaml" instead of the schema error that caused it. The set is validated
+// only when every schema compiled — the rule --filter already follows.
+func TestCheckCmd_DisjointCheckDoesNotMaskSchemaError(t *testing.T) {
+	const brokenSchema = "title: [unclosed\n"
+	brokenSpec := func(t *testing.T) string {
+		t.Helper()
+		root := t.TempDir()
+		writeFile(t, root, "sw/schema.yaml", brokenSchema)
+		writeFile(t, root, "sw/sw.md", "# Software\n\n"+mdReq("SW-001", "Base client", "status: approved\nvariant: [Base]\n"))
+		return root
+	}
+	tests := []struct {
+		name string
+		// spec builds the tree; the returned args are the flags to pass.
+		spec func(t *testing.T) (root string, flags []string)
+	}{
+		{
+			name: "--disjoint-check names an attribute only the broken schema declares",
+			spec: func(t *testing.T) (string, []string) {
+				return brokenSpec(t), []string{"--disjoint-check", "variant"}
+			},
+		},
+		{
+			name: "x-reqmd.disjoint-check in a healthy schema, attribute only in the broken one",
+			spec: func(t *testing.T) (string, []string) {
+				root := brokenSpec(t)
+				writeFile(t, root, "sys/schema.yaml", `$schema: "https://json-schema.org/draft/2020-12/schema"
+title: "System Requirements"
+type: object
+properties:
+  owner:
+    type: string
+x-reqmd:
+  document-id: sys
+  disjoint-check: variant
+`)
+				writeFile(t, root, "sys/sys.md", "# System\n\n"+mdReq("SYS-001", "Platform", "status: approved\nowner: alice\n"))
+				return root, nil
+			},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			root, flags := tc.spec(t)
+			out, err := runCmd(t, newCheckCmd(), append(flags, root)...)
+			if err == nil {
+				t.Fatalf("check accepted a tree whose schema does not compile:\n%s", out)
+			}
+			var exitErr *reporter.ExitCodeError
+			if !errors.As(err, &exitErr) || exitErr.Code != 2 {
+				t.Fatalf("error = %v, want ExitCodeError{Code: 2}", err)
+			}
+			if strings.Contains(out, "disjoint-check attribute") {
+				t.Errorf("output masks the schema failure with the disjoint-check error:\n%s", out)
+			}
+			if !strings.Contains(out, "compiling schema: ") {
+				t.Errorf("output does not report the schema failure:\n%s", out)
+			}
+		})
+	}
+}

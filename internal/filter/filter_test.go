@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -191,6 +192,67 @@ func TestMatch_MissingAttributeIsNonMatch(t *testing.T) {
 	}
 	if match {
 		t.Fatal(`req without meta must not match meta.owner == "alice"`)
+	}
+}
+
+// TestMatch_ListBuiltinOnMissingOrNilAttributeIsNonMatch pins the same absence
+// rule for expressions whose only nil operand is a higher-order builtin's
+// collection: a requirement with no `risks` attribute, or with `risks: nil`,
+// does not match — it does not abort the run. The builtin panics on the zero
+// reflect.Value it is handed, and that panic carries no operand to report.
+func TestMatch_ListBuiltinOnMissingOrNilAttributeIsNonMatch(t *testing.T) {
+	tests := []struct {
+		name string
+		expr string
+	}{
+		{name: "any", expr: `any(risks, {.severity == "critical"})`},
+		{name: "all", expr: `all(risks, {.severity == "critical"})`},
+		{name: "count", expr: `count(risks, {.severity == "high"}) > 0`},
+	}
+	cases := map[string]map[string]any{
+		"absent": {"status": "approved"},
+		"nil":    {"risks": nil},
+	}
+	for _, tt := range tests {
+		f, err := Compile(tt.expr, map[string]struct{}{"risks": {}})
+		if err != nil {
+			t.Fatalf("Compile(%q): %v", tt.expr, err)
+		}
+		for name, reqAttrs := range cases {
+			t.Run(tt.name+"/"+name, func(t *testing.T) {
+				match, err := f.Match(testReq("REQ-1", "No risks", reqAttrs))
+				if err != nil {
+					t.Fatalf("Match(%q) on a %s risks attribute must not fail: %v", tt.expr, name, err)
+				}
+				if match {
+					t.Fatalf("Match(%q) on a %s risks attribute = true, want false", tt.expr, name)
+				}
+			})
+		}
+	}
+}
+
+// TestMatch_ListBuiltinOnPresentWrongTypeStaysFatal keeps the reclassification
+// narrow: the same builtins on a present operand of a non-iterable type are a
+// mistake in the expression, so the error is returned rather than swallowed as
+// a non-match. A present map raises the same *reflect.ValueError with a
+// different Method, a present int the same Method with a concrete Kind, so
+// only the invalid-kind Len panic counts as absence.
+func TestMatch_ListBuiltinOnPresentWrongTypeStaysFatal(t *testing.T) {
+	for _, tt := range []struct {
+		expr  string
+		attrs map[string]any
+	}{
+		{expr: `any(meta, {.severity == "critical"})`, attrs: map[string]any{"meta": map[string]any{"severity": "critical"}}},
+		{expr: `any(version, {# > 0})`, attrs: map[string]any{"version": 3}},
+	} {
+		f, err := Compile(tt.expr, map[string]struct{}{"meta": {}, "version": {}})
+		if err != nil {
+			t.Fatalf("Compile(%q): %v", tt.expr, err)
+		}
+		if match, err := f.Match(testReq("REQ-1", "Wrong type", tt.attrs)); err == nil {
+			t.Fatalf("Match(%q) on a present operand of the wrong type = (%v, nil), want an error", tt.expr, match)
+		}
 	}
 }
 
@@ -764,5 +826,190 @@ func TestInSet(t *testing.T) {
 				t.Errorf("InSet(%v, %q) = %v, want %v", tt.set, tt.id, got, tt.want)
 			}
 		})
+	}
+}
+
+// TestMatch_NilOperandInCompoundAndHigherOrder: an absent attribute costs only
+// its own sub-expression. Before the nil guard, `version > 3` on a requirement
+// without version unwound the whole evaluation, so `version > 3 || status ==
+// "draft"` dropped a draft requirement, `!(version > 3)` errored instead of
+// matching, and `any(risks, {.score > 5})` stopped at the first risk that had no
+// score.
+func TestMatch_NilOperandInCompoundAndHigherOrder(t *testing.T) {
+	attrs := map[string]struct{}{"version": {}, "status": {}, "risks": {}, "meta": {}, "tags": {}, "arr": {}, "idx": {}}
+	for _, tc := range []struct {
+		name  string
+		expr  string
+		req   map[string]any
+		match bool
+	}{
+		{
+			name:  "|| keeps the other side's answer",
+			expr:  `version > 3 || status == "draft"`,
+			req:   map[string]any{"status": "draft"},
+			match: true,
+		},
+		{
+			name:  "! negates the neutralized sub-expression",
+			expr:  `!(version > 3)`,
+			req:   map[string]any{"status": "draft"},
+			match: true,
+		},
+		{
+			name:  "any() continues past a missing member",
+			expr:  `any(risks, {.score > 5})`,
+			req:   map[string]any{"risks": []any{map[string]any{"owner": "a"}, map[string]any{"score": 9}}},
+			match: true,
+		},
+		{
+			name:  "a member of a missing object is nil, not an error",
+			expr:  `meta.owner == "alice" || status == "draft"`,
+			req:   map[string]any{"status": "draft"},
+			match: true,
+		},
+		{
+			name:  "an explicit nil test still answers",
+			expr:  `version == nil`,
+			req:   map[string]any{"status": "draft"},
+			match: true,
+		},
+		{
+			name:  "a higher-order builtin does not unwind ||",
+			expr:  `any(risks, {.score > 5}) || status == "draft"`,
+			req:   map[string]any{"status": "draft"},
+			match: true,
+		},
+		{
+			name:  "len does not unwind ||",
+			expr:  `len(tags) > 0 || status == "draft"`,
+			req:   map[string]any{"status": "draft"},
+			match: true,
+		},
+		{
+			name:  "count does not unwind ||",
+			expr:  `count(risks) > 0 || status == "draft"`,
+			req:   map[string]any{"status": "draft"},
+			match: true,
+		},
+		{
+			name:  "an arithmetic chain is guarded once",
+			expr:  `version + 1 > 3 || status == "draft"`,
+			req:   map[string]any{"status": "draft"},
+			match: true,
+		},
+		{
+			name:  "slicing an absent attribute is nil",
+			expr:  `tags[0:1] == nil`,
+			req:   map[string]any{"status": "draft"},
+			match: true,
+		},
+		{
+			name:  "an absent index does not unwind ||",
+			expr:  `arr[idx] == "a" || status == "draft"`,
+			req:   map[string]any{"status": "draft", "arr": []any{"a"}},
+			match: true,
+		},
+		{
+			name:  "not in reads as !(in), as it parses",
+			expr:  `"x" not in tags`,
+			req:   map[string]any{"status": "draft"},
+			match: true,
+		},
+		{
+			name:  "a present collection still matches",
+			expr:  `len(tags) > 0`,
+			req:   map[string]any{"tags": []any{"a"}},
+			match: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, err := Compile(tc.expr, attrs)
+			if err != nil {
+				t.Fatalf("Compile(%q): %v", tc.expr, err)
+			}
+			match, err := f.Match(testReq("REQ-1", "Compound", tc.req))
+			if err != nil {
+				t.Fatalf("Match(%q) must not fail on an absent attribute: %v", tc.expr, err)
+			}
+			if match != tc.match {
+				t.Errorf("Match(%q) = %v, want %v", tc.expr, match, tc.match)
+			}
+		})
+	}
+}
+
+// TestCompile_EnvBracketAndLetBindings: `$env["key"]` reads the environment map
+// under a key that is an attribute name, so the key — not the `$env` map — is
+// what the strict typo check validates. A `let` binding introduces a local name
+// that is not an attribute. Kebab-case built-ins must be usable both ways.
+func TestCompile_EnvBracketAndLetBindings(t *testing.T) {
+	attrs := map[string]struct{}{
+		model.AttrDispositionReason: {},
+		model.AttrRequiresTraceFrom: {},
+		"owner":                     {},
+	}
+	for _, tc := range []struct {
+		name, expr string
+		wantErr    bool
+	}{
+		{name: "declared kebab-case built-in", expr: `$env["disposition-reason"] == "scheduled-v2"`},
+		{name: "declared attribute", expr: `$env["owner"] == "alice"`},
+		{name: "let binding", expr: `let o = owner; o == "alice"`},
+		{name: "let binding reads a real attribute", expr: `let o = owner; o == "alice" && $env["bogus"] == ""`, wantErr: true},
+		{name: "unknown env key", expr: `$env["bogus"] == "x"`, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, err := Compile(tc.expr, attrs)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("Compile(%q) accepted an unknown attribute", tc.expr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Compile(%q): %v", tc.expr, err)
+			}
+			if slices.Contains(f.Refs(), envVar) {
+				t.Errorf("Refs() = %v, must not name the environment map", f.Refs())
+			}
+		})
+	}
+
+	// Matching through the environment map.
+	f, err := Compile(`$env["disposition-reason"] == "scheduled-v2"`, attrs)
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	if match, err := f.Match(testReq("REQ-1", "env", map[string]any{"disposition-reason": "scheduled-v2"})); err != nil || !match {
+		t.Errorf("Match through $env = (%v, %v), want (true, nil)", match, err)
+	}
+}
+
+// TestCompile_DeepOperandChainStaysCompact pins the size of the nil guard: a
+// guard tests its operands (reading through an arithmetic chain to the leaves)
+// instead of re-evaluating the expression it guards, so a deep path or a long
+// chain compiles to a program proportional to what the user wrote. Wrapping each
+// level in its own conditional doubled the subtree per level instead — an
+// 18-term chain took 23 s and a 20-deep path never finished.
+func TestCompile_DeepOperandChainStaysCompact(t *testing.T) {
+	source := func(depth int) (path, arith string) {
+		return "a" + strings.Repeat(".b", depth) + " > 3",
+			"version" + strings.Repeat(" + version", depth) + " > 3"
+	}
+	bytecode := func(src string, attrs map[string]struct{}) int {
+		t.Helper()
+		f, err := Compile(src, attrs)
+		if err != nil {
+			t.Fatalf("Compile(depth %d): %v", strings.Count(src, ".")+strings.Count(src, " + "), err)
+		}
+		return len(f.program.Bytecode)
+	}
+	shallowPath, shallowArith := source(50)
+	deepPath, deepArith := source(200)
+	if deep, shallow := bytecode(deepPath, map[string]struct{}{"a": {}, "b": {}}), bytecode(shallowPath, map[string]struct{}{"a": {}, "b": {}}); deep > 6*shallow {
+		t.Errorf("a 4x deeper path compiles to %d instructions vs %d: the guard duplicates the operand", deep, shallow)
+	}
+	if deep, shallow := bytecode(deepArith, map[string]struct{}{"version": {}}), bytecode(shallowArith, map[string]struct{}{"version": {}}); deep > 6*shallow {
+		t.Errorf("a 4x longer arithmetic chain compiles to %d instructions vs %d: the guard duplicates the chain", deep, shallow)
 	}
 }

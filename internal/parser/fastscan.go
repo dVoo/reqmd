@@ -50,6 +50,10 @@ type ScanOptions struct {
 	// title and the first content heading), which a body-less parse drops
 	// because it only carries prose. `ls` and `stats` list it, so they keep it.
 	EmitHeadinglessRoot bool
+	// H1AsSection keeps a leading h1 as a level-1 section node instead of
+	// taking it as the document title, for a multi-file document's second and
+	// later files. Mirrors ParseOptions.H1AsSection.
+	H1AsSection bool
 }
 
 // ScanResult is the content a body-less parse extracts from one file.
@@ -695,12 +699,16 @@ func (s *scanner) heading(level int, lines [][]byte, end int, setext bool) bool 
 			s.res.Err = fmt.Errorf("heading %q is a second level-1 heading; the h1 is the document title and must be the first heading in the file", title)
 			return true
 		}
-		s.seenHeading = true
-		s.openNode = false
-		if s.res.Title == "" {
-			s.res.Title = title
+		if !s.opts.H1AsSection {
+			s.seenHeading = true
+			s.openNode = false
+			if s.res.Title == "" {
+				s.res.Title = title
+			}
+			return true
 		}
-		return true
+		// A later file of the same document: the h1 is a section so its title
+		// survives; the file contributes no document title.
 	}
 
 	s.seenHeading = true

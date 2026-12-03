@@ -381,7 +381,7 @@ func writeList(b *bufio.Writer, docs []DocumentSummary) {
 		fmt.Fprintf(b, "%-*s", idWidth, "ID")
 		b.WriteString(" | ")
 		for _, prop := range doc.Properties {
-			fmt.Fprintf(b, "%-*s", attrWidth, prop)
+			fmt.Fprintf(b, "%-*s", attrWidth, sanitizeCell(prop))
 			b.WriteString(" | ")
 		}
 		b.WriteString("\n")
@@ -399,16 +399,46 @@ func writeList(b *bufio.Writer, docs []DocumentSummary) {
 					displayID = row.Title
 				}
 			}
-			fmt.Fprintf(b, "%-*s", idWidth, displayID)
+			fmt.Fprintf(b, "%-*s", idWidth, sanitizeCell(displayID))
 			b.WriteString(" | ")
 			for _, prop := range doc.Properties {
-				fmt.Fprintf(b, "%-*s", attrWidth, model.FormatAttr(row.Attrs[prop]))
+				fmt.Fprintf(b, "%-*s", attrWidth, sanitizeCell(model.FormatAttr(row.Attrs[prop])))
 				b.WriteString(" | ")
 			}
 			b.WriteString("\n")
 		}
 		b.WriteString("\n")
 	}
+}
+
+// sanitizeCell keeps one table cell on one line: a value carrying a newline,
+// carriage return or tab would break the row grid, and a pipe would read as a
+// column separator. Each control run becomes a single space, so the column count
+// and the widths stay fixed. Every cell goes through it, header property names
+// and the ID/title column included; only the closed Kind enum is exempt.
+func sanitizeCell(v string) string {
+	if !strings.ContainsAny(v, "\r\n\t|") {
+		return v
+	}
+	var b strings.Builder
+	b.Grow(len(v))
+	space := false
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		if c == '\r' || c == '\n' || c == '\t' || c == '|' {
+			c = ' '
+		}
+		if c == ' ' {
+			if space {
+				continue
+			}
+			space = true
+		} else {
+			space = false
+		}
+		b.WriteByte(c)
+	}
+	return strings.TrimRight(b.String(), " ")
 }
 
 // FormatStatsTo streams the stats breakdown to w: the per-document header

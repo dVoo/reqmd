@@ -24,7 +24,7 @@ import (
 // requirement set, so the toolbar means one thing.
 
 // normalizeAttrValue collapses []any / []string / scalar attribute
-// values into a uniform []string, dropping nil entries and nested maps.
+// values into a uniform []string, dropping nil entries and nested compounds.
 func normalizeAttrValue(v any) []string {
 	switch val := v.(type) {
 	case []any:
@@ -36,7 +36,8 @@ func normalizeAttrValue(v any) []string {
 			if item == nil {
 				continue
 			}
-			if _, isMap := item.(map[string]any); isMap {
+			switch item.(type) {
+			case map[string]any, []any, []string:
 				continue
 			}
 			out = append(out, fmt.Sprintf("%v", item))
@@ -60,33 +61,61 @@ func normalizeAttrValue(v any) []string {
 	}
 }
 
+// isStructuredAttrValue reports whether an attribute value carries compounds,
+// which have no chip text a filter menu or the URL could ever match.
+func isStructuredAttrValue(v any) bool {
+	switch val := v.(type) {
+	case map[string]any:
+		return true
+	case []any:
+		for _, item := range val {
+			switch item.(type) {
+			case map[string]any, []any, []string:
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // buildFilters collects per-attribute unique values across all requirements
 // into a filterSet. Attributes with fewer than two distinct values are omitted
-// (single-value filters are not useful).
-func buildFilters(reqs []*model.Node, doc model.Document) filterSet {
-	raw := collectFilterValues(reqs, doc)
+// (single-value filters are not useful); structured attributes are omitted too
+// and returned by name so the toolbar can say where they went.
+func buildFilters(reqs []*model.Node, doc model.Document) (filterSet, []string) {
+	raw, structured := collectFilterValues(reqs, doc)
 	filters := make(filterSet, len(raw))
 	for attr, set := range raw {
+		if _, skip := structured[attr]; skip {
+			continue
+		}
 		if len(set) < 2 {
 			continue
 		}
 		filters[attr] = orderFilterValues(attr, set, doc)
 	}
-	return filters
+	return filters, sortedKeys(structured)
 }
 
 // collectFilterValues gathers the distinct values of every filterable
 // attribute. The trace attribute never becomes a filter; status values are
-// skipped when the document opts out of the status lifecycle.
-func collectFilterValues(reqs []*model.Node, doc model.Document) map[string]map[string]struct{} {
+// skipped when the document opts out of the status lifecycle. One structured
+// value disqualifies the whole attribute, so a mixed string-or-object attribute
+// cannot keep a menu for its scalar half.
+func collectFilterValues(reqs []*model.Node, doc model.Document) (map[string]map[string]struct{}, map[string]struct{}) {
 	ignoreStatus := doc.XReqmd != nil && doc.XReqmd.IgnoreStatus
 	raw := make(map[string]map[string]struct{})
+	structured := make(map[string]struct{})
 	for _, req := range reqs {
 		for attr, v := range req.Attrs {
 			if attr == model.AttrTrace {
 				continue
 			}
 			if attr == model.AttrStatus && ignoreStatus {
+				continue
+			}
+			if isStructuredAttrValue(v) {
+				structured[attr] = struct{}{}
 				continue
 			}
 			if raw[attr] == nil {
@@ -97,7 +126,7 @@ func collectFilterValues(reqs []*model.Node, doc model.Document) map[string]map[
 			}
 		}
 	}
-	return raw
+	return raw, structured
 }
 
 // orderFilterValues returns one attribute's values in display order: status is
@@ -246,9 +275,11 @@ func itemHeadingTag(level int, isChild bool) string {
 	floor := minHeadingLevel
 	if isChild {
 		floor = level
-		// A nested node whose level was not recorded still renders below the
-		// document title, never as h1.
-		if level < minHeadingLevel {
+		if level <= minHeadingLevel {
+			// A nested section at the document's own heading depth belongs to its
+			// parent, so it renders one level below it.
+			// shortcut: deeper child levels flatten too (a ### under an h2 also
+			// renders h3), upgrade by threading a depth offset through here.
 			floor = minHeadingLevel + 1
 		}
 	}
@@ -322,6 +353,12 @@ func renderTOC(b *bufio.Writer, doc model.Document, rd *renderData) {
 	var walk func(nodes []*model.Node, child bool)
 	walk = func(nodes []*model.Node, child bool) {
 		for _, n := range nodes {
+			// An untitled preamble renders in the body but has nothing to label an
+			// outline entry with.
+			if n.Kind != model.KindRequirement && n.Title == "" {
+				walk(n.Children, child)
+				continue
+			}
 			anchor := html.EscapeString(rd.Anchors[n])
 			class := "toc__item"
 			if child {
@@ -519,15 +556,51 @@ func renderToolbar(b *bufio.Writer, doc model.Document, rd *renderData) {
 				checked = " checked"
 			}
 			_, _ = fmt.Fprintf(b, `          <label class="filter__option"><input type="checkbox" value="%s" data-filter-attr="%s"%s><span>%s</span></label>`+"\n",
-				html.EscapeString(value), attr, checked, html.EscapeString(value))
+				escapeAttributeValue(value), attr, checked, html.EscapeString(value))
 		}
 		_, _ = b.WriteString("        </div>\n      </details>\n")
 	}
 	_, _ = b.WriteString(`    </div>` + "\n")
 	_, _ = b.WriteString(`  </div>` + "\n")
 	_, _ = b.WriteString(`  <div class="toolbar__chips" data-active-filters hidden></div>` + "\n")
+	renderOmittedFiltersNote(b, rd.OmittedFilters)
 	_, _ = b.WriteString(`<noscript><p class="filter-note">The Table, Trace, and Coverage views and the search filters need JavaScript. The Document view is complete without it.</p></noscript>` + "\n")
 	_, _ = b.WriteString("</div>\n")
+}
+
+// escapeAttributeValue escapes a filter value for an attribute context and keeps
+// the carriage returns and line feeds an HTML parser would normalize away. The
+// checkbox's DOM value is compared with the value carried by #req-model, which is
+// JSON and preserves them, so a raw CR would match nothing.
+func escapeAttributeValue(v string) string {
+	s := html.EscapeString(v)
+	if !strings.ContainsAny(s, "\r\n") {
+		return s
+	}
+	return strings.NewReplacer("\r", "&#13;", "\n", "&#10;").Replace(s)
+}
+
+// maxOmittedInline is how many structured attribute labels the toolbar note
+// spells out before folding the rest into "+N more".
+const maxOmittedInline = 6
+
+// renderOmittedFiltersNote names the attributes that have no filter menu
+// because their values are structured, so their absence reads as a decision.
+func renderOmittedFiltersNote(b *bufio.Writer, omitted []string) {
+	if len(omitted) == 0 {
+		return
+	}
+	labels := make([]string, len(omitted))
+	for i, attr := range omitted {
+		labels[i] = formatAttrLabel(attr)
+	}
+	listed := labels
+	if len(labels) > maxOmittedInline {
+		shown := maxOmittedInline - 1
+		listed = append(append([]string{}, labels[:shown]...), fmt.Sprintf("+%d more", len(labels)-shown))
+	}
+	_, _ = fmt.Fprintf(b, `<p class="toolbar__note">Structured attributes (<span class="toolbar__note-list" title="%s">%s</span>) are searchable above, or via CLI <code>--filter</code>.</p>`+"\n",
+		html.EscapeString(strings.Join(labels, ", ")), html.EscapeString(strings.Join(listed, ", ")))
 }
 
 // reqmd:trace SW-EXP-002
@@ -840,6 +913,9 @@ func renderAttrGrid(b *bufio.Writer, rows []attrRow) {
 		class := "attrs__row"
 		if row.Undeclared {
 			class += " attrs__row--undeclared"
+		}
+		if isBlockAttrValue(row.Value) {
+			class += " attrs__row--block"
 		}
 		_, _ = fmt.Fprintf(b, "<div class=\"%s\" data-attr=\"%s\"><dt>%s</dt><dd>%s</dd></div>\n",
 			class, html.EscapeString(row.Name), html.EscapeString(formatAttrLabel(row.Name)), formatAttrHTML(row.Value))
