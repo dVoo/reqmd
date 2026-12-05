@@ -927,6 +927,16 @@ body.overlay-open { overflow: hidden; }
 .palette__sub { margin: 0; padding: 0.15rem 1rem 0.4rem; color: var(--fg-muted); font-size: 0.72rem; }
 .palette__sub[hidden] { display: none; }
 
+/* Semantic status pill: muted in both themes, since it sits in the footer next
+   to the key hints and must never outshine them. */
+.palette__status { margin-left: auto; color: var(--fg-subtle); }
+.palette__status[hidden] { display: none; }
+.palette__match {
+  border: 1px solid var(--border); border-radius: var(--radius-pill);
+  background: var(--surface-2); color: var(--fg-subtle);
+  padding: 0 0.4rem; font-size: 0.66rem; line-height: 1.6;
+}
+
 /* A hit row: monospace ID, title, then the document badge with the status and
    verdict pills. Everything wraps rather than clipping the metadata. */
 .palette__item--hit { align-items: flex-start; }

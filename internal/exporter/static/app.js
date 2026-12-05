@@ -38,6 +38,59 @@
 
   function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
 
+  // safeHref rejects anything but a same-origin path or a web/mail scheme
+  // before it is rendered or used for navigation. Exported links are built from
+  // document paths, but a crafted spec can put "javascript:" in a path: the
+  // export is an untrusted static artifact, so the sink is guarded rather than
+  // trusted.
+  //
+  // A colon only introduces a scheme while it precedes the first path, query or
+  // fragment character, so "sys.html#STD:001" and "#STD:001" stay same-origin
+  // links, and "//host" (a network-path reference to another origin) is refused
+  // before the path branch can see a leading slash.
+  function safeHref(href) {
+    if (!href) return '';
+    var value = String(href).trim();
+    if (/^[\/\\]{2}/.test(value)) return ''; // protocol- or network-relative
+    if (/^(?:https?:|mailto:)/i.test(value)) return value;
+    var colon = value.indexOf(':');
+    if (colon === -1) return value; // a bare relative path
+    var edge = value.search(/[\/?#]/);
+    return edge !== -1 && colon > edge ? value : '';
+  }
+
+  // plainClick reports an unmodified primary click: the only one a link handler
+  // may take over. Every other click belongs to the browser, so Ctrl/Cmd-click,
+  // Shift-click, Alt-click and middle-click still open a new tab or window.
+  function plainClick(e) {
+    return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+  }
+
+  // navigate follows a link only after safeHref has vetted it, and uses
+  // location.assign rather than assigning location.href: the export is an
+  // untrusted static artefact, so the sink is explicit and guarded. It is
+  // module-scoped because the project home navigates its catalog rows too.
+  function navigate(href) {
+    var target = safeHref(href);
+    if (target) location.assign(target);
+  }
+
+  // safeFragment percent-decodes a URL fragment, keeping the raw text when the
+  // escape is invalid: a hand-edited "#%zz" must not throw into the caller.
+  function safeFragment(fragment) {
+    try { return decodeURIComponent(fragment); } catch { return fragment; }
+  }
+
+  // findByAttr matches on an attribute value instead of a selector: an ID may
+  // carry a quote or a backslash, which a selector would misparse.
+  function findByAttr(root, selector, attr, value) {
+    var nodes = root.querySelectorAll(selector);
+    for (var i = 0; i < nodes.length; i++) {
+      if (nodes[i].getAttribute(attr) === value) return nodes[i];
+    }
+    return null;
+  }
+
   // ── cross-document search ──
   // Serve pages carry a search endpoint on <body>; an export never sets one and
   // references the search-index.js file beside index.html instead. The root
@@ -66,14 +119,15 @@
   }
 
   // normalize lowercases and drops everything that is not a letter or a
-  // digit, so "sys_fmt-1", "SYS.FMT.1" and "sysfm1" compare equal.
+  // digit, so "sys_fmt-1", "SYS.FMT.1" and "sysfm1" compare equal. Non-ASCII
+  // letters fall outside a-z, so "Ärger" normalises to "rger".
   function normalize(s) {
     return (s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   }
 
   // denseStartsSegment reports whether the separator-free query starts one of
-  // the ID's segments after the document prefix: "swgra" and "gra" hit
-  // SW-GRA-001, "graph" does not.
+  // the ID's segments after the document prefix: for "SW-GRA-001", "swgra" and
+  // "gra" hit and "graph" does not.
   function denseStartsSegment(id, denseQuery) {
     var segments = id.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
     for (var i = 1; i < segments.length; i++) {
@@ -127,6 +181,7 @@
         rec: r,
         tags: tags,
         idLower: String(r.id).toLowerCase(),
+        idDense: normalize(r.id),
         docId: String(r.d || ''),
         status: String(r.s || ''),
         verdict: String(r.v || ''),
@@ -143,6 +198,7 @@
 
   // fieldTokens indexes one field for AND matching: its words plus the
   // separator-free spelling, so "safety.asil" finds the tag "safety.asil=D".
+  // Like normalize it is ASCII-only: an accented word keeps its ASCII letters.
   function fieldTokens(text) {
     var tokens = String(text === undefined || text === null ? '' : text)
       .toLowerCase().split(/[^a-z0-9]+/).filter(function (t) { return t.length > 0; });
@@ -152,18 +208,20 @@
 
   // compactQuery pre-normalises the terms once per keystroke: a trailing "s" on
   // a term of four or more characters is dropped, so "requirements" still
-  // finds "requirement".
+  // finds "requirement". The relaxation gate measures the dense form, because
+  // that is the string the typo pass compares: "---z" is four characters raw
+  // but one character dense, so it must not loosen to a single-letter token.
   function compactQuery(q) {
     var raw = (q || '').toLowerCase().trim();
     var terms = queryTerms(q).map(function (term) {
       var stem = term.length >= 4 && term.charAt(term.length - 1) === 's' ? term.slice(0, -1) : term;
-      return { token: stem, dense: normalize(stem), wide: term.length >= 4 };
+      var dense = normalize(stem);
+      return { token: stem, dense: dense, wide: dense.length >= 4 };
     });
     return {
       raw: raw,
       dense: normalize(raw),
-      terms: terms,
-      wide: terms.some(function (t) { return t.wide; })
+      terms: terms
     };
   }
 
@@ -184,16 +242,18 @@
   }
 
   // tokenHit reports whether one token carries a term. The typo pass is only
-  // reached from a second attempt, and only for terms long enough to have a
-  // shape worth forgiving.
+  // reached from a second attempt, and only for terms the relaxation marked.
+  // An empty dense form ("----" normalises to "") is within one edit of any
+  // one-character token, so it is guarded like the strict path guards it.
   function tokenHit(tokens, term, fuzzy) {
     for (var i = 0; i < tokens.length; i++) {
       if (tokens[i].indexOf(term.token) !== -1) return true;
       if (term.dense && term.dense !== term.token && tokens[i].indexOf(term.dense) !== -1) return true;
     }
-    if (!fuzzy || !term.wide) return false;
+    if (!fuzzy || !term.fuzzy) return false;
     for (var j = 0; j < tokens.length; j++) {
-      if (withinOneEdit(term.token, tokens[j]) || withinOneEdit(term.dense, tokens[j])) return true;
+      if (withinOneEdit(term.token, tokens[j])) return true;
+      if (term.dense && withinOneEdit(term.dense, tokens[j])) return true;
     }
     return false;
   }
@@ -206,10 +266,33 @@
     return true;
   }
 
+  // strictTermHit reports whether a term matches any record without the typo
+  // pass; the relaxation uses it to leave already-matching terms strict.
+  function strictTermHit(entries, term) {
+    for (var i = 0; i < entries.length; i++) {
+      if (allTermsIn(entries[i].tokens, [term], false)) return true;
+    }
+    return false;
+  }
+
+  // markRelaxedTerms honours the one-edit rule: only terms of four or more
+  // characters that strict matching missed everywhere may be forgiven, so one
+  // long typo does not loosen the terms that already hit.
+  function markRelaxedTerms(entries, query) {
+    var relaxed = false;
+    query.terms.forEach(function (term) {
+      term.fuzzy = term.wide && !strictTermHit(entries, term);
+      if (term.fuzzy) relaxed = true;
+    });
+    return relaxed;
+  }
+
   // compactScore ranks one exported record against a prepared query; -1 means
   // no match. Every tier keeps AND semantics across the terms:
   //   0    the query is the ID
-  //   1    the query starts an ID segment ("fmt" finds SYS-FMT-001)
+  //   0.5  the ID starts with the query, so a leading segment outranks the same
+  //        segment text appearing later in a prefixed ID
+  //   1    the query starts an ID segment ("fmt" finds "SYS-FMT-001")
   //   2    every term occurs in the ID's tokens
   //   3    every term occurs in the title; 3.4 in the document title, 3.6 in
   //        the attribute tags, so the field carrying the hit breaks the tie
@@ -217,6 +300,8 @@
   function compactScore(entry, q, fuzzy) {
     if (entry.idLower === q.raw) return 0;
     if (!fuzzy) {
+      if (entry.idLower.indexOf(q.raw) === 0) return 0.5;
+      if (q.dense && entry.idDense.indexOf(q.dense) === 0) return 0.5;
       if (idSegmentStart(entry.idLower, q.raw)) return 1;
       if (q.dense && denseStartsSegment(entry.idLower, q.dense)) return 1;
     }
@@ -232,6 +317,19 @@
   // verdicts are schema-constrained, but the row is built from JSON.
   function classToken(s) {
     return String(s || '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+  }
+
+  // highlightTerms mirrors the matcher's term normalisation, so a snippet marks
+  // the same words the matcher hit ("requirements" marks "requirement"). The
+  // separator-free spelling the matcher also tries never appears verbatim in a
+  // snippet, so only the stemming is mirrored here.
+  function highlightTerms(q) {
+    var out = [];
+    queryTerms(q).forEach(function (term) {
+      out.push(term);
+      if (term.length >= 4 && term.charAt(term.length - 1) === 's') out.push(term.slice(0, -1));
+    });
+    return out;
   }
 
   // highlightSnippet wraps the matched query terms in <mark>. The snippet is
@@ -312,6 +410,14 @@
       return { query: q, total: 0, hits: [], facets: {}, semantic: null, filters: filters };
     }
 
+    // errorResponse marks a failed request, so the palette can say so instead
+    // of rendering an empty list that reads as "no match".
+    function errorResponse(q, filters) {
+      var res = emptyResponse(q, filters);
+      res.error = true;
+      return res;
+    }
+
     // firstFilterValue reads one kind's chip selection: a kind behaves like a
     // radio group, so only the first value can be active.
     function firstFilterValue(filters, kind) {
@@ -384,7 +490,7 @@
         });
       }
       collect(false);
-      if (!matched.length && query.wide) collect(true);
+      if (!matched.length && markRelaxedTerms(entries, query)) collect(true);
       matched.sort(function (a, b) { return a.score - b.score || a.index - b.index; });
       var kept = [];
       matched.forEach(function (m) {
@@ -433,26 +539,28 @@
       }).catch(function (err) {
         // A superseded or aborted request is not an error worth rendering.
         if (mine !== seq || (err && err.name === 'AbortError')) return;
-        deliver(emptyResponse(q, filters));
+        deliver(errorResponse(q, filters));
       });
     }
 
     // Empty query: local commands only, no request. The endpoint would answer
     // the same facets either way, and an empty palette must not cost a call.
+    // Both modes answer on the same debounce: an export rescans the whole index
+    // per keystroke, and its typo pass is the expensive half.
     function search(q, filters) {
       var query = (q || '').trim();
       var active = filters || {};
       if (timer) { clearTimeout(timer); timer = null; }
-      if (!cfg.server) { deliver(compactResponse(query, active)); return; }
       if (!query) {
         if (controller) controller.abort();
         seq++;
-        deliver(emptyResponse(query, active));
+        deliver(cfg.server ? emptyResponse(query, active) : compactResponse(query, active));
         return;
       }
       timer = setTimeout(function () {
         timer = null;
-        request(query, active);
+        if (cfg.server) request(query, active);
+        else deliver(compactResponse(query, active));
       }, SEARCH_DEBOUNCE_MS);
     }
 
@@ -779,34 +887,15 @@
       return overlay;
     }
 
-    var overlays = {
-      palette: document.getElementById('palette'),
-      shortcuts: document.getElementById('shortcuts'),
-      lightbox: buildLightbox()
-    };
-    var paletteInput = document.querySelector('[data-palette-input]');
-    var paletteList = document.querySelector('[data-palette-list]');
-    var paletteEmpty = document.querySelector('[data-palette-empty]');
-    var paletteIndex = 0;
-    var lastFocus = null;
-    // Cross-document search state: the provider is created with the overlays
-    // below, the response is what the current query rendered, and the filters
-    // are the palette chip state (kept across query changes).
-    var searchProvider = null;
-    var paletteResult = null;
-    var paletteFilters = {};
-    // The facet universe is palette-scoped and only ever grows: the response
-    // facets are counts over the filtered set, so a value can disappear from a
-    // later response while its chip is still selected.
-    var PALETTE_FACET_KINDS = ['doc', 'status', 'verdict'];
-    var paletteFacetUniverse = { doc: {}, status: {}, verdict: {} };
-    var paletteFacetSig = '';
+    // The shared page chrome (palette, overlay stack, keyboard model, live
+    // reload) is set up below, once state and the command list exist.
+    var chrome = null;
 
     // Diagrams are wired in setupDiagrams; the original stays in the page.
     openDiagramLightbox = function (svg) {
       clear(lightboxWell);
       lightboxWell.appendChild(cloneDiagram(svg));
-      openOverlay('lightbox');
+      chrome.open('lightbox');
     };
 
     if (filtersEl && filtersEl.getAttribute('data-default-status')) {
@@ -1423,7 +1512,7 @@
       state.selected = id;
       syncOutlineSelection();
       writeState();
-      var row = document.querySelector('#req-table tr.grid__row[data-id="' + id + '"]');
+      var row = findByAttr(document, '#req-table tr.grid__row', 'data-id', id);
       if (row) {
         row.scrollIntoView({ block: 'nearest' });
         row.classList.add('is-flash');
@@ -1521,26 +1610,6 @@
       writeState();
     }
 
-    // safeHref rejects anything but a same-origin path or a web/mail scheme
-    // before it is used for navigation. Exported links are built from document
-    // paths, but a crafted spec can put "javascript:" in a path: the export is
-    // an untrusted static artifact, so the sink is guarded rather than trusted.
-    function safeHref(href) {
-      if (!href) return '';
-      var value = String(href).trim();
-      if (/^(?:https?:|mailto:|#|\/|\.\.?\/)/i.test(value)) return value;
-      if (value.indexOf(':') === -1) return value; // a bare relative path
-      return '';
-    }
-
-    // navigate follows a link only after safeHref has vetted it, and uses
-    // location.assign rather than assigning location.href: the export is an
-    // untrusted static artefact, so the sink is explicit and guarded.
-    function navigate(href) {
-      var target = safeHref(href);
-      if (target) location.assign(target);
-    }
-
     function selectNode(id, href) {
       if (!byId[id]) {
         navigate(href);
@@ -1585,19 +1654,28 @@
         var inDocument = !!byId[link.id];
         var filteredOut = inDocument && !visibleSet.has(link.id);
         var tag = inDocument ? 'button' : 'a';
+        // A cross-document target's href is untrusted: vet it for the rendered
+        // link as well as for the click.
+        var target = inDocument ? '' : safeHref(link.href);
         var attrs = {
           className: 'trace__node' + (inDocument ? '' : ' trace__node--external') + (filteredOut ? ' is-muted' : ''),
           'data-link-id': link.id,
           title: (dir === 'up' ? node.id + ' → ' + link.id : link.id + ' → ' + node.id)
         };
         if (inDocument) attrs.type = 'button';
-        else if (link.href) attrs.href = link.href;
+        else if (target) attrs.href = target;
         var button = el(tag, attrs, [
           el('code', { text: link.id }),
           el('span', { className: 'trace__title', text: link.title || '' }),
           traceMeta(link, dir, inDocument, filteredOut)
         ]);
-        button.addEventListener('click', function () { selectNode(link.id); });
+        button.addEventListener('click', function (e) {
+          // The handler navigates the vetted href; only a plain primary click is
+          // the view's own, so a modified or non-primary click reaches the
+          // browser and still opens a new tab.
+          if (!inDocument && plainClick(e)) e.preventDefault();
+          selectNode(link.id, target);
+        });
         col.appendChild(button);
       });
       return col;
@@ -1679,7 +1757,7 @@
         var table = el('table', { className: 'matrix__table' }, [
           el('thead', {}, [el('tr', {}, [el('th', { scope: 'col', className: 'matrix__corner' })].concat(cols.map(function (col) {
             var head = el('code', { text: col.id || col.ref });
-          if (col.resolved && col.href) return el('th', { scope: 'col', className: 'matrix__col', title: col.title || col.ref }, [el('a', { href: col.href }, [head])]);
+          if (col.resolved && safeHref(col.href)) return el('th', { scope: 'col', className: 'matrix__col', title: col.title || col.ref }, [el('a', { href: safeHref(col.href) }, [head])]);
           if (col.resolved && byId[col.id]) return el('th', { scope: 'col', className: 'matrix__col', title: col.title || col.ref }, [el('a', { href: '#' + col.id, 'data-open-req': col.id }, [head])]);
           return el('th', { scope: 'col', className: 'matrix__col', title: col.title || col.ref }, [head]);
           })))])
@@ -1908,7 +1986,7 @@
       }
       function highlight() {
         document.querySelectorAll('.toc__link.is-active').forEach(function (a) { a.classList.remove('is-active'); });
-        var link = document.querySelector('.toc__link[href="#' + id + '"]');
+        var link = findByAttr(document, '.toc__link', 'href', '#' + id);
         if (link) link.classList.add('is-active');
       }
 
@@ -1983,62 +2061,6 @@
       }
     }
 
-    // ── overlays ──
-    var overlayOpen = null;
-
-    // One provider feeds the palette (the project-home input builds its own,
-    // outside this page's controller). A late response repaints only while the
-    // palette is open, so it cannot rewrite a closed box.
-    searchProvider = createSearchProvider(function (res) {
-      paletteResult = res;
-      if (overlayOpen === 'palette') paintPalette(paletteQuery());
-    }, SEARCH_LIMIT);
-
-    // A live reload would throw away an open result list: cancel it, re-run the
-    // search in place, and reload once the palette closes.
-    var reloadPending = false;
-    document.addEventListener('reqmd:reload', function (e) {
-      if (overlayOpen !== 'palette' || !paletteQuery()) return;
-      e.preventDefault();
-      reloadPending = true;
-      renderPalette(paletteQuery());
-    });
-
-    function openOverlay(name) {
-      var overlay = overlays[name];
-      if (!overlay) return;
-      lastFocus = document.activeElement;
-      overlayOpen = name;
-      overlay.hidden = false;
-      document.body.classList.add('overlay-open');
-      if (name === 'palette') {
-        paletteIndex = 0;
-        if (paletteInput) { paletteInput.value = ''; }
-        renderPalette('');
-        if (paletteInput) paletteInput.focus();
-      } else {
-        // The panel itself is the first tab stop when it has no controls.
-        var focusable = overlay.querySelector(FOCUSABLE) || overlay.querySelector('[tabindex="-1"]');
-        if (focusable) focusable.focus();
-      }
-    }
-
-    function closeOverlays() {
-      Object.keys(overlays).forEach(function (k) {
-        if (overlays[k]) overlays[k].hidden = true;
-      });
-      clear(lightboxWell);
-      overlayOpen = null;
-      document.body.classList.remove('overlay-open');
-      if (lastFocus && lastFocus.focus) lastFocus.focus();
-      // A reload that was held back by an open search runs now. Selecting a row
-      // navigates after this, so the click still wins over the reload.
-      if (reloadPending) {
-        reloadPending = false;
-        location.reload();
-      }
-    }
-
     var commands = [
       { key: 'view:document', glyph: '▤', label: 'View: Document', hint: 'reading view', run: function () { setView('document'); } },
       { key: 'view:table', glyph: '▦', label: 'View: Table', hint: 'dense sortable grid', run: function () { setView('table'); } },
@@ -2047,14 +2069,51 @@
       { key: 'filters:clear', glyph: '×', label: 'Clear search and filters', hint: 'reset the current view', run: function () {
         state.filters = {}; state.query = ''; state.explicitFilters = true; if (searchEl) searchEl.value = ''; apply();
       } },
-      { key: 'help:shortcuts', glyph: '?', label: 'Keyboard shortcuts', hint: 'show all shortcuts', run: function () { openOverlay('shortcuts'); } }
+      { key: 'help:shortcuts', glyph: '?', label: 'Keyboard shortcuts', hint: 'show all shortcuts', run: function () { chrome.open('shortcuts'); } }
     ];
+
+    // ── page chrome ──
+    // The palette, its overlay stack and the keyboard model are shared with
+    // the project home; this page supplies its own rows, keys and lightbox.
+    chrome = setupChrome({
+      commands: commands,
+      items: paletteItems,
+      jumpTo: jumpTo,
+      searchEl: searchEl,
+      overlays: { lightbox: buildLightbox() },
+      onClose: function () { clear(lightboxWell); },
+      runRow: runPaletteRow,
+      onKey: documentKeys
+    });
+
+    // runPaletteRow runs a row this page owns: a requirement of this
+    // document, or a section anchor. Cross-document hits carry an href and
+    // are followed by the chrome itself.
+    function runPaletteRow(glyph, label) {
+      if (glyph === '§') { jumpTo(label); return true; }
+      if (glyph === '#') { focusSection(label); return true; }
+      return false;
+    }
+
+    // documentKeys is this page's own half of the keyboard model: the two-key
+    // view switcher. Everything else is page chrome.
+    var pendingG = 0;
+    function documentKeys(e) {
+      var now = Date.now();
+      if (pendingG && now - pendingG < 900) {
+        pendingG = 0;
+        var map = { d: 'document', t: 'table', r: 'trace', c: 'coverage' };
+        if (map[e.key]) { e.preventDefault(); setView(map[e.key]); }
+        return;
+      }
+      if (e.key === 'g') pendingG = now;
+    }
 
     // paletteItems returns the results for a query in reading order: local
     // commands, then this document's sections, then cross-document hits. A
     // requirement hit replaces the current-document requirement list; that
     // local list stays as the fallback for a page carrying no shared index.
-    function paletteItems(q) {
+    function paletteItems(q, hits, crossDoc) {
       var out = [];
       var commandHits = [];
       commands.forEach(function (c) {
@@ -2084,8 +2143,7 @@
       }
       out = out.concat(sections.slice(0, 5));
 
-      if (searchProvider && searchProvider.crossDoc) {
-        var hits = paletteResult && paletteResult.hits ? paletteResult.hits : [];
+      if (crossDoc) {
         hits.forEach(function (hit) {
           out.push({ key: 'hit:' + hit.href + ':' + hit.id, glyph: '§', label: hit.id, hint: hit.title || '', href: hit.href, hit: hit });
         });
@@ -2213,6 +2271,233 @@
       return score + 6;
     }
 
+    // Requirement references rendered inside an analytical view open the
+    // Document view, where the anchor actually lives.
+    document.addEventListener('click', function (e) {
+      var hit = e.target.closest ? e.target.closest('[data-open-req]') : null;
+      if (!hit) return;
+      var id = hit.getAttribute('data-open-req');
+      if (!id || !byId[id]) return;
+      e.preventDefault();
+      jumpTo(id, true);
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      var hit = e.target.closest ? e.target.closest('[data-open-req]') : null;
+      if (!hit || hit.tagName === 'A') return;
+      var id = hit.getAttribute('data-open-req');
+      if (!id || !byId[id]) return;
+      e.preventDefault();
+      jumpTo(id, true);
+    });
+
+    Array.prototype.forEach.call(document.querySelectorAll('.viewswitch__btn'), function (btn) {
+      btn.addEventListener('click', function () { setView(btn.getAttribute('data-view')); });
+    });
+
+    if (searchEl) {
+      var debounce;
+      searchEl.addEventListener('input', function () {
+        clearTimeout(debounce);
+        debounce = setTimeout(function () {
+          state.query = searchEl.value;
+          apply();
+        }, 120);
+      });
+    }
+
+    Array.prototype.forEach.call(document.querySelectorAll('[data-filter-attr]'), function (input) {
+      input.addEventListener('change', function () {
+        toggleFilter(input.getAttribute('data-filter-attr'), input.value, input.checked);
+      });
+    });
+
+    // Filter and column menus are native <details>; a popover should also close
+    // when the reader clicks elsewhere or presses Escape.
+    document.addEventListener('click', function (e) {
+      if (e.target.closest && e.target.closest('details.filter, details.columns')) return;
+      closeMenus();
+    });
+
+    // ── outline width ──
+    // The outline defaults to 25% of the viewport and is one CSS variable.
+    // Drag the handle (or use the arrow keys) to set a fixed width; the value
+    // is remembered per export origin. Double-click clears it back to 25%.
+    var TOC_MIN = 200, TOC_MAX = 520;
+    function tocWidth() {
+      var el = document.querySelector('.toc');
+      return el ? Math.round(el.getBoundingClientRect().width) : 0;
+    }
+    function syncTocHandle(width) {
+      var handle = document.querySelector('[data-action="resize-toc"]');
+      if (handle) handle.setAttribute('aria-valuenow', String(width));
+    }
+    function setTocWidth(px) {
+      var w = Math.max(TOC_MIN, Math.min(TOC_MAX, Math.round(px)));
+      document.documentElement.style.setProperty('--toc-w', w + 'px');
+      syncTocHandle(w);
+      try { localStorage.setItem('reqmd-toc-w', String(w)); } catch { /* private mode */ }
+    }
+    function resetTocWidth() {
+      document.documentElement.style.removeProperty('--toc-w');
+      syncTocHandle(tocWidth());
+      try { localStorage.removeItem('reqmd-toc-w'); } catch { /* private mode */ }
+    }
+
+    function setupTocResizer() {
+      var handle = document.querySelector('[data-action="resize-toc"]');
+      if (!handle) return;
+      try {
+        var saved = parseInt(localStorage.getItem('reqmd-toc-w'), 10);
+        if (saved) setTocWidth(saved);
+        else syncTocHandle(tocWidth());
+      } catch { /* private mode */ }
+
+      handle.addEventListener('pointerdown', function (e) {
+        e.preventDefault();
+        handle.setPointerCapture(e.pointerId);
+        document.body.classList.add('toc-resizing');
+        function move(ev) { setTocWidth(ev.clientX); }
+        function stop() {
+          document.body.classList.remove('toc-resizing');
+          handle.removeEventListener('pointermove', move);
+          handle.removeEventListener('pointerup', stop);
+        }
+        handle.addEventListener('pointermove', move);
+        handle.addEventListener('pointerup', stop);
+      });
+      handle.addEventListener('dblclick', resetTocWidth);
+      handle.addEventListener('keydown', function (e) {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        e.preventDefault();
+        setTocWidth(tocWidth() + (e.key === 'ArrowRight' ? 16 : -16));
+      });
+    }
+
+    // ── init ──
+    restoreState();
+    setView(state.view);
+
+    // A #REQ-ID deep link selects Document mode and reveals the target.
+    if (location.hash.length > 1) {
+      var hashId = safeFragment(location.hash.slice(1));
+      if (byId[hashId] || document.getElementById(hashId)) {
+        jumpTo(hashId);
+      }
+    }
+
+    setupTocResizer();
+    setupOutlineClicks();
+    setupScrollSpy();
+    apply();
+
+    // Expose a tiny surface for tests and same-page integrations.
+    window.reqmd = {
+      setView: setView,
+      setFilter: setState,
+      setSearch: function (q) {
+        state.query = q;
+        if (searchEl) searchEl.value = q;
+        apply();
+      },
+      jumpTo: jumpTo,
+      state: state,
+      visibleIDs: function () { return Array.from(visibleSet); }
+    };
+  }
+
+  // closeMenus closes the native <details> filter and column popovers.
+  function closeMenus() {
+    Array.prototype.forEach.call(document.querySelectorAll('details.filter[open], details.columns[open]'), function (d) {
+      d.removeAttribute('open');
+    });
+  }
+
+  // ── page chrome ──
+  // setupChrome owns what both pages share: the overlay stack, the command
+  // palette, the shortcut dialog, the keyboard model and the cancelable live
+  // reload. A page supplies the rows it lists (items), the ones it runs itself
+  // (runRow), the keys it adds (onKey), and any extra overlay it owns.
+  function setupChrome(cfg) {
+    cfg = cfg || {};
+    var commands = cfg.commands || [];
+    var overlays = {
+      palette: document.getElementById('palette'),
+      shortcuts: document.getElementById('shortcuts')
+    };
+    Object.keys(cfg.overlays || {}).forEach(function (name) {
+      if (cfg.overlays[name]) overlays[name] = cfg.overlays[name];
+    });
+
+    // ── overlays ──
+    var overlayOpen = null;
+    var paletteInput = document.querySelector('[data-palette-input]');
+    var paletteList = document.querySelector('[data-palette-list]');
+    var paletteEmpty = document.querySelector('[data-palette-empty]');
+    var paletteIndex = 0;
+    var lastFocus = null;
+    // paletteResult is the response the current query rendered; paletteFilters
+    // is the chip state, kept across query changes.
+    var paletteResult = null;
+    var paletteFilters = {};
+    // The facet universe is palette-scoped and only ever grows: the response
+    // facets are counts over the filtered set, so a value can disappear from a
+    // later response while its chip is still selected.
+    var PALETTE_FACET_KINDS = ['doc', 'status', 'verdict'];
+    var paletteFacetUniverse = { doc: {}, status: {}, verdict: {} };
+    var paletteFacetSig = '';
+
+    // One provider feeds the palette. A late response repaints only while the
+    // palette is open, so it cannot rewrite a closed box.
+    var searchProvider = createSearchProvider(function (res) {
+      paletteResult = res;
+      if (overlayOpen === 'palette') paintPalette(paletteQuery());
+    }, SEARCH_LIMIT);
+
+    // A live reload would throw away an open result list: cancel it, re-run the
+    // search in place, and reload once the palette closes.
+    var reloadPending = false;
+    document.addEventListener('reqmd:reload', function (e) {
+      if (overlayOpen !== 'palette' || !paletteQuery()) return;
+      e.preventDefault();
+      reloadPending = true;
+      renderPalette(paletteQuery());
+    });
+
+    function openOverlay(name) {
+      var overlay = overlays[name];
+      if (!overlay) return;
+      lastFocus = document.activeElement;
+      overlayOpen = name;
+      overlay.hidden = false;
+      document.body.classList.add('overlay-open');
+      if (name === 'palette') {
+        paletteIndex = 0;
+        if (paletteInput) { paletteInput.value = ''; }
+        renderPalette('');
+        if (paletteInput) paletteInput.focus();
+      } else {
+        // The panel itself is the first tab stop when it has no controls.
+        var focusable = overlay.querySelector(FOCUSABLE) || overlay.querySelector('[tabindex="-1"]');
+        if (focusable) focusable.focus();
+      }
+    }
+
+    function closeOverlays() {
+      Object.keys(overlays).forEach(function (k) {
+        if (overlays[k]) overlays[k].hidden = true;
+      });
+      if (cfg.onClose) cfg.onClose();
+      overlayOpen = null;
+      document.body.classList.remove('overlay-open');
+      if (lastFocus && lastFocus.focus) lastFocus.focus();
+      // A reload that was held back by an open search runs now. Selecting a row
+      // navigates after this, so the click still wins over the reload.
+      if (reloadPending) {
+        reloadPending = false;
+        location.reload();
+      }
+    }
     function paletteQuery() {
       return (paletteInput ? paletteInput.value : '').toLowerCase().trim();
     }
@@ -2294,7 +2579,8 @@
         el('span', { className: 'palette__text' }, [
           el('span', { className: 'palette__label' }, [
             el('code', { className: 'palette__id', text: hit.id }),
-            hit.title ? el('span', { className: 'palette__hittitle', text: hit.title }) : null
+            hit.title ? el('span', { className: 'palette__hittitle', text: hit.title }) : null,
+            hit.matchKind === 'semantic' ? el('span', { className: 'palette__match', text: 'semantic' }) : null
           ]),
           hit.snippet ? el('span', { className: 'palette__snippet' }, highlightSnippet(hit.snippet, terms)) : null,
           meta.length ? el('span', { className: 'palette__meta' }, meta) : null
@@ -2312,13 +2598,24 @@
       paintPalette(q);
     }
 
+    // paletteRows builds the rows the palette lists: a page with local rows
+    // supplies them, and one without (the project home) shows only what the
+    // shared cross-document index answers.
+    function paletteRows(hits, crossDoc) {
+      if (cfg.items) return cfg.items(paletteQuery(), hits, crossDoc) || [];
+      return hits.map(function (hit) {
+        return { key: 'hit:' + hit.href + ':' + hit.id, glyph: '§', label: hit.id, hint: hit.title || '', href: hit.href, hit: hit };
+      });
+    }
+
     function paintPalette(q) {
       if (!paletteList) return;
       clear(paletteList);
-      var items = paletteItems(q);
+      var hits = paletteResult && paletteResult.hits ? paletteResult.hits : [];
+      var items = paletteRows(hits, !!searchProvider.crossDoc);
       var active = paletteIndex;
       if (active >= items.length) active = 0;
-      var terms = queryTerms(q);
+      var terms = highlightTerms(q);
       items.forEach(function (item, i) {
         var button = item.hit ? hitButton(item, i, active, terms) : plainPaletteButton(item, i, active);
         paletteList.appendChild(el('li', { role: 'option', 'aria-selected': i === active ? 'true' : 'false' }, [button]));
@@ -2328,6 +2625,7 @@
       ensurePaletteFilters();
       paintPaletteFacets();
       paintPaletteSub();
+      paintPaletteStatus();
       var activeButton = paletteList.querySelector('.palette__item.is-active');
       if (activeButton && activeButton.scrollIntoView) activeButton.scrollIntoView({ block: 'nearest' });
     }
@@ -2440,17 +2738,15 @@
         var counts = facets[spec.kind];
         var n = counts && typeof counts[spec.value] === 'number' ? counts[spec.value] : null;
         var label = chip.querySelector('.palette__chip-count');
-        // A selected chip narrows its own facet, so its value may drop out of
-        // the counts; keep the number it last showed rather than blanking it.
-        if (n === null) {
-          if (label && !chip.classList.contains('is-on')) label.textContent = '';
-          return;
-        }
+        // The response counts only the values it matched: a value it does not
+        // name has no matches now. The chip keeps its selection and its place
+        // (the universe only grows) but loses the stale count.
         if (!label) {
+          if (n === null) return;
           label = el('span', { className: 'palette__chip-count' });
           chip.appendChild(label);
         }
-        label.textContent = String(n);
+        label.textContent = n === null ? '' : String(n);
       });
     }
 
@@ -2463,9 +2759,9 @@
       var query = paletteQuery();
       var text = '';
       if (searchProvider && searchProvider.server && query) {
-        text = paletteResult
-          ? paletteResult.total + (paletteResult.total === 1 ? ' match across all documents' : ' matches across all documents')
-          : 'Searching all documents…';
+        if (paletteResult && paletteResult.error) text = 'Search failed - the endpoint did not answer';
+        else if (paletteResult) text = paletteResult.total + (paletteResult.total === 1 ? ' match across all documents' : ' matches across all documents');
+        else text = 'Searching all documents…';
       } else if (searchProvider && searchProvider.crossDoc && query) {
         // The exported index carries metadata only; the page toolbar stays the
         // way into full body text.
@@ -2478,6 +2774,62 @@
       }
       sub.hidden = false;
       sub.textContent = text;
+    }
+
+    // semanticNote is the tooltip of a degraded pill: the statuses are the
+    // server's own spellings, and each names what the reader can do about it.
+    function semanticNote(status) {
+      if (status === 'disabled_limit') return 'Too many requirements for the vector index (see --semantic-max-reqs)';
+      if (status === 'disabled_memory') return 'Not enough memory for the vector index';
+      if (status === 'error') return 'The embedding model could not be loaded';
+      return 'Semantic search is not answering';
+    }
+
+    // ensurePaletteStatus creates the footer pill the semantic status is painted
+    // into. Like the filter chips, the client owns this markup because the
+    // templates cannot know the status; a page without a palette footer answers
+    // null instead of throwing.
+    function ensurePaletteStatus() {
+      if (!paletteList || !paletteList.parentNode) return null;
+      var panel = paletteList.parentNode;
+      var pill = panel.querySelector('.palette__status');
+      if (pill) return pill;
+      var foot = panel.querySelector('.palette__foot');
+      if (!foot) return null;
+      pill = el('span', { className: 'palette__status' });
+      foot.appendChild(pill);
+      return pill;
+    }
+
+    // paintPaletteStatus reads resp.semantic from the last search response: a
+    // ready engine names its model, indexing says the build is running, and
+    // every degraded state reads as full-text only with the reason in the
+    // tooltip. Off (or no response yet) shows nothing at all.
+    function paintPaletteStatus() {
+      var pill = ensurePaletteStatus();
+      if (!pill) return;
+      var semantic = (paletteResult && paletteResult.semantic) || null;
+      var status = (semantic && semantic.status) || 'off';
+      var text = '';
+      var note = '';
+      if (status === 'ready') {
+        text = 'Semantic: ' + ((semantic && semantic.model) || 'model');
+      } else if (status === 'indexing') {
+        text = 'Semantic: indexing...';
+      } else if (status === 'disabled_limit' || status === 'disabled_memory' || status === 'error') {
+        text = 'Semantic off (full-text active)';
+        note = semanticNote(status);
+      }
+      if (!text) {
+        pill.hidden = true;
+        pill.textContent = '';
+        pill.removeAttribute('title');
+        return;
+      }
+      pill.hidden = false;
+      pill.textContent = text;
+      if (note) pill.setAttribute('title', note);
+      else pill.removeAttribute('title');
     }
 
     // setupPaletteFilters wires the chips the palette renders. It runs again
@@ -2519,16 +2871,18 @@
     // openHit navigates to a cross-document hit: root prefix first, then a
     // same-page fragment jumps in place rather than reloading the document.
     function openHit(href) {
-      var target = safeHref((searchProvider ? searchProvider.rootPrefix : '') + (href || ''));
+      var target = safeHref(searchProvider.rootPrefix + (href || ''));
       if (!target) return;
       var cut = target.indexOf('#');
-      var fragment = cut === -1 ? '' : decodeURIComponent(target.slice(cut + 1));
-      if (fragment && samePageHref(target)) { jumpTo(fragment); return; }
-      location.href = target;
+      var fragment = cut === -1 ? '' : safeFragment(target.slice(cut + 1));
+      if (fragment && cfg.jumpTo && samePageHref(target)) { cfg.jumpTo(fragment); return; }
+      navigate(target);
     }
 
     // runPaletteIndex runs the row at index i. The row carries everything it
-    // needs, so a stale list cannot run the wrong item.
+    // needs, so a stale list cannot run the wrong item. A row without an href
+    // belongs to the page (a requirement or a section anchor) and is offered to
+    // cfg.runRow before the command list.
     function runPaletteIndex(i) {
       var buttons = paletteList ? paletteList.querySelectorAll('.palette__item') : [];
       var button = buttons[i];
@@ -2540,10 +2894,8 @@
       closeOverlays();
       if (href) {
         openHit(href);
-      } else if (glyph === '§') {
-        jumpTo(label);
-      } else if (glyph === '#') {
-        focusSection(label);
+      } else if (cfg.runRow && cfg.runRow(glyph, label)) {
+        return;
       } else if (command && typeof command.run === 'function') {
         command.run();
       }
@@ -2556,7 +2908,6 @@
       if (current < 0) current = 0;
       setPaletteActive((current + delta + buttons.length) % buttons.length);
     }
-
     // ── wiring ──
     function onKey(e) {
       var t = e.target;
@@ -2599,21 +2950,14 @@
       }
       if (e.key === '/') {
         e.preventDefault();
-        if (searchEl) searchEl.focus();
+        if (cfg.searchEl) cfg.searchEl.focus();
         return;
       }
       if (e.key === '?') { e.preventDefault(); openOverlay('shortcuts'); return; }
       if (e.key === 't') { toggleThemeButton(); return; }
-      var now = Date.now();
-      if (pendingG && now - pendingG < 900) {
-        pendingG = 0;
-        var map = { d: 'document', t: 'table', r: 'trace', c: 'coverage' };
-        if (map[e.key]) { e.preventDefault(); setView(map[e.key]); }
-        return;
-      }
-      if (e.key === 'g') pendingG = now;
+      // Keys this page adds on top of the shared model.
+      if (cfg.onKey) cfg.onKey(e);
     }
-    var pendingG = 0;
 
     function toggleThemeButton() {
       var b = document.querySelector('[data-action="theme"]');
@@ -2637,114 +2981,6 @@
       });
     });
 
-    // Requirement references rendered inside an analytical view open the
-    // Document view, where the anchor actually lives.
-    document.addEventListener('click', function (e) {
-      var hit = e.target.closest ? e.target.closest('[data-open-req]') : null;
-      if (!hit) return;
-      var id = hit.getAttribute('data-open-req');
-      if (!id || !byId[id]) return;
-      e.preventDefault();
-      jumpTo(id, true);
-    });
-    document.addEventListener('keydown', function (e) {
-      if (e.key !== 'Enter' && e.key !== ' ') return;
-      var hit = e.target.closest ? e.target.closest('[data-open-req]') : null;
-      if (!hit || hit.tagName === 'A') return;
-      var id = hit.getAttribute('data-open-req');
-      if (!id || !byId[id]) return;
-      e.preventDefault();
-      jumpTo(id, true);
-    });
-
-    Array.prototype.forEach.call(document.querySelectorAll('.viewswitch__btn'), function (btn) {
-      btn.addEventListener('click', function () { setView(btn.getAttribute('data-view')); });
-    });
-
-    if (searchEl) {
-      var debounce;
-      searchEl.addEventListener('input', function () {
-        clearTimeout(debounce);
-        debounce = setTimeout(function () {
-          state.query = searchEl.value;
-          apply();
-        }, 120);
-      });
-    }
-
-    Array.prototype.forEach.call(document.querySelectorAll('[data-filter-attr]'), function (input) {
-      input.addEventListener('change', function () {
-        toggleFilter(input.getAttribute('data-filter-attr'), input.value, input.checked);
-      });
-    });
-
-    // Filter and column menus are native <details>; a popover should also close
-    // when the reader clicks elsewhere or presses Escape.
-    function closeMenus() {
-      Array.prototype.forEach.call(document.querySelectorAll('details.filter[open], details.columns[open]'), function (d) {
-        d.removeAttribute('open');
-      });
-    }
-    document.addEventListener('click', function (e) {
-      if (e.target.closest && e.target.closest('details.filter, details.columns')) return;
-      closeMenus();
-    });
-
-    // ── outline width ──
-    // The outline defaults to 25% of the viewport and is one CSS variable.
-    // Drag the handle (or use the arrow keys) to set a fixed width; the value
-    // is remembered per export origin. Double-click clears it back to 25%.
-    var TOC_MIN = 200, TOC_MAX = 520;
-    function tocWidth() {
-      var el = document.querySelector('.toc');
-      return el ? Math.round(el.getBoundingClientRect().width) : 0;
-    }
-    function syncTocHandle(width) {
-      var handle = document.querySelector('[data-action="resize-toc"]');
-      if (handle) handle.setAttribute('aria-valuenow', String(width));
-    }
-    function setTocWidth(px) {
-      var w = Math.max(TOC_MIN, Math.min(TOC_MAX, Math.round(px)));
-      document.documentElement.style.setProperty('--toc-w', w + 'px');
-      syncTocHandle(w);
-      try { localStorage.setItem('reqmd-toc-w', String(w)); } catch { /* private mode */ }
-    }
-    function resetTocWidth() {
-      document.documentElement.style.removeProperty('--toc-w');
-      syncTocHandle(tocWidth());
-      try { localStorage.removeItem('reqmd-toc-w'); } catch { /* private mode */ }
-    }
-
-    function setupTocResizer() {
-      var handle = document.querySelector('[data-action="resize-toc"]');
-      if (!handle) return;
-      try {
-        var saved = parseInt(localStorage.getItem('reqmd-toc-w'), 10);
-        if (saved) setTocWidth(saved);
-        else syncTocHandle(tocWidth());
-      } catch { /* private mode */ }
-
-      handle.addEventListener('pointerdown', function (e) {
-        e.preventDefault();
-        handle.setPointerCapture(e.pointerId);
-        document.body.classList.add('toc-resizing');
-        function move(ev) { setTocWidth(ev.clientX); }
-        function stop() {
-          document.body.classList.remove('toc-resizing');
-          handle.removeEventListener('pointermove', move);
-          handle.removeEventListener('pointerup', stop);
-        }
-        handle.addEventListener('pointermove', move);
-        handle.addEventListener('pointerup', stop);
-      });
-      handle.addEventListener('dblclick', resetTocWidth);
-      handle.addEventListener('keydown', function (e) {
-        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-        e.preventDefault();
-        setTocWidth(tocWidth() + (e.key === 'ArrowRight' ? 16 : -16));
-      });
-    }
-
     if (paletteInput) {
       paletteInput.addEventListener('input', function () {
         paletteIndex = 0;
@@ -2752,41 +2988,17 @@
       });
     }
 
-    // ── init ──
-    restoreState();
-    setView(state.view);
-
-    // A #REQ-ID deep link selects Document mode and reveals the target.
-    if (location.hash.length > 1) {
-      var hashId = decodeURIComponent(location.hash.slice(1));
-      if (byId[hashId] || document.getElementById(hashId)) {
-        jumpTo(hashId);
-      }
-    }
-
-    setupTocResizer();
-    setupOutlineClicks();
-    setupScrollSpy();
-    setupPaletteFilters();
-    apply();
-
-    // Expose a tiny surface for tests and same-page integrations.
-    window.reqmd = {
-      setView: setView,
-      setFilter: setState,
-      setSearch: function (q) {
-        state.query = q;
-        if (searchEl) searchEl.value = q;
-        apply();
-      },
-      jumpTo: jumpTo,
-      state: state,
-      visibleIDs: function () { return Array.from(visibleSet); }
-    };
+    return { open: openOverlay, close: closeOverlays };
   }
 
   // ── project page ──
   function initProjectPage() {
+    // The palette is page chrome, not a document-page feature: the project home
+    // opens it with Ctrl K and searches the shared cross-document index, so the
+    // same overlay, keyboard model and reload listener are wired here. It needs
+    // no row source of its own: the cross-document hits are the rows.
+    setupChrome();
+
     var input = document.querySelector('[data-project-search]');
     var results = document.querySelector('[data-project-results]');
     if (!input || !results) return;
@@ -2810,8 +3022,13 @@
         : total + (total === 1 ? ' match.' : ' matches.');
       results.appendChild(el('li', { className: 'results__count', text: summary }));
       hits.forEach(function (r) {
+        // The index is untrusted static data: the href is vetted where it is
+        // rendered, not only where it is clicked. A rejected value leaves the
+        // row without an href rather than emitting href="", which would point
+        // at this page and read as a working link.
+        var target = safeHref(prefix + (r.href || ''));
         results.appendChild(el('li', {}, [
-          el('a', { href: prefix + (r.href || '') }, [el('code', { text: r.id }), el('span', { className: 'queue__req-title', text: r.title || '' })]),
+          el('a', target ? { href: target } : {}, [el('code', { text: r.id }), el('span', { className: 'queue__req-title', text: r.title || '' })]),
           r.docTitle ? el('span', { className: 'queue__note', text: r.docTitle }) : null
         ]));
       });

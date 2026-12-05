@@ -311,11 +311,27 @@ reqmd serve spec/ --addr :9090              # custom port
 reqmd serve spec/ --open                    # open the preview in a browser
 reqmd serve spec/ --debounce 500ms          # widen the file-event window
 reqmd serve spec/ --results tests/ --results reviews/
+reqmd serve spec/ --semantic                 # hybrid full-text + vector search
+reqmd serve spec/ --semantic-model multilingual
 ```
 
 `reqmd serve` always serves the whole tree — narrowing to one configuration
 happens in the HTML itself, where the toolbar's attribute menus write
 `f=attr:value` into the page URL.
+
+The command palette (⌘K / Ctrl+K) and the project home both search through
+`/api/search`, which returns ranked hits plus counts per document, level, status
+and verdict. **Semantic search is opt-in**: `--semantic` loads a local embedding
+model in the background and fuses vector matches into the ranking. It costs a
+weights download (tens to hundreds of megabytes, model-dependent) plus resident
+vectors. The presets are `blink-8m` (default), `multilingual`, and `base-4m`
+(16 MB, 128d, the smallest); the first load downloads weights into
+`REQMD_MODEL_DIR`, an existing `GO_POTION_HOME`, or `<user cache>/reqmd/models`,
+and prints the chosen preset and cache directory.
+Until the index is ready the palette answers from full-text search, and every
+degradation — model unavailable, tree over `--semantic-max-reqs`, vectors over a
+quarter of the process memory limit — leaves full-text search working with the
+state shown in the palette.
 
 {{< details summary="Example output" >}}
 ```text
@@ -334,6 +350,13 @@ reqmd serve spec/
 | `--open` | Open the preview URL in the default browser once the server is listening |
 | `--debounce <dur>` | Debounce window for file events (default: `200ms`) |
 | `--results <path>` | Load verification results and render verdict badges (repeatable). Also watched for changes. |
+| `--semantic` | Fuse semantic (embedding) matches into `/api/search` |
+| `--semantic-model <preset>` | `blink-8m` (default), `multilingual`, or `base-4m`; implies `--semantic` |
+| `--semantic-max-reqs <n>` | Disable semantic search above this requirement count (default `50000`; `0` = unlimited; negative is an error) |
+
+Environment: `REQMD_SEMANTIC_MODEL` selects the preset for a run that is already
+semantic-enabled (it never turns it on), and `REQMD_MODEL_DIR` (else an existing
+`GO_POTION_HOME`, else `<user cache>/reqmd/models`) is where the weights live.
 
 ### `reqmd export csv` — export to CSV
 
@@ -390,13 +413,15 @@ With `--results`, renders color-coded verdict badges (pass/fail/skipped/inconclu
 
 {{< details summary="Example output" >}}
 ```text
-exporting spec/ → html-out/
-  spec/02-system  → html-out/system-requirements.html
-  spec/03-software → html-out/software-requirements.html
-  spec/04-tests   → html-out/tests-requirements.html
-  ...
-  <M> documents exported
-  html-out/index.html
+Wrote html-out/00-aspice-requirements.html
+Wrote html-out/01-stakeholder-requirements.html
+Wrote html-out/01a-aspice-stakeholder-requirements.html
+Wrote html-out/02-system-requirements.html
+Wrote html-out/03-software-requirements.html
+... one page per imported document directory, in tree order
+Wrote html-out/04-tests-requirements.html
+Wrote html-out/search-index.js
+Wrote html-out/index.html
 ```
 
 Every page is fully standalone — the stylesheet and client controller are
@@ -423,7 +448,16 @@ behind any server path.
   the other views.
 
 `index.html` adds a document catalog, project-wide health, and cross-document
-search. A ⌘K command palette, keyboard shortcuts (`/` search, `g d`/`g t`/`g r`/`g c`
+search. Every page loads the exported `search-index.js` through its own
+page-relative prefix, so ⌘K / Ctrl+K finds a requirement in **any** document by
+ID, title, document title or attribute tag, offline over
+`file://`; every hit carries its level, status and verdict, and the chips under
+the results narrow by document, status and verdict. The index holds metadata and attribute tags only (no prose — body and
+rationale matching belongs to `reqmd serve`, whose index keeps stripped
+plaintext), is byte-identical for an unchanged tree, and never lists a
+requirement imported from source code
+(`x-reqmd.imported: true`); there is no size threshold above which search
+disappears. A ⌘K command palette, keyboard shortcuts (`/` search, `g d`/`g t`/`g r`/`g c`
 views, `t` theme, `?` help), and URL-synced state
 (`?q=&f=attr:value&view=`) make a filtered view bookmarked or shared.
 
@@ -683,7 +717,7 @@ line: it becomes part of the target and is rejected.
 | `ls <dir>` | List all requirements | `--json`, `--filter`, `--relaxed-filter` |
 | `stats <dir>` | Stats per document | `--json`, `--filter`, `--relaxed-filter` |
 | `init <dir>` | Scaffold a new project | `--preset`, `--id-prefix`, `--force` |
-| `serve <dir>` | Live HTML preview | `--addr`, `--open`, `--debounce`, `--results` |
+| `serve <dir>` | Live HTML preview | `--addr`, `--open`, `--debounce`, `--results`, `--semantic`, `--semantic-model`, `--semantic-max-reqs` |
 | `export csv <dir>` | CSV export | `-o`, `--results`, `--filter`, `--relaxed-filter` |
 | `export html <dir>` | HTML export | `-o`, `--results`, `--filter`, `--relaxed-filter` |
 | `export json <dir>` | NDJSON tables for reporting platforms | `-o`, `--results`, `--filter`, `--relaxed-filter` |

@@ -6,10 +6,14 @@ import (
 	"html"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/dVoo/reqmd/internal/model"
+	"github.com/dVoo/reqmd/internal/search"
 )
 
 func TestExportCSV_Filter(t *testing.T) {
@@ -180,15 +184,23 @@ func TestExportHTML_PaginatesAboveThreshold(t *testing.T) {
 	t.Logf("index.html %d bytes, doc page %d bytes", len(index), len(page2))
 }
 
-// TestExportHTML_CollidingLeafNames covers collision-triggered output paths:
-// documents sharing a leaf directory name disambiguate with parent segments,
-// while unique leaf names keep the plain name.
-func TestExportHTML_CollidingLeafNames(t *testing.T) {
+// writeCollidingLeafSpec writes two documents whose leaf directory name is the
+// same (a/sys and b/sys), b/sys tracing upstream to a/sys. Returns the root.
+func writeCollidingLeafSpec(t *testing.T) string {
+	t.Helper()
 	root := t.TempDir()
 	writeFile(t, root, "a/sys/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: a-sys\n")
 	writeFile(t, root, "a/sys/sys.md", "# A System\n\n"+mdReq("A-SYS-001", "Platform", "status: approved\nvariant: [Base]\n"))
 	writeFile(t, root, "b/sys/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: b-sys\n  upstream:\n    sources:\n      - ../../a/sys/\n")
 	writeFile(t, root, "b/sys/sys.md", "# B System\n\n"+mdReq("B-SYS-001", "Client", "status: approved\nvariant: [Base]\ntrace: [a-sys/A-SYS-001]\n"))
+	return root
+}
+
+// TestExportHTML_CollidingLeafNames covers collision-triggered output paths:
+// documents sharing a leaf directory name disambiguate with parent segments,
+// while unique leaf names keep the plain name.
+func TestExportHTML_CollidingLeafNames(t *testing.T) {
+	root := writeCollidingLeafSpec(t)
 	writeFile(t, root, "sw/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sw\n")
 	writeFile(t, root, "sw/sw.md", "# Software\n\n"+mdReq("SW-001", "Unique", "status: approved\nvariant: [Base]\n"))
 
@@ -218,6 +230,77 @@ func TestExportHTML_CollidingLeafNames(t *testing.T) {
 			t.Errorf("index missing %q", want)
 		}
 	}
+}
+
+// TestExportHTML_ChainCardCollidingLeafNames pins that a document chain card
+// resolves on the card's full document directory, not its leaf name: with a/sys
+// and b/sys, the card on b/sys's page must link to a/sys's own page in both the
+// flat -o layout and the per-document-directory layout, and the current
+// document's card must stay a same-page card rather than become a self link.
+func TestExportHTML_ChainCardCollidingLeafNames(t *testing.T) {
+	root := writeCollidingLeafSpec(t)
+
+	t.Run("flat", func(t *testing.T) {
+		outDir := t.TempDir()
+		if _, err := runCmd(t, NewRootCmd(""), "export", "html", root, "-o", outDir); err != nil {
+			t.Fatalf("export html failed: %v", err)
+		}
+		assertChainCards(t, filepath.Join(outDir, "a-sys-requirements.html"), "A System", "B System", "b-sys-requirements.html")
+		assertChainCards(t, filepath.Join(outDir, "b-sys-requirements.html"), "B System", "A System", "a-sys-requirements.html")
+	})
+
+	t.Run("nested", func(t *testing.T) {
+		if _, err := runCmd(t, NewRootCmd(""), "export", "html", root); err != nil {
+			t.Fatalf("export html failed: %v", err)
+		}
+		assertChainCards(t, filepath.Join(root, "a", "sys", "a-sys-requirements.html"),
+			"A System", "B System", "../../b/sys/b-sys-requirements.html")
+		assertChainCards(t, filepath.Join(root, "b", "sys", "b-sys-requirements.html"),
+			"B System", "A System", "../../a/sys/a-sys-requirements.html")
+	})
+}
+
+// assertChainCards pins that page links its other document's chain card at href
+// and renders its own card as the same-page card, with no href of its own. Both
+// directions are checked on purpose: a leaf-name lookup sends one of the two
+// cards to the wrong page wherever the colliding documents land in the export
+// order.
+func assertChainCards(t *testing.T, pagePath, own, other, href string) {
+	t.Helper()
+	data, err := os.ReadFile(pagePath)
+	if err != nil {
+		t.Fatalf("reading %s: %v", pagePath, err)
+	}
+	page := string(data)
+	if got, want := chainCardOpening(page, other), `<a class="chain-card" href="`+href+`">`; got != want {
+		t.Errorf("card for %q = %q, want %q", other, got, want)
+	}
+	if got, want := chainCardOpening(page, own), `<span class="chain-card chain-card--current" aria-current="page">`; got != want {
+		t.Errorf("card for the page's own document %q = %q, want %q", own, got, want)
+	}
+}
+
+// chainCardOpening returns the opening tag of the chain card whose title is
+// title, or "" when the page carries no such card. A card is an <a> for a link
+// and a <span> for the current document; the title span is the anchor that
+// locates either.
+func chainCardOpening(page, title string) string {
+	marker := `<span class="chain-card-title">` + title + `</span>`
+	i := strings.Index(page, marker)
+	if i < 0 {
+		return ""
+	}
+	head := page[:i]
+	class := strings.LastIndex(head, `class="chain-card`)
+	if class < 0 {
+		return ""
+	}
+	start := strings.LastIndex(head[:class], "<")
+	end := class + strings.IndexByte(head[class:], '>')
+	if start < 0 || end < class {
+		return ""
+	}
+	return head[start : end+1]
 }
 
 // TestExportCSV_OutputDirCollidingLeafNames pins that a flat output directory
@@ -548,6 +631,86 @@ func assertSameTree(t *testing.T, first, second map[string][]byte) {
 	for name := range second {
 		if _, ok := first[name]; !ok {
 			t.Errorf("%s: written by the second run only", name)
+		}
+	}
+}
+
+// TestSearchRecordsSkipProse pins the export path's prose skip: the compact
+// index carries metadata only, so projecting a node whose Body and Rationale
+// were cleared must yield the same record fields — and a byte-identical
+// search-index.js — as the full projection.
+func TestSearchRecordsSkipProse(t *testing.T) {
+	node := &model.Node{
+		ID:        "SW-001",
+		Kind:      model.KindRequirement,
+		Title:     "Client `parser`",
+		Body:      "The **client** shall [parse](https://example.com) `sys` input.\n\n- one\n- two",
+		Rationale: "## Why\n\nBecause *parsing* is \\*hard\\*.",
+		Attrs: map[string]any{
+			"status":  "approved",
+			"variant": []any{"Base", "Premium"},
+		},
+	}
+	d := search.Doc{
+		ID:    "sw",
+		Title: "Software",
+		Level: "software",
+		Href:  func(id string) string { return "sw-requirements.html#" + id },
+		Verdict: func(string) string {
+			return "pass"
+		},
+	}
+
+	full, ok := search.RecordFrom(d, node)
+	if !ok {
+		t.Fatal("RecordFrom rejected a plain requirement")
+	}
+	if full.Body == "" || full.Rationale == "" || full.AttrsText == "" {
+		t.Fatalf("full projection lost a prose field: %+v", full)
+	}
+	got, ok := metadataRecord(d, node)
+	if !ok {
+		t.Fatal("metadataRecord rejected a plain requirement")
+	}
+
+	want := full
+	want.Body, want.Rationale = "", ""
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("metadata record = %+v, want the full projection minus prose %+v", got, want)
+	}
+	if !reflect.DeepEqual(node.Attrs["status"], "approved") {
+		t.Error("the shallow copy mutated the source node's attrs")
+	}
+
+	fullScript, err := search.CompactScript([]search.Record{full})
+	if err != nil {
+		t.Fatalf("CompactScript(full): %v", err)
+	}
+	gotScript, err := search.CompactScript([]search.Record{got})
+	if err != nil {
+		t.Fatalf("CompactScript(metadata): %v", err)
+	}
+	if !bytes.Equal(fullScript, gotScript) {
+		t.Errorf("skipping prose changed the index payload:\nfull %s\nskipped %s", fullScript, gotScript)
+	}
+	for _, want := range []string{
+		`"id":"SW-001"`,
+		`"t":"Client ` + "`parser`" + `"`,
+		`"d":"sw"`,
+		`"dt":"Software"`,
+		`"l":"software"`,
+		`"s":"approved"`,
+		`"v":"pass"`,
+		`"a":["variant=Base","variant=Premium"]`,
+		`"h":"sw-requirements.html#SW-001"`,
+	} {
+		if !strings.Contains(string(gotScript), want) {
+			t.Errorf("search-index.js missing %q: %s", want, gotScript)
+		}
+	}
+	for _, unwanted := range []string{`"body"`, `"rationale"`, `"attstext"`, "example.com", "shall"} {
+		if strings.Contains(string(gotScript), unwanted) {
+			t.Errorf("search-index.js carries %q", unwanted)
 		}
 	}
 }

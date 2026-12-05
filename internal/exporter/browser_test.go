@@ -142,6 +142,15 @@ window.addEventListener('load', function () {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: '?', bubbles: true }));
     out.shortcutsOpen = !document.getElementById('shortcuts').hidden;
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    // The diagram lightbox is page chrome too: its close button is wired by the
+    // shared overlay handler, and closing it clears the hosted clone.
+    var lightbox = document.getElementById('lightbox');
+    out.lightboxBuilt = !!lightbox;
+    if (lightbox) {
+      lightbox.hidden = false;
+      lightbox.querySelector('[data-action="close-overlays"]').click();
+      out.lightboxClosed = lightbox.hidden;
+    }
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'g', bubbles: true }));
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true }));
     out.coverageVisible = !document.querySelector('[data-view-panel="coverage"]').hidden;
@@ -274,6 +283,14 @@ func runHarnessPage(t *testing.T, chrome, pagePath, fragment string, extraArgs [
 // renders the four files with the same calls the exporter makes.
 func crossDocExportFixture(t *testing.T) string {
 	t.Helper()
+	return crossDocExportIndex(t, nil)
+}
+
+// crossDocExportIndex is crossDocExportFixture with a hand-written index: a nil
+// records slice derives search-index.js from the graph, a non-nil one writes
+// exactly those records, so a test controls ranking, facet counts, and hrefs.
+func crossDocExportIndex(t *testing.T, records []compactRecord) string {
+	t.Helper()
 	system := model.Document{
 		Path:        "/test/01-system",
 		SchemaTitle: "System Fixture",
@@ -335,29 +352,53 @@ func crossDocExportFixture(t *testing.T) string {
 		}
 	}
 
-	var records []search.Record
-	for _, doc := range docs {
-		d := search.Doc{
-			ID:    doc.XReqmd.DocumentID,
-			Title: docTitle(doc),
-			Level: doc.XReqmd.Level,
-			Href:  func(reqID string) string { return hrefFor(doc.Path) + "#" + reqID },
+	var script []byte
+	if records != nil {
+		payload, err := json.Marshal(records)
+		if err != nil {
+			t.Fatalf("compact records: %v", err)
 		}
-		for _, node := range doc.Nodes {
-			if rec, ok := search.RecordFrom(d, node); ok {
-				records = append(records, rec)
+		script = []byte("window.__REQMD_SEARCH_INDEX__=" + string(payload) + ";\n")
+	} else {
+		var recs []search.Record
+		for _, doc := range docs {
+			d := search.Doc{
+				ID:    doc.XReqmd.DocumentID,
+				Title: docTitle(doc),
+				Level: doc.XReqmd.Level,
+				Href:  func(reqID string) string { return hrefFor(doc.Path) + "#" + reqID },
+			}
+			for _, node := range doc.Nodes {
+				if rec, ok := search.RecordFrom(d, node); ok {
+					recs = append(recs, rec)
+				}
 			}
 		}
-	}
-	script, err := search.CompactScript(records)
-	if err != nil {
-		t.Fatalf("compact index: %v", err)
+		var err error
+		script, err = search.CompactScript(recs)
+		if err != nil {
+			t.Fatalf("compact index: %v", err)
+		}
 	}
 	if err := os.WriteFile(filepath.Join(dir, "search-index.js"), script, 0o600); err != nil {
 		t.Fatal(err)
 	}
 
 	return filepath.Join(dir, pages["/test/01-system"])
+}
+
+// compactRecord is one hand-written search-index.js entry, spelled exactly the
+// way internal/search.CompactScript writes it.
+type compactRecord struct {
+	ID       string   `json:"id"`
+	Title    string   `json:"t"`
+	DocID    string   `json:"d"`
+	DocTitle string   `json:"dt"`
+	Level    string   `json:"l,omitempty"`
+	Status   string   `json:"s,omitempty"`
+	Verdict  string   `json:"v,omitempty"`
+	AttrTags []string `json:"a,omitempty"`
+	Href     string   `json:"h"`
 }
 
 // TestHTMLExportBrowserCrossDocSearch covers the export-mode palette: the
@@ -385,27 +426,45 @@ window.addEventListener('load', function () {
       };
     });
   }
-  function query(q) {
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true }));
+	function query(q) {
     var input = document.querySelector('[data-palette-input]');
     input.value = q;
     input.dispatchEvent(new Event('input'));
-    return rows();
   }
-  try {
-    out.indexed = Array.isArray(window.__REQMD_SEARCH_INDEX__);
-    out.onSystemPage = !!document.getElementById('SYS-001');
-    out.title = query('ledger');
-    out.chips = Array.prototype.map.call(
+  function chips() {
+    return Array.prototype.map.call(
       document.querySelectorAll('.palette__filters .palette__chip'),
       function (c) { return c.textContent; }
     );
-    out.tag = query('asil');
-    out.scope = ((document.querySelector('.palette__sub') || {}).textContent || '').trim();
-    out.empty = query('zzqqxx');
-  } catch (e) { out.errors.push(String((e && e.stack) || e)); }
-  document.title = 'RESULT:' + JSON.stringify(out);
+  }
+  // Export mode answers on the shared debounce, so every step waits for the
+  // next one instead of reading rows synchronously.
+  var steps = [
+    function () {
+      out.indexed = Array.isArray(window.__REQMD_SEARCH_INDEX__);
+      out.onSystemPage = !!document.getElementById('SYS-001');
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true }));
+      query('ledger');
+    },
+    function () { out.title = rows(); query('asil'); },
+    function () {
+      out.tag = rows();
+      out.chips = chips();
+      out.scope = ((document.querySelector('.palette__sub') || {}).textContent || '').trim();
+      query('zzqqxx');
+    },
+    function () {
+      out.empty = rows();
+      document.title = 'RESULT:' + JSON.stringify(out);
+    }
+  ];
+  var stepIndex = 0;
+  function runSteps() {
+    if (stepIndex >= steps.length) return;
+    try { steps[stepIndex++](); } catch (e) { out.errors.push(String((e && e.stack) || e)); }
+    if (stepIndex < steps.length) setTimeout(runSteps, 160);
+  }
+  runSteps();
 });
 </script>`
 	result := runHeadlessInPlace(t, chrome, pagePath, "", nil, harness)
@@ -458,6 +517,62 @@ window.addEventListener('load', function () {
 	}
 	if empty, _ := result["empty"].([]any); len(empty) != 0 {
 		t.Errorf("a query matching nothing returned %v", empty)
+	}
+}
+
+// TestHTMLExportBrowserProjectPalette covers the project home's chrome: index.html
+// renders the same palette and shortcut dialog a document page has, so Ctrl K
+// must open it, a query must reach the shared cross-document index, and an open
+// result list must be able to hold a live reload back.
+func TestHTMLExportBrowserProjectPalette(t *testing.T) {
+	chrome := findChrome(t)
+	pagePath := crossDocExportIndex(t, compactTestRecords())
+	indexPath := filepath.Clean(filepath.Join(filepath.Dir(pagePath), "..", "index.html"))
+
+	const harness = `<script>
+window.addEventListener('load', function () {
+  var out = { errors: [] };
+  window.onerror = function (m) { out.errors.push(String(m)); };
+  out.page = document.body.getAttribute('data-page');
+  out.prefix = document.body.getAttribute('data-root-prefix');
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }));
+  out.open = !document.getElementById('palette').hidden;
+  var input = document.querySelector('[data-palette-input]');
+  input.value = 'ledger';
+  input.dispatchEvent(new Event('input'));
+  setTimeout(function () {
+    out.rows = Array.prototype.map.call(document.querySelectorAll('.palette__item--hit'), function (b) {
+      return { label: b.getAttribute('data-label'), href: b.getAttribute('data-href') };
+    });
+    // A save in serve mode must not throw away an open result list: the client
+    // cancels the reload and re-runs the search in place.
+    out.reloadCancelled = !document.dispatchEvent(new CustomEvent('reqmd:reload', { cancelable: true }));
+    document.title = 'RESULT:' + JSON.stringify(out);
+  }, 300);
+});
+</script>`
+	result := runHeadlessInPlace(t, chrome, indexPath, "", nil, harness)
+	assertNoJSErrors(t, result)
+
+	if result["page"] != "project" {
+		t.Fatalf("harness opened a %v page, want the project home", result["page"])
+	}
+	if result["prefix"] != nil {
+		t.Errorf("data-root-prefix = %v, want none on index.html", result["prefix"])
+	}
+	if result["open"] != true {
+		t.Fatal("Ctrl K did not open the palette on the project home")
+	}
+	rows, _ := result["rows"].([]any)
+	hit, ok := paletteRow(rows, "SW-001")
+	if !ok {
+		t.Fatalf("project palette returned %v, want the cross-document hit SW-001", result["rows"])
+	}
+	if got, _ := hit["href"].(string); got != "02-software/software-requirements.html#SW-001" {
+		t.Errorf("hit href = %q, want the export-root-relative page and anchor", got)
+	}
+	if result["reloadCancelled"] != true {
+		t.Error("an open project palette let a live reload through: the reload listener is not attached")
 	}
 }
 
@@ -518,6 +633,8 @@ func TestHTMLExportBrowserSmoke(t *testing.T) {
 		"paletteClosed":   true,
 		"focusRestored":   true,
 		"shortcutsOpen":   true,
+		"lightboxBuilt":   true,
+		"lightboxClosed":  true,
 		"coverageVisible": true,
 		"coverageTiles":   float64(3),
 		"searchCount":     "1 shown · 5 total (4 hidden by status: approved)",
@@ -1814,4 +1931,810 @@ window.addEventListener('load', function () {
 	if bg, _ := result["detailMapBg"].(string); bg != "rgba(0, 0, 0, 0)" {
 		t.Errorf("detail row .attr__map background = %q, want fully transparent", bg)
 	}
+}
+
+// compactTestRecords is the hand-written index the scoring and facet tests use.
+// SW-003 spells "ledger" as "ledgr" so a test can tell a typo match from a
+// strict one; the hrefs are the ones the export layout produces.
+func compactTestRecords() []compactRecord {
+	return []compactRecord{
+		{ID: "SW-001", Title: "Ledger reconciliation", DocID: "software", DocTitle: "System Requirements", Level: "software", Status: "approved", Verdict: "pass", Href: "02-software/software-requirements.html#SW-001"},
+		{ID: "SW-002", Title: "Safety goal", DocID: "software", DocTitle: "System Requirements", Level: "software", Status: "draft", Verdict: "none", AttrTags: []string{"safety.asil=D"}, Href: "02-software/software-requirements.html#SW-002"},
+		{ID: "SW-003", Title: "Ledgr alpha", DocID: "software", DocTitle: "System Requirements", Level: "software", Status: "approved", Verdict: "pass", Href: "02-software/software-requirements.html#SW-003"},
+		{ID: "SYS-001", Title: "Covered item", DocID: "system", DocTitle: "System Fixture", Level: "system", Status: "approved", Verdict: "fail", Href: "01-system/system-requirements.html#SYS-001"},
+		{ID: "X-SW-001", Title: "Proxy copy", DocID: "software", DocTitle: "System Requirements", Level: "software", Status: "approved", Verdict: "pass", Href: "02-software/software-requirements.html#X-SW-001"},
+		{ID: "ZZ-7", Title: "Sw guide", DocID: "system", DocTitle: "System Fixture", Level: "system", Status: "approved", Verdict: "none", Href: "01-system/system-requirements.html#ZZ-7"},
+	}
+}
+
+// paletteLabels returns the requirement IDs the palette currently lists.
+const paletteLabels = `function labels() {
+    return Array.prototype.map.call(document.querySelectorAll('.palette__item--hit'), function (b) {
+      return b.getAttribute('data-label');
+    });
+  }`
+
+// paletteSteps runs a list of steps one after another, spaced to outlast the
+// client's search debounce, and writes the RESULT payload after the last one.
+const paletteSteps = `function runSteps(steps) {
+    var i = 0;
+    function next() {
+      if (i >= steps.length) return;
+      try { steps[i++](); } catch (e) { out.errors.push(String((e && e.stack) || e)); }
+      if (i < steps.length) setTimeout(next, 160);
+    }
+    next();
+  }`
+
+// TestHTMLExportBrowserCompactScoring pins the documented matching rules of the
+// export-mode index: AND semantics, the one-edit fallback (only for terms of
+// four or more characters that strict matching missed), the ranking order, and
+// the snippet highlight following the matcher's stemming.
+func TestHTMLExportBrowserCompactScoring(t *testing.T) {
+	chrome := findChrome(t)
+	pagePath := crossDocExportIndex(t, compactTestRecords())
+
+	harness := `<script>
+window.addEventListener('load', function () {
+  var out = { errors: [] };
+  window.onerror = function (m) { out.errors.push(String(m)); };
+  ` + paletteLabels + `
+  function query(q) {
+    var input = document.querySelector('[data-palette-input]');
+    input.value = q;
+    input.dispatchEvent(new Event('input'));
+  }
+  ` + paletteSteps + `
+  runSteps([
+    function () {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true }));
+      query('ledger reconciliation');
+      // Export mode answers on the same debounce as serve, so a keystroke must
+      // not rescan the whole index synchronously.
+      out.syncRows = labels();
+    },
+    function () { out.andBoth = labels(); query('ledger'); },
+    function () { out.strictOnly = labels(); query('ledger alpha'); },
+    function () { out.andCrossTerm = labels(); query('saftey'); },
+    function () { out.typo = labels(); query('----'); },
+    function () { out.punctuation = labels(); query('---k'); },
+    function () { out.denseGate = labels(); query('sw-001'); },
+    function () { out.exact = labels(); query('sw'); },
+    function () { out.ranking = labels(); query('requirements'); },
+    function () {
+      out.stemMarks = Array.prototype.map.call(
+        document.querySelectorAll('.palette__item--hit mark'),
+        function (m) { return m.textContent; }
+      );
+      document.title = 'RESULT:' + JSON.stringify(out);
+    }
+  ]);
+});
+</script>`
+	result := runHeadlessInPlace(t, chrome, pagePath, "", nil, harness)
+	assertNoJSErrors(t, result)
+
+	if got := result["andBoth"]; !strings.Contains(fmt.Sprint(got), "SW-001") || len(got.([]any)) != 1 {
+		t.Errorf("'ledger reconciliation' = %v, want only SW-001 (AND across terms)", got)
+	}
+	if got, _ := result["syncRows"].([]any); len(got) != 0 {
+		t.Errorf("a keystroke rendered %v synchronously, want the export query debounced", got)
+	}
+	// Strict matching already answers, so the typo pass must not run: the
+	// fixture's one-edit spelling of "ledger" (SW-003) must stay out.
+	if got, _ := result["strictOnly"].([]any); len(got) != 1 || got[0] != "SW-001" {
+		t.Errorf("'ledger' = %v, want only SW-001: no relaxation once strict matching hits", got)
+	}
+	// Both terms hit strictly, so neither may be relaxed: no record carries
+	// both, and the fixture's one-edit spelling of "ledger" must not appear.
+	if got, _ := result["andCrossTerm"].([]any); len(got) != 0 {
+		t.Errorf("'ledger alpha' = %v, want no hits: relaxation must not touch a term that matched strictly", got)
+	}
+	if got, _ := result["typo"].([]any); len(got) != 1 || got[0] != "SW-002" {
+		t.Errorf("'saftey' = %v, want SW-002 through the one-edit fallback", got)
+	}
+	// A punctuation-only query has an empty dense form, which is within one
+	// edit of any one-character token ("safety.asil=D" yields "d").
+	if got, _ := result["punctuation"].([]any); len(got) != 0 {
+		t.Errorf("'----' = %v, want no hits", got)
+	}
+	// "---k" is four characters raw but one dense, and the typo pass compares
+	// dense forms: the relaxation gate must measure those, or the query matches
+	// any one-character token ("safety.asil=D" yields "d").
+	if got, _ := result["denseGate"].([]any); len(got) != 0 {
+		t.Errorf("'---k' = %v, want no hits: the typo gate measures the dense term", got)
+	}
+	exact, _ := result["exact"].([]any)
+	if len(exact) != 2 || exact[0] != "SW-001" || exact[1] != "X-SW-001" {
+		t.Errorf("'sw-001' = %v, want the exact ID before the segment prefix", exact)
+	}
+	// The whole-ID prefix outranks a mid-ID segment: SW-001 owns "sw", X-SW-001
+	// only carries it as a later segment, and the title hit comes last.
+	ranking, _ := result["ranking"].([]any)
+	at := map[string]int{}
+	for i, row := range ranking {
+		at[fmt.Sprint(row)] = i
+	}
+	if len(ranking) != 5 || at["SW-001"] >= at["X-SW-001"] || at["X-SW-001"] >= at["ZZ-7"] {
+		t.Errorf("'sw' ranking = %v, want the whole-ID prefix before the mid-ID segment, and both before the title", ranking)
+	}
+	// "requirements" is stemmed for matching, so the snippet has to mark
+	// "Requirement" too.
+	marks, _ := result["stemMarks"].([]any)
+	marked := false
+	for _, m := range marks {
+		if strings.EqualFold(fmt.Sprint(m), "requirement") {
+			marked = true
+		}
+	}
+	if !marked {
+		t.Errorf("snippet marks = %v, want the stemmed term marked", marks)
+	}
+}
+
+// TestHTMLExportBrowserCompactFacets covers the facet counts and a chip that
+// narrows the result set and survives a query change.
+func TestHTMLExportBrowserCompactFacets(t *testing.T) {
+	chrome := findChrome(t)
+	pagePath := crossDocExportIndex(t, compactTestRecords())
+
+	harness := `<script>
+window.addEventListener('load', function () {
+  var out = { errors: [] };
+  window.onerror = function (m) { out.errors.push(String(m)); };
+  ` + paletteLabels + `
+  function query(q) {
+    var input = document.querySelector('[data-palette-input]');
+    input.value = q;
+    input.dispatchEvent(new Event('input'));
+  }
+  function chip(kind, value) {
+    var chips = document.querySelectorAll('.palette__filters .palette__chip');
+    for (var i = 0; i < chips.length; i++) {
+      if (chips[i].getAttribute('data-filter') === kind + ':' + value) return chips[i];
+    }
+    return null;
+  }
+  ` + paletteSteps + `
+  runSteps([
+    function () {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true }));
+      query('sw');
+    },
+    function () {
+      out.counts = {};
+      Array.prototype.forEach.call(document.querySelectorAll('.palette__filters .palette__chip'), function (c) {
+        var n = c.querySelector('.palette__chip-count');
+        out.counts[c.getAttribute('data-filter')] = n ? n.textContent : '';
+      });
+      out.all = labels();
+      var draft = chip('status', 'draft');
+      if (draft) draft.click();
+    },
+    function () {
+      var draft = chip('status', 'draft');
+      out.chipOn = !!draft && draft.classList.contains('is-on');
+      out.narrowed = labels();
+      query('ledger');
+    },
+    function () {
+      out.afterQuery = labels();
+      out.chipKept = (chip('status', 'draft') || { classList: { contains: function () { return false; } } }).classList.contains('is-on');
+      // The selected chip has no matches in this response, so its count must go
+      // blank instead of keeping the number the previous query reported.
+      var stale = chip('status', 'draft');
+      var count = stale ? stale.querySelector('.palette__chip-count') : null;
+      out.staleCount = count ? count.textContent : 'missing';
+      out.chipVisible = !!stale;
+      var draft = chip('status', 'draft');
+      if (draft) draft.click();
+    },
+    function () {
+      out.released = labels();
+      document.title = 'RESULT:' + JSON.stringify(out);
+    }
+  ]);
+});
+</script>`
+	result := runHeadlessInPlace(t, chrome, pagePath, "", nil, harness)
+	assertNoJSErrors(t, result)
+
+	counts, _ := result["counts"].(map[string]any)
+	want := map[string]string{
+		"doc:software":    "4",
+		"doc:system":      "1",
+		"status:approved": "4",
+		"status:draft":    "1",
+		"verdict:pass":    "3",
+		"verdict:none":    "2",
+	}
+	for key, n := range want {
+		if got, _ := counts[key].(string); got != n {
+			t.Errorf("facet %s counts %q, want %q (counts, not just presence)", key, got, n)
+		}
+	}
+	if got, _ := result["all"].([]any); len(got) != 5 {
+		t.Errorf("'sw' = %v, want the five matching records", got)
+	}
+	if got, _ := result["narrowed"].([]any); len(got) != 1 || got[0] != "SW-002" {
+		t.Errorf("with status:draft = %v, want only the draft requirement", got)
+	}
+	if result["chipOn"] != true {
+		t.Error("clicking a facet chip did not select it")
+	}
+	if got, _ := result["afterQuery"].([]any); len(got) != 0 {
+		t.Errorf("'ledger' with status:draft = %v, want no hits", got)
+	}
+	if result["chipKept"] != true {
+		t.Error("the chip selection did not survive a query change")
+	}
+	if result["chipVisible"] != true {
+		t.Error("the selected chip disappeared from a response that does not count it")
+	}
+	if got, _ := result["staleCount"].(string); got != "" {
+		t.Errorf("the selected chip still counts %q, want a blank count: the response reports no matches for it", got)
+	}
+	if got, _ := result["released"].([]any); len(got) != 1 || got[0] != "SW-001" {
+		t.Errorf("after clearing the chip = %v, want SW-001 back", got)
+	}
+}
+
+// TestHTMLExportBrowserProjectSearchHrefGuard is the XSS guard: the project
+// home renders hrefs straight from search-index.js, which is untrusted static
+// data, so a crafted record must not reach the DOM as a javascript: link.
+func TestHTMLExportBrowserProjectSearchHrefGuard(t *testing.T) {
+	chrome := findChrome(t)
+	pagePath := crossDocExportIndex(t, []compactRecord{
+		{ID: "BAD-1", Title: "Crafted record", DocID: "system", DocTitle: "System Fixture", Level: "system",
+			Status: "approved", Href: "javascript:alert(1)"},
+	})
+	indexPath := filepath.Clean(filepath.Join(filepath.Dir(pagePath), "..", "index.html"))
+
+	const harness = `<script>
+window.addEventListener('load', function () {
+  var out = { errors: [] };
+  window.onerror = function (m) { out.errors.push(String(m)); };
+  var input = document.querySelector('[data-project-search]');
+  var results = document.querySelector('[data-project-results]');
+  input.value = 'crafted';
+  input.dispatchEvent(new Event('input'));
+  setTimeout(function () {
+    out.links = Array.prototype.map.call(results.querySelectorAll('a'), function (a) {
+      return String(a.getAttribute('href'));
+    });
+    out.labels = Array.prototype.map.call(results.querySelectorAll('a code'), function (c) { return c.textContent; });
+    document.title = 'RESULT:' + JSON.stringify(out);
+  }, 300);
+});
+</script>`
+	result := runHeadlessInPlace(t, chrome, indexPath, "", nil, harness)
+	assertNoJSErrors(t, result)
+
+	labels, _ := result["labels"].([]any)
+	if len(labels) != 1 || labels[0] != "BAD-1" {
+		t.Fatalf("project search rendered %v, want the crafted record", labels)
+	}
+	for _, href := range stringSlice(t, result["links"]) {
+		if strings.Contains(strings.ToLower(href), "javascript") {
+			t.Errorf("rendered href = %q, want the untrusted scheme dropped", href)
+		}
+	}
+}
+
+// TestHTMLExportBrowserProjectSearchHrefVetting pins which hrefs the project
+// home's search rows may carry. A colon introduces a scheme only before the
+// first path or fragment character, so "sys.html#STD:001" is a same-directory
+// link; "//host/path" is another origin and must be refused.
+func TestHTMLExportBrowserProjectSearchHrefVetting(t *testing.T) {
+	chrome := findChrome(t)
+	pagePath := crossDocExportIndex(t, []compactRecord{
+		{ID: "OK-1", Title: "Vet target", DocID: "system", DocTitle: "System Fixture", Href: "01-system/system-requirements.html#STD:001"},
+		{ID: "FRAG-1", Title: "Vet target", DocID: "system", DocTitle: "System Fixture", Href: "#STD:001"},
+		{ID: "WEB-1", Title: "Vet target", DocID: "system", DocTitle: "System Fixture", Href: "https://example.com/spec"},
+		{ID: "MAIL-1", Title: "Vet target", DocID: "system", DocTitle: "System Fixture", Href: "mailto:spec@example.com"},
+		{ID: "NET-1", Title: "Vet target", DocID: "system", DocTitle: "System Fixture", Href: "//evil.example/spec.html"},
+		{ID: "JS-1", Title: "Vet target", DocID: "system", DocTitle: "System Fixture", Href: "javascript:alert(1)"},
+	})
+	indexPath := filepath.Clean(filepath.Join(filepath.Dir(pagePath), "..", "index.html"))
+
+	const harness = `<script>
+window.addEventListener('load', function () {
+  var out = { errors: [] };
+  window.onerror = function (m) { out.errors.push(String(m)); };
+  var input = document.querySelector('[data-project-search]');
+  var results = document.querySelector('[data-project-results]');
+  input.value = 'vet';
+  input.dispatchEvent(new Event('input'));
+  setTimeout(function () {
+    out.hrefs = {};
+    Array.prototype.forEach.call(results.querySelectorAll('a'), function (a) {
+      var code = a.querySelector('code');
+      out.hrefs[code ? code.textContent : ''] = a.getAttribute('href');
+    });
+    document.title = 'RESULT:' + JSON.stringify(out);
+  }, 300);
+});
+</script>`
+	result := runHeadlessInPlace(t, chrome, indexPath, "", nil, harness)
+	assertNoJSErrors(t, result)
+
+	hrefs, _ := result["hrefs"].(map[string]any)
+	want := map[string]string{
+		"OK-1":   "01-system/system-requirements.html#STD:001",
+		"FRAG-1": "#STD:001",
+		"WEB-1":  "https://example.com/spec",
+		"MAIL-1": "mailto:spec@example.com",
+		"NET-1":  "",
+		"JS-1":   "",
+	}
+	if len(hrefs) != len(want) {
+		t.Fatalf("project search rendered %v, want all %d records", hrefs, len(want))
+	}
+	for id, wantHref := range want {
+		if got, _ := hrefs[id].(string); got != wantHref {
+			t.Errorf("%s href = %q, want %q", id, got, wantHref)
+		}
+	}
+}
+
+// TestHTMLExportBrowserExternalLinkGuard routes the trace and matrix anchors
+// for another document through the href vetting as well.
+func TestHTMLExportBrowserExternalLinkGuard(t *testing.T) {
+	chrome := findChrome(t)
+	doc, g := browserFixture(t)
+	path := filepath.Join(t.TempDir(), "system-requirements.html")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := RenderDocPage(f, DocPageSpec{
+		Graph: g, Doc: doc, Properties: doc.Properties,
+		ResolveLink: func(string) string { return "javascript:alert(1)" },
+	}); err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	const harness = `<script>
+window.addEventListener('load', function () {
+  var out = { errors: [] };
+  window.onerror = function (m) { out.errors.push(String(m)); };
+  try {
+    var r = window.reqmd;
+    r.setView('trace');
+    var external = document.querySelector('.trace__node--external');
+    out.externalHref = external ? external.getAttribute('href') : 'missing';
+    out.before = location.pathname;
+    if (external) external.click();
+    out.after = location.pathname;
+    var matrixBtn = Array.prototype.filter.call(
+      document.querySelectorAll('[data-view-panel="trace"] .btn'),
+      function (b) { return b.textContent.indexOf('matrix') !== -1; }
+    )[0];
+    matrixBtn.click();
+    out.matrixHrefs = Array.prototype.map.call(document.querySelectorAll('.matrix__col a'), function (a) {
+      return String(a.getAttribute('href'));
+    });
+    // Only the client-built anchors count here: the cards' .link anchors are
+    // server-rendered and belong to the Go renderer.
+    out.raw = Array.prototype.filter.call(document.querySelectorAll('.trace [href], .matrix [href]'), function (a) {
+      return /^\s*javascript:/i.test(a.getAttribute('href') || '');
+    }).length;
+  } catch (e) { out.errors.push(String((e && e.stack) || e)); }
+  document.title = 'RESULT:' + JSON.stringify(out);
+});
+</script>`
+	result := runHeadless(t, chrome, path, "", nil, harness)
+	assertNoJSErrors(t, result)
+	if result["externalHref"] != nil {
+		t.Errorf("external trace href = %v, want the untrusted scheme dropped", result["externalHref"])
+	}
+	if result["before"] != result["after"] {
+		t.Errorf("clicking an external trace node navigated: %v -> %v", result["before"], result["after"])
+	}
+	if result["raw"] != float64(0) {
+		t.Errorf("%v rendered links still carry a javascript: href", result["raw"])
+	}
+	for _, href := range stringSlice(t, result["matrixHrefs"]) {
+		if strings.Contains(strings.ToLower(href), "javascript") {
+			t.Errorf("matrix header href = %q, want the untrusted scheme dropped", href)
+		}
+	}
+}
+
+// TestHTMLExportBrowserExternalLinkModifierClick pins that the trace view only
+// takes over a plain primary click: a modified or non-primary click belongs to
+// the browser, so Ctrl/Cmd/Shift/Alt-click and middle-click still open a new
+// tab or window.
+func TestHTMLExportBrowserExternalLinkModifierClick(t *testing.T) {
+	chrome := findChrome(t)
+	doc, g := browserFixture(t)
+	path := filepath.Join(t.TempDir(), "system-requirements.html")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The untrusted scheme keeps the anchor href-less, so the plain click the
+	// harness dispatches below cannot leave the page; the takeover itself is
+	// what is under test.
+	if err := RenderDocPage(f, DocPageSpec{
+		Graph: g, Doc: doc, Properties: doc.Properties,
+		ResolveLink: func(string) string { return "javascript:alert(1)" },
+	}); err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	const harness = `<script>
+window.addEventListener('load', function () {
+  var out = { errors: [] };
+  window.onerror = function (m) { out.errors.push(String(m)); };
+  try {
+    window.reqmd.setView('trace');
+    var external = document.querySelector('.trace__node--external');
+    if (!external) {
+      out.errors.push('no external trace node to click');
+    } else {
+      function fire(init) {
+        var e = new MouseEvent('click', {
+          bubbles: true, cancelable: true, button: init.button || 0,
+          ctrlKey: !!init.ctrlKey, metaKey: !!init.metaKey, shiftKey: !!init.shiftKey, altKey: !!init.altKey
+        });
+        external.dispatchEvent(e);
+        return e.defaultPrevented;
+      }
+      out.ctrl = fire({ ctrlKey: true });
+      out.meta = fire({ metaKey: true });
+      out.shift = fire({ shiftKey: true });
+      out.alt = fire({ altKey: true });
+      out.middle = fire({ button: 1 });
+      out.plain = fire({});
+    }
+  } catch (e) { out.errors.push(String((e && e.stack) || e)); }
+  document.title = 'RESULT:' + JSON.stringify(out);
+});
+</script>`
+	result := runHeadless(t, chrome, path, "", nil, harness)
+	assertNoJSErrors(t, result)
+
+	for _, kind := range []string{"ctrl", "meta", "shift", "alt", "middle"} {
+		if result[kind] != false {
+			t.Errorf("a %s click was hijacked: the browser cannot open a new tab", kind)
+		}
+	}
+	if result["plain"] != true {
+		t.Error("a plain primary click was not taken over: the view should handle it")
+	}
+}
+
+// navigationReceiver reports on the page a suite navigated to; it answers only
+// when the sender marked the browsing context, so a failed navigation leaves no
+// RESULT payload at all.
+const navigationReceiver = `<script>
+window.addEventListener('load', function () {
+  if (String(window.name).indexOf('NAV:') !== 0) return;
+  var out = { errors: [] };
+  try {
+    out.path = location.pathname;
+    out.hash = location.hash;
+    out.reqs = Array.prototype.map.call(document.querySelectorAll('.req'), function (n) { return n.id; });
+  } catch (e) { out.errors.push(String(e)); }
+  document.title = 'RESULT:' + JSON.stringify(out);
+});
+</script>`
+
+// TestHTMLExportBrowserCrossDocHitNavigates clicks a cross-document hit on a
+// nested page and lands on the other document's page with the root prefix
+// applied.
+func TestHTMLExportBrowserCrossDocHitNavigates(t *testing.T) {
+	chrome := findChrome(t)
+	pagePath := crossDocExportIndex(t, compactTestRecords())
+	dir := filepath.Dir(pagePath)
+	softwarePath := filepath.Join(dir, "..", "02-software", "software-requirements.html")
+	appendHarness(t, softwarePath, navigationReceiver)
+
+	const harness = `<script>
+window.addEventListener('load', function () {
+  var out = { errors: [], stayed: true };
+  window.onerror = function (m) { out.errors.push(String(m)); };
+  var input = document.querySelector('[data-palette-input]');
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true }));
+  input.value = 'ledger';
+  input.dispatchEvent(new Event('input'));
+  setTimeout(function () {
+    var row = null;
+    Array.prototype.forEach.call(document.querySelectorAll('.palette__item--hit'), function (b) {
+      if (b.getAttribute('data-label') === 'SW-001') row = b;
+    });
+    if (!row) {
+      out.errors.push('no SW-001 row to click');
+      document.title = 'RESULT:' + JSON.stringify(out);
+      return;
+    }
+    window.name = 'NAV:';
+    row.click();
+    // Reached only when the click did not navigate.
+    setTimeout(function () { document.title = 'RESULT:' + JSON.stringify(out); }, 400);
+  }, 300);
+});
+</script>`
+	result := runHeadlessInPlace(t, chrome, pagePath, "", nil, harness)
+	assertNoJSErrors(t, result)
+
+	got, _ := result["path"].(string)
+	if !strings.HasSuffix(got, "/02-software/software-requirements.html") {
+		t.Fatalf("clicking the hit landed on %q, want the other document's page", got)
+	}
+	if result["hash"] != "#SW-001" {
+		t.Errorf("landed with hash %v, want #SW-001", result["hash"])
+	}
+	if got, _ := result["reqs"].([]any); len(got) == 0 || fmt.Sprint(got) != "[SW-001 SW-002]" {
+		t.Errorf("the destination page carries %v, want the software document's requirements", got)
+	}
+}
+
+// TestHTMLExportBrowserCatalogRowNavigates covers the project home's clickable
+// catalog rows: the whole row, not only its title link, opens the document.
+func TestHTMLExportBrowserCatalogRowNavigates(t *testing.T) {
+	chrome := findChrome(t)
+	pagePath := crossDocExportIndex(t, nil)
+	dir := filepath.Dir(pagePath)
+	appendHarness(t, pagePath, navigationReceiver)
+
+	const harness = `<script>
+window.addEventListener('load', function () {
+  var out = { errors: [], stayed: true };
+  window.onerror = function (m) { out.errors.push(String(m)); };
+  var row = document.querySelector('#catalog tr[data-href*="01-system"]');
+  if (!row) {
+    out.errors.push('no catalog row for the system document');
+    document.title = 'RESULT:' + JSON.stringify(out);
+    return;
+  }
+  window.name = 'NAV:';
+  row.click();
+  // Reached only when the click did not navigate.
+  setTimeout(function () { document.title = 'RESULT:' + JSON.stringify(out); }, 400);
+});
+</script>`
+	result := runHeadlessInPlace(t, chrome, filepath.Join(dir, "..", "index.html"), "", nil, harness)
+	assertNoJSErrors(t, result)
+
+	if got, _ := result["path"].(string); !strings.HasSuffix(got, "/01-system/system-requirements.html") {
+		t.Fatalf("clicking the catalog row landed on %q, want the system document's page", got)
+	}
+	if got, _ := result["reqs"].([]any); fmt.Sprint(got) != "[SYS-001]" {
+		t.Errorf("the destination page carries %v, want SYS-001", got)
+	}
+}
+
+// TestHTMLExportBrowserServerSearchGuard covers the serve-mode client against a
+// stubbed endpoint: no request for an empty query, the sequence guard dropping a
+// superseded response, and a failed request surfacing as an error, not as "0
+// matches".
+func TestHTMLExportBrowserServerSearchGuard(t *testing.T) {
+	chrome := findChrome(t)
+	doc, g := browserFixture(t)
+	path := filepath.Join(t.TempDir(), "system-requirements.html")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := RenderDocPage(f, DocPageSpec{
+		Graph: g, Doc: doc, Properties: doc.Properties,
+		Hooks: RenderHooks{SearchEndpoint: "/api/search"},
+	}); err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	harness := `<script>
+window.__calls = [];
+window.fetch = function (url) {
+  var u = String(url);
+  window.__calls.push(u);
+  var slow = u.indexOf('slow') !== -1;
+  var broken = u.indexOf('broken') !== -1;
+  return new Promise(function (resolve, reject) {
+    if (broken) { reject(new Error('offline')); return; }
+    setTimeout(function () {
+      if (slow) window.__slowDone = true;
+      resolve({ ok: true, json: function () {
+        return Promise.resolve({
+          query: u,
+          total: slow ? 9 : 1,
+          hits: [{ id: slow ? 'SLOW-1' : 'FAST-1', title: 'hit', href: '#' }],
+          facets: {}, semantic: null
+        });
+      } });
+    }, slow ? 300 : 10);
+  });
+};
+</script>
+<script>
+window.addEventListener('load', function () {
+  var out = { errors: [] };
+  window.onerror = function (m) { out.errors.push(String(m)); };
+  ` + paletteLabels + `
+  function query(q) {
+    var input = document.querySelector('[data-palette-input]');
+    input.value = q;
+    input.dispatchEvent(new Event('input'));
+  }
+  function scope() {
+    var sub = document.querySelector('.palette__sub');
+    return sub ? String(sub.textContent || '').trim() : '';
+  }
+  ` + paletteSteps + `
+  runSteps([
+    function () {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true }));
+      query('');
+    },
+    function () { out.emptyCalls = window.__calls.length; out.emptyScope = scope(); query('slow'); },
+    function () { query('fast'); },
+    function () { out.afterFast = labels(); out.calls = window.__calls.length; },
+    function () { out.afterSlow = labels(); out.slowResolved = window.__slowDone === true; query('broken'); },
+    function () { out.errorScope = scope(); query('fast'); },
+    function () {
+      out.clearedScope = scope();
+      document.title = 'RESULT:' + JSON.stringify(out);
+    }
+  ]);
+});
+</script>`
+	result := runHeadless(t, chrome, path, "", nil, harness)
+	assertNoJSErrors(t, result)
+
+	if result["emptyCalls"] != float64(0) {
+		t.Errorf("an empty query made %v requests, want none", result["emptyCalls"])
+	}
+	if got := result["afterFast"]; !strings.Contains(fmt.Sprint(got), "FAST-1") {
+		t.Fatalf("the superseding query returned %v, want FAST-1", got)
+	}
+	if result["slowResolved"] != true {
+		t.Fatalf("the slow response had not resolved before the check: %v", result["slowResolved"])
+	}
+	// The slow response landed second and must not overwrite the newer list.
+	if got, _ := result["afterSlow"].([]any); len(got) != 1 || got[0] != "FAST-1" {
+		t.Errorf("after the superseded response arrived = %v, want FAST-1 only", got)
+	}
+	if got, _ := result["errorScope"].(string); !strings.Contains(got, "Search failed") {
+		t.Errorf("failed request subtitle = %q, want an error state", got)
+	}
+	if got, _ := result["clearedScope"].(string); !strings.Contains(got, "1 match") {
+		t.Errorf("subtitle after the next success = %q, want the match count back", got)
+	}
+}
+
+// appendHarness writes the harness into a page in place, for a page the browser
+// navigates to and that must still resolve its relative assets.
+func appendHarness(t *testing.T, pagePath, harness string) {
+	t.Helper()
+	raw, err := os.ReadFile(pagePath)
+	if err != nil {
+		t.Fatalf("reading page: %v", err)
+	}
+	html := strings.Replace(string(raw), "</body>", harness+"</body>", 1)
+	if err := os.WriteFile(pagePath, []byte(html), 0o600); err != nil {
+		t.Fatalf("writing page: %v", err)
+	}
+}
+
+// TestHTMLExportBrowserHostileIDs covers the ID-bearing selectors: a requirement
+// ID with a quote or a backslash must not throw out of a click handler or abort
+// the view switch.
+func TestHTMLExportBrowserHostileIDs(t *testing.T) {
+	chrome := findChrome(t)
+	doc := model.Document{
+		Path:        "/test/hostile",
+		SchemaTitle: "Hostile IDs",
+		XReqmd:      &model.XReqmd{DocumentID: "hostile", Level: "system"},
+		Nodes: []*model.Node{
+			{Kind: model.KindRequirement, ID: `ODD-"ONE"`, Source: "/test/hostile/a.md", Title: "Quoted", Attrs: map[string]any{"status": "approved"}, Body: "Body."},
+			{Kind: model.KindRequirement, ID: `ODD\TWO`, Source: "/test/hostile/b.md", Title: "Backslash", Attrs: map[string]any{"status": "approved"}, Body: "Body."},
+		},
+	}
+	g := graphFor(t, doc)
+	path := filepath.Join(t.TempDir(), "hostile-requirements.html")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := RenderDocPage(f, DocPageSpec{Graph: g, Doc: doc, Properties: doc.Properties}); err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	const harness = `<script>
+window.addEventListener('load', function () {
+  var out = { errors: [] };
+  window.onerror = function (m) { out.errors.push(String(m)); };
+  try {
+    var r = window.reqmd;
+    var quoted = 'ODD-"ONE"';
+    out.domIDs = [!!document.getElementById(quoted), !!document.getElementById('ODD\\TWO')];
+    r.setView('table');
+    Array.prototype.forEach.call(document.querySelectorAll('.toc__link'), function (a) {
+      if (a.getAttribute('href') === '#' + quoted) a.click();
+    });
+    out.selected = r.state.selected;
+    out.flash = !!document.querySelector('#req-table tr.is-flash');
+    r.setView('document');
+    out.active = Array.prototype.map.call(document.querySelectorAll('.toc__link.is-active'), function (a) {
+      return a.getAttribute('href');
+    });
+  } catch (e) { out.errors.push(String((e && e.stack) || e)); }
+  document.title = 'RESULT:' + JSON.stringify(out);
+});
+</script>`
+	result := runHeadless(t, chrome, path, "", nil, harness)
+	assertNoJSErrors(t, result)
+
+	ids, _ := result["domIDs"].([]any)
+	if len(ids) != 2 || ids[0] != true || ids[1] != true {
+		t.Fatalf("requirement cards = %v, want both odd IDs addressable", ids)
+	}
+	if result["selected"] != `ODD-"ONE"` {
+		t.Errorf("outline click selected %v, want the quoted ID", result["selected"])
+	}
+	if result["flash"] != true {
+		t.Error("the table row was not revealed by the outline click")
+	}
+	active, _ := result["active"].([]any)
+	if len(active) != 1 || active[0] != `#ODD-"ONE"` {
+		t.Errorf("active outline entry = %v, want the quoted ID", active)
+	}
+}
+
+// TestHTMLExportBrowserBadFragment covers an invalid percent escape in the deep
+// link: it must not abort the rest of the controller's init.
+func TestHTMLExportBrowserBadFragment(t *testing.T) {
+	chrome := findChrome(t)
+	pagePath := exportBrowserFixture(t)
+
+	const harness = `<script>
+window.addEventListener('load', function () {
+  var out = { errors: [] };
+  window.onerror = function (m) { out.errors.push(String(m)); };
+  out.hasReqmd = !!window.reqmd;
+  out.panels = document.querySelectorAll('[data-view-panel]').length;
+  out.hash = location.hash;
+  out.visibleCount = document.querySelector('[data-count]').textContent;
+  document.title = 'RESULT:' + JSON.stringify(out);
+});
+</script>`
+	result := runHeadless(t, chrome, pagePath, "#%zz", nil, harness)
+	assertNoJSErrors(t, result)
+	if result["hasReqmd"] != true {
+		t.Fatal("a bad fragment aborted initDocumentPage: window.reqmd is missing")
+	}
+	if result["panels"] != float64(4) {
+		t.Errorf("view panels = %v, want the controller wired", result["panels"])
+	}
+	if got, _ := result["visibleCount"].(string); !strings.Contains(got, "total") {
+		t.Errorf("count label = %q, want the controller's output", got)
+	}
+}
+
+// stringSlice converts a decoded JSON array of strings into a Go slice.
+func stringSlice(t *testing.T, v any) []string {
+	t.Helper()
+	items, ok := v.([]any)
+	if !ok {
+		t.Fatalf("expected a JSON array, got %T", v)
+	}
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		out = append(out, fmt.Sprint(item))
+	}
+	return out
 }

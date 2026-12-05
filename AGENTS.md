@@ -46,13 +46,14 @@ go test ./internal/workspace/ -run TestApply_Fuzz
 
 - `spec/` — the authoritative, dogfooded V-model spec tree (`spec/workspace.dsl` holds the C4 Structurizr model; there is no generator for it, hand-edit).
 - `cmd/reqmd/main.go` — `reqmd` CLI entry point; cobra commands live in `internal/cli/`.
-- `internal/` — core packages (`model`, `parser`, `schema`, `graph`, `reporter`, `exporter`, `diff`, `verify`, `repin`, `filter`, `workspace`, plus `spec` — the shared load/parse/filter/graph pipeline every tree-reading command goes through — and `cli`, the cobra command tree).
+- `internal/` — core packages (`model`, `parser`, `schema`, `graph`, `search`, `reporter`, `exporter`, `diff`, `verify`, `repin`, `filter`, `workspace`, plus `spec` — the shared load/parse/filter/graph pipeline every tree-reading command goes through — and `cli`, the cobra command tree).
 - `reqmd-code/` — tree-sitter source extractor (C, C++, Go, Python, Rust) emitting exchange-format v1 JSON to stdout. Languages are one declarative `Spec` table per language in `reqmd-code/internal/lang/<name>.go` (with `queries/<name>.scm`), listed in `registry.go`'s `all` and walked by a single `Parse`.
 - `reqmd-import/` — exchange-format v1 renderer. The renderer is unexported in `reqmd-import/exchange` (`render.go`), the idempotent write policy is `reqmd-import/internal/cli/write.go`, and `exchange` is the shared contract package imported by `reqmd-code`. (`reqmd init` also writes files, from its own `internal/cli/init_templates` presets, not through the renderer.)
 - `python/` — `reqmd-io` exchange-format producer library + CSV importer example.
 - `quickstart/` & `site/` — the tutorial lives in `site/content/quickstart/*.md` (Hugo source for `reqmd.dev`) and is authored nowhere else; each `quickstart/NN-*/` holds that step's example spec tree plus a `README.md` pointer to its page.
 - `bench.sh` & `cmd/reqmd-bench-*` — benchmark harness. `bench.sh` is a thin wrapper; the flags (`-ab <old-bin>`, `-parity`, `-runs`, `-scales`, `-topology`) belong to `cmd/reqmd-bench-run`, which owns their defaults.
 - `discussions/` — design RFCs and review notes.
+- `LICENSE` (GPL-3.0) and `THIRD_PARTY_NOTICES` — the go-potion MIT licence compiled into the binary and the POTION model-weight terms `reqmd serve --semantic` downloads at run time.
 
 ## Architecture & Key Invariants
 
@@ -71,10 +72,11 @@ go test ./internal/workspace/ -run TestApply_Fuzz
 ### Compact Graph & Resident Workspace
 - `Graph.nodes` is a dense `[]CachedNode` (40-byte pointer-free records) with interned strings and CSR adjacency (`arena.go`, `csr.go`). `QueryGraph` (`query.go`) is the read-only surface for `exporter` and `serve`.
 - `internal/workspace` backs `reqmd watch` and `serve` (both open `workspace.Open`) using per-file `FileFacts`. **There is no incremental graph patch path:** edits re-parse only changed files (gated by SHA-256) and rebuild the graph linearly so watch/serve results always match a cold `check`.
-- `reqmd serve` keeps no bodies: it opens the tree through `workspace.Open`, which holds per-file `model.FileFacts` from `parser.StreamFacts` and no content trees; a document's Markdown is read and hash-checked against the snapshot on demand, and rendered pages are cached in a 256 MB byte-bounded LRU.
+- `reqmd serve` keeps no parsed content trees or attribute maps: it opens the tree through `workspace.Open`, which holds per-file `model.FileFacts` from `parser.StreamFacts`; a document's Markdown is read and hash-checked against the snapshot on demand for rendering, and rendered pages are cached in a 256 MB byte-bounded LRU. The cross-document search index is maintained separately from stripped, length-capped plaintext records (`internal/search`), updated incrementally per file by SHA-256 so an unchanged file is never re-read or re-projected.
 
 ### Exporters & Exchange Pipeline
 - **Single HTML renderer:** `internal/exporter` (`RenderDocPage`, `RenderIndex`) powers both `export html` and `serve` via `RenderHooks`. Assets (`static/style.css`, `static/app.js`) are `go:embed`-ed for offline use (the only CDN exception is client-side Mermaid UMD for `mermaid` fenced blocks). Documents over 2,000 requirements paginate at 1,000/page.
+- **Cross-document search:** `internal/search` projects requirements into flat records and builds an immutable BM25 index; `RenderHooks.SearchEndpoint` is the only mode switch (serve sets `/api/search`, `export html` never does). An export writes the shared root `search-index.js` (`search.CompactScript`, metadata and attribute tags only, hrefs relative to `index.html`) and every page reaches it through its `data-root-prefix`. There is no search-size threshold: every export is cross-document searchable offline from `index.html`, and serve always searches through its endpoint. Semantic (vector) search is opt-in via `--semantic` in serve only; `internal/search` exposes the engine an injected `Embedder` backs, so the package itself carries no model dependency.
 - **Streaming reporter:** `internal/reporter` streams text and JSON directly to `io.Writer` without materializing the full report in memory.
 - **Exchange format v1:** Producers (`reqmd-code`, `reqmd-io`) emit JSON; `reqmd-import` is the sole Markdown/YAML writer. `reqmd-import/exchange` is the single source of truth for the schema.
 
@@ -82,6 +84,8 @@ go test ./internal/workspace/ -run TestApply_Fuzz
 - `REQMD_GOGC` — overrides default `debug.SetGCPercent(100)`.
 - `REQMD_SCAN_STATS=1` — logs `fastscan` claim/fallback rates to stderr.
 - `REQMD_CPUPROFILE` / `REQMD_MEMPROFILE` — writes pprof profiles.
+- `REQMD_MODEL_DIR` — semantic model cache directory; resolved once at `reqmd serve` startup and applied through `GO_POTION_HOME` (`REQMD_MODEL_DIR` > existing `GO_POTION_HOME` > `<user cache>/reqmd/models`).
+- `REQMD_SEMANTIC_MODEL` — semantic model preset (`blink-8m` default, `multilingual`, `base-4m`); selects the preset only and never enables semantic search.
 
 ## Development Rules
 

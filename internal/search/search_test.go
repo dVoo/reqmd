@@ -2,6 +2,7 @@ package search
 
 import (
 	"encoding/json"
+	"fmt"
 	"math/rand"
 	"strings"
 	"sync"
@@ -334,6 +335,29 @@ func TestSortRecordsDeterministic(t *testing.T) {
 	}
 }
 
+func TestSearchTieBreakCanonicalOrder(t *testing.T) {
+	// Same document, identical text: the scores tie, so the canonical
+	// (DocID, Href, ID) order decides. The href order is the opposite of the ID
+	// order, and the Key order agrees with the ID order, so a tie-break on
+	// either would invert the result.
+	p1 := Record{Key: "a/SYS-9", ID: "SYS-9", DocID: "a", DocTitle: "A", Title: "shared token", Href: "p1.html#SYS-9"}
+	p2 := Record{Key: "a/SYS-1", ID: "SYS-1", DocID: "a", DocTitle: "A", Title: "shared token", Href: "p2.html#SYS-1"}
+	for _, tc := range []struct {
+		name string
+		recs []Record
+	}{
+		{name: "insertion order", recs: []Record{p1, p2}},
+		{name: "reversed", recs: []Record{p2, p1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resp := NewTextIndex(tc.recs).Search(Query{Q: "shared"})
+			if got := hitIDs(resp); got != "SYS-9,SYS-1" {
+				t.Errorf("hits = %q, want the href order SYS-9,SYS-1", got)
+			}
+		})
+	}
+}
+
 // hitIDs joins a response's hit IDs for order comparisons.
 func hitIDs(r Response) string {
 	ids := make([]string, len(r.Hits))
@@ -378,11 +402,47 @@ func TestSearchTokenize(t *testing.T) {
 		{in: "Requirements", want: []string{"requirement"}},
 		{in: "a 42 temp", want: []string{"42", "temp"}},
 		{in: "disjoint-check", want: []string{"disjoint-check", "disjoint", "check"}},
+		// The apostrophe is not an identifier rune, so the possessive splits and
+		// its "s" is dropped as a single-character term.
+		{in: "driver's", want: []string{"driver"}},
+		// Both normalisations of the same word are one term.
+		{in: "cafe\u0301", want: []string{"café"}},
+		{in: "café", want: []string{"café"}},
 	}
 	for _, tc := range cases {
 		if got := strings.Join(tokenize(tc.in), ","); got != strings.Join(tc.want, ",") {
 			t.Errorf("tokenize(%q) = %q, want %q", tc.in, got, strings.Join(tc.want, ","))
 		}
+	}
+}
+
+func TestSearchUnicodeNormalization(t *testing.T) {
+	// A decomposed (NFD) body must be found by a precomposed (NFC) query and the
+	// other way round: tokenize normalizes both sides to NFC.
+	cases := []struct {
+		name  string
+		query string
+		body  string
+	}{
+		{name: "composed query, decomposed body", query: "café", body: "the cafe\u0301 menu"},
+		{name: "decomposed query, composed body", query: "cafe\u0301", body: "the café menu"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := Record{Key: "a/CAFE-1", ID: "CAFE-1", DocID: "a", DocTitle: "A", Title: "Menu", Body: tc.body}
+			resp := NewTextIndex([]Record{rec}).Search(Query{Q: tc.query})
+			if got := hitIDs(resp); got != "CAFE-1" {
+				t.Errorf("query %q on body %q = %q, want CAFE-1", tc.query, tc.body, got)
+			}
+		})
+	}
+
+	// A combining mark continues a word but never starts one.
+	if got := strings.Join(tokenize("\u0301café"), ","); got != "café" {
+		t.Errorf("tokenize with a leading combining mark = %q, want %q", got, "café")
+	}
+	if got := tokenize("\u0301"); len(got) != 0 {
+		t.Errorf("tokenize(%q) = %q, want no terms", "\u0301", got)
 	}
 }
 
@@ -467,6 +527,145 @@ func TestTextIndexRanking(t *testing.T) {
 			t.Errorf("semantic status = %q, want off", resp.Semantic.Status)
 		}
 	})
+}
+
+func TestSearchPrefixShare(t *testing.T) {
+	// Two equally long records hold one occurrence each: the exact word in one,
+	// a vocabulary extension of it in the other. The exact word must win, because
+	// the expansion scores at prefixShare of an exact term.
+	recs := []Record{
+		{Key: "a/EXACT-1", ID: "EXACT-1", DocID: "a", DocTitle: "A", Title: "term"},
+		{Key: "a/EXTEND-1", ID: "EXTEND-1", DocID: "a", DocTitle: "A", Title: "termzz"},
+	}
+	x := NewTextIndex(recs)
+	if x.lengths[0] != x.lengths[1] {
+		t.Fatalf("lengths = %v, want the equal lengths the comparison needs", x.lengths)
+	}
+	resp := x.Search(Query{Q: "term"})
+	if got := hitIDs(resp); got != "EXACT-1,EXTEND-1" {
+		t.Errorf("hits = %q, want the exact word first", got)
+	}
+	// The expansion still finds the extended word, so live typing keeps working.
+	if resp.Total != 2 {
+		t.Errorf("total = %d, want 2", resp.Total)
+	}
+}
+
+func TestSearchPrefixTermCap(t *testing.T) {
+	// More vocabulary extensions than maxPrefixTerms, so the scan has to stop at
+	// the cap instead of scoring every extension.
+	recs := []Record{{Key: "a/EXACT-1", ID: "EXACT-1", DocID: "a", DocTitle: "A", Title: "baseline"}}
+	for i := 0; i < maxPrefixTerms+40; i++ {
+		id := fmt.Sprintf("EXT-%03d", i)
+		title := "baseline" + string(rune('a'+i/26)) + string(rune('a'+i%26))
+		recs = append(recs, Record{Key: "a/" + id, ID: id, DocID: "a", DocTitle: "A", Title: title})
+	}
+	resp := NewTextIndex(recs).Search(Query{Q: "baseline", Limit: maxLimit})
+	if want := maxPrefixTerms + 1; resp.Total != want {
+		t.Errorf("total = %d, want %d (the exact term plus the cap)", resp.Total, want)
+	}
+	if len(resp.Hits) == 0 || resp.Hits[0].ID != "EXACT-1" {
+		t.Errorf("hits = %q, want the exact term first", hitIDs(resp))
+	}
+}
+
+func TestClampLimit(t *testing.T) {
+	const n = 60
+	recs := make([]Record, n)
+	for i := range recs {
+		id := fmt.Sprintf("C-%03d", i)
+		recs[i] = Record{Key: "a/" + id, ID: id, DocID: "a", DocTitle: "A", Title: "commonword"}
+	}
+	x := NewTextIndex(recs)
+
+	cases := []struct {
+		name string
+		q    Query
+		want int
+	}{
+		{name: "absent", q: Query{Q: "commonword"}, want: defaultLimit},
+		{name: "zero", q: Query{Q: "commonword", Limit: 0}, want: defaultLimit},
+		{name: "negative", q: Query{Q: "commonword", Limit: -5}, want: defaultLimit},
+		{name: "at maximum", q: Query{Q: "commonword", Limit: maxLimit}, want: maxLimit},
+		{name: "above maximum", q: Query{Q: "commonword", Limit: 1000}, want: maxLimit},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resp := x.Search(tc.q)
+			if resp.Total != n {
+				t.Fatalf("total = %d, want %d", resp.Total, n)
+			}
+			if len(resp.Hits) != tc.want {
+				t.Errorf("hits = %d, want %d", len(resp.Hits), tc.want)
+			}
+		})
+	}
+	// No limit ever returns more than the maximum.
+	if got := len(x.Search(Query{Q: "commonword", Limit: 10_000}).Hits); got > maxLimit {
+		t.Errorf("hits = %d, want at most %d", got, maxLimit)
+	}
+}
+
+func TestSearchDocTitle(t *testing.T) {
+	// Only the document title carries the term: the ID, title, attribute text,
+	// rationale and body must not match it.
+	x := NewTextIndex([]Record{
+		{Key: "a/BRAKE-1", ID: "BRAKE-1", DocID: "a", DocTitle: "Braking subsystem", Title: "Warning lamp"},
+		{Key: "a/FIRE-1", ID: "FIRE-1", DocID: "a", DocTitle: "Thermal subsystem", Title: "Heat detector"},
+	})
+	if resp := x.Search(Query{Q: "braking"}); hitIDs(resp) != "BRAKE-1" || resp.Total != 1 {
+		t.Fatalf("hits = %q, total = %d, want BRAKE-1 only", hitIDs(resp), resp.Total)
+	}
+
+	// A title match outranks a document-title match at equal term frequency:
+	// both records hold one "zebra", but weightTitle exceeds weightDocTitle.
+	tied := NewTextIndex([]Record{
+		{Key: "a/TITLE-1", ID: "TITLE-1", DocID: "a", DocTitle: "alpha", Title: "zebra"},
+		{Key: "a/DOCTITLE-1", ID: "DOCTITLE-1", DocID: "a", DocTitle: "zebra", Title: "alpha"},
+	})
+	// The document title counts toward the recorded length: 3 ID sub-tokens at
+	// weightID, one title token and one document-title token.
+	if want := float32(3*weightID + weightTitle + weightDocTitle); tied.lengths[0] != want || tied.lengths[1] != want {
+		t.Fatalf("lengths = %v, want %v", tied.lengths, want)
+	}
+	if resp := tied.Search(Query{Q: "zebra"}); hitIDs(resp) != "TITLE-1,DOCTITLE-1" {
+		t.Errorf("hits = %q, want the title match first", hitIDs(resp))
+	}
+
+	// Every record of a document carries its title, so weightDocTitle sits below
+	// weightAttrsText: an attribute line that carries the term must not be
+	// flooded by a document title that merely repeats it.
+	if weightDocTitle != 2.0 || weightDocTitle >= weightAttrsText {
+		t.Fatalf("weightDocTitle = %v, want 2.0 and below weightAttrsText %v", weightDocTitle, weightAttrsText)
+	}
+
+	// At equal term frequency and equal weighted length, weightAttrsText (2.5)
+	// outranks weightDocTitle (2.0): the container title a record inherits from
+	// its document must never beat the attribute that names the same word.
+	equal := NewTextIndex([]Record{
+		{Key: "a/DOC-3", ID: "DOC-3", DocID: "a", DocTitle: "zebra", Title: "alpha",
+			AttrsText: "beta"},
+		{Key: "a/ATT-3", ID: "ATT-3", DocID: "a", DocTitle: "alpha", Title: "beta",
+			AttrsText: "zebra"},
+	})
+	if equal.lengths[0] != equal.lengths[1] {
+		t.Fatalf("lengths = %v, want the equal shape this case needs", equal.lengths)
+	}
+	if resp := equal.Search(Query{Q: "zebra"}); hitIDs(resp) != "ATT-3,DOC-3" {
+		t.Errorf("hits = %q, want the attribute-text match first", hitIDs(resp))
+	}
+
+	// Length normalisation is part of the score, so a document title can still
+	// win against a long attribute line: that is a length effect, not a weight
+	// one, and the projection keeps every attribute word so it stays that way.
+	fields := NewTextIndex([]Record{
+		{Key: "a/DOCTITLE-2", ID: "DOCTITLE-2", DocID: "a", DocTitle: "zebra", Title: "alpha"},
+		{Key: "a/ATTRS-2", ID: "ATTRS-2", DocID: "a", DocTitle: "alpha", Title: "beta",
+			AttrsText: "zebra safety.asil=D owner brake pedal"},
+	})
+	if resp := fields.Search(Query{Q: "zebra"}); hitIDs(resp) != "DOCTITLE-2,ATTRS-2" {
+		t.Errorf("hits = %q, want the shorter document title first", hitIDs(resp))
+	}
 }
 
 func TestSearchFiltersAndFacets(t *testing.T) {

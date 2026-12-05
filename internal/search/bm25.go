@@ -6,14 +6,19 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // Field weights and BM25 constants. The weights are BM25F-style: they both
 // multiply a term's occurrence count and count toward the document length, so a
-// match in a requirement ID outweighs one buried in the body.
+// match in a requirement ID outweighs one buried in the body. weightDocTitle
+// sits below weightAttrsText because every record of a document carries the
+// document title, so a higher weight floods a search for it.
 const (
 	weightID        = 5.0
 	weightTitle     = 4.0
+	weightDocTitle  = 2.0
 	weightAttrsText = 2.5
 	weightRationale = 1.5
 	weightBody      = 1.0
@@ -80,6 +85,7 @@ func NewTextIndex(recs []Record) *TextIndex {
 		}
 		add(r.ID, weightID)
 		add(r.Title, weightTitle)
+		add(r.DocTitle, weightDocTitle)
 		add(r.AttrsText, weightAttrsText)
 		add(r.Rationale, weightRationale)
 		add(r.Body, weightBody)
@@ -110,6 +116,16 @@ func (x *TextIndex) Records() []Record { return x.records }
 // Search runs the query against the index. The zero-value Query returns no hits
 // and facets over every record.
 func (x *TextIndex) Search(q Query) Response {
+	resp, _ := x.search(q, clampLimit(q.Limit))
+	return resp
+}
+
+// search is Search with an explicit hit cap, so a hybrid can fuse more
+// candidates than /api/search is allowed to return. It also returns every
+// matched row in rank order: Hits is capped, while Total and Facets count the
+// whole matched set, and a hybrid needs that set to count a vector-only
+// neighbour on top of it without counting a cap-hidden text match twice.
+func (x *TextIndex) search(q Query, cap int) (Response, []uint32) {
 	resp := Response{
 		Query:  q.Q,
 		Hits:   []Hit{},
@@ -123,7 +139,7 @@ func (x *TextIndex) Search(q Query) Response {
 
 	if len(terms) == 0 {
 		resp.Facets = x.facets(scope)
-		return resp
+		return resp, nil
 	}
 
 	inScope := make(map[uint32]bool, len(scope))
@@ -173,16 +189,12 @@ func (x *TextIndex) Search(q Query) Response {
 	})
 
 	resp.Total = len(matched)
-	limit := clampLimit(q.Limit)
-	if limit > len(matched) {
-		limit = len(matched)
-	}
 	docs := make([]uint32, 0, len(matched))
 	for _, m := range matched {
 		docs = append(docs, m.doc)
 	}
 	resp.Facets = x.facets(docs)
-	for _, m := range matched[:limit] {
+	for _, m := range matched[:min(cap, len(matched))] {
 		rec := &x.records[m.doc]
 		resp.Hits = append(resp.Hits, Hit{
 			ID:        rec.ID,
@@ -197,7 +209,7 @@ func (x *TextIndex) Search(q Query) Response {
 			MatchKind: "text",
 		})
 	}
-	return resp
+	return resp, docs
 }
 
 // clampLimit applies the documented default and maximum.
@@ -211,18 +223,19 @@ func clampLimit(limit int) int {
 	return limit
 }
 
-// recordLess is the canonical record order used to break score ties.
+// recordLess is the canonical record order (DocID, Href, ID) of decision 2.1,
+// used to break score ties, so tied hits order as CompactScript does.
 func recordLess(a, b *Record) bool {
-	if a.Key != b.Key {
-		return a.Key < b.Key
+	if a.DocID != b.DocID {
+		return a.DocID < b.DocID
+	}
+	if a.Href != b.Href {
+		return a.Href < b.Href
 	}
 	if a.ID != b.ID {
 		return a.ID < b.ID
 	}
-	if a.DocID != b.DocID {
-		return a.DocID < b.DocID
-	}
-	return a.Href < b.Href
+	return a.Key < b.Key
 }
 
 // scope returns the indexes of the records that pass every filter, in record
@@ -354,8 +367,10 @@ func countFacet(m map[string]int, value string) {
 }
 
 // tokenize lowercases and splits s into identifier runs plus their alnum
-// sub-tokens, so "SYS-001" also indexes "sys" and "001".
+// sub-tokens, so "SYS-001" also indexes "sys" and "001". The input is NFC
+// normalized first, so a decomposed "cafe" + U+0301 is the same term as "café".
 func tokenize(s string) []string {
+	s = norm.NFC.String(s)
 	out := make([]string, 0, 16)
 	start := -1
 	flush := func(end int) {
@@ -370,6 +385,11 @@ func tokenize(s string) []string {
 			if start < 0 {
 				start = i
 			}
+			continue
+		}
+		// A combining mark continues a run but never starts one, so a mark that
+		// survived normalization extends the word instead of splitting it.
+		if start >= 0 && unicode.Is(unicode.Mn, r) {
 			continue
 		}
 		flush(i)
@@ -436,9 +456,9 @@ func appendIdentifier(out []string, run string) []string {
 }
 
 // normalizeTerm applies the lightweight stemming: no single-character
-// non-numeric terms, no trailing possessive or plural "s".
+// non-numeric terms, no trailing plural "s". A possessive needs no trim here:
+// the apostrophe is not an identifier rune, so tokenize already splits it off.
 func normalizeTerm(term string) (string, bool) {
-	term = strings.TrimSuffix(term, "'s")
 	if utf8.RuneCountInString(term) >= 4 && strings.HasSuffix(term, "s") {
 		term = term[:len(term)-1]
 	}

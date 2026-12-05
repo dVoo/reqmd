@@ -27,7 +27,7 @@ const (
 type RenderHooks struct {
 	// PageURL formats the link to page p (1-based) of a document page.
 	// export html -> "<slug>-requirements.html" / "<slug>-requirements-p2.html";
-	// serve -> "/<slug>-requirements.html?page=2".
+	// serve -> "?page=2" (the page's own URL, since every page lives at the root).
 	PageURL func(docSlug string, page int) string
 
 	// LoadDocBodies supplies a document's bodies on demand for the given

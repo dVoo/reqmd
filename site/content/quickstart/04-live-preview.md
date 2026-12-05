@@ -27,8 +27,36 @@ save republishes both attribute errors and trace findings.
 | `--open` | `false` | Open the preview URL in the default browser once listening |
 | `--debounce` | `200ms` | Debounce window for file-change events |
 | `--results` | _(none)_ | Load verification results (CTRF `.ctrf.json` or manual-results dirs). Repeatable. Result file changes also trigger rebuild. |
+| `--semantic` | `false` | Load a local embedding model in the background and fuse vector matches into `/api/search` |
+| `--semantic-model` | `blink-8m` | Model preset: `blink-8m`, `multilingual`, or `base-4m`. An explicit flag implies `--semantic`. |
+| `--semantic-max-reqs` | `50000` | Refuse the vector index above this requirement count (`0` = unlimited, negative is an error) |
 
 `serve` always serves the whole tree: there is no `--filter`/`--relaxed-filter` flag. Filtering happens in the served HTML — the toolbar writes `f=attr:value` URL state that narrows the views.
+
+## Search
+
+The palette (⌘K / Ctrl+K) and the project home search across every document
+through `/api/search`, which returns ranked hits, plain-text snippets, and counts
+per document, level, status, and verdict.
+
+Semantic search is opt-in because it costs a weights download (tens to hundreds
+of megabytes, model-dependent) and resident memory for the vectors:
+
+```sh
+reqmd serve 02-trace-your-spec/ --semantic
+reqmd serve 02-trace-your-spec/ --semantic --semantic-model multilingual
+```
+
+The first load downloads the weights into `REQMD_MODEL_DIR`, else an existing
+`GO_POTION_HOME`, else `<user cache>/reqmd/models`, and prints the chosen preset
+and cache directory. `REQMD_SEMANTIC_MODEL` picks the preset for a run that is
+already semantic-enabled; it never enables one.
+
+The preview keeps answering from full-text search while the vector index builds,
+and also when it cannot be built: a model that fails to download or load, a tree
+above `--semantic-max-reqs`, or vectors that would exceed a quarter of the
+process memory limit all fall back to full-text search, with the state
+(`indexing`, `disabled_limit`, `disabled_memory`, `error`) shown in the palette.
 
 ## Usage
 

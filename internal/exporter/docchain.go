@@ -81,7 +81,8 @@ func NewRenderContext(docs []model.Document, root string) (*RenderContext, error
 type ChainCard struct {
 	Title      string // document title (parsed h1, or schema title, or dirName if empty)
 	Path       string // output HTML path (empty for current doc, or unknown)
-	DirName    string // directory basename
+	DirName    string // directory basename, shown on the card
+	DocDir     string // full document directory path, the identity used to resolve Path
 	IsCurrent  bool   // true for the doc this graph was built for
 	IsExternal bool   // true for docs marked x-reqmd.external: true
 }
@@ -130,6 +131,7 @@ func (r *RenderContext) BuildChainGraph(doc model.Document) DocChainGraph {
 		Title:     selfInfo.info.title,
 		Path:      "",
 		DirName:   selfInfo.info.id,
+		DocDir:    doc.Path,
 		IsCurrent: true,
 	}
 
@@ -173,6 +175,7 @@ func (r *RenderContext) BuildChainGraph(doc model.Document) DocChainGraph {
 					Title:      targetInfo.info.title,
 					Path:       targetInfo.info.path,
 					DirName:    targetInfo.info.id,
+					DocDir:     targetInfo.doc.Path,
 					IsCurrent:  false,
 					IsExternal: targetInfo.doc.XReqmd != nil && targetInfo.doc.XReqmd.External,
 				}
@@ -217,6 +220,7 @@ func (r *RenderContext) BuildChainGraph(doc model.Document) DocChainGraph {
 					Title:      otherInfo.info.title,
 					Path:       otherInfo.info.path,
 					DirName:    otherInfo.info.id,
+					DocDir:     otherInfo.doc.Path,
 					IsCurrent:  false,
 					IsExternal: otherInfo.doc.XReqmd != nil && otherInfo.doc.XReqmd.External,
 				}
@@ -268,33 +272,37 @@ func eachChainCard(g *DocChainGraph, fn func(*ChainCard)) {
 // ResolveChainOutputs replaces every non-current card's Path — which the
 // render context seeds with the flat output file name (e.g.
 // "01-stakeholder-requirements.html") — with the real output path for that
-// document, as reported by outPath(dirName). Callers know where each page
+// document, as reported by outPath(docDir). Callers know where each page
 // is actually written (flat into an output dir, or into each document's own
-// dir), so they supply the mapping. Relative card paths are then produced
-// by RelativizeChainGraph.
-func ResolveChainOutputs(g *DocChainGraph, outPath func(dirName string) string) {
+// dir), so they supply the mapping. The map is keyed on the card's full
+// document directory (model.Document.Path), never its leaf name: two documents
+// may share a leaf name and still resolve to different pages. The current doc
+// keeps its empty Path so it renders as a same-page card, not a self link.
+// Relative card paths are then produced by RelativizeChainGraph.
+func ResolveChainOutputs(g *DocChainGraph, outPath func(docDir string) string) {
 	if outPath == nil {
 		return
 	}
 	eachChainCard(g, func(c *ChainCard) {
-		if c.IsCurrent || c.DirName == "" {
+		if c.IsCurrent || c.DocDir == "" {
 			return
 		}
-		c.Path = outPath(c.DirName)
+		c.Path = outPath(c.DocDir)
 	})
 }
 
 // RelativizeChainGraph rewrites every non-current card's Path to be
 // relative to baseDir. This is a free function (not a method) so callers
 // in other packages can use it without exposing the unexported fields
-// of DocChainGraph.
+// of DocChainGraph. The result feeds an href, so it is slash-separated on
+// every platform.
 func RelativizeChainGraph(g *DocChainGraph, baseDir string) {
 	eachChainCard(g, func(c *ChainCard) {
 		if c.IsCurrent || c.Path == "" {
 			return
 		}
 		if rel, err := filepath.Rel(baseDir, c.Path); err == nil {
-			c.Path = rel
+			c.Path = filepath.ToSlash(rel)
 		}
 	})
 }

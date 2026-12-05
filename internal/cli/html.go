@@ -73,15 +73,15 @@ func runExportHTML(root string, res *spec.Result, outputDir string) error {
 // htmlOutput resolves output paths once for a document set and writes the
 // document pages and the project home.
 type htmlOutput struct {
-	outPathFor   func(string) string
-	outPathByDir map[string]string
-	reqOut       map[string]string
-	indexPath    string
-	docs         []model.Document
-	exportDocs   []model.Document
-	root         string
-	outputDir    string
-	hooks        exporter.RenderHooks
+	outPathFor      func(string) string
+	outPathByDocDir map[string]string
+	reqOut          map[string]string
+	indexPath       string
+	docs            []model.Document
+	exportDocs      []model.Document
+	root            string
+	outputDir       string
+	hooks           exporter.RenderHooks
 }
 
 // newHTMLOutput computes the output layout: flat files in outputDir when set,
@@ -106,22 +106,22 @@ func newHTMLOutput(root string, docs, exportDocs []model.Document, outputDir str
 		indexPath = filepath.Join(outputDir, "index.html")
 	}
 	o := &htmlOutput{
-		docs:         docs,
-		exportDocs:   exportDocs,
-		root:         root,
-		outputDir:    outputDir,
-		indexPath:    indexPath,
-		hooks:        hooks,
-		outPathFor:   outPathFor,
-		outPathByDir: make(map[string]string, len(exportDocs)),
-		reqOut:       make(map[string]string),
+		docs:            docs,
+		exportDocs:      exportDocs,
+		root:            root,
+		outputDir:       outputDir,
+		indexPath:       indexPath,
+		hooks:           hooks,
+		outPathFor:      outPathFor,
+		outPathByDocDir: make(map[string]string, len(exportDocs)),
+		reqOut:          make(map[string]string),
 	}
 	for _, d := range exportDocs {
 		page1 := outPathFor(d.Path)
-		// Chain links resolve by directory name; keep it as a fallback for the
-		// flat layout and let the full path win in the per-directory layout.
-		o.outPathByDir[filepath.Base(d.Path)] = page1
-		o.outPathByDir[d.Path] = page1
+		// Chain cards resolve on the document's full directory path: a leaf name
+		// is not unique (a/sys and b/sys), so it would send every card for a
+		// colliding leaf to the last document written under that name.
+		o.outPathByDocDir[d.Path] = page1
 		pages := exporter.DocumentPages(d, hooks)
 		for p, ids := range pages {
 			outPath := pagePath(page1, p+1)
@@ -224,8 +224,8 @@ func (o *htmlOutput) writeDocumentPage(g graph.QueryGraph, doc model.Document, b
 	outPaths := make([]string, pages)
 
 	chain := rctx.BuildChainGraph(doc)
-	exporter.ResolveChainOutputs(&chain, func(dirName string) string {
-		return o.outPathByDir[dirName]
+	exporter.ResolveChainOutputs(&chain, func(docDir string) string {
+		return o.outPathByDocDir[docDir]
 	})
 	exporter.RelativizeChainGraph(&chain, filepath.Dir(page1))
 
@@ -297,7 +297,7 @@ func (o *htmlOutput) searchRecords(g graph.QueryGraph) []search.Record {
 		walk = func(nodes []*model.Node) {
 			for _, n := range nodes {
 				if _, ok := o.reqOut[n.ID]; ok {
-					if rec, ok := search.RecordFrom(d, n); ok {
+					if rec, ok := metadataRecord(d, n); ok {
 						recs = append(recs, rec)
 					}
 				}
@@ -307,6 +307,18 @@ func (o *htmlOutput) searchRecords(g graph.QueryGraph) []search.Record {
 		walk(doc.Nodes)
 	}
 	return recs
+}
+
+// metadataRecord projects n for the offline index. The compact script keeps
+// only identity, document, status, verdict, attribute tags and href, so the
+// Markdown stripping RecordFrom does for Body and Rationale is work the export
+// throws away — tens of MB of it on a large tree. A shallow copy with both
+// prose fields cleared yields the same record at none of that cost (every
+// other field is read from n, which the copy shares).
+func metadataRecord(d search.Doc, n *model.Node) (search.Record, bool) {
+	metadata := *n
+	metadata.Body, metadata.Rationale = "", ""
+	return search.RecordFrom(d, &metadata)
 }
 
 // searchDoc is the document context the requirements of one document project

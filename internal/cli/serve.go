@@ -17,7 +17,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/dVoo/reqmd/internal/exporter"
@@ -41,10 +40,13 @@ const staleBodyWait = 2 * time.Second
 
 func newServeCmd() *cobra.Command {
 	var (
-		addr         string
-		debounce     time.Duration
-		open         bool
-		resultsPaths []string
+		addr            string
+		debounce        time.Duration
+		open            bool
+		resultsPaths    []string
+		semantic        bool
+		semanticModel   string
+		semanticMaxReqs int
 	)
 
 	cmd := &cobra.Command{
@@ -66,9 +68,13 @@ Nobody keeps a whole-tree title map or per-requirement link map around: trace
 labels and deep links are graph lookups, and a document's Markdown is read (and
 hash-checked against the snapshot) only when one of its pages is requested.
 
+The cross-document search index is built from the tree in both modes. In serve
+the palette and every document page search through /api/search, which always
+exists; ` + "`reqmd export html`" + ` instead writes its own compact search index
+next to index.html, so an offline export searches the whole tree too.
+
 On a document above 2,000 requirements documents paginate at 1,000 requirements a
-page (?page=N), and the project home searches through /api/search instead of
-embedding the requirement index.
+page (?page=N).
 
 The served preview always contains the whole tree: serve takes no attribute
 scoping flags. Narrowing happens in the viewer, whose toolbar and URL state
@@ -78,14 +84,24 @@ With --results, verification results (CTRF or manual) are loaded and
 rendered as verdict badges on measure cards. Result file changes also
 trigger a re-check.
 
-With --open, the preview URL is opened in the default browser once the
-server is listening.`,
+With --semantic, the preview loads a POTION embedding model in the background
+and fuses vector neighbours into /api/search results. The weights are downloaded
+on first use (into REQMD_MODEL_DIR, GO_POTION_HOME, or the user cache), and the
+preview answers from full-text search while they load. Three hatches keep that
+opt-in cheap: --semantic-max-reqs, a vector store that would take more than a
+quarter of the memory limit, and a model that cannot be loaded each degrade to
+full-text search instead, with the reason shown in the search palette.`,
 		Example: `  reqmd serve spec/
   reqmd serve spec/ --addr :9090 --open
-  reqmd serve spec/ --results tests/ --results ci/ctrf.json`,
+  reqmd serve spec/ --results tests/ --results ci/ctrf.json
+  reqmd serve spec/ --semantic --semantic-model multilingual`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runServe(args[0], addr, debounce, open, resultsPaths, schemaDirectories(cmd))
+			sem, err := resolveSemanticFlags(semantic, semanticModel, cmd.Flags().Changed("semantic-model"), semanticMaxReqs, os.Getenv)
+			if err != nil {
+				return err
+			}
+			return runServe(args[0], addr, debounce, open, resultsPaths, schemaDirectories(cmd), sem)
 		},
 	}
 
@@ -93,10 +109,15 @@ server is listening.`,
 	cmd.Flags().DurationVar(&debounce, "debounce", defaultDebounce, debounceUsage)
 	addResultsFlag(cmd, &resultsPaths, "Renders verdict badges on measure cards; results paths are also watched for changes.")
 	cmd.Flags().BoolVar(&open, "open", false, "Open the preview URL in the default browser on start")
+	cmd.Flags().BoolVar(&semantic, "semantic", false, "Fuse semantic (embedding) matches into /api/search")
+	cmd.Flags().StringVar(&semanticModel, "semantic-model", defaultSemanticModel,
+		"Semantic model preset: "+strings.Join(semanticPresetNames, ", ")+" (implies --semantic)")
+	cmd.Flags().IntVar(&semanticMaxReqs, "semantic-max-reqs", defaultSemanticMaxReqs,
+		"Disable semantic search above this requirement count (0 = unlimited)")
 	return cmd
 }
 
-func runServe(root string, addr string, debounce time.Duration, open bool, resultsPaths []string, schemaDirs []string) error {
+func runServe(root string, addr string, debounce time.Duration, open bool, resultsPaths []string, schemaDirs []string, semantic semanticOptions) error {
 	root, err := filepath.Abs(root)
 	if err != nil {
 		return fmt.Errorf("resolving root: %w", err)
@@ -121,10 +142,15 @@ func runServe(root string, addr string, debounce time.Duration, open bool, resul
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
 
-	srv, res, err := newServeData(root, absResults, schemaDirs)
+	srv, res, err := newServeDataWith(ctx, root, serveOptions{
+		ResultsPaths: absResults,
+		SchemaDirs:   schemaDirs,
+		Semantic:     semantic,
+	})
 	if err != nil {
 		return fmt.Errorf("initial build: %w", err)
 	}
+	defer srv.closeSemantic()
 	srv.addr = addr
 	srv.logStatus("initial check", res)
 
@@ -156,6 +182,10 @@ type serveSnapshot struct {
 	// files holds each document's .md files and the content hashes they had
 	// when this snapshot was built.
 	files map[string][]workspace.FileHash
+	// search is the index projected from this snapshot. It travels inside the
+	// snapshot so an index and the tree it describes are published as one value:
+	// a request can never search a tree its page render does not agree with.
+	search *search.TextIndex
 	// rctx carries the document chain topology. The documents in docs hold no
 	// requirement nodes, so its cross-document link map stays empty: links are
 	// resolved from the graph.
@@ -183,33 +213,88 @@ type serveData struct {
 	sseMu        sync.Mutex
 	staleWait    time.Duration
 	hooks        exporter.RenderHooks
+	// memoryLimit overrides the engine's GOMEMLIMIT probe; nil reads the process
+	// limit, and tests set it.
+	memoryLimit func() int64
 	// searchCache holds each file's records. Only buildSnapshot touches it, and
 	// buildSnapshot runs serially, so it needs no lock of its own.
 	searchCache map[string]cachedFileRecords
-	// search is the published index. A request reads it while a rebuild is in
-	// flight, so the swap is atomic and the index itself is immutable.
-	search atomic.Pointer[search.TextIndex]
+
+	// semantic holds the resolved --semantic flags; newEmbedder loads the model
+	// the vector index is built from (nil builds the go-potion adapter).
+	semantic    semanticOptions
+	newEmbedder embedderFactory
+	// The engine only exists once the model has loaded, so a request can read a
+	// semantic status long before it reads an engine. The fields below are the
+	// only mutable semantic state.
+	semanticMu   sync.Mutex
+	semanticCtx  context.Context
+	engine       *search.SemanticEngine
+	engineStatus search.Semantic
+	// engineBase is the text index the engine's current vectors were built from.
+	// The engine's own state says ready for it, so a request compares it against
+	// the published index and answers from text while an edit is not indexed yet.
+	engineBase   *search.TextIndex
+	engineCancel context.CancelFunc
+	engineBroken bool // the model failed for good: a later edit must not retry it
+	// engineLoading is true while a model load is in flight. A load can take
+	// minutes, so an edit does not cancel it and restart the download: the load
+	// indexes the index it finds when it finishes.
+	engineLoading bool
 }
 
-// newServeData opens the resident workspace and builds the render snapshot.
+// serveOptions is the non-CLI input a serveData needs: what to watch and the
+// semantic search settings the serve flags resolved to.
+type serveOptions struct {
+	ResultsPaths []string
+	SchemaDirs   []string
+	Semantic     semanticOptions
+	// NewEmbedder replaces the go-potion factory. Tests inject a fake here, so
+	// the background build never touches the network.
+	NewEmbedder embedderFactory
+	// MemoryLimit replaces the process GOMEMLIMIT the engine's memory hatch
+	// reads. Tests set it; production leaves it nil.
+	MemoryLimit func() int64
+}
+
+// newServeData opens the resident workspace and builds the render snapshot with
+// semantic search off.
 func newServeData(root string, resultsPaths, schemaDirs []string) (*serveData, workspace.Result, error) {
+	return newServeDataWith(context.Background(), root, serveOptions{
+		ResultsPaths: resultsPaths,
+		SchemaDirs:   schemaDirs,
+	})
+}
+
+// newServeDataWith is newServeData with the serve options. ctx bounds the
+// background model load and index build, so shutdown cancels both.
+func newServeDataWith(ctx context.Context, root string, opts serveOptions) (*serveData, workspace.Result, error) {
 	// Bodies stay on disk: a page loads its own document's Markdown on demand.
 	// Titles and source refs stay resident because search, trace-link labels and
 	// queue notes read them from the graph.
 	ws, res, err := workspace.Open(workspace.Options{
 		Root:           root,
-		ResultsPaths:   resultsPaths,
+		ResultsPaths:   opts.ResultsPaths,
 		KeepTitles:     true,
 		KeepSourceRefs: true,
-		SchemaDirs:     schemaDirs,
+		SchemaDirs:     opts.SchemaDirs,
 	})
 	if err != nil {
 		return nil, res, err
 	}
+	// The model cache dir is resolved here, before the first load applies it
+	// through GO_POTION_HOME; a failure becomes a status, never a serve error.
+	if opts.Semantic.Enabled {
+		opts.Semantic.CacheDir, opts.Semantic.CacheErr = modelCacheDir()
+	}
 	s := &serveData{
 		ws:           ws,
 		root:         root,
-		resultsPaths: resultsPaths,
+		resultsPaths: opts.ResultsPaths,
+		semantic:     opts.Semantic,
+		newEmbedder:  opts.NewEmbedder,
+		memoryLimit:  opts.MemoryLimit,
+		semanticCtx:  ctx,
 		cache:        newPageCache(defaultPageCacheBytes),
 		staleWait:    staleBodyWait,
 		searchCache:  make(map[string]cachedFileRecords),
@@ -228,7 +313,10 @@ func newServeData(root string, resultsPaths, schemaDirs []string) (*serveData, w
 	if err != nil {
 		return nil, res, err
 	}
-	s.snap = snap
+	s.publish(snap)
+	// The first build runs in the background: serve answers from the text index
+	// and reports the indexing status until the vectors are in.
+	s.kickSemantic()
 	return s, res, nil
 }
 
@@ -262,9 +350,9 @@ func (s *serveData) buildSnapshot() (*serveSnapshot, error) {
 		snap.byOutPath[outPaths[doc.Path]] = uint32(i)
 	}
 	snap.hooks.QueueHref = s.queueHref(snap)
-	// The records describe this snapshot, so they are rebuilt from it before it
-	// is published: a request must never search a tree the snapshot predates.
-	s.rebuildSearch(snap)
+	// The records describe this snapshot, so they are projected into the snapshot
+	// itself: publish installs both at once.
+	snap.search = s.rebuildSearch(snap)
 	return snap, nil
 }
 
@@ -275,13 +363,213 @@ func (s *serveData) snapshot() *serveSnapshot {
 	return s.snap
 }
 
-// publish installs a new snapshot and drops every rendered page, which was
-// rendered from the graph the new snapshot replaces.
+// publish installs a new snapshot, and with it the index projected from that
+// snapshot, then drops every rendered page, which was rendered from the graph
+// the new snapshot replaces.
 func (s *serveData) publish(snap *serveSnapshot) {
 	s.mu.Lock()
 	s.snap = snap
 	s.mu.Unlock()
 	s.cache.reset()
+}
+
+// publishedIndex is the index of the published snapshot, nil before the first
+// publish.
+func (s *serveData) publishedIndex() *search.TextIndex {
+	if snap := s.snapshot(); snap != nil {
+		return snap.search
+	}
+	return nil
+}
+
+// kickSemantic cancels the build in flight and starts one over the current text
+// index, so no vector ever describes a tree the snapshot predates.
+func (s *serveData) kickSemantic() {
+	if !s.semantic.Enabled {
+		return
+	}
+	s.semanticMu.Lock()
+	if s.semanticCtx == nil {
+		s.semanticCtx = context.Background()
+	}
+	// A model that failed to load stays failed: retrying it on every edit would
+	// re-attempt a download the user did not ask for again.
+	if s.engineBroken || s.semanticCtx.Err() != nil {
+		s.semanticMu.Unlock()
+		return
+	}
+	// Cancelling an in-flight load would restart the model download, so only a
+	// build is cancelled.
+	if s.engineLoading {
+		s.semanticMu.Unlock()
+		return
+	}
+	if s.engineCancel != nil {
+		s.engineCancel()
+	}
+	ctx, cancel := context.WithCancel(s.semanticCtx)
+	s.engineCancel = cancel
+	s.semanticMu.Unlock()
+	go s.buildSemantic(ctx)
+}
+
+// buildSemantic loads the model once and (re)builds the vector index over the
+// published text index. Every failure is a status: serve keeps serving.
+func (s *serveData) buildSemantic(ctx context.Context) {
+	idx := s.publishedIndex()
+	var recs []search.Record
+	if idx != nil {
+		recs = idx.Records()
+	}
+	s.semanticMu.Lock()
+	engine := s.engine
+	s.semanticMu.Unlock()
+
+	// The count hatch is checked before the model is loaded, so an oversized
+	// tree never downloads the weights. An existing engine keeps its own hatch.
+	if engine == nil && s.semantic.MaxReqs > 0 && len(recs) > s.semantic.MaxReqs {
+		s.setSemanticStatus(search.Semantic{Enabled: true, Status: statusSemanticLimit, Model: s.semantic.Model})
+		return
+	}
+	if engine == nil {
+		if !s.beginLoad(ctx) {
+			return // cancelled before the load: a newer build owns the status
+		}
+		engine = s.loadEngine(ctx)
+		s.endLoad()
+		if engine == nil {
+			return
+		}
+		// The load may have outlived one or more edits: index the tree it now
+		// sees, not the one this goroutine started with.
+		if next := s.publishedIndex(); next != idx {
+			idx = next
+			recs = nil
+			if idx != nil {
+				recs = idx.Records()
+			}
+		}
+	}
+	engine.Build(ctx, recs, idx)
+	// A cancelled build keeps the engine's previous snapshot, so only a build
+	// that ran to completion may claim the tree it started from.
+	if ctx.Err() == nil {
+		s.semanticMu.Lock()
+		s.engineBase = idx
+		s.semanticMu.Unlock()
+	}
+}
+
+// beginLoad claims the model load: it re-checks the context and records both the
+// in-flight flag and the indexing status under one lock, so an edit that lands
+// before the load starts cannot start a second concurrent download.
+func (s *serveData) beginLoad(ctx context.Context) bool {
+	s.semanticMu.Lock()
+	defer s.semanticMu.Unlock()
+	if ctx.Err() != nil {
+		return false
+	}
+	s.engineLoading = true
+	s.engineStatus = search.Semantic{Enabled: true, Status: statusSemanticIndexing, Model: s.semantic.Model}
+	return true
+}
+
+// endLoad clears the in-flight flag on every exit path of a load, so a cancelled
+// or failed load cannot leave an edit waiting for a load that will never come.
+func (s *serveData) endLoad() {
+	s.semanticMu.Lock()
+	s.engineLoading = false
+	s.semanticMu.Unlock()
+}
+
+// loadEngine builds the engine around a freshly loaded model, or records why the
+// load failed and gives up on semantic search for this process.
+func (s *serveData) loadEngine(ctx context.Context) *search.SemanticEngine {
+	fmt.Fprintf(os.Stderr, "semantic: loading model %q (cache: %s) ...\n", s.semantic.Model, s.semantic.cacheLabel())
+	emb, err := s.embedder(ctx)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil // cancelled: a newer build owns the status
+		}
+		s.semanticMu.Lock()
+		s.engineBroken = true
+		s.engineStatus = search.Semantic{Enabled: true, Status: statusSemanticError, Model: s.semantic.Model}
+		s.semanticMu.Unlock()
+		fmt.Fprintf(os.Stderr, "warning: semantic search unavailable: %v (pre-populate model cache or set REQMD_MODEL_DIR)\n", err)
+		return nil
+	}
+	engine := search.NewSemanticEngine(search.SemanticConfig{
+		Embedder:    emb,
+		Model:       s.semantic.Model,
+		MaxReqs:     s.semantic.MaxReqs,
+		MemoryLimit: s.memoryLimit,
+	})
+	s.semanticMu.Lock()
+	if ctx.Err() != nil {
+		s.semanticMu.Unlock()
+		engine.Close()
+		return nil
+	}
+	s.engine = engine
+	s.semanticMu.Unlock()
+	return engine
+}
+
+// embedder builds the embedder the engine indexes with: the injected factory in
+// tests, the go-potion adapter otherwise.
+func (s *serveData) embedder(ctx context.Context) (search.Embedder, error) {
+	if s.newEmbedder != nil {
+		return s.newEmbedder(ctx)
+	}
+	return loadPotionEmbedder(ctx, s.semantic)
+}
+
+// setSemanticStatus publishes the status the handler reports while no engine
+// exists; an engine's own state wins once there is one.
+func (s *serveData) setSemanticStatus(state search.Semantic) {
+	s.semanticMu.Lock()
+	s.engineStatus = state
+	s.semanticMu.Unlock()
+}
+
+// semanticState is the semantic block the handler reports plus the engine it may
+// answer from, which is nil until the model has loaded and until the vectors
+// describe idx, the index the caller is about to search.
+func (s *serveData) semanticState(idx *search.TextIndex) (search.Semantic, *search.SemanticEngine) {
+	s.semanticMu.Lock()
+	defer s.semanticMu.Unlock()
+	if !s.semantic.Enabled && s.engine == nil {
+		return search.Semantic{Status: statusSemanticOff}, nil
+	}
+	if s.engine == nil {
+		if s.engineStatus.Status == "" {
+			return search.Semantic{Enabled: true, Status: statusSemanticIndexing, Model: s.semantic.Model}, nil
+		}
+		return s.engineStatus, nil
+	}
+	state := s.engine.State()
+	if state.Status == statusSemanticReady && s.engineBase != idx {
+		// An edit published a tree the vectors do not describe: the engine is
+		// ready for its old index only, so answer from the new one and say so.
+		return search.Semantic{Enabled: true, Status: statusSemanticIndexing, Model: s.semantic.Model}, nil
+	}
+	return state, s.engine
+}
+
+// closeSemantic stops the background build and releases the mapped weights.
+func (s *serveData) closeSemantic() {
+	s.semanticMu.Lock()
+	cancel, engine := s.engineCancel, s.engine
+	s.engineCancel = nil
+	s.engine = nil
+	s.engineBase = nil
+	s.semanticMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if engine != nil {
+		engine.Close()
+	}
 }
 
 // logStatus prints one cycle's check status.
@@ -354,6 +642,9 @@ func (s *serveData) apply(cs workspace.ChangeSet) error {
 		return err
 	}
 	s.publish(snap)
+	// The vectors describe the previous tree, so a newer snapshot restarts the
+	// build from the index just published.
+	s.kickSemantic()
 
 	s.logStatus(changeLabel(res)+" changed", res)
 	s.notifyClients()
@@ -676,12 +967,13 @@ type searchJob struct {
 }
 
 // rebuildSearch reprojects every document file's requirements into records and
-// publishes the resulting index. serve holds no bodies, so a file is read,
+// returns the index they form. serve holds no bodies, so a file is read,
 // hash-checked and parsed only when its content moved; a file that cannot be
 // read, or that changed under the workspace mid-cycle, keeps its previous
 // records — the next watcher cycle catches up, and a torn read never fails the
-// snapshot.
-func (s *serveData) rebuildSearch(snap *serveSnapshot) {
+// snapshot. A file with no previous records loses its requirements for the
+// cycle, so that loss is reported rather than swallowed.
+func (s *serveData) rebuildSearch(snap *serveSnapshot) *search.TextIndex {
 	if s.searchCache == nil {
 		s.searchCache = make(map[string]cachedFileRecords)
 	}
@@ -693,6 +985,7 @@ func (s *serveData) rebuildSearch(snap *serveSnapshot) {
 	}
 	recs := make([][]search.Record, len(jobs))
 	fresh := make([]bool, len(jobs))
+	warns := make([]error, len(jobs))
 	// A cold start pays every file's parse, so it fans out; an incremental
 	// rebuild touches a handful of files and stays serial.
 	workers := 1
@@ -701,7 +994,7 @@ func (s *serveData) rebuildSearch(snap *serveSnapshot) {
 	}
 	work := func(worker int) {
 		for i := worker; i < len(jobs); i += workers {
-			recs[i], fresh[i] = s.fileRecords(snap, jobs[i], workers == 1)
+			recs[i], fresh[i], warns[i] = s.fileRecords(snap, jobs[i], workers == 1)
 		}
 	}
 	if workers == 1 {
@@ -725,6 +1018,11 @@ func (s *serveData) rebuildSearch(snap *serveSnapshot) {
 	all := make([]search.Record, 0, len(jobs)*8)
 	for i, job := range jobs {
 		seen[job.file.Path] = true
+		if warns[i] != nil {
+			// Printed here, in file order, so the warning is one line per path per
+			// cycle no matter how many workers projected it.
+			fmt.Fprintf(os.Stderr, "warning: search: %s: %v (its requirements are missing from the index until the next cycle)\n", job.file.Path, warns[i])
+		}
 		if fresh[i] {
 			s.searchCache[job.file.Path] = cachedFileRecords{hash: job.file.Hash, recs: recs[i]}
 		} else {
@@ -747,25 +1045,33 @@ func (s *serveData) rebuildSearch(snap *serveSnapshot) {
 		}
 	}
 	search.SortRecords(all)
-	s.search.Store(search.NewTextIndex(all))
+	return search.NewTextIndex(all)
 }
 
 // fileRecords projects one file's requirements into records. It reports whether
 // they are freshly projected, and so belong in the cache under this snapshot's
-// hash.
-func (s *serveData) fileRecords(snap *serveSnapshot, job searchJob, allowChunking bool) ([]search.Record, bool) {
+// hash, plus why a file whose records could not be projected lost them.
+func (s *serveData) fileRecords(snap *serveSnapshot, job searchJob, allowChunking bool) ([]search.Record, bool, error) {
 	prev, cached := s.searchCache[job.file.Path]
 	if cached && prev.hash == job.file.Hash {
-		return prev.recs, false
+		return prev.recs, false, nil
+	}
+	// lost reports a file whose records cannot be projected: with a cache entry
+	// the previous records are indexed instead, so only a cold path loses them.
+	lost := func(err error) ([]search.Record, bool, error) {
+		if cached {
+			return prev.recs, false, nil
+		}
+		return nil, false, err
 	}
 	src, err := os.ReadFile(job.file.Path)
 	if err != nil {
-		return prev.recs, false
+		return lost(err)
 	}
 	if sha256.Sum256(src) != job.file.Hash {
 		// The bytes on disk are newer than the graph, so index the ones the
 		// graph describes instead of a tree no snapshot agrees with.
-		return prev.recs, false
+		return lost(errors.New("changed while the tree was checked"))
 	}
 	// The options mirror loadDocBodies: a document's later files keep their h1
 	// as a section, and the tree is parsed the way its page is rendered.
@@ -774,9 +1080,9 @@ func (s *serveData) fileRecords(snap *serveSnapshot, job searchJob, allowChunkin
 		H1AsSection:   job.h1Section,
 	})
 	if err != nil {
-		return prev.recs, false
+		return lost(err)
 	}
-	return projectRecords(s.searchDoc(snap, job.docIdx), nodes), true
+	return projectRecords(s.searchDoc(snap, job.docIdx), nodes), true, nil
 }
 
 // projectRecords walks one file's tree in document order and keeps one record
@@ -823,12 +1129,24 @@ func (s *serveData) searchDoc(snap *serveSnapshot, docIdx uint32) search.Doc {
 func refreshRecords(doc search.Doc, recs []search.Record) {
 	for i := range recs {
 		r := &recs[i]
+		// The key names the record globally, so it follows the document identity
+		// too: a key still spelling the old document collides in the engine.
+		r.Key = recordKey(doc, r.ID)
 		r.DocID, r.DocTitle, r.Level = doc.ID, doc.Title, doc.Level
 		r.Verdict = doc.VerdictOf(r.ID)
 		if doc.Href != nil {
 			r.Href = doc.Href(r.ID)
 		}
 	}
+}
+
+// recordKey mirrors search.RecordFrom's global record key: a document identity
+// plus the requirement's own ID, so two documents may share IDs.
+func recordKey(doc search.Doc, id string) string {
+	if doc.ID == "" {
+		return id
+	}
+	return doc.ID + "/" + id
 }
 
 // docID names a document in the index: its x-reqmd document-id, else its path
@@ -898,10 +1216,13 @@ func (s *serveData) searchHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	query := searchQuery(r)
-	resp := emptySearchResponse(query)
-	if idx := s.search.Load(); idx != nil {
-		resp = idx.Search(query)
+	snap := s.snapshot()
+	var idx *search.TextIndex
+	if snap != nil {
+		idx = snap.search
 	}
+	state, engine := s.semanticState(idx)
+	resp := answerSearch(state, engine, idx, query)
 	if resp.Hits == nil {
 		resp.Hits = []search.Hit{}
 	}
@@ -917,14 +1238,30 @@ func (s *serveData) searchHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// answerSearch queries the index and the engine. The same query, filters and
+// limit go down both paths: the engine fuses the text index with vector
+// neighbours, anything short of ready is text only. A hybrid answer keeps the
+// state its own snapshot was fused under, so a response can never claim ready
+// while its hits came from the engine's text-only fallback.
+func answerSearch(state search.Semantic, engine *search.SemanticEngine, idx *search.TextIndex, query search.Query) search.Response {
+	if engine != nil && state.Status == statusSemanticReady && query.Q != "" {
+		return engine.Hybrid(query)
+	}
+	resp := emptySearchResponse(query)
+	if idx != nil {
+		resp = idx.Search(query)
+	}
+	resp.Semantic = state
+	return resp
+}
+
 // emptySearchResponse is the envelope a client always gets: hits is [] rather
-// than null, and the semantic engine is off until a later changeset adds one.
+// than null. The caller fills the semantic block from the engine's state.
 func emptySearchResponse(q search.Query) search.Response {
 	return search.Response{
-		Query:    q.Q,
-		Hits:     []search.Hit{},
-		Facets:   search.Facets{},
-		Semantic: search.Semantic{Status: "off"},
+		Query:  q.Q,
+		Hits:   []search.Hit{},
+		Facets: search.Facets{},
 	}
 }
 

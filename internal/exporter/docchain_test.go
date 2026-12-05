@@ -1,6 +1,7 @@
 package exporter
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/dVoo/reqmd/internal/model"
@@ -181,15 +182,15 @@ func TestBuildChainGraphNoUpstream(t *testing.T) {
 func TestResolveAndRelativizeChainOutputs(t *testing.T) {
 	g := &DocChainGraph{
 		Upstream: []ChainTier{{Cards: []ChainCard{
-			{DirName: "01-stakeholder", Path: "01-stakeholder-requirements.html"},
+			{DirName: "01-stakeholder", DocDir: "/spec/01-stakeholder", Path: "01-stakeholder-requirements.html"},
 		}}},
 		Downstream: []ChainTier{{Cards: []ChainCard{
-			{IsCurrent: true, DirName: "02-system", Path: ""},
-			{DirName: "03-software", Path: "03-software-requirements.html"},
+			{IsCurrent: true, DirName: "02-system", DocDir: "/spec/02-system", Path: ""},
+			{DirName: "03-software", DocDir: "/spec/03-software", Path: "03-software-requirements.html"},
 		}}},
 	}
-	ResolveChainOutputs(g, func(dirName string) string {
-		return "/export/" + dirName + "-requirements.html"
+	ResolveChainOutputs(g, func(docDir string) string {
+		return "/export/" + filepath.Base(docDir) + "-requirements.html"
 	})
 	if got := g.Upstream[0].Cards[0].Path; got != "/export/01-stakeholder-requirements.html" {
 		t.Errorf("upstream Path = %q, want resolved output path", got)
@@ -208,6 +209,67 @@ func TestResolveAndRelativizeChainOutputs(t *testing.T) {
 	}
 	if got := g.Downstream[0].Cards[1].Path; got != "03-software-requirements.html" {
 		t.Errorf("relative downstream Path = %q, want flat sibling name", got)
+	}
+}
+
+// TestResolveChainOutputsUsesFullDocDir pins that cards resolve on the full
+// document directory: two documents sharing a leaf directory name are two
+// different pages, so a leaf-name lookup would send both cards to one page.
+func TestResolveChainOutputsUsesFullDocDir(t *testing.T) {
+	docs := []model.Document{
+		makeDoc("a/sys", "A System", nil),
+		makeDoc("b/sys", "B System", makeXReqmd([]string{"../../a/sys/"})),
+	}
+	rctx, err := NewRenderContext(docs, ".")
+	if err != nil {
+		t.Fatalf("NewRenderContext: %v", err)
+	}
+	g := rctx.BuildChainGraph(docs[1])
+	if len(g.Upstream) != 1 || len(g.Upstream[0].Cards) != 1 {
+		t.Fatalf("upstream = %+v, want the a/sys document", g.Upstream)
+	}
+	card := g.Upstream[0].Cards[0]
+	if card.DocDir != "a/sys" {
+		t.Errorf("card.DocDir = %q, want the full document directory a/sys", card.DocDir)
+	}
+	if card.DirName != "sys" {
+		t.Errorf("card.DirName = %q, want the basename sys", card.DirName)
+	}
+	// The values differ from the seed names BuildChainGraph derives, so the
+	// assertions below only pass when the resolver actually ran.
+	outPath := map[string]string{"a/sys": "pages/a-sys.html", "b/sys": "pages/b-sys.html"}
+	ResolveChainOutputs(&g, func(docDir string) string {
+		out, ok := outPath[docDir]
+		if !ok {
+			t.Errorf("resolved on %q, want the full document directory", docDir)
+			return ""
+		}
+		return out
+	})
+	// Read the resolved card back from the graph: asserting on the copy taken
+	// before the call would pass even if resolution did nothing.
+	if got := g.Upstream[0].Cards[0].Path; got != "pages/a-sys.html" {
+		t.Errorf("upstream card Path = %q, want a/sys's own page", got)
+	}
+	if g.Current.Path != "" || g.Current.DocDir != "b/sys" {
+		t.Errorf("current = %+v, want b/sys with no path", g.Current)
+	}
+}
+
+// TestRelativizeChainGraphUsesSlashes pins the separator of the relative card
+// path: it is rendered as an href, so a Windows build must not leak
+// filepath.Separator into the link.
+func TestRelativizeChainGraphUsesSlashes(t *testing.T) {
+	g := &DocChainGraph{
+		Upstream: []ChainTier{{Cards: []ChainCard{
+			{DirName: "01-stakeholder", DocDir: filepath.FromSlash("spec/01-stakeholder"),
+				Path: filepath.FromSlash("out/01-stakeholder-requirements.html")},
+		}}},
+	}
+	RelativizeChainGraph(g, filepath.FromSlash("out/pages"))
+	got := g.Upstream[0].Cards[0].Path
+	if want := "../01-stakeholder-requirements.html"; got != want {
+		t.Errorf("relative Path = %q, want the slash-separated href %q", got, want)
 	}
 }
 

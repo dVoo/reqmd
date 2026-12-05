@@ -54,6 +54,7 @@ Summary: 5 total, 5 valid, 0 invalid, 0 parse errors, 1 warnings
 - [Real-world workflow](#real-world-workflow)
 - [Design principles](#design-principles)
 - [Self-hosted requirements](#self-hosted-requirements)
+- [Licence](#licence)
 
 ---
 
@@ -790,6 +791,29 @@ Every other output stays machine-readable: CSV and the `ls` text table keep
 emitting a non-scalar value as compact one-line JSON, and an `export json` row
 keeps it as a JSON value inside `attrs`.
 
+### 9b. Cross-document search
+
+`export html` writes one `search-index.js` beside `index.html`, and every page
+loads it through its own page-relative prefix, so ⌘K / Ctrl+K searches every
+requirement in the tree from any page while working offline over `file://`. A
+requirement matches by ID, title, document title and attribute tag, and every
+hit carries its level, status and verdict. The index carries metadata and
+attribute tags only (never prose), is byte-identical for an unchanged tree, and
+never lists a requirement imported from source code
+(`x-reqmd.imported: true`). There is no size threshold: a huge tree exports the
+same searchable project, only with a larger index file.
+
+`reqmd serve` answers the same query from `/api/search` instead, where the
+palette also matches body prose and rationales (the resident index keeps
+stripped, length-capped plaintext). Both modes offer the same filter chips —
+document, status and verdict — and the response reports counts per document,
+level, status and verdict. With `--semantic` the
+preview loads a local embedding model in the background and fuses vector matches
+into the ranking; until the index is ready — or if the model cannot be loaded,
+the tree is above `--semantic-max-reqs`, or the vectors would not fit the memory
+limit — the palette answers from full-text search and shows which state it is
+in. An unknown preset fails startup and names the valid ones.
+
 ---
 
 ## Commands
@@ -801,7 +825,7 @@ keeps it as a JSON value inside `attrs`.
 | `reqmd ls` / `reqmd stats` | Table of all content / attribute-value breakdown per document. |
 | `reqmd init <dir>` | Scaffold a directory with `schema.yaml` and an example file (`--preset generic\|aspice\|results`, or a custom preset dir). |
 | `reqmd export csv\|html\|json <root> -o <dir>` | CSV files, standalone HTML, or four flat NDJSON tables. |
-| `reqmd serve <root>` | Live-reloading HTML preview over the resident tree (`--addr`, `--open`, `--debounce`, `--results`). |
+| `reqmd serve <root>` | Live-reloading HTML preview over the resident tree (`--addr`, `--open`, `--debounce`, `--results`, `--semantic`, `--semantic-model`, `--semantic-max-reqs`). |
 | `reqmd baseline diff <root> <refA> [<refB>]` | Semantic diff of the spec tree between two git refs. |
 | `reqmd repin <root> [-y]` | Propose or apply `~N` version-pin updates to the upstream's current version. |
 
@@ -811,6 +835,20 @@ Every flag, every exit code, and every `schema.yaml` option: **[cheat sheet](htt
 above; they are not repeated here.
 
 Aliases: `check` = `validate` or `v`; `ls` = `list` or `l`.
+
+`serve` also takes the search flags: `--semantic` enables the opt-in vector
+search, `--semantic-model <preset>` (`blink-8m`, `multilingual`, `base-4m`)
+selects the model and implies `--semantic`, and `--semantic-max-reqs <n>`
+(default `50000`, `0` unlimited, negative an error) refuses the vector index
+above that requirement count. Model weights are cached in `REQMD_MODEL_DIR`,
+else an existing `GO_POTION_HOME`, else `<user cache>/reqmd/models`.
+
+Environment variables: `REQMD_SCHEMA_DIR` (vendored schema path list, above),
+`REQMD_MODEL_DIR` and `GO_POTION_HOME` (semantic model cache), 
+`REQMD_SEMANTIC_MODEL` (default semantic preset; it selects the model for a run
+that is already enabled and never turns semantic search on), `REQMD_GOGC` (GC
+percent, default 100) and `REQMD_SCAN_STATS=1` (fast-scanner fallback rate on
+stderr).
 
 The examples below use a project scaffolded with `reqmd init demo/`, so every
 line is reproducible.
@@ -1664,6 +1702,7 @@ reqmd init reviews/ --preset results --id-prefix VR
 reqmd serve requirements/          # http://localhost:8080
 reqmd serve requirements/ --open   # ...and open it in a browser
 reqmd serve requirements/ --results tests/  # with verdict badges
+reqmd serve requirements/ --semantic  # hybrid vector + full-text search
 ```
 
 Wire `reqmd check --strict requirements/` into CI (GitHub Actions, GitLab CI, etc.)
@@ -1691,7 +1730,7 @@ programmatic parsing, and `reqmd watch requirements/` while editing.
 
   | Tree | Wall | Peak RSS |
   |---|---|---|
-  | the bundled `spec/` (1,883 reqs, 35 docs), `check` | 61 ms | 35 MB |
+  | the bundled `spec/` (3,261 reqs, 31 docs), `check` | 61 ms | 35 MB |
   | connected V-model, 1,000,000 reqs, 42 docs, `check` | 1.04 s | 1.02 GB |
   | same tree, `check --json` | 1.19 s | 1.16 GB |
   | same tree, `ls --json` | 2.41 s | 1.68 GB |
@@ -1727,16 +1766,16 @@ ReqMD dogfoods its own format. The `spec/` directory contains a complete
 | External | `spec/00-aspice/` | 191 | Automotive SPICE v4.0 base practices (`external: true`) |
 | Stakeholder | `spec/01-stakeholder/` | 7 | Stakeholder goals (top boundary, no upstream) |
 | ASPICE SR | `spec/01a-aspice-stakeholder/` | 19 | ASPICE stakeholder requirements mapped to base practices |
-| System | `spec/02-system/` | 24 | Feature specifications |
-| Software | `spec/03-software/` | 35 | Component-level design |
-| Tests | `spec/04-tests/` | 21 | Test specifications (mandatory-disposition) |
+| System | `spec/02-system/` | 26 | Feature specifications |
+| Software | `spec/03-software/` | 43 | Component-level design |
+| Tests | `spec/04-tests/` | 23 | Test specifications (mandatory-disposition) |
 
-All 297 hand-authored requirements validate cleanly (each document also
+All 309 hand-authored requirements validate cleanly (each document also
 carries its `## ` headings as section items). The tree also contains
 the generated `spec/03-software/imported/` proxy documents, which
-`reqmd-code` regenerates from the tool's own source — on the order of 2,000
-requirements across ~35 documents in total (run `reqmd stats spec/` for the
-current totals):
+`reqmd-code` regenerates from the tool's own source — 2,952 generated
+requirements in 25 imported documents, 31 documents in total (run
+`reqmd stats spec/` for the current totals):
 
 ```sh
 $ reqmd check spec/
@@ -1749,15 +1788,17 @@ Wrote /tmp/out/01-stakeholder-requirements.html
 Wrote /tmp/out/01a-aspice-stakeholder-requirements.html
 Wrote /tmp/out/02-system-requirements.html
 Wrote /tmp/out/03-software-requirements.html
+... one page per imported document directory, in tree order (31 document pages)
 Wrote /tmp/out/04-tests-requirements.html
-... plus one page per imported component directory (32 pages total)
+Wrote /tmp/out/search-index.js
 Wrote /tmp/out/index.html
 ```
 
 `index.html` is the project home: a document catalog, project-wide coverage and
 verification summaries, actionable queues (missing coverage, missing verdicts,
 failing verification, broken/stale traces), and cross-document requirement
-search.
+search. `search-index.js` is the compact index every page loads, so the whole
+exported tree is searchable offline from `index.html` with no server.
 
 ### Documentation website
 
@@ -1785,3 +1826,11 @@ One-time repo setup (web UI): **Settings → Pages → Build and deployment →
 Source = "GitHub Actions"**, and set the custom domain to `reqmd.dev` (a
 `CNAME` file is committed at `site/static/CNAME`). Point the apex domain's DNS
 A records at the [GitHub Pages IPs](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site).
+
+## Licence
+
+ReqMD is licensed under the GNU General Public License v3.0 (see `LICENSE`).
+Third-party notices — the MIT licence of `github.com/trengrj/go-potion`, compiled
+into the binary, and the terms of the POTION model weights `reqmd serve
+--semantic` downloads at run time — are in
+[`THIRD_PARTY_NOTICES`](THIRD_PARTY_NOTICES).

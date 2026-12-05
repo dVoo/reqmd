@@ -31,6 +31,7 @@ document. Each page has:
 - Coverage, verification (with `no verdict` in the denominator), and link health
   that agree with `reqmd check`
 - A ⌘K command palette to jump to any requirement or switch views
+- Cross-document search: every page loads the exported `search-index.js`, so the palette finds a requirement in any document by ID, title, document title or attribute tag — offline, from `file://` (body and rationale matching belongs to the live preview, which has the prose)
 - Keyboard shortcuts (`/`, `g d`/`g t`/`g r`/`g c`, `t`, `?`)
 - URL-synced state (`?q=&f=attr:value&view=`) so a filtered view is shareable
 - A compact sticky app bar with the document breadcrumb, outline toggle, and light/dark theme toggle
@@ -43,6 +44,12 @@ document. Each page has:
 - A sticky search-and-filter toolbar: attribute menus are built from every attribute present on a requirement, including attributes declared in no `schema.yaml` (those also appear in the card grid marked `· undeclared`)
 
 Open `html-out/index.html` in a browser for the project home, then any document page to see trace links.
+
+The export also writes `search-index.js` beside `index.html`. It carries metadata
+and attribute tags only — no body prose or rationales — is byte-identical for an
+unchanged tree, and excludes requirements imported from source code
+(`x-reqmd.imported: true`). There is no requirement-count threshold: however
+large the tree, the exported project is searchable offline from `index.html`.
 
 <div class="callout">
 <div class="callout-icon">

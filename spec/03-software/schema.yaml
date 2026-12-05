@@ -9,8 +9,8 @@ properties:
   package:
     type: string
     enum:
-      [parser, schema, graph, reporter, exporter, filter, verify, repin,
-       diff, model, cli, spec, workspace, extract, lang, exchange, main,
+      [parser, schema, graph, search, reporter, exporter, filter, verify,
+       repin, diff, model, cli, spec, workspace, extract, lang, exchange, main,
        reqmd_io, csv_import]
   priority:
     type: string

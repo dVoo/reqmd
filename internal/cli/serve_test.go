@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -543,13 +544,16 @@ func TestServeSearchIncrementalRebuild(t *testing.T) {
 		t.Errorf("hits = %v, want the newly added SYS-003", searchIDs(resp))
 	}
 
-	// Deleting a file drops its records from the index and the cache.
+	// Deleting a file drops its records from the index and the cache. The query
+	// names the requirement's own title, not the new file's h1: the h1 of the
+	// document's first file is its display title, and that is a facet of the
+	// document, not of the file under test.
 	extra := filepath.Join(root, "sw", "extra.md")
 	writeFile(t, root, "sw/extra.md", "# Extra\n\n"+mdReq("EXT-001", "Extra widget", "status: approved\n"))
 	if err := srv.apply(workspace.ChangeSet{Paths: []string{extra}}); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
-	if resp, _ := serveSearch(t, srv, "/api/search?q=extra"); len(resp.Hits) != 1 || resp.Hits[0].ID != "EXT-001" {
+	if resp, _ := serveSearch(t, srv, "/api/search?q=widget"); len(resp.Hits) != 1 || resp.Hits[0].ID != "EXT-001" {
 		t.Errorf("hits = %v, want the added EXT-001", searchIDs(resp))
 	}
 	if err := os.Remove(extra); err != nil {
@@ -561,8 +565,202 @@ func TestServeSearchIncrementalRebuild(t *testing.T) {
 	if _, ok := srv.searchCache[extra]; ok {
 		t.Error("a deleted file kept its cache entry")
 	}
-	if resp, _ := serveSearch(t, srv, "/api/search?q=extra"); len(resp.Hits) != 0 {
+	if resp, _ := serveSearch(t, srv, "/api/search?q=widget"); len(resp.Hits) != 0 {
 		t.Errorf("a deleted file kept its records: %v", searchIDs(resp))
+	}
+}
+
+// TestServeSearchIndexPublishesWithSnapshot pins that an index becomes
+// searchable only together with the snapshot it was projected from: a request
+// must never search the next tree while pages still render this one.
+func TestServeSearchIndexPublishesWithSnapshot(t *testing.T) {
+	root := writeSearchSpec(t)
+	srv, _, err := newServeData(root, nil, nil)
+	if err != nil {
+		t.Fatalf("newServeData: %v", err)
+	}
+	sysPath := filepath.Join(root, "sys", "sys.md")
+	writeFile(t, root, "sys/sys.md", "# System\n\n"+
+		mdReq("SYS-001", "Platform temperature", "status: approved\nvariant: [Base]\n")+
+		mdReq("SYS-003", "Fresh control loop", "status: approved\nvariant: [Base]\n"))
+	// Re-check the workspace without publishing: this is the window between
+	// projecting the next tree and installing it.
+	if _, err := srv.ws.Apply(workspace.ChangeSet{Paths: []string{sysPath}}); err != nil {
+		t.Fatalf("applying to the workspace: %v", err)
+	}
+	next, err := srv.buildSnapshot()
+	if err != nil {
+		t.Fatalf("buildSnapshot: %v", err)
+	}
+	if _, ok := srv.snapshot().graph.LookupID("SYS-003"); ok {
+		t.Fatal("the fixture published the next snapshot too early")
+	}
+	if resp, _ := serveSearch(t, srv, "/api/search?q=control"); len(resp.Hits) != 0 {
+		t.Fatalf("hits = %v before the publish, want none: the index ran ahead of the pages", searchIDs(resp))
+	}
+	// The next snapshot's index describes exactly the tree it travels with.
+	for _, rec := range next.search.Records() {
+		if _, ok := next.graph.LookupID(rec.ID); !ok {
+			t.Errorf("indexed %s, which the snapshot's graph does not hold", rec.ID)
+		}
+	}
+
+	srv.publish(next)
+	resp, _ := serveSearch(t, srv, "/api/search?q=control")
+	if len(resp.Hits) != 1 || resp.Hits[0].ID != "SYS-003" {
+		t.Fatalf("hits = %v after the publish, want SYS-003", searchIDs(resp))
+	}
+	if body := serveGet(t, srv, "/sys-requirements.html").Body.String(); !strings.Contains(body, "SYS-003") {
+		t.Error("the published page does not carry the requirement the index now finds")
+	}
+}
+
+// TestServeSearchHashMismatchKeepsCache pins decision D2's mid-edit rule: a file
+// whose bytes no longer match the snapshot's hash keeps its previous records, and
+// the mismatch never fails the snapshot. The cache entry's hash is neither the
+// snapshot's nor the disk's, so neither the cache hit nor the freshness check can
+// short-circuit past the mismatch branch.
+func TestServeSearchHashMismatchKeepsCache(t *testing.T) {
+	root := writeSearchSpec(t)
+	srv, _, err := newServeData(root, nil, nil)
+	if err != nil {
+		t.Fatalf("newServeData: %v", err)
+	}
+	sysPath := filepath.Join(root, "sys", "sys.md")
+	cached := srv.searchCache[sysPath]
+	var fileHash [32]byte
+	for _, files := range srv.snapshot().files {
+		for _, f := range files {
+			if f.Path == sysPath {
+				fileHash = f.Hash
+			}
+		}
+	}
+	// The bytes on disk move, the workspace does not: a half-written file.
+	writeFile(t, root, "sys/sys.md", "# System\n\n"+mdReq("SYS-003", "Half written", "status: approved\n"))
+	disk, err := os.ReadFile(sysPath)
+	if err != nil {
+		t.Fatalf("reading %s: %v", sysPath, err)
+	}
+	diskHash := sha256.Sum256(disk)
+	stale := [32]byte{0x5a}
+	if stale == fileHash || stale == diskHash || fileHash == diskHash {
+		t.Fatal("the fixture must give the cache entry, the snapshot and the disk three different hashes")
+	}
+	srv.searchCache[sysPath] = cachedFileRecords{hash: stale, recs: cached.recs}
+
+	var snap *serveSnapshot
+	var buildErr error
+	out := captureStderr(t, func() { snap, buildErr = srv.buildSnapshot() })
+	if buildErr != nil {
+		t.Fatalf("a mid-edit hash mismatch failed the snapshot: %v", buildErr)
+	}
+	if strings.Contains(out, "warning: search") {
+		t.Errorf("stderr = %q, want no warning: the cached records are still indexed", out)
+	}
+	srv.publish(snap)
+
+	// The previous records survive, and nothing from the bytes no snapshot
+	// agrees with enters the index.
+	if resp, _ := serveSearch(t, srv, "/api/search?q=telemetry"); len(resp.Hits) != 1 || resp.Hits[0].ID != "SYS-002" {
+		t.Errorf("hits = %v, want the records the snapshot describes", searchIDs(resp))
+	}
+	if resp, _ := serveSearch(t, srv, "/api/search?q=platform"); len(resp.Hits) != 1 || resp.Hits[0].ID != "SYS-001" {
+		t.Errorf("hits = %v, want the cached SYS-001", searchIDs(resp))
+	}
+	if resp, _ := serveSearch(t, srv, "/api/search?q=half"); len(resp.Hits) != 0 {
+		t.Errorf("hits = %v, want nothing from the bytes no snapshot agrees with", searchIDs(resp))
+	}
+	// A fresh projection would have written the file hash back, so the stale one
+	// proves the records came from the cache rather than a re-parse.
+	if got := srv.searchCache[sysPath].hash; got != stale {
+		t.Errorf("cache hash = %x, want the mismatch to keep the entry it could not refresh", got)
+	}
+}
+
+// TestServeSearchColdReadLossWarns pins decision D2's one lossy path: a file
+// with no cached records that cannot be projected loses its requirements for the
+// cycle, so it must say so instead of dropping them silently.
+func TestServeSearchColdReadLossWarns(t *testing.T) {
+	root := writeSearchSpec(t)
+	srv, _, err := newServeData(root, nil, nil)
+	if err != nil {
+		t.Fatalf("newServeData: %v", err)
+	}
+	sysPath := filepath.Join(root, "sys", "sys.md")
+	// No cache entry and no matching bytes: the cold path loses the file.
+	delete(srv.searchCache, sysPath)
+	writeFile(t, root, "sys/sys.md", "# System\n\n"+mdReq("SYS-009", "Unindexed control loop", "status: approved\n"))
+	var snap *serveSnapshot
+	var buildErr error
+	out := captureStderr(t, func() { snap, buildErr = srv.buildSnapshot() })
+	if buildErr != nil {
+		t.Fatalf("a cold read loss failed the snapshot: %v", buildErr)
+	}
+	if !strings.Contains(out, "warning: search: "+sysPath) {
+		t.Errorf("stderr = %q, want one warning naming %s", out, sysPath)
+	}
+	if got := strings.Count(out, sysPath); got != 1 {
+		t.Errorf("the warning named %s %d times, want once per cycle", sysPath, got)
+	}
+	srv.publish(snap)
+
+	// The other files' requirements are still indexed.
+	resp, _ := serveSearch(t, srv, "/api/search?q=client")
+	if len(resp.Hits) != 1 || resp.Hits[0].ID != "SW-001" {
+		t.Fatalf("hits = %v, want the untouched document's SW-001", searchIDs(resp))
+	}
+	if resp, _ := serveSearch(t, srv, "/api/search?q=unindexed"); len(resp.Hits) != 0 {
+		t.Errorf("hits = %v, want nothing from the file that could not be projected", searchIDs(resp))
+	}
+}
+
+// TestServeSearchVerdictRefreshOnCacheHit pins that a verdict moved by a results
+// file reaches the index even though the requirement's markdown is byte-identical:
+// the cache hit re-derives the verdict, the facet and the filter follow it.
+func TestServeSearchVerdictRefreshOnCacheHit(t *testing.T) {
+	root := writeMeasureSpec(t)
+	ctrf := filepath.Join(t.TempDir(), "run.ctrf.json")
+	writeCTRFStatus(t, ctrf, "passed")
+	srv, _, err := newServeData(root, []string{ctrf}, nil)
+	if err != nil {
+		t.Fatalf("newServeData: %v", err)
+	}
+	mdPath := filepath.Join(root, "sw", "sw.md")
+	recs := &srv.searchCache[mdPath].recs[0]
+
+	resp, _ := serveSearch(t, srv, "/api/search?q=measure")
+	if len(resp.Hits) != 1 || resp.Hits[0].Verdict != "pass" {
+		t.Fatalf("hits = %+v, want the passing verdict", resp.Hits)
+	}
+	if got := resp.Facets["verdict"]["pass"]; got != 1 {
+		t.Errorf("facets[verdict][pass] = %d, want 1", got)
+	}
+
+	// Only the result moves: the markdown, and so its cache entry, stay put.
+	writeCTRFStatus(t, ctrf, "failed")
+	if err := srv.apply(workspace.ChangeSet{Paths: []string{ctrf}}); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	if got := &srv.searchCache[mdPath].recs[0]; got != recs {
+		t.Error("an unchanged file was reprojected instead of reused")
+	}
+
+	resp, _ = serveSearch(t, srv, "/api/search?q=measure")
+	if len(resp.Hits) != 1 || resp.Hits[0].Verdict != "fail" {
+		t.Fatalf("hits = %+v, want the flipped verdict", resp.Hits)
+	}
+	if got := resp.Facets["verdict"]["fail"]; got != 1 {
+		t.Errorf("facets[verdict][fail] = %d, want 1", got)
+	}
+	if _, ok := resp.Facets["verdict"]["pass"]; ok {
+		t.Errorf("facets = %v, want no stale pass count", resp.Facets)
+	}
+	if hit, _ := serveSearch(t, srv, "/api/search?q=measure&verdict=fail"); len(hit.Hits) != 1 || hit.Hits[0].ID != "SW-001" {
+		t.Errorf("verdict=fail hits = %v, want SW-001", searchIDs(hit))
+	}
+	if none, _ := serveSearch(t, srv, "/api/search?q=measure&verdict=pass"); len(none.Hits) != 0 {
+		t.Errorf("verdict=pass hits = %v, want none", searchIDs(none))
 	}
 }
 
@@ -638,6 +836,42 @@ func TestServeSearchConcurrentReads(t *testing.T) {
 	wg.Wait()
 }
 
+// TestServeSearchRefreshesCachedRecordKey pins that a cache hit re-derives the
+// record's global key as well: a schema edit that renames a document leaves every
+// markdown file byte-identical, yet a key still spelling the old document
+// collides in the index and in the engine's row maps.
+func TestServeSearchRefreshesCachedRecordKey(t *testing.T) {
+	root := writeSearchSpec(t)
+	srv, _, err := newServeData(root, nil, nil)
+	if err != nil {
+		t.Fatalf("newServeData: %v", err)
+	}
+	schemaPath := filepath.Join(root, "sys", "schema.yaml")
+	writeFile(t, root, "sys/schema.yaml", searchSchema+"\nx-reqmd:\n  document-id: sys2\n  level: system\n")
+	if err := srv.apply(workspace.ChangeSet{Paths: []string{schemaPath}}); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+
+	keys := make(map[string]string, 3)
+	for _, rec := range srv.snapshot().search.Records() {
+		if want := rec.DocID + "/" + rec.ID; rec.Key != want {
+			t.Errorf("%s key = %q, want %q", rec.ID, rec.Key, want)
+		}
+		if prev, ok := keys[rec.Key]; ok {
+			t.Errorf("%s and %s share the key %q", prev, rec.ID, rec.Key)
+		}
+		keys[rec.Key] = rec.ID
+	}
+	if _, ok := keys["sys/SYS-001"]; ok {
+		t.Errorf("keys = %v, want no record still named by the old document id", keys)
+	}
+	for _, want := range []string{"sys2/SYS-001", "sys2/SYS-002", "sw/SW-001"} {
+		if _, ok := keys[want]; !ok {
+			t.Errorf("keys = %v, want %s", keys, want)
+		}
+	}
+}
+
 // writePaginatedSpec builds a tree above the pagination threshold: one document
 // with 25,001 requirements (so page 2 exists) whose first requirement links to a
 // page-2 requirement that is itself in the broken-trace queue.
@@ -697,7 +931,9 @@ func TestServePagination(t *testing.T) {
 	if !strings.Contains(body2, `href="?page=1"`) || !strings.Contains(body2, `href="?page=3"`) {
 		t.Error("page 2 is missing its pager links")
 	}
-	if strings.Contains(body2, `href=""`) {
+	// The closing angle bracket keeps the check on a real attribute: prose and
+	// comments in the inlined assets talk about href="" too.
+	if strings.Contains(body2, `href="">`) {
 		t.Error("page 2 rendered an empty href")
 	}
 
