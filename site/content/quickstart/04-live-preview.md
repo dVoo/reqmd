@@ -35,9 +35,10 @@ save republishes both attribute errors and trace findings.
 
 ## Search
 
-The palette (⌘K / Ctrl+K) and the project home search across every document
+The palette (⌘K / Ctrl+K) searches across every document
 through `/api/search`, which returns ranked hits, plain-text snippets, and counts
-per document, level, status, and verdict.
+per document, level, status, and verdict; on document pages it offers an "All
+docs | This doc" scope.
 
 Semantic search is opt-in because it costs a weights download (tens to hundreds
 of megabytes, model-dependent) and resident memory for the vectors:

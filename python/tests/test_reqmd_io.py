@@ -115,6 +115,13 @@ class DocumentTest(unittest.TestCase):
         doc = Document(key="d", title="D", x_reqmd=XReqmd(upstream=Upstream(sources=["sys"])))
         self.assertEqual(doc.to_dict()["x-reqmd"]["upstream"], {"sources": ["sys"]})
 
+    def test_imported_from_round_trips(self):
+        """The document-level import origin survives the wire round-trip, and
+        an empty one is omitted like the other optional x-reqmd fields."""
+        doc = Document(key="d", title="D", x_reqmd=XReqmd(imported_from="00-doors"))
+        self.assertEqual(doc.to_dict()["x-reqmd"]["imported-from"], "00-doors")
+        self.assertNotIn("imported-from", Document(key="d", title="D", x_reqmd=XReqmd()).to_dict().get("x-reqmd", {}))
+
     def test_add_is_chainable(self):
         doc = Document(key="d", title="D")
         self.assertIs(doc.add(Requirement(key="1")), doc)

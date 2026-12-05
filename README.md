@@ -607,6 +607,7 @@ x-reqmd:
 | `upstream.sources` | Relative paths to upstream document directories. **This** drives HTML document-chain navigation and path-based boundary inference. |
 | `mandatory-disposition` | When `true`, missing `disposition` becomes an **ERROR** |
 | `external` | When `true`, marks as proxy directory; untraced warnings suppressed |
+| `imported-from` | Import origin for the document. Imported documents group by this value in the HTML catalog (one folded group per origin, with a "Hide imported" toggle that also hides imported queue rows). `reqmd-import` defaults it from the output directory's base name when a producer omits it. |
 | `id-prefix` | Enforces that all requirement IDs start with this prefix; collision is an ERROR |
 | `requires-trace-from` | Document-wide default coverage expectation; inherited by requirements that don't declare their own `requires-trace-from` (see [Per-document coverage defaults](#3a-per-document-coverage-defaults)) |
 | `disjoint-check` | Names an array-typed attribute (e.g. `variant`) that trace-linked requirements must share at least one value of. Repeatable as an array. Also settable via `--disjoint-check` on `check` and `watch`. A name no schema in the tree declares, or one every declaring schema types as a non-array, is a startup error rather than a check that silently passes; when a schema in the tree fails to compile, its parse error (exit 2) is reported instead. Suppression: `reqmd-suppress: [disjoint-attribute]`. |
@@ -1294,13 +1295,13 @@ renders it as generated proxy documents, so traces from authored requirements
 resolve down to the code that implements them:
 
 ```sh
-reqmd-code . | reqmd-import -o spec/03-software/imported
+reqmd-code . --id-prefix CODE- --link-tests --heuristic-traces | reqmd-import -o spec/03-software/code-proxies
 reqmd check spec/
 ```
 
 The operand is the repository root, not one package tree: `.` is what produces
-the committed `spec/03-software/imported/` pages, `reqmd-code/`, `reqmd-import/`
-and `python/` included. A narrower operand such as `./internal` regenerates a
+the committed `spec/03-software/code-proxies/` pages, `reqmd-code/`,
+`reqmd-import/` and `python/` included. A narrower operand such as `./internal` regenerates a
 tree that silently loses those modules.
 
 A legal but non-ASCII identifier is importable: `reqmd-code` sanitises the
@@ -1772,10 +1773,10 @@ ReqMD dogfoods its own format. The `spec/` directory contains a complete
 
 All 309 hand-authored requirements validate cleanly (each document also
 carries its `## ` headings as section items). The tree also contains
-the generated `spec/03-software/imported/` proxy documents, which
-`reqmd-code` regenerates from the tool's own source — 2,952 generated
-requirements in 25 imported documents, 31 documents in total (run
-`reqmd stats spec/` for the current totals):
+the generated `spec/03-software/code-proxies/` proxy documents, which
+`reqmd-code` regenerates from the tool's own source — 3,458 generated
+requirements in 25 proxy documents (run `reqmd stats spec/` for the current
+totals):
 
 ```sh
 $ reqmd check spec/
@@ -1794,11 +1795,13 @@ Wrote /tmp/out/search-index.js
 Wrote /tmp/out/index.html
 ```
 
-`index.html` is the project home: a document catalog, project-wide coverage and
+`index.html` is the project home: a document catalog (imported documents folded
+into per-origin groups with a "Hide imported" toggle), project-wide coverage and
 verification summaries, actionable queues (missing coverage, missing verdicts,
-failing verification, broken/stale traces), and cross-document requirement
-search. `search-index.js` is the compact index every page loads, so the whole
-exported tree is searchable offline from `index.html` with no server.
+failing verification, broken/stale traces), and the command palette (⌘K / Ctrl+K)
+for cross-document search. `search-index.js` is the compact index every page
+loads, so the whole exported tree is searchable offline from `index.html` with
+no server.
 
 ### Documentation website
 

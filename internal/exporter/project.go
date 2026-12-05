@@ -50,6 +50,7 @@ type ProjectDoc struct {
 	Title        string
 	Level        string
 	DocumentID   string
+	ImportedFrom string // import origin; empty for authored documents
 	Requirements int
 	Coverage     CoverageSummary
 	Verdicts     VerdictSummary
@@ -59,9 +60,10 @@ type ProjectDoc struct {
 // ProjectIndex is the project-level home page: document discovery,
 // project-wide health, actionable queues, and cross-document search.
 type ProjectIndex struct {
-	graph graph.QueryGraph
-	docs  []ProjectDoc
-	hooks RenderHooks
+	graph    graph.QueryGraph
+	docs     []ProjectDoc // authored documents
+	imported []ProjectDoc // imported documents, grouped by ImportedFrom at render
+	hooks    RenderHooks
 }
 
 // NewProjectIndex builds the project home model from the graph's query surface.
@@ -80,23 +82,38 @@ func NewProjectIndex(g graph.QueryGraph, docs []model.Document, hrefFor func(str
 			continue
 		}
 		row := ProjectDoc{
-			Path:       doc.Path,
-			Href:       hrefFor(doc.Path),
-			Title:      docTitle(doc),
-			Level:      summary.Level,
-			DocumentID: summary.DocumentID,
+			Path:         doc.Path,
+			Href:         hrefFor(doc.Path),
+			Title:        docTitle(doc),
+			Level:        summary.Level,
+			DocumentID:   summary.DocumentID,
+			ImportedFrom: docImportedFrom(doc),
 		}
 		if row.Title == "" {
-			row.Title = row.Path
+			row.Title = filepathBase(row.Path)
 		}
 		row.Coverage, row.Verdicts, row.Links = docTotals(g, docIdx)
 		// The catalog describes the exported view: a filtered-out requirement is
 		// neither counted nor linked.
 		row.Requirements = row.Coverage.Requirements
-		p.docs = append(p.docs, row)
+		if row.ImportedFrom == "" {
+			p.docs = append(p.docs, row)
+		} else {
+			p.imported = append(p.imported, row)
+		}
 	}
 	sort.SliceStable(p.docs, func(i, j int) bool { return p.docs[i].Path < p.docs[j].Path })
+	sort.SliceStable(p.imported, func(i, j int) bool { return p.imported[i].Path < p.imported[j].Path })
 	return p
+}
+
+// docImportedFrom reads a document's import origin, trimmed so a blank string
+// never becomes an unnamed group.
+func docImportedFrom(doc model.Document) string {
+	if doc.XReqmd == nil {
+		return ""
+	}
+	return strings.TrimSpace(doc.XReqmd.ImportedFrom)
 }
 
 // DocIndexByPath resolves a document directory to its graph document index.
@@ -181,7 +198,7 @@ func (p *ProjectIndex) renderTiles(b *bufio.Writer) {
 	var ver VerdictSummary
 	var links LinkSummary
 	var reqs int
-	for _, d := range p.docs {
+	accumulate := func(d ProjectDoc) {
 		reqs += d.Requirements
 		cov.Covered += d.Coverage.Covered
 		cov.Expected += d.Coverage.Expected
@@ -199,6 +216,12 @@ func (p *ProjectIndex) renderTiles(b *bufio.Writer) {
 		links.Outdated += d.Links.Outdated
 		links.Predated += d.Links.Predated
 	}
+	for _, d := range p.docs {
+		accumulate(d)
+	}
+	for _, d := range p.imported {
+		accumulate(d)
+	}
 
 	_, _ = b.WriteString("<section class=\"tiles\" aria-label=\"Project health\">\n")
 	tile := func(label, value, detail, state string, ratio float64) {
@@ -212,7 +235,11 @@ func (p *ProjectIndex) renderTiles(b *bufio.Writer) {
 		}
 		_, _ = fmt.Fprintf(b, `<span class="tile__detail">%s</span></div>`+"\n", html.EscapeString(detail))
 	}
-	tile("Requirements", fmt.Sprintf("%d", reqs), fmt.Sprintf("%d documents", len(p.docs)), "", -1)
+	docDetail := fmt.Sprintf("%d documents", len(p.docs)+len(p.imported))
+	if len(p.imported) > 0 {
+		docDetail += fmt.Sprintf(" · %d imported", len(p.imported))
+	}
+	tile("Requirements", fmt.Sprintf("%d", reqs), docDetail, "", -1)
 
 	coverageValue := "not required"
 	coverageRatio := -1.0
@@ -253,18 +280,6 @@ func (p *ProjectIndex) renderTiles(b *bufio.Writer) {
 	_, _ = b.WriteString("</section>\n")
 }
 
-// renderSearch writes the cross-document search input and result list. The
-// page body carries the endpoint (see RenderHooks.SearchEndpoint), so the
-// markup is identical in both modes: the client reads the mode from the body.
-func (p *ProjectIndex) renderSearch(b *bufio.Writer) {
-	_, _ = b.WriteString(`<section class="project-search" aria-label="Search requirements">
-  <h2>Search requirements</h2>
-  <input type="search" class="search" data-project-search placeholder="Search ID or title across every document…" autocomplete="off" spellcheck="false" aria-label="Search requirements">
-  <ul class="results" data-project-results></ul>
-</section>
-`)
-}
-
 // queueItem is one actionable finding on the project page.
 type queueItem struct {
 	Href  string
@@ -278,68 +293,98 @@ const queueItemCap = 50
 
 // renderQueues writes the actionable exception lists. It scans every
 // requirement of every catalogued document once, in catalog order, and caps
-// each queue so the page stays bounded; the full count is kept so the section
-// can say what was cut.
+// each queue per bucket (authored and imported, 50 each) so hiding imported
+// documents later cannot have let imported rows crowd out authored exceptions.
 //
 // shortcut: the scan also walks each node's trace links, which is the
 // whole-subtree cost the home page pays. Cache the queue items per snapshot if
 // "/" becomes hot on a 1M tree.
 func (p *ProjectIndex) renderQueues(b *bufio.Writer) {
 	g := p.graph
-	items := make([][]queueItem, len(projectQueueSpecs))
-	totals := make([]int, len(projectQueueSpecs))
-	for _, doc := range p.docs {
-		docIdx, ok := DocIndexByPath(g, doc.Path)
-		if !ok {
-			continue
-		}
-		start, count := g.DocNodeRange(docIdx)
-		for s := start; s < start+count; s++ {
-			facts, ok := factsAt(g, s, nil, false)
-			if !ok || !g.InFilter(s) {
+	authored := make([][]queueItem, len(projectQueueSpecs))
+	imported := make([][]queueItem, len(projectQueueSpecs))
+	authoredTotal := make([]int, len(projectQueueSpecs))
+	importedTotal := make([]int, len(projectQueueSpecs))
+
+	scan := func(docs []ProjectDoc, isImported bool) {
+		for _, doc := range docs {
+			docIdx, ok := DocIndexByPath(g, doc.Path)
+			if !ok {
 				continue
 			}
-			id := g.IDString(s)
-			for i, spec := range projectQueueSpecs {
-				note, matched := spec.match(facts)
-				if !matched {
+			start, count := g.DocNodeRange(docIdx)
+			for s := start; s < start+count; s++ {
+				facts, ok := factsAt(g, s, nil, false)
+				if !ok || !g.InFilter(s) {
 					continue
 				}
-				totals[i]++
-				if len(items[i]) >= queueItemCap {
-					continue
+				id := g.IDString(s)
+				for i, spec := range projectQueueSpecs {
+					note, matched := spec.match(facts)
+					if !matched {
+						continue
+					}
+					it := queueItem{
+						Href:  p.queueHref(doc, id, spec.query),
+						ID:    id,
+						Title: g.Title(s),
+						Note:  note,
+					}
+					if isImported {
+						importedTotal[i]++
+						if len(imported[i]) < queueItemCap {
+							imported[i] = append(imported[i], it)
+						}
+					} else {
+						authoredTotal[i]++
+						if len(authored[i]) < queueItemCap {
+							authored[i] = append(authored[i], it)
+						}
+					}
 				}
-				items[i] = append(items[i], queueItem{
-					Href:  p.queueHref(doc, id, spec.query),
-					ID:    id,
-					Title: g.Title(s),
-					Note:  note,
-				})
 			}
 		}
 	}
+	scan(p.docs, false)
+	scan(p.imported, true)
 
 	_, _ = b.WriteString("<section aria-label=\"Actionable findings\">\n")
 	_, _ = b.WriteString("<h2>Needs attention</h2>\n")
 	_, _ = b.WriteString(`<div class="queues">` + "\n")
 	for i, spec := range projectQueueSpecs {
-		if totals[i] == 0 {
+		total := authoredTotal[i] + importedTotal[i]
+		if total == 0 {
 			continue
 		}
-		_, _ = fmt.Fprintf(b, `<div class="queue"><h3 class="queue__title">%s <span class="queue__count">%d</span></h3><p class="queue__body">%s</p>`+"\n",
-			html.EscapeString(spec.title), totals[i], html.EscapeString(spec.body))
+		shown := len(authored[i]) + len(imported[i])
+		_, _ = fmt.Fprintf(b, `<div class="queue" data-authored-total="%d" data-imported-total="%d" data-authored-shown="%d" data-imported-shown="%d"><h3 class="queue__title">%s <span class="queue__count">%d</span></h3><p class="queue__body">%s</p>`+"\n",
+			authoredTotal[i], importedTotal[i], len(authored[i]), len(imported[i]),
+			html.EscapeString(spec.title), total, html.EscapeString(spec.body))
 		_, _ = b.WriteString("<ul class=\"queue__list\">\n")
-		for _, it := range items[i] {
-			_, _ = fmt.Fprintf(b, `<li><a href="%s"><code>%s</code> <span class="queue__req-title">%s</span></a><span class="queue__note">%s</span></li>`+"\n",
-				html.EscapeString(it.Href), html.EscapeString(it.ID), html.EscapeString(it.Title), html.EscapeString(it.Note))
+		for _, it := range authored[i] {
+			p.renderQueueItem(b, it, false)
+		}
+		for _, it := range imported[i] {
+			p.renderQueueItem(b, it, true)
 		}
 		_, _ = b.WriteString("</ul>\n")
-		if totals[i] > len(items[i]) {
-			_, _ = fmt.Fprintf(b, `<p class="queue__more">Showing the first %d of %d.</p>`+"\n", len(items[i]), totals[i])
+		if shown < total {
+			_, _ = fmt.Fprintf(b, `<p class="queue__more">Showing %d of %d.</p>`+"\n", shown, total)
 		}
 		_, _ = b.WriteString("</div>\n")
 	}
 	_, _ = b.WriteString("</div>\n</section>\n")
+}
+
+// renderQueueItem writes one queue row, tagging imported rows so the
+// hide-imported toggle can drop them without disturbing authored findings.
+func (p *ProjectIndex) renderQueueItem(b *bufio.Writer, it queueItem, imported bool) {
+	attr := ""
+	if imported {
+		attr = " data-imported"
+	}
+	_, _ = fmt.Fprintf(b, `<li%s><a href="%s"><code>%s</code> <span class="queue__req-title">%s</span></a><span class="queue__note">%s</span></li>`+"\n",
+		attr, html.EscapeString(it.Href), html.EscapeString(it.ID), html.EscapeString(it.Title), html.EscapeString(it.Note))
 }
 
 // queueHref is the deep link one queue item points at: the hook's URL when the
@@ -483,47 +528,134 @@ func brokenTraceNote(facts nodeFacts) (string, bool) {
 	return strings.Join(notes, "; "), len(notes) > 0
 }
 
-// renderCatalog writes the document catalog table.
+// renderCatalog writes the document catalog: authored documents as the main
+// table, imported documents grouped into folded details sections by import
+// origin. The two lists are kept apart so a reader can hide every imported
+// proxy tree at once.
 func (p *ProjectIndex) renderCatalog(b *bufio.Writer) {
-	_, _ = b.WriteString(`<section class="catalog" aria-label="Documents">
-  <h2>Documents</h2>
-  <div class="table-scroll">
-  <table class="grid" id="catalog">
-    <thead><tr><th scope="col">Document</th><th scope="col">Level</th><th scope="col" class="num">Requirements</th><th scope="col" class="num" title="Covered of requirements that expect coverage">Coverage</th><th scope="col" class="num" title="Eligible measures with a verdict">Verified</th><th scope="col" class="num" title="Unresolved trace references">Broken</th></tr></thead>
-    <tbody>
-`)
-	for _, d := range p.docs {
-		covered := "—"
-		bar := ""
-		if d.Coverage.Expected > 0 {
-			covered = fmt.Sprintf("%d/%d", d.Coverage.Covered, d.Coverage.Expected)
-			tone := ""
-			if d.Coverage.Missing+d.Coverage.Unresolved > 0 {
-				tone = " cell-bar__fill--attention"
-			}
-			bar = fmt.Sprintf(`<span class="cell-bar" aria-hidden="true"><span class="cell-bar__fill%s" style="width:%.1f%%"></span></span>`,
-				tone, float64(d.Coverage.Covered)/float64(d.Coverage.Expected)*100)
-		}
-		verified := "—"
-		if d.Verdicts.Eligible > 0 {
-			verified = fmt.Sprintf("%d/%d", d.Verdicts.Pass, d.Verdicts.Eligible)
-			if d.Verdicts.Fail > 0 {
-				verified += fmt.Sprintf(" · %d fail", d.Verdicts.Fail)
-			}
-		}
-		level := "—"
-		if d.Level != "" {
-			level = `<span class="catalog__level">` + html.EscapeString(d.Level) + `</span>`
-		}
-		_, _ = fmt.Fprintf(b, `<tr data-href="%s"><td class="cell-title"><a href="%s">%s</a><span class="cell-sub">%s</span></td><td>%s</td><td class="num">%d</td><td class="num%s">%s%s</td><td class="num%s">%s</td><td class="num%s">%d</td></tr>`+"\n",
-			html.EscapeString(d.Href),
-			html.EscapeString(d.Href), html.EscapeString(d.Title), html.EscapeString(filepathBase(d.Path)),
-			level, d.Requirements,
-			attentionClass(d.Coverage.Missing+d.Coverage.Unresolved > 0), covered, bar,
-			attentionClass(d.Verdicts.Fail > 0), verified,
-			attentionClass(d.Links.Unresolved > 0), d.Links.Unresolved)
+	_, _ = b.WriteString(`<section class="catalog" aria-label="Documents">` + "\n")
+	_, _ = b.WriteString(`  <div class="catalog__head"><h2>Documents</h2>` + "\n")
+	if len(p.imported) > 0 {
+		_, _ = b.WriteString(`    <label class="catalog__toggle"><input type="checkbox" data-hide-imported> Hide imported</label>` + "\n")
 	}
-	_, _ = b.WriteString("    </tbody>\n  </table>\n  </div>\n</section>\n")
+	_, _ = b.WriteString(`  </div>` + "\n")
+	if len(p.docs) > 0 {
+		// Authored zero-requirement documents keep their rows: they are authored
+		// content a reader must still be able to open. Only imported umbrella docs
+		// (generated schema-only directories) fold into their group summary.
+		p.renderDocTable(b, "catalog", p.docs, false)
+	}
+	p.renderImportedGroups(b)
+	_, _ = b.WriteString("</section>\n")
+}
+
+// renderDocTable writes one document grid. skipEmpty drops zero-requirement
+// documents from the rows (the imported umbrella schema-only docs fold into the
+// group summary instead of reading as an empty row).
+func (p *ProjectIndex) renderDocTable(b *bufio.Writer, id string, docs []ProjectDoc, skipEmpty bool) {
+	_, _ = b.WriteString(`  <div class="table-scroll">` + "\n")
+	if id != "" {
+		_, _ = fmt.Fprintf(b, `  <table class="grid" id="%s">`+"\n", id)
+	} else {
+		_, _ = b.WriteString(`  <table class="grid">` + "\n")
+	}
+	_, _ = b.WriteString(`    <thead><tr><th scope="col">Document</th><th scope="col">Level</th><th scope="col" class="num">Requirements</th><th scope="col" class="num" title="Covered of requirements that expect coverage">Coverage</th><th scope="col" class="num" title="Eligible measures with a verdict">Verified</th><th scope="col" class="num" title="Unresolved trace references">Broken</th></tr></thead>` + "\n")
+	_, _ = b.WriteString(`    <tbody>` + "\n")
+	for _, d := range docs {
+		if skipEmpty && d.Requirements == 0 {
+			continue
+		}
+		p.renderDocRow(b, d)
+	}
+	_, _ = b.WriteString("    </tbody>\n  </table>\n  </div>\n")
+}
+
+// renderDocRow writes one catalog row.
+func (p *ProjectIndex) renderDocRow(b *bufio.Writer, d ProjectDoc) {
+	covered := "—"
+	bar := ""
+	if d.Coverage.Expected > 0 {
+		covered = fmt.Sprintf("%d/%d", d.Coverage.Covered, d.Coverage.Expected)
+		tone := ""
+		if d.Coverage.Missing+d.Coverage.Unresolved > 0 {
+			tone = " cell-bar__fill--attention"
+		}
+		bar = fmt.Sprintf(`<span class="cell-bar" aria-hidden="true"><span class="cell-bar__fill%s" style="width:%.1f%%"></span></span>`,
+			tone, float64(d.Coverage.Covered)/float64(d.Coverage.Expected)*100)
+	}
+	verified := "—"
+	if d.Verdicts.Eligible > 0 {
+		verified = fmt.Sprintf("%d/%d", d.Verdicts.Pass, d.Verdicts.Eligible)
+		if d.Verdicts.Fail > 0 {
+			verified += fmt.Sprintf(" · %d fail", d.Verdicts.Fail)
+		}
+	}
+	level := "—"
+	if d.Level != "" {
+		level = `<span class="catalog__level">` + html.EscapeString(d.Level) + `</span>`
+	}
+	_, _ = fmt.Fprintf(b, `<tr data-href="%s"><td class="cell-title"><a href="%s">%s</a><span class="cell-sub">%s</span></td><td>%s</td><td class="num">%d</td><td class="num%s">%s%s</td><td class="num%s">%s</td><td class="num%s">%d</td></tr>`+"\n",
+		html.EscapeString(d.Href),
+		html.EscapeString(d.Href), html.EscapeString(d.Title), html.EscapeString(filepathBase(d.Path)),
+		level, d.Requirements,
+		attentionClass(d.Coverage.Missing+d.Coverage.Unresolved > 0), covered, bar,
+		attentionClass(d.Verdicts.Fail > 0), verified,
+		attentionClass(d.Links.Unresolved > 0), d.Links.Unresolved)
+}
+
+// importedGroup is one import origin's folded set of documents.
+type importedGroup struct {
+	name   string
+	docs   []ProjectDoc
+	reqs   int
+	broken int
+}
+
+// renderImportedGroups writes one folded <details> per import origin, in the
+// order the origins first appear in the (path-sorted) imported list. The
+// zero-requirement umbrella document of a group contributes to the summary but
+// not to the table rows.
+func (p *ProjectIndex) renderImportedGroups(b *bufio.Writer) {
+	for _, g := range groupImported(p.imported) {
+		summary := g.name
+		summary += fmt.Sprintf(" · %d %s", len(g.docs), plural(len(g.docs), "document"))
+		if g.reqs > 0 {
+			summary += fmt.Sprintf(" · %d %s", g.reqs, plural(g.reqs, "requirement"))
+		}
+		if g.broken > 0 {
+			summary += fmt.Sprintf(" · %d broken", g.broken)
+		}
+		_, _ = fmt.Fprintf(b, `<details class="catalog-group" data-imported-group="%s">`+"\n", html.EscapeString(g.name))
+		_, _ = fmt.Fprintf(b, "  <summary>%s</summary>\n", html.EscapeString(summary))
+		if rowCount := len(g.docs); rowCount == 0 {
+			_, _ = b.WriteString(`  <p class="muted">No documents.</p>` + "\n")
+		} else {
+			p.renderDocTable(b, "", g.docs, true)
+		}
+		_, _ = b.WriteString("</details>\n")
+	}
+}
+
+// groupImported folds the imported document list into per-origin groups.
+func groupImported(docs []ProjectDoc) []importedGroup {
+	var order []string
+	byName := make(map[string]*importedGroup)
+	for _, d := range docs {
+		g := byName[d.ImportedFrom]
+		if g == nil {
+			g = &importedGroup{name: d.ImportedFrom}
+			byName[d.ImportedFrom] = g
+			order = append(order, d.ImportedFrom)
+		}
+		g.docs = append(g.docs, d)
+		g.reqs += d.Requirements
+		g.broken += d.Links.Unresolved
+	}
+	out := make([]importedGroup, 0, len(order))
+	for _, name := range order {
+		out = append(out, *byName[name])
+	}
+	return out
 }
 
 // attentionClass returns a modifier class when a count should stand out.

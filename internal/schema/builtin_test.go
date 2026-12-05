@@ -364,7 +364,7 @@ func TestStatus_BuiltInInjectedWithEnum(t *testing.T) {
 
 // TestTrace_BuiltInPattern pins the trace item shape: authored IDs stay
 // strict (a lowercase typo is a validation error), while source-proxy IDs
-// (`IMP-<pkg>-<Symbol>-<7hex>`) are accepted so a test can trace to one.
+// (`<id-prefix><pkg>-<Symbol>-<7hex>`) are accepted so a test can trace to one.
 func TestTrace_BuiltInPattern(t *testing.T) {
 	raw := map[string]any{
 		"$schema": "https://json-schema.org/draft/2020-12/schema",

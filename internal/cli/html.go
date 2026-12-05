@@ -231,6 +231,11 @@ func (o *htmlOutput) writeDocumentPage(g graph.QueryGraph, doc model.Document, b
 
 	for p := 1; p <= pages; p++ {
 		outPath := pagePath(page1, p)
+		docIdx, ok := exporter.DocIndexByPath(g, doc.Path)
+		searchDocID := ""
+		if ok {
+			searchDocID = o.docID(g.DocSummary(docIdx), doc)
+		}
 		err := writeOutputFile(outPath, outputFilePerm, func(w io.Writer) error {
 			return exporter.RenderDocPage(w, exporter.DocPageSpec{
 				Graph:       g,
@@ -243,6 +248,7 @@ func (o *htmlOutput) writeDocumentPage(g graph.QueryGraph, doc model.Document, b
 				Slug:        slug,
 				Page:        p,
 				Hooks:       o.hooks,
+				SearchDocID: searchDocID,
 			})
 		})
 		if err != nil {
@@ -328,7 +334,7 @@ func (o *htmlOutput) searchDoc(g graph.QueryGraph, docIdx uint32, doc model.Docu
 	summary := g.DocSummary(docIdx)
 	title := exporter.DocDisplayTitle(doc)
 	if title == "" {
-		title = filepath.ToSlash(doc.Path)
+		title = filepath.Base(doc.Path)
 	}
 	return search.Doc{
 		ID:    o.docID(summary, doc),

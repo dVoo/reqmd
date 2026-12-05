@@ -377,6 +377,7 @@ var xReqmdKeys = map[string]struct{}{
 	"disjoint-check":           {},
 	"requires-trace-from":      {},
 	"additional-status-values": {},
+	"imported-from":            {},
 }
 
 // validateXReqmd type-checks every x-reqmd field so a malformed declaration
@@ -404,7 +405,7 @@ func validateXReqmd(normMap map[string]any, schemaPath string) error {
 		switch key {
 		case "document-id":
 			err = requireToken(val)
-		case "level", "id-prefix":
+		case "level", "id-prefix", "imported-from":
 			err = requireString(val)
 		case "external", "mandatory-disposition", "ignore-status":
 			if _, isBool := val.(bool); !isBool {

@@ -51,7 +51,7 @@ Schema lives at https://reqmd.dev/exchange/v1/schema.json.
 
 The bundle is rendered into reqmd documents by reqmd-import:
 
-  reqmd-code ./internal | reqmd-import -o spec/03-software/imported
+  reqmd-code ./internal | reqmd-import -o spec/03-software/code-proxies
   reqmd check spec/
 
 Exit status: 0 the bundle was written, 1 the source's trace directives are

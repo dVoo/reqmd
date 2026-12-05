@@ -555,7 +555,7 @@ func renderToolbar(b *bufio.Writer, doc model.Document, rd *renderData) {
 
 	_, _ = fmt.Fprintf(b, `<div class="toolbar">
   <div class="toolbar__row">
-    <input type="search" class="search" data-search placeholder="Search ID, title, body, attributes…" autocomplete="off" spellcheck="false" aria-label="Search requirements">
+    <input type="search" class="search" data-search placeholder="Filter this document…" autocomplete="off" spellcheck="false" aria-label="Filter requirements">
     <span class="count" data-count role="status" aria-live="polite"></span>
     <div class="filters" data-filters data-default-status=%q>
 `, defaultStatus)
@@ -1048,6 +1048,10 @@ func renderPalette(b *bufio.Writer) {
   <div class="overlay__panel">
     <div class="palette">
       <input class="palette__input" data-palette-input type="text" placeholder="Jump to a requirement or run a command…" autocomplete="off" spellcheck="false" aria-label="Palette search" aria-controls="palette-list">
+      <div class="palette__scope" data-palette-scope role="group" aria-label="Search scope" hidden>
+        <button type="button" data-scope="all" class="is-on">All docs</button>
+        <button type="button" data-scope="doc">This doc</button>
+      </div>
       <ul class="palette__list" id="palette-list" data-palette-list role="listbox" aria-label="Results"></ul>
       <p class="palette__empty" data-palette-empty hidden>No matching requirements or commands.</p>
       <div class="palette__foot"><span><kbd>↑</kbd><kbd>↓</kbd> navigate</span><span><kbd>↵</kbd> open</span><span><kbd>esc</kbd> close</span><span><kbd>?</kbd> shortcuts</span></div>

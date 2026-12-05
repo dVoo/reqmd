@@ -89,6 +89,7 @@ type XReqmd struct {
 	MandatoryDisposition   bool           `yaml:"mandatory-disposition,omitempty" json:"mandatory-disposition,omitempty"`
 	External               bool           `yaml:"external,omitempty" json:"external,omitempty"`
 	IgnoreStatus           bool           `yaml:"ignore-status,omitempty" json:"ignore-status,omitempty"`
+	ImportedFrom           string         `yaml:"imported-from,omitempty" json:"imported-from,omitempty"`
 }
 
 // TraceUpstream declares the upstream source directories.

@@ -205,8 +205,7 @@ func TestRenderIndexSearchMode(t *testing.T) {
 		`data-action="palette"`,
 		`id="palette"`,
 		`id="shortcuts"`,
-		`data-project-search`,
-		`data-project-results`,
+		`data-palette-scope`,
 	}
 
 	exported := build(RenderHooks{})

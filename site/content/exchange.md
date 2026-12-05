@@ -210,6 +210,7 @@ fields never needs to look at it.
 | `upstream` | `{ sources[] }` — where upstream requirements are expected from. |
 | `requires-trace-from` | Document default for the coverage expectation applied to every requirement. |
 | `external` | Marks the document as a mirror of content authored elsewhere. |
+| `imported-from` | Import origin this document belongs to. The renderer defaults it from the output directory's base name when omitted; reqmd groups imported documents by it in the HTML overview. |
 | `dir` | Output directory relative to the output root (default: the document `key`). It may not escape the root. |
 | `file` | Output Markdown filename inside the document directory (default `requirements.md`). |
 

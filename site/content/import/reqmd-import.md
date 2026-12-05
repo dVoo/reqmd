@@ -100,6 +100,10 @@ The format deliberately keeps the *source tool's* stable IDs:
   renderer writes into the document's `schema.yaml`.
 - `x-reqmd.external: true` marks the document a proxy for content authored
   elsewhere.
+- `x-reqmd.imported-from` names the import origin; the renderer defaults it from
+  the output directory's base name, and the HTML overview groups imported
+  documents by it. The generated `schema.yaml` also carries the document `title`
+  as a JSON-Schema header field.
 
 The renderer never normalizes, reorders or drops: anything that would corrupt a
 document — a requirement without a title, a dangling link, a section with

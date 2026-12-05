@@ -127,6 +127,9 @@ class XReqmd:
     dir: str = ""
     # The .md filename inside the document directory.
     file: str = ""
+    # Import origin this document belongs to; the renderer defaults it from the
+    # output directory's base name when a producer omits it.
+    imported_from: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -140,6 +143,7 @@ class XReqmd:
             "external": self.external,
             "dir": self.dir,
             "file": self.file,
+            "imported-from": self.imported_from,
         }
         return {k: v for k, v in out.items() if v is not None and v != "" and v is not False}
 

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/dVoo/reqmd/reqmd-import/exchange"
 )
 
 const schemaURL = "https://reqmd.dev/exchange/v1/schema.json"
@@ -155,6 +157,47 @@ func TestRunValidateOnly(t *testing.T) {
 	msg := err.Error()
 	if !strings.Contains(msg, "kind \"bogus\"") || !strings.Contains(msg, "without a key") {
 		t.Errorf("violations should be batched, got:\n%s", msg)
+	}
+}
+
+// TestDefaultImportedFrom pins the renderer's origin defaulting: it applies only
+// when writing (not --validate-only), only when an output directory is given,
+// falls back to the directory's base name, keeps a producer's explicit value,
+// and refuses a filesystem root as a group name.
+func TestDefaultImportedFrom(t *testing.T) {
+	newBundle := func() *exchange.Bundle {
+		return &exchange.Bundle{
+			Schema: schemaURL,
+			Documents: []exchange.Document{
+				{Key: "a", Title: "A", XReqmd: &exchange.XReqmd{}},
+				{Key: "b", Title: "B", XReqmd: &exchange.XReqmd{ImportedFrom: "explicit"}},
+			},
+		}
+	}
+
+	tests := []struct {
+		name     string
+		outDir   string
+		validate bool
+		wantA    string
+		wantB    string
+	}{
+		{"validate only skips", "spec/imported", true, "", "explicit"},
+		{"no output dir", "", false, "", "explicit"},
+		{"base name", "spec/00-doors", false, "00-doors", "explicit"},
+		{"root skipped", "/", false, "", "explicit"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			b := newBundle()
+			defaultImportedFrom(b, tt.outDir, tt.validate)
+			if got := b.Documents[0].XReqmd.ImportedFrom; got != tt.wantA {
+				t.Errorf("doc a ImportedFrom = %q, want %q", got, tt.wantA)
+			}
+			if got := b.Documents[1].XReqmd.ImportedFrom; got != tt.wantB {
+				t.Errorf("doc b ImportedFrom = %q, want %q", got, tt.wantB)
+			}
+		})
 	}
 }
 

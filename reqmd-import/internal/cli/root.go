@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/dVoo/reqmd/reqmd-import/exchange"
@@ -48,7 +49,7 @@ bundle is wrong, 2 the bundle could not be read, the documents could not be
 written, or the command line itself was wrong.
 
 Examples:
-  reqmd-code ./internal | reqmd-import -o spec/03-software/imported
+  reqmd-code ./internal | reqmd-import -o spec/03-software/code-proxies
   reqmd-import doors-foo.json -o spec/00-doors
   reqmd-import bundle.json --validate-only
   reqmd-import bundle.json -o spec/00-door --status-map "In Review=review"`,
@@ -148,6 +149,7 @@ func run(cmd *cobra.Command, src, outDir string, statusMapPairs []string, valida
 	if err != nil {
 		return err
 	}
+	defaultImportedFrom(bundle, outDir, validateOnly)
 	files, err := bundle.BuildWith(exchange.Options{
 		StatusMap: statusMap,
 		Warn: func(msg string) {
@@ -165,6 +167,37 @@ func run(cmd *cobra.Command, src, outDir string, statusMapPairs []string, valida
 		return nil
 	}
 	return write(outDir, files, cmd)
+}
+
+// defaultImportedFrom fills each document's imported-from origin from the
+// output directory when the producer did not set one, so separate import runs
+// into differently-named directories stay distinct groups in the HTML overview.
+// A producer's explicit value always wins. --validate-only must not default
+// anything: it may pass -o yet never writes, and an empty origin is the honest
+// spelling of "no grouping asked for".
+func defaultImportedFrom(bundle *exchange.Bundle, outDir string, validateOnly bool) {
+	if validateOnly || outDir == "" {
+		return
+	}
+	abs, err := filepath.Abs(outDir)
+	if err != nil {
+		return
+	}
+	name := filepath.Base(filepath.Clean(abs))
+	// filepath.Abs never returns ".", so only a filesystem root collapses to a
+	// single separator here; that is not a useful group name.
+	if name == string(filepath.Separator) {
+		return
+	}
+	for i := range bundle.Documents {
+		d := &bundle.Documents[i]
+		if d.XReqmd == nil {
+			d.XReqmd = &exchange.XReqmd{}
+		}
+		if d.XReqmd.ImportedFrom == "" {
+			d.XReqmd.ImportedFrom = name
+		}
+	}
 }
 
 // write applies the rendered files and reports what changed. The count is the

@@ -106,6 +106,10 @@
         },
         "file": {
           "type": "string"
+        },
+        "imported-from": {
+          "type": "string",
+          "description": "Import origin this document belongs to. Defaults to the output directory base name when omitted."
         }
       }
     },

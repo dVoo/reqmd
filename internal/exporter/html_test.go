@@ -1218,6 +1218,68 @@ func TestProjectIndex(t *testing.T) {
 	}
 }
 
+// TestProjectIndexImportedGroups pins the imported-document presentation: one
+// folded group per import origin, the zero-requirement umbrella folded into the
+// group summary (not a row), a hide-imported toggle, and imported queue rows
+// tagged so the toggle can drop them.
+func TestProjectIndexImportedGroups(t *testing.T) {
+	system := model.Document{
+		Path: "/spec/system", SchemaTitle: "System",
+		XReqmd: &model.XReqmd{DocumentID: "system", Level: "system"},
+		Nodes: []*model.Node{
+			{ID: "SYS-001", Source: "/spec/system/a.md", Title: "Authored", Attrs: map[string]any{"status": "approved", "verify": "Test"}},
+		},
+	}
+	umbrella := model.Document{
+		Path: "/spec/imported", SchemaTitle: "Imported proxies",
+		XReqmd: &model.XReqmd{ImportedFrom: "imported"},
+	}
+	code := model.Document{
+		Path: "/spec/imported/parser", SchemaTitle: "Package: parser",
+		XReqmd: &model.XReqmd{ImportedFrom: "imported"},
+		Nodes: []*model.Node{
+			{ID: "IMP-PAR-001", Source: "/spec/imported/parser/a.md", Title: "Parse", Attrs: map[string]any{"status": "approved", "x-reqmd.imported": true, "verify": "Test"}},
+		},
+	}
+	doors := model.Document{
+		Path: "/spec/00-doors", SchemaTitle: "Doors module",
+		XReqmd: &model.XReqmd{ImportedFrom: "00-doors"},
+		Nodes: []*model.Node{
+			{ID: "DRS-001", Source: "/spec/00-doors/a.md", Title: "Stakeholder", Attrs: map[string]any{"status": "approved", "verify": "Test"}},
+		},
+	}
+	docs := []model.Document{system, umbrella, code, doors}
+	p := NewProjectIndex(graphFor(t, docs...), docs, func(path string) string { return "page.html" }, RenderHooks{})
+
+	var buf strings.Builder
+	if err := p.Export(&buf); err != nil {
+		t.Fatalf("project export: %v", err)
+	}
+	out := buf.String()
+
+	for _, want := range []string{
+		`<details class="catalog-group" data-imported-group="imported"`,
+		`<details class="catalog-group" data-imported-group="00-doors"`,
+		`data-hide-imported`,
+		`4 documents · 3 imported`,
+		`Package: parser`,
+		`Doors module`,
+		`data-authored-total="1" data-imported-total="2"`,
+		`<li data-imported>`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("project page missing %q", want)
+		}
+	}
+	// The umbrella doc contributes to its group summary, never a catalog row.
+	if strings.Contains(out, `<a href="page.html">Imported proxies</a>`) {
+		t.Error("zero-requirement umbrella imported doc rendered as a catalog row")
+	}
+	if !strings.Contains(out, `id="catalog"`) {
+		t.Error("authored catalog table missing")
+	}
+}
+
 // TestHTMLExportMermaidDiagram covers diagram rendering: the fence becomes a
 // client-rendered container carrying the pinned runtime, and a page without a
 // diagram stays free of that external request. It also pins the theme handoff:

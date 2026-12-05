@@ -537,6 +537,9 @@ func renderSchema(d *Document, st *docState) (string, error) {
 		"type":                 "object",
 		"additionalProperties": false,
 	}
+	if d.Title != "" {
+		m["title"] = d.Title
+	}
 	props := d.Properties
 	if st.provenance {
 		props = make(map[string]any, len(d.Properties)+1)
@@ -568,6 +571,9 @@ func renderSchema(d *Document, st *docState) (string, error) {
 		}
 		if xr.External {
 			x["external"] = true
+		}
+		if xr.ImportedFrom != "" {
+			x["imported-from"] = xr.ImportedFrom
 		}
 		if xr.RequiresTraceFrom != nil {
 			x["requires-trace-from"] = *xr.RequiresTraceFrom

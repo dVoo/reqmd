@@ -319,9 +319,9 @@ reqmd serve spec/ --semantic-model multilingual
 happens in the HTML itself, where the toolbar's attribute menus write
 `f=attr:value` into the page URL.
 
-The command palette (⌘K / Ctrl+K) and the project home both search through
+The command palette (⌘K / Ctrl+K) searches through
 `/api/search`, which returns ranked hits plus counts per document, level, status
-and verdict. **Semantic search is opt-in**: `--semantic` loads a local embedding
+and verdict; on document pages it offers an "All docs | This doc" scope. **Semantic search is opt-in**: `--semantic` loads a local embedding
 model in the background and fuses vector matches into the ranking. It costs a
 weights download (tens to hundreds of megabytes, model-dependent) plus resident
 vectors. The presets are `blink-8m` (default), `multilingual`, and `base-4m`
@@ -447,8 +447,9 @@ behind any server path.
   `no verdict` in the denominator, link health, and exception lists that filter
   the other views.
 
-`index.html` adds a document catalog, project-wide health, and cross-document
-search. Every page loads the exported `search-index.js` through its own
+`index.html` adds a document catalog (imported documents folded into per-origin
+groups with a "Hide imported" toggle), project-wide health, and the command
+palette for cross-document search. Every page loads the exported `search-index.js` through its own
 page-relative prefix, so ⌘K / Ctrl+K finds a requirement in **any** document by
 ID, title, document title or attribute tag, offline over
 `file://`; every hit carries its level, status and verdict, and the chips under
@@ -793,6 +794,7 @@ x-reqmd:
 | `upstream.sources` | array | List of relative paths to upstream document directories. reqmd reads their `schema.yaml` to resolve trace targets. **This** drives HTML document-chain navigation and path-based boundary inference. |
 | `mandatory-disposition` | boolean | If `true`, every requirement in this directory must carry a `disposition` attribute (`implemented`, `deferred`, or `rejected`). Used for test specs and verification measures. |
 | `external` | boolean | If `true`, requirements in this directory are external reference requirements (imported, not authored). They can be traced *to* but don't need upstream traces. |
+| `imported-from` | string | Import origin for the document. Imported documents group by this value in the HTML catalog (one folded group per origin, with a "Hide imported" toggle). `reqmd-import` defaults it from the output directory's base name. |
 | `additional-status-values` | array | Extend the built-in `status` enum (`[draft, approved]`) with custom values (e.g. `[review, withdrawn]`). Lowercase only, no built-in collision, no duplicates. |
 | `ignore-status` | boolean | If `true`, all requirements in this directory are treated as coverage providers regardless of status. The status filter is hidden in HTML export. |
 | `requires-trace-from` | array | Document-wide default coverage expectation (same `document-id`/`level` tokens as the built-in attribute). Requirements that don't declare their own `requires-trace-from` inherit it; an explicit `requires-trace-from: []` on a requirement overrides it; an empty default opts every requirement in the document out. |

@@ -111,6 +111,9 @@ type XReqmd struct {
 	Dir string `json:"dir,omitempty"`
 	// File is the .md filename inside the document directory.
 	File string `json:"file,omitempty"`
+	// ImportedFrom names the import origin this document belongs to; the
+	// renderer defaults it from the output directory when a producer omits it.
+	ImportedFrom string `json:"imported-from,omitempty"`
 }
 
 // Upstream is a document's x-reqmd.upstream block.

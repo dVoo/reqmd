@@ -9,6 +9,7 @@ properties:
         type: string
 required:
     - priority
+title: Brakes Module
 type: object
 x-reqmd:
     external: true

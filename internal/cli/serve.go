@@ -848,6 +848,7 @@ func (s *serveData) renderDoc(snap *serveSnapshot, docIdx uint32, page int) ([]b
 		Slug:        exporter.DocSlug(snap.outPaths[doc.Path]),
 		Page:        page,
 		Hooks:       hooks,
+		SearchDocID: s.docID(snap.graph.DocSummary(docIdx), doc),
 	})
 	if err != nil {
 		return nil, err

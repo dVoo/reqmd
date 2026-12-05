@@ -1010,6 +1010,23 @@ func TestServePageMatchesExport(t *testing.T) {
 	// too: the comparison then covers everything else byte for byte.
 	hooks := exporter.RenderHooks{PageURL: exporter.PageOutputPath, LiveReloadScript: true, SearchEndpoint: "/api/search"}
 	boundaries := model.ComputeDocBoundaries(docs)
+	// serve injects each page's search identity; mirror the same docID rule so
+	// the export side carries the identical searchDocId byte for byte.
+	searchDocID := func(doc model.Document) string {
+		docIdx, ok := exporter.DocIndexByPath(g, doc.Path)
+		if !ok {
+			return ""
+		}
+		summary := g.DocSummary(docIdx)
+		if summary.DocumentID != "" {
+			return summary.DocumentID
+		}
+		rel, err := filepath.Rel(root, doc.Path)
+		if err != nil || rel == "." {
+			return filepath.Base(doc.Path)
+		}
+		return filepath.ToSlash(filepath.Clean(rel))
+	}
 
 	for _, doc := range docs {
 		var want bytes.Buffer
@@ -1029,9 +1046,10 @@ func TestServePageMatchesExport(t *testing.T) {
 				}
 				return target + "#" + reqID
 			},
-			Slug:  exporter.DocSlug(current),
-			Page:  1,
-			Hooks: hooks,
+			Slug:        exporter.DocSlug(current),
+			Page:        1,
+			Hooks:       hooks,
+			SearchDocID: searchDocID(doc),
 		}); err != nil {
 			t.Fatalf("RenderDocPage %s: %v", doc.Path, err)
 		}

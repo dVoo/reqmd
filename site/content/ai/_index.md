@@ -364,16 +364,16 @@ output is shaped for parsing.
 ### 6. Closing the spec → code loop with `reqmd-code` + `reqmd-import`
 
 The agent has a function ready to ship but no ID in the spec for it.
-Run the source-code extractor, render its bundle into per-package `IMP-...`
+Run the source-code extractor, render its bundle into per-package `CODE-...`
 requirements, then re-check:
 
 ```sh
-reqmd-code . | reqmd-import -o spec/03-software/imported
+reqmd-code . --id-prefix CODE- --link-tests --heuristic-traces | reqmd-import -o spec/03-software/code-proxies
 reqmd check spec/                              # pass
 ```
 
 The operand is the repository root (`.`), not one package tree: that is the
-pipeline that reproduces the committed `spec/03-software/imported/` pages,
+pipeline that reproduces the committed `spec/03-software/code-proxies/` pages,
 `reqmd-code/`, `reqmd-import/` and `python/` included — a narrowing such as
 `./internal` silently drops the other modules from the tree.
 

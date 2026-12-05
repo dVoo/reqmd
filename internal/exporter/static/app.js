@@ -2080,6 +2080,11 @@
       items: paletteItems,
       jumpTo: jumpTo,
       searchEl: searchEl,
+      searchDocId: (model.doc && model.doc.searchDocId) || '',
+      localOnly: reqNodes.length > 0 && reqNodes.every(function (n) {
+        var v = n.attrs && n.attrs['x-reqmd.imported'];
+        return v === true || v === 'true';
+      }),
       overlays: { lightbox: buildLightbox() },
       onClose: function () { clear(lightboxWell); },
       runRow: runPaletteRow,
@@ -2440,6 +2445,12 @@
     // is the chip state, kept across query changes.
     var paletteResult = null;
     var paletteFilters = {};
+    // paletteScope is the palette's local/global switch ('all' | 'doc'). It is
+    // separate from paletteFilters so a "This doc" scope does not fight the
+    // facet-chip state: the doc filter is injected at query time, not stored as
+    // a chip.
+    var paletteScope = 'all';
+    var scopeEl = document.querySelector('[data-palette-scope]');
     // The facet universe is palette-scoped and only ever grows: the response
     // facets are counts over the filtered set, so a value can disappear from a
     // later response while its chip is still selected.
@@ -2500,6 +2511,17 @@
     }
     function paletteQuery() {
       return (paletteInput ? paletteInput.value : '').toLowerCase().trim();
+    }
+
+    // scopedFilters returns the filters for the current scope. "This doc" is
+    // the doc facet narrowed to the current document's search identity; the
+    // existing chips (status, verdict) ride along untouched.
+    function scopedFilters() {
+      if (paletteScope !== 'doc' || !cfg.searchDocId) return paletteFilters;
+      var f = {};
+      Object.keys(paletteFilters).forEach(function (k) { f[k] = paletteFilters[k]; });
+      f.doc = [cfg.searchDocId];
+      return f;
     }
 
     // paletteActive returns the index of the row marked active, which is the
@@ -2594,7 +2616,7 @@
     // without starting another request.
     function renderPalette(q) {
       if (!paletteList) return;
-      if (searchProvider) searchProvider.search(q, paletteFilters);
+      if (searchProvider) searchProvider.search(q, scopedFilters());
       paintPalette(q);
     }
 
@@ -2612,7 +2634,12 @@
       if (!paletteList) return;
       clear(paletteList);
       var hits = paletteResult && paletteResult.hits ? paletteResult.hits : [];
-      var items = paletteRows(hits, !!searchProvider.crossDoc);
+      // A code-proxy document's own symbols are never indexed, so a "This doc"
+      // scope must fall back to the local ranker there; every other page keeps
+      // the cross-document index (which also spans paginated documents).
+      var crossDoc = !!searchProvider.crossDoc;
+      if (paletteScope === 'doc' && cfg.localOnly) crossDoc = false;
+      var items = paletteRows(hits, crossDoc);
       var active = paletteIndex;
       if (active >= items.length) active = 0;
       var terms = highlightTerms(q);
@@ -2694,6 +2721,9 @@
       var wrap = panel.querySelector('.palette__filters');
       var groups = [];
       PALETTE_FACET_KINDS.forEach(function (kind) {
+        // A "This doc" scope is the doc facet itself: a doc chip would show one
+        // unselected value and fight the scope toggle.
+        if (paletteScope === 'doc' && kind === 'doc') return;
         var values = paletteFacetValues(kind);
         if (values.length) groups.push({ kind: kind, values: values });
       });
@@ -2951,6 +2981,7 @@
       if (e.key === '/') {
         e.preventDefault();
         if (cfg.searchEl) cfg.searchEl.focus();
+        else openOverlay('palette');
         return;
       }
       if (e.key === '?') { e.preventDefault(); openOverlay('shortcuts'); return; }
@@ -2988,74 +3019,43 @@
       });
     }
 
+    // The scope toggle appears only on a document page (where the current
+    // document's search identity is known); the project home always searches
+    // globally.
+    if (scopeEl && cfg.searchDocId) {
+      scopeEl.hidden = false;
+      scopeEl.addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-scope]');
+        if (!btn) return;
+        paletteScope = btn.getAttribute('data-scope');
+        // "This doc" owns the doc filter: drop any doc chip selected in "All
+        // docs" so it cannot come back invisible-but-still-applied.
+        delete paletteFilters.doc;
+        paletteFacetSig = '';
+        Array.prototype.forEach.call(scopeEl.querySelectorAll('[data-scope]'), function (b) {
+          b.classList.toggle('is-on', b === btn);
+        });
+        paletteIndex = 0;
+        renderPalette(paletteQuery());
+      });
+    }
+
     return { open: openOverlay, close: closeOverlays };
   }
 
   // ── project page ──
   function initProjectPage() {
     // The palette is page chrome, not a document-page feature: the project home
-    // opens it with Ctrl K and searches the shared cross-document index, so the
-    // same overlay, keyboard model and reload listener are wired here. It needs
-    // no row source of its own: the cross-document hits are the rows.
+    // opens it with Ctrl K (or "/") and searches the shared cross-document
+    // index, so the same overlay, keyboard model and reload listener are wired
+    // here. It needs no row source of its own: the cross-document hits are the
+    // rows.
     setupChrome();
 
-    var input = document.querySelector('[data-project-search]');
-    var results = document.querySelector('[data-project-results]');
-    if (!input || !results) return;
-
-    var prefix = searchConfig().rootPrefix;
-    // The project-home input shares the cross-document provider: serve mode
-    // queries the endpoint, an export filters the inline index.
-    var provider = createSearchProvider(function (res) { render(res); }, 50);
-
-    function render(res) {
-      clear(results);
-      if (!(input.value || '').trim()) return;
-      var hits = (res && res.hits) || [];
-      if (!hits.length) {
-        results.appendChild(el('li', { className: 'muted', text: 'No matching requirements.' }));
-        return;
-      }
-      var total = res && typeof res.total === 'number' ? res.total : hits.length;
-      var summary = total > hits.length
-        ? 'Showing the first ' + hits.length + ' of ' + total + ' matches.'
-        : total + (total === 1 ? ' match.' : ' matches.');
-      results.appendChild(el('li', { className: 'results__count', text: summary }));
-      hits.forEach(function (r) {
-        // The index is untrusted static data: the href is vetted where it is
-        // rendered, not only where it is clicked. A rejected value leaves the
-        // row without an href rather than emitting href="", which would point
-        // at this page and read as a working link.
-        var target = safeHref(prefix + (r.href || ''));
-        results.appendChild(el('li', {}, [
-          el('a', target ? { href: target } : {}, [el('code', { text: r.id }), el('span', { className: 'queue__req-title', text: r.title || '' })]),
-          r.docTitle ? el('span', { className: 'queue__note', text: r.docTitle }) : null
-        ]));
-      });
-    }
-
-    input.addEventListener('keydown', function (e) {
-      if (e.key !== 'ArrowDown') return;
-      var first = results.querySelector('a');
-      if (!first) return;
-      e.preventDefault();
-      first.focus();
-    });
-    results.addEventListener('keydown', function (e) {
-      var items = Array.prototype.slice.call(results.querySelectorAll('a'));
-      var i = items.indexOf(document.activeElement);
-      if (i === -1) return;
-      if (e.key === 'ArrowDown' && items[i + 1]) { e.preventDefault(); items[i + 1].focus(); }
-      if (e.key === 'ArrowUp') { e.preventDefault(); (items[i - 1] || input).focus(); }
-    });
-
-    // The provider owns the debounce in server mode; the inline index is
-    // filtered synchronously, so both paths answer from one place.
-    input.addEventListener('input', function () { provider.search(input.value, null); });
-
-    // The catalog table is the primary way into a document: make the whole
-    // row clickable, not just its title link.
-    var catalog = document.getElementById('catalog');
+    // The catalog tables (authored plus the folded imported groups) are the
+    // primary way into a document: make the whole row clickable, not just its
+    // title link.
+    var catalog = document.querySelector('.catalog');
     if (catalog) {
       catalog.addEventListener('click', function (e) {
         if (e.target.closest('a')) return;
@@ -3063,6 +3063,52 @@
         if (row) navigate(row.getAttribute('data-href'));
       });
     }
+
+    initHideImported();
+  }
+
+  // initHideImported wires the "Hide imported" toggle on the project home: it
+  // folds away the imported catalog groups and the imported queue rows, and
+  // keeps each queue's count and "showing X of Y" line truthful. The choice is
+  // remembered in localStorage and overridable via ?imported=0.
+  function initHideImported() {
+    var input = document.querySelector('[data-hide-imported]');
+    if (!input) return;
+    var KEY = 'reqmd-hide-imported';
+
+    function apply(hide) {
+      input.checked = hide;
+      document.querySelectorAll('.catalog-group').forEach(function (g) { g.hidden = hide; });
+      document.querySelectorAll('.queue').forEach(function (q) {
+        var at = Number(q.getAttribute('data-authored-total') || 0);
+        var it = Number(q.getAttribute('data-imported-total') || 0);
+        var as = Number(q.getAttribute('data-authored-shown') || 0);
+        var is = Number(q.getAttribute('data-imported-shown') || 0);
+        q.querySelectorAll('li[data-imported]').forEach(function (li) { li.hidden = hide; });
+        var count = q.querySelector('.queue__count');
+        if (count) count.textContent = String(hide ? at : at + it);
+        var more = q.querySelector('.queue__more');
+        if (more) {
+          var shown = hide ? as : as + is;
+          var total = hide ? at : at + it;
+          if (shown < total) { more.hidden = false; more.textContent = 'Showing ' + shown + ' of ' + total + '.'; }
+          else more.hidden = true;
+        }
+        q.hidden = hide && at === 0;
+      });
+    }
+
+    var hide = false;
+    try {
+      if (new URLSearchParams(location.search).get('imported') === '0') hide = true;
+      else hide = localStorage.getItem(KEY) === '1';
+    } catch (e) { /* storage unavailable */ }
+    apply(hide);
+
+    input.addEventListener('change', function () {
+      try { localStorage.setItem(KEY, input.checked ? '1' : '0'); } catch (e) { /* ignore */ }
+      apply(input.checked);
+    });
   }
 
   if (typeof document !== 'undefined') {

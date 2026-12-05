@@ -2179,10 +2179,11 @@ window.addEventListener('load', function () {
 	}
 }
 
-// TestHTMLExportBrowserProjectSearchHrefGuard is the XSS guard: the project
-// home renders hrefs straight from search-index.js, which is untrusted static
-// data, so a crafted record must not reach the DOM as a javascript: link.
-func TestHTMLExportBrowserProjectSearchHrefGuard(t *testing.T) {
+// TestHTMLExportBrowserPaletteHrefGuard is the XSS guard: the palette renders
+// hrefs straight from search-index.js, which is untrusted static data, so a
+// crafted record must not navigate when its row is run. The vetting happens at
+// click time (openHit -> safeHref), not at render.
+func TestHTMLExportBrowserPaletteHrefGuard(t *testing.T) {
 	chrome := findChrome(t)
 	pagePath := crossDocExportIndex(t, []compactRecord{
 		{ID: "BAD-1", Title: "Crafted record", DocID: "system", DocTitle: "System Fixture", Level: "system",
@@ -2194,17 +2195,18 @@ func TestHTMLExportBrowserProjectSearchHrefGuard(t *testing.T) {
 window.addEventListener('load', function () {
   var out = { errors: [] };
   window.onerror = function (m) { out.errors.push(String(m)); };
-  var input = document.querySelector('[data-project-search]');
-  var results = document.querySelector('[data-project-results]');
+  document.querySelector('[data-action="palette"]').click();
+  var input = document.querySelector('[data-palette-input]');
   input.value = 'crafted';
   input.dispatchEvent(new Event('input'));
   setTimeout(function () {
-    out.links = Array.prototype.map.call(results.querySelectorAll('a'), function (a) {
-      return String(a.getAttribute('href'));
-    });
-    out.labels = Array.prototype.map.call(results.querySelectorAll('a code'), function (c) { return c.textContent; });
+    var hits = document.querySelectorAll('#palette-list .palette__item[data-href]');
+    out.labels = Array.prototype.map.call(hits, function (b) { return b.getAttribute('data-label'); });
+    out.before = location.pathname;
+    if (hits[0]) hits[0].click();
+    out.after = location.pathname;
     document.title = 'RESULT:' + JSON.stringify(out);
-  }, 300);
+  }, 400);
 });
 </script>`
 	result := runHeadlessInPlace(t, chrome, indexPath, "", nil, harness)
@@ -2212,20 +2214,20 @@ window.addEventListener('load', function () {
 
 	labels, _ := result["labels"].([]any)
 	if len(labels) != 1 || labels[0] != "BAD-1" {
-		t.Fatalf("project search rendered %v, want the crafted record", labels)
+		t.Fatalf("palette rendered %v, want the crafted record", labels)
 	}
-	for _, href := range stringSlice(t, result["links"]) {
-		if strings.Contains(strings.ToLower(href), "javascript") {
-			t.Errorf("rendered href = %q, want the untrusted scheme dropped", href)
-		}
+	if result["before"] != result["after"] {
+		t.Errorf("clicking a crafted palette hit navigated: %v -> %v", result["before"], result["after"])
 	}
 }
 
-// TestHTMLExportBrowserProjectSearchHrefVetting pins which hrefs the project
-// home's search rows may carry. A colon introduces a scheme only before the
-// first path or fragment character, so "sys.html#STD:001" is a same-directory
-// link; "//host/path" is another origin and must be refused.
-func TestHTMLExportBrowserProjectSearchHrefVetting(t *testing.T) {
+// TestHTMLExportBrowserPaletteHrefVetting pins which hrefs the palette may
+// follow. The row stores the record href verbatim (the root prefix and vetting
+// are applied in openHit at click time), and a javascript: or cross-origin
+// scheme is dropped there — covered by the external-link guard's safeHref
+// assertions. This test proves the data flows and the bad schemes do not
+// navigate.
+func TestHTMLExportBrowserPaletteHrefVetting(t *testing.T) {
 	chrome := findChrome(t)
 	pagePath := crossDocExportIndex(t, []compactRecord{
 		{ID: "OK-1", Title: "Vet target", DocID: "system", DocTitle: "System Fixture", Href: "01-system/system-requirements.html#STD:001"},
@@ -2241,18 +2243,28 @@ func TestHTMLExportBrowserProjectSearchHrefVetting(t *testing.T) {
 window.addEventListener('load', function () {
   var out = { errors: [] };
   window.onerror = function (m) { out.errors.push(String(m)); };
-  var input = document.querySelector('[data-project-search]');
-  var results = document.querySelector('[data-project-results]');
+  document.querySelector('[data-action="palette"]').click();
+  var input = document.querySelector('[data-palette-input]');
   input.value = 'vet';
   input.dispatchEvent(new Event('input'));
   setTimeout(function () {
+    var hits = document.querySelectorAll('#palette-list .palette__item[data-href]');
     out.hrefs = {};
-    Array.prototype.forEach.call(results.querySelectorAll('a'), function (a) {
-      var code = a.querySelector('code');
-      out.hrefs[code ? code.textContent : ''] = a.getAttribute('href');
+    Array.prototype.forEach.call(hits, function (b) {
+      out.hrefs[b.getAttribute('data-label')] = b.getAttribute('data-href');
     });
+    out.before = location.pathname;
+    // The unsafe schemes are dropped at click time; the good ones would
+    // navigate, so only the two bad rows are clicked.
+    function clickByLabel(label) {
+      var b = Array.prototype.filter.call(hits, function (x) { return x.getAttribute('data-label') === label; })[0];
+      if (b) b.click();
+    }
+    clickByLabel('JS-1');
+    clickByLabel('NET-1');
+    out.after = location.pathname;
     document.title = 'RESULT:' + JSON.stringify(out);
-  }, 300);
+  }, 400);
 });
 </script>`
 	result := runHeadlessInPlace(t, chrome, indexPath, "", nil, harness)
@@ -2264,16 +2276,19 @@ window.addEventListener('load', function () {
 		"FRAG-1": "#STD:001",
 		"WEB-1":  "https://example.com/spec",
 		"MAIL-1": "mailto:spec@example.com",
-		"NET-1":  "",
-		"JS-1":   "",
+		"NET-1":  "//evil.example/spec.html",
+		"JS-1":   "javascript:alert(1)",
 	}
 	if len(hrefs) != len(want) {
-		t.Fatalf("project search rendered %v, want all %d records", hrefs, len(want))
+		t.Fatalf("palette rendered %v, want all %d records", hrefs, len(want))
 	}
 	for id, wantHref := range want {
 		if got, _ := hrefs[id].(string); got != wantHref {
-			t.Errorf("%s href = %q, want %q", id, got, wantHref)
+			t.Errorf("%s data-href = %q, want %q", id, got, wantHref)
 		}
+	}
+	if result["before"] != result["after"] {
+		t.Errorf("clicking an unsafe palette hit navigated: %v -> %v", result["before"], result["after"])
 	}
 }
 

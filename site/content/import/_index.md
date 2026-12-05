@@ -91,7 +91,7 @@ python my_doors_import.py -o doors.json
 reqmd-import doors.json -o my-feature/00-doors/
 
 # 3. Write the code, then extract proxies and re-validate
-reqmd-code --link-tests ./src | reqmd-import -o my-feature/03-software/imported
+reqmd-code --link-tests ./src | reqmd-import -o my-feature/03-software/code-proxies
 reqmd check my-feature/                       # still pass
 
 # 4. CI runs the same check on every PR
@@ -100,7 +100,7 @@ reqmd check my-feature/                       # still pass
 
 The agent — and the human — can then answer questions like:
 
-- *What functions implement SYS-001?* — `grep -r "SYS-001" spec/03-software/imported/`
+- *What functions implement SYS-001?* — `grep -r "SYS-001" spec/03-software/code-proxies/`
 - *What spec IDs does `foo/bar.go` correspond to?* — `reqmd ls spec/ | grep "bar.go"`
 - *Which code is untested?* — load CTRF results with
   `reqmd check spec/ --results ctrf.json`; the `missing-verdict` check fires on

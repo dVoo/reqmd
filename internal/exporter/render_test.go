@@ -379,14 +379,14 @@ func TestBuildPageModelResolveLink(t *testing.T) {
 	}
 }
 
-func TestDocTitleFallsBackToPathInExport(t *testing.T) {
+func TestDocTitleFallsBackToDirBaseInExport(t *testing.T) {
 	var buf strings.Builder
 	doc := model.Document{Path: "/no/title", Nodes: []*model.Node{{ID: "R-1"}}}
 	if err := RenderDocPage(&buf, DocPageSpec{Doc: doc}); err != nil {
 		t.Fatalf("export: %v", err)
 	}
-	if !strings.Contains(buf.String(), "<title>/no/title</title>") {
-		t.Error("title should fall back to the document path")
+	if !strings.Contains(buf.String(), "<title>title</title>") {
+		t.Error("title should fall back to the document directory base name")
 	}
 }
 

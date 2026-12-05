@@ -70,6 +70,9 @@ type pageDocMeta struct {
 	Dir        string `json:"dir"`
 	DocumentID string `json:"documentId,omitempty"`
 	Level      string `json:"level,omitempty"`
+	// SearchDocID is the document's identity in the search index, so the palette
+	// can scope "This doc" without reconstructing the rel-path rule in JS.
+	SearchDocID string `json:"searchDocId,omitempty"`
 }
 
 // pageQueue is one actionable exception queue the document view renders. The

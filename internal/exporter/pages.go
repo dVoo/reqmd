@@ -102,6 +102,10 @@ type DocPageSpec struct {
 	// own output directory. Empty means "index.html", the layouts where the
 	// project home is a sibling: serve, and export -o <dir>.
 	IndexHref string
+	// SearchDocID is the document's identity in the search index (x-reqmd
+	// document-id, else the path relative to the served/exported root). The
+	// palette uses it for the "This doc" scope.
+	SearchDocID string
 }
 
 // docPage is one page's slice of a document: whole top-level subtrees, in
@@ -256,11 +260,12 @@ func RenderDocPage(w io.Writer, spec DocPageSpec) error {
 
 	title := docTitle(doc)
 	if title == "" {
-		title = doc.Path
+		title = filepathBase(doc.Path)
 	}
 
 	rd := buildRenderData(view)
 	pageData := buildPageModel(view, rd, spec.Graph, spec.ResolveLink, spec.Properties)
+	pageData.Doc.SearchDocID = spec.SearchDocID
 	// Encode the model before the first byte reaches w: a value JSON cannot
 	// encode fails the render, and encoding last would hand the caller a page
 	// head it may keep as a file.
@@ -414,7 +419,6 @@ func RenderIndex(w io.Writer, p *ProjectIndex) error {
 
 	// Discovery first: the catalog is how a reader gets into a document, so it
 	// sits above the (potentially long) exception queues.
-	p.renderSearch(b)
 	p.renderTiles(b)
 	p.renderCatalog(b)
 	p.renderQueues(b)
