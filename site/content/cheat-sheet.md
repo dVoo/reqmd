@@ -641,6 +641,48 @@ no version-pin changes needed
 | `--json` | Output as JSON |
 | `--promote-unpinned` | Also pin trace refs that have no `~N` against a versioned upstream |
 
+### `reqmd skill install` — install the bundled Agent Skills
+
+Writes the three skills embedded in the binary (`reqmd-usage`, `reqmd-authoring`,
+`reqmd-importers`) into an agent's skill root — the agent-skills.io layout
+`<root>/<skill>/SKILL.md`. The default root is the vendor-neutral `.agents/skills/`,
+read by Codex, Cursor and Copilot; `--target` adds the vendor-specific ones.
+Re-running after a `reqmd` upgrade is the update path: a file is rewritten only
+when its content changed, and a symlink at an install path is refused.
+
+```sh
+reqmd skill install                        # .agents/skills/
+reqmd skill install --target agents,claude # + .claude/skills/ (Claude Code)
+reqmd skill install --target all --global  # every vendor root under ~
+reqmd skill install --dir ~/.pi/agent/skills
+```
+
+{{< details summary="Example output" >}}
+
+```text
+installed  .agents/skills/reqmd-authoring/SKILL.md
+installed  .agents/skills/reqmd-importers/SKILL.md
+installed  .agents/skills/reqmd-usage/SKILL.md
+.agents/skills: 3 installed, 0 updated, 0 unchanged
+```
+
+A second run reports `unchanged` for all three and writes nothing.
+{{< /details >}}
+
+| Flag | Description |
+|------|-------------|
+| `--target <list>` | `agents` (default), `claude`, `copilot`, `cursor`, `gemini`, or `all`; comma-separated or repeated |
+| `--global` | Install under the home directory (`~/.agents/skills`, …) instead of the working directory |
+| `--dir <path>` | Explicit skill root; cannot be combined with an explicit `--target` or `--global` |
+
+| Target | Project root | `--global` root | Who reads it |
+|---|---|---|---|
+| `agents` | `.agents/skills` | `~/.agents/skills` | Codex, Cursor, Copilot |
+| `claude` | `.claude/skills` | `~/.claude/skills` | Claude Code |
+| `copilot` | `.github/skills` | `~/.copilot/skills` | GitHub Copilot |
+| `cursor` | `.cursor/skills` | `~/.cursor/skills` | Cursor |
+| `gemini` | `.gemini/skills` | `~/.gemini/skills` | Gemini CLI |
+
 ## `reqmd-code` and `reqmd-import`
 
 Two companion binaries share the [exchange format](/exchange/v1/):
@@ -718,6 +760,7 @@ line: it becomes part of the target and is rejected.
 | `ls <dir>` | List all requirements | `--json`, `--filter`, `--relaxed-filter` |
 | `stats <dir>` | Stats per document | `--json`, `--filter`, `--relaxed-filter` |
 | `init <dir>` | Scaffold a new project | `--preset`, `--id-prefix`, `--force` |
+| `skill install` | Install the bundled Agent Skills into an agent skill root | `--target`, `--global`, `--dir` |
 | `serve <dir>` | Live HTML preview | `--addr`, `--open`, `--debounce`, `--results`, `--semantic`, `--semantic-model`, `--semantic-max-reqs` |
 | `export csv <dir>` | CSV export | `-o`, `--results`, `--filter`, `--relaxed-filter` |
 | `export html <dir>` | HTML export | `-o`, `--results`, `--filter`, `--relaxed-filter` |

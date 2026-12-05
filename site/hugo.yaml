@@ -179,3 +179,19 @@ module:
   hugoVersion:
     extended: true
     min: "0.164.0"
+  # Declaring mounts replaces Hugo's defaults, so each one is redeclared here.
+  # The skills live in internal/skills so the binary embeds the same files the
+  # site serves at /skills/<name>/SKILL.md (see internal/skills).
+  mounts:
+    - source: content
+      target: content
+    - source: data
+      target: data
+    - source: layouts
+      target: layouts
+    - source: assets
+      target: assets
+    - source: static
+      target: static
+    - source: ../internal/skills
+      target: static/skills

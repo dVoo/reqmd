@@ -416,7 +416,7 @@ trace:
   - ASP-SR-016
   - ASP-SR-018
 ```
-The `reqmd` binary shall provide CLI subcommands: `check` (validate), `watch` (resident re-check on every save), `ls` (list), `stats` (attribute-value breakdown), `export csv|html|json` (CSV, standalone HTML, NDJSON tables), `init` (scaffold from a built-in or custom preset), `serve` (live-reloading HTML preview), `baseline diff` (compare a spec tree at two git refs), and `repin` (bulk-update version pins). All commands accept a root directory for recursive document discovery; `check`, `serve`, and every `export` subcommand accept repeatable `--results` paths, and `check`, `watch`, `ls`, `stats`, `export csv|html|json`, and `baseline diff` accept `--filter`. Exit codes distinguish success (0), validation errors (1), and parse errors (2), where a read or parse failure is a report row rather than an abort: every tree-reading command still emits its normal output and exits 2 (SYS-VAL-001).
+The `reqmd` binary shall provide CLI subcommands: `check` (validate), `watch` (resident re-check on every save), `ls` (list), `stats` (attribute-value breakdown), `export csv|html|json` (CSV, standalone HTML, NDJSON tables), `init` (scaffold from a built-in or custom preset), `serve` (live-reloading HTML preview), `baseline diff` (compare a spec tree at two git refs), `repin` (bulk-update version pins), and `skill install` (write the bundled Agent Skills into an agent skill root). All commands accept a root directory for recursive document discovery; `check`, `serve`, and every `export` subcommand accept repeatable `--results` paths, and `check`, `watch`, `ls`, `stats`, `export csv|html|json`, and `baseline diff` accept `--filter`. Exit codes distinguish success (0), validation errors (1), and parse errors (2), where a read or parse failure is a report row rather than an abort: every tree-reading command still emits its normal output and exits 2 (SYS-VAL-001).
 
 *Rationale:* A single binary that walks the directory tree and handles all document directories in one pass minimizes CI complexity. Distinct exit codes enable pipeline branching (fail build on errors, warn on warnings).
 
@@ -438,6 +438,20 @@ Every built-in preset shall pass its own `reqmd check`, including under `--id-pr
 A built-in preset name shall never be shadowed by a same-named directory in the working directory — `--preset generic` always means the embedded template, because that is the flag's default value. Existing files shall not be overwritten unless `--force` is given.
 
 *Rationale:* A zero-setup start is what makes adoption cheap, and the `results` preset gives `check --results` a valid manual-results directory shape without the author reading the result schema first. Template-based custom presets let a team encode its house attributes once and scaffold consistently thereafter. A scaffold that fails its own check is worse than no scaffold, so the validity of every preset is part of the command's contract rather than a property of its templates.
+
+### SYS-SKL-001: Agent skill installation
+```reqmd
+status: approved
+priority: Medium
+requires-trace-from: [software-requirements]
+trace:
+  - STK-GOAL-002
+```
+The `reqmd` binary shall ship its Agent Skills — the agentskills.io `SKILL.md` documents that teach an agent to author and to operate a reqmd tree — embedded in the binary, and provide a `reqmd skill install` subcommand that writes them into an agent's well-known skill root as `<root>/<skill>/SKILL.md`. The default root shall be the vendor-neutral `.agents/skills` in the working directory, which Codex, Cursor and GitHub Copilot all read; `--target` shall select from `agents`, `claude` (`.claude/skills`), `copilot` (`.github/skills`), `cursor` (`.cursor/skills`), `gemini` (`.gemini/skills`) or `all`, `--global` shall relocate the chosen roots under the user's home directory (`~/.agents/skills`, `~/.copilot/skills`, …), and `--dir <path>` shall name one explicit root. `--dir` combined with an explicit `--target` or with `--global` shall be an error rather than a silently ignored flag, and an unknown target name shall be an error naming the accepted values.
+
+Installation shall be idempotent and shall report per file whether it was installed, updated or left unchanged: a file whose bytes match the bundled content is not rewritten, so re-running after an upgrade is the update path and an unchanged install keeps its timestamp. A symlink at a target path shall be refused rather than followed, so an installation can never write through a link into an unrelated file.
+
+*Rationale:* The skills describe the loop better than any prose the tool could print, but publishing them as website downloads left the user to curl them into a directory they had to know and to re-download them by hand on every update. Bundling them makes the command work offline, keeps the installed text identical to the version of the binary that wrote it, and puts the site and the binary on one copy of the content. The vendor-neutral root covers every agent that follows the open standard, while `--target` covers the ones that read only their own directory; the skills are static Markdown, so writing the same bytes into two roots is cheaper than a symlink that git and Windows disagree about.
 
 ### SYS-REPIN-001: Bulk version-pin update via `reqmd repin`
 ```reqmd

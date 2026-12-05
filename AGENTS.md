@@ -46,7 +46,7 @@ go test ./internal/workspace/ -run TestApply_Fuzz
 
 - `spec/` — the authoritative, dogfooded V-model spec tree (`spec/workspace.dsl` holds the C4 Structurizr model; there is no generator for it, hand-edit).
 - `cmd/reqmd/main.go` — `reqmd` CLI entry point; cobra commands live in `internal/cli/`.
-- `internal/` — core packages (`model`, `parser`, `schema`, `graph`, `search`, `reporter`, `exporter`, `diff`, `verify`, `repin`, `filter`, `workspace`, plus `spec` — the shared load/parse/filter/graph pipeline every tree-reading command goes through — and `cli`, the cobra command tree).
+- `internal/` — core packages (`model`, `parser`, `schema`, `graph`, `search`, `reporter`, `exporter`, `diff`, `verify`, `repin`, `filter`, `workspace`, plus `spec` — the shared load/parse/filter/graph pipeline every tree-reading command goes through — and `cli`, the cobra command tree; `skills` embeds the Agent Skills that `reqmd skill install` writes and the Hugo site mounts).
 - `reqmd-code/` — tree-sitter source extractor (C, C++, Go, Python, Rust) emitting exchange-format v1 JSON to stdout. Languages are one declarative `Spec` table per language in `reqmd-code/internal/lang/<name>.go` (with `queries/<name>.scm`), listed in `registry.go`'s `all` and walked by a single `Parse`.
 - `reqmd-import/` — exchange-format v1 renderer. The renderer is unexported in `reqmd-import/exchange` (`render.go`), the idempotent write policy is `reqmd-import/internal/cli/write.go`, and `exchange` is the shared contract package imported by `reqmd-code`. (`reqmd init` also writes files, from its own `internal/cli/init_templates` presets, not through the renderer.)
 - `python/` — `reqmd-io` exchange-format producer library + CSV importer example.

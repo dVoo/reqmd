@@ -829,6 +829,7 @@ in. An unknown preset fails startup and names the valid ones.
 | `reqmd serve <root>` | Live-reloading HTML preview over the resident tree (`--addr`, `--open`, `--debounce`, `--results`, `--semantic`, `--semantic-model`, `--semantic-max-reqs`). |
 | `reqmd baseline diff <root> <refA> [<refB>]` | Semantic diff of the spec tree between two git refs. |
 | `reqmd repin <root> [-y]` | Propose or apply `~N` version-pin updates to the upstream's current version. |
+| `reqmd skill install` | Write the bundled Agent Skills into an agent skill root (`.agents/skills` by default; `--target`, `--global`, `--dir`). |
 
 Every flag, every exit code, and every `schema.yaml` option: **[cheat sheet](https://reqmd.dev/cheat-sheet/)**.
 `--filter "<expr>"`, `--relaxed-filter`, `--disjoint-check <attr>` and
@@ -1818,12 +1819,12 @@ Build locally to preview:
 hugo server -s site --buildDrafts --disableFastRender
 ```
 
-The AI docs at [reqmd.dev/ai](https://reqmd.dev/ai) link two downloadable
-[Agent Skills](https://agentskills.io) served as static files:
-`site/static/skills/reqmd-usage/SKILL.md` (operating an existing tree) and
-`site/static/skills/reqmd-authoring/SKILL.md` (creating and maintaining
-documents). Both are published at `/skills/<name>/SKILL.md` and indexed in
-`llms.txt`.
+The AI docs at [reqmd.dev/ai](https://reqmd.dev/ai) offer three
+[Agent Skills](https://agentskills.io) — `reqmd-usage`, `reqmd-authoring` and
+`reqmd-importers`. They live in `internal/skills/<name>/SKILL.md`, are embedded
+in the binary (`reqmd skill install` writes them into `.agents/skills/`, and
+`--target`/`--global`/`--dir` pick another root), and are mounted into the site
+so they are published at `/skills/<name>/SKILL.md` and indexed in `llms.txt`.
 
 One-time repo setup (web UI): **Settings → Pages → Build and deployment →
 Source = "GitHub Actions"**, and set the custom domain to `reqmd.dev` (a

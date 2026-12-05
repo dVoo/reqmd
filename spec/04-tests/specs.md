@@ -94,6 +94,19 @@ Unit tests shall cover `init`: every built-in preset passing its own check (incl
 
 *Rationale:* The scaffold is the first thing a new user runs and the templates are user-facing text, so a broken template or a wrong default is immediately visible; the custom-preset path shares the same renderer and must be exercised alongside the built-ins.
 
+### TST-SKL-001: Agent skill installation tests
+```reqmd
+status: approved
+verify: Test
+test-type: unit
+disposition: implemented
+trace:
+  - SW-SKL-001
+```
+Unit tests shall cover `skill install`: the embedded set being non-empty with every `SKILL.md` carrying YAML frontmatter whose `name` matches its folder and whose `description` is present, the root table for every target in project scope and under `--global` (including `copilot`, whose global root is `~/.copilot/skills` while its project root is `.github/skills`, and `gemini`), `all` expanding to the five roots and a duplicate target collapsing to one, `--dir` resolving alone and being rejected alongside an explicit `--target` or `--global`, an unknown target erroring with the accepted values, `--dir` writing an install that reports `installed`, then `unchanged` (with the second run writing nothing), then `updated` for a hand-edited file whose content is restored, and a symlink at a target `SKILL.md` being refused with the link target left byte-identical. The home directory shall be resolved from a temporary `HOME` so no test touches the developer's real configuration, and the command shall reject a positional argument.
+
+*Rationale:* The command's contract is the root table plus the three-way write outcome, and both are cheap to pin at the unit level because the flag surface is the whole behaviour. The symlink case is the one failure that could damage a file the user did not name, so it is tested rather than assumed.
+
 ### TST-REP-001: Version-pin repin tests
 ```reqmd
 status: approved

@@ -272,21 +272,20 @@ Three [Agent Skills](https://agentskills.io) bundle the day-to-day knowledge for
 | `reqmd-authoring` | [`/skills/reqmd-authoring/SKILL.md`](/skills/reqmd-authoring/SKILL.md) | Creating and maintaining documents: layout, requirement anatomy, `schema.yaml` + `x-reqmd`, built-in attributes, the content model, restructuring. |
 | `reqmd-importers` | [`/skills/reqmd-importers/SKILL.md`](/skills/reqmd-importers/SKILL.md) | Writing a Python importer for DOORS, codeBeamer, a CSV, or an API: the exchange format v1, `reqmd_io`, link mapping, attrs and schema, validation. |
 
-Copy the skill folder into whichever directory your agent loads skills from (for example `.claude/skills/`, `.agent/skills/`, or `~/.pi/agent/skills/`):
+Install them with the CLI — the skills are embedded in the binary, so this works offline and a re-run after upgrading `reqmd` is the update path:
 
 ```sh
-mkdir -p .agent/skills/reqmd-usage
-curl -fsSL https://reqmd.dev/skills/reqmd-usage/SKILL.md \
-  -o .agent/skills/reqmd-usage/SKILL.md
-
-mkdir -p .agent/skills/reqmd-authoring
-curl -fsSL https://reqmd.dev/skills/reqmd-authoring/SKILL.md \
-  -o .agent/skills/reqmd-authoring/SKILL.md
-
-mkdir -p .agent/skills/reqmd-importers
-curl -fsSL https://reqmd.dev/skills/reqmd-importers/SKILL.md \
-  -o .agent/skills/reqmd-importers/SKILL.md
+reqmd skill install                        # .agents/skills/ (Codex, Cursor, Copilot)
+reqmd skill install --target claude        # add .claude/skills/ (Claude Code)
+reqmd skill install --target all --global  # every vendor root under ~
 ```
+
+`--target` takes `agents`, `claude`, `copilot`, `cursor`, `gemini`, or `all`; `--global`
+writes to the home-directory roots (`~/.agents/skills` and friends) instead of the
+working directory, and `--dir <path>` targets any root the list doesn't cover
+(for example `--dir ~/.pi/agent/skills`). Files are only rewritten when their
+content changes, and a symlink at an install path is refused rather than
+followed.
 
 They are plain files: commit them next to the spec so every contributor's agent picks up the same procedure, or leave them out and point the agent at the URL. All three are listed in [`llms.txt`](/llms.txt) alongside the rest of the site.
 

@@ -565,6 +565,21 @@ A custom preset shall be detected by path shape (separator, `.`, `..`, or an exi
 
 *Rationale:* Embedding the templates keeps `reqmd init` usable from a single downloaded binary. Built-in and custom presets share one renderer, so the built-ins exercise the custom path on every run and the custom feature cannot rot into a separate code path. A scaffold is the first thing a new user evaluates and the cheapest thing to test, so making "every preset passes its own check" a requirement is what keeps the flag surface and the templates honest.
 
+### SW-SKL-001: Bundled agent skills
+```reqmd
+status: approved
+package: cli
+priority: Medium
+requires-trace-from: [test-specs]
+trace:
+  - SYS-SKL-001
+```
+The skill documents shall live in `internal/skills/<name>/SKILL.md` and be embedded by a `internal/skills` package, so the binary and the Hugo site (which mounts that directory at `static/skills`) serve one copy of each file rather than two that can drift. The install command shall resolve the flags to roots by a pure function: the default is `.agents/skills`, `--target` lists one or more of `agents`, `claude`, `copilot`, `cursor`, `gemini` (or `all`), `--global` joins each vendor's home-relative root (`~/.agents/skills`, `~/.copilot/skills`, …) onto `os.UserHomeDir()`, and `--dir` short-circuits the list. Resolved roots shall be deduplicated in flag order, so a repeated target or repeated target and `all` writes and reports once, and the flag combinations that cannot be honoured (`--dir` with an explicit `--target`, `--dir` with `--global`) plus an unknown target name shall fail before anything is written. A home directory that cannot be resolved shall be an error naming `--dir` as the escape hatch rather than a silent fallback into the working directory.
+
+Each skill file shall be written only when its bytes differ from the bundled content, and a symlink at the target path shall be refused rather than followed, so re-running the command after an upgrade updates what changed, reports the rest unchanged, and never writes through a link. Output shall name each file with its status and close each root with its installed, updated and unchanged counts.
+
+*Rationale:* A single embedded copy is what keeps the website's skills and the binary's skills the same document; a duplicated directory would drift silently and never show up in a test until an agent read the stale one. The status-per-file report is the whole update story for a command with no state of its own: there is no manifest to read, so a user sees exactly what a re-run changed.
+
 ### SW-REPIN-001: Version-pin delta computation and in-place rewrite
 ```reqmd
 status: approved

@@ -15,7 +15,7 @@ func NewRootCmd(version string) *cobra.Command {
 	}
 	cmd := &cobra.Command{
 		Use:   "reqmd",
-		Short: "Requirement specification tool — check, watch, ls, stats, export, serve, baseline, repin, init",
+		Short: "Requirement specification tool — check, watch, ls, stats, export, serve, baseline, repin, init, skill",
 		Long: `reqmd — requirement specification tool
 
 reqmd is a CLI tool for authoring, validating, and exporting
@@ -37,6 +37,7 @@ Run "reqmd serve <dir>" for a live-reloading HTML preview, or
 	cmd.AddCommand(newListCmd())
 	cmd.AddCommand(newStatsCmd())
 	cmd.AddCommand(newInitCmd())
+	cmd.AddCommand(newSkillCmd())
 	cmd.AddCommand(newServeCmd())
 	cmd.AddCommand(newBaselineCmd())
 	cmd.AddCommand(newExportCmd())
