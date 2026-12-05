@@ -1,6 +1,6 @@
 ---
 title: "Benchmarks"
-description: "How fast is reqmd? Real numbers: a few thousand requirements in ~0.1 s, and a connected 100,000-requirement V-model in ~1.6 s."
+description: "How fast is reqmd? Real numbers: a few thousand requirements in ~0.1 s, and a connected 100,000-requirement V-model in ~0.4 s."
 weight: 5
 ---
 
@@ -10,15 +10,15 @@ Every number here is wall-clock time (how long the command takes) and peak resid
 
 ## The real spec tree
 
-The tool's own spec: on the order of 2,000 requirements across ~35 document directories — six hand-authored V-model layers plus the generated code-proxy documents. Run `reqmd stats spec/` for the exact totals on your checkout.
+The tool's own spec: 3,857 requirements across 33 document directories — six hand-authored V-model layers plus the generated code-proxy documents. Run `reqmd stats spec/` for the exact totals on your checkout.
 
 | Command | Time | Peak RSS |
 |---|---|---|
-| `reqmd check` | 124 ms | 36 MB |
-| `reqmd check --json` | 117 ms | 36 MB |
-| `reqmd ls` | 105 ms | 33 MB |
-| `reqmd stats` | 85 ms | 30 MB |
-| `reqmd export html` | 160 ms | 40 MB |
+| `reqmd check` | 99 ms | 36 MB |
+| `reqmd check --json` | 96 ms | 37 MB |
+| `reqmd ls` | 95 ms | 36 MB |
+| `reqmd stats` | 82 ms | 35 MB |
+| `reqmd export html` | 194 ms | 53 MB |
 
 At this size every command is a fraction of a second and memory is in the tens of megabytes. Most project specs are in the hundreds to low thousands of requirements — this size.
 
@@ -26,32 +26,33 @@ At this size every command is a fraction of a second and memory is in the tens o
 
 The synthetic corpus is a real V-model, not a copy of one document: 42 document directories across the layers, with cross-component fan-in — each software requirement traces to a system requirement, each system requirement to a stakeholder need, each test to a software requirement. Trace references are qualified across documents, so the graph stays connected at full size instead of degenerating into isolated islands.
 
-That topology matters: a connected graph is the one that costs something, because every trace has to be resolved across document boundaries. The numbers below are single runs.
+That topology matters: a connected graph is the one that costs something, because every trace has to be resolved across document boundaries. The numbers below are the median of three runs.
 
 ### 100,000 requirements, 42 document directories
 
 | Command | Time | Peak RSS |
 |---|---|---|
-| `reqmd check` | 1,235 ms | 433 MB |
-| `reqmd check --json` | 1,714 ms | 436 MB |
-| `reqmd ls` | 1,433 ms | 460 MB |
-| `reqmd stats` | 867 ms | 354 MB |
-| `reqmd export html` | 4,409 ms | 646 MB |
+| `reqmd check` | 390 ms | 174 MB |
+| `reqmd check --json` | 417 ms | 190 MB |
+| `reqmd ls` | 629 ms | 231 MB |
+| `reqmd stats` | 358 ms | 211 MB |
+| `reqmd export html` | 3,334 ms | 556 MB |
 
 ### 200,000 requirements, 42 document directories
 
 | Command | Time | Peak RSS |
 |---|---|---|
-| `reqmd check` | 2,452 ms | 797 MB |
-| `reqmd ls` | 2,041 ms | 878 MB |
-| `reqmd stats` | 1,341 ms | 672 MB |
-| `reqmd export html` | 9,387 ms | 1,232 MB |
+| `reqmd check` | 667 ms | 304 MB |
+| `reqmd check --json` | 745 ms | 335 MB |
+| `reqmd ls` | 1,173 ms | 424 MB |
+| `reqmd stats` | 647 ms | 380 MB |
+| `reqmd export html` | 6,716 ms | 1,127 MB |
 
-Doubling the tree roughly doubles the time and the memory. There is no cliff and no super-linear blowup at the sizes we measured; `check` costs about 15 µs and 4 KB of peak memory per requirement end to end.
+Doubling the tree roughly doubles the time and the memory. There is no cliff and no super-linear blowup at the sizes we measured; `check` costs about 4 µs and under 2 KB of peak memory per requirement end to end.
 
 ## What is expensive
 
-At 100,000 requirements, `reqmd check` spends its 1.6 seconds like this:
+At 100,000 requirements, `reqmd check` finishes in under 0.4 s. The split below was measured on the same corpus on an earlier build, when that run still took 1.6 s, so the absolute times are out of date; the shares are why the check pass was left alone.
 
 | Phase | Time |
 |---|---|
@@ -75,11 +76,11 @@ Which commands pay for the graph:
 
 So `ls`, `stats`, and `export csv` are the cheapest commands and the least useful as a gate: they never look at a `trace:` reference. A green `ls` says nothing about the chain.
 
-`export html` is the slowest command at scale — 4.4 s at 100,000 and 9.4 s at 200,000 — because it renders a card per requirement and runs the full analysis first. It is not incremental.
+`export html` is the slowest command at scale — 3.3 s at 100,000 and 6.7 s at 200,000 — because it renders a card per requirement and runs the full analysis first. It is not incremental.
 
 ## Watching instead of re-running
 
-For editing, `reqmd watch <root>` keeps the tree resident and re-checks on save. On the 100,000-requirement connected corpus:
+For editing, `reqmd watch <root>` keeps the tree resident and re-checks on save. On the 100,000-requirement connected corpus, measured before the compact-graph work (a cold `check` on that corpus is 0.39 s today), so read the table for the ratio between a cold run and one edit, not the absolute times:
 
 | Operation | Time |
 |---|---|
@@ -97,16 +98,18 @@ At these sizes the collector is a visible cost, and most of what it costs is *vo
 | Change | What it does | Effect at 100,000 |
 |---|---|---|
 | `check` parses without retaining prose | A check never renders a body, so the parse no longer builds or keeps node prose and rationales | −3.5 % wall, −25…50 MB retained |
-| Collector target 200 instead of 100 (default, `REQMD_GOGC` to change) | Fewer, cheaper cycles; the live set is what each cycle marks | −6.6 % wall, GC CPU 14 % → 7 %, pause 358 → 194 ms |
+| Collector target 200 instead of the default 100 (`REQMD_GOGC=200`) | Fewer, cheaper cycles; the live set is what each cycle marks | −6.6 % wall, GC CPU 14 % → 7 %, pause 358 → 194 ms |
 | Goldmark inline extensions off for the validator | Bodies are stored as Markdown and heading text comes from text nodes, so linkifying URLs and scanning e-mails built AST nodes nothing reads | −7 % wall, −45 MB allocated |
 
 The rest of the allocation volume is the Markdown AST itself (about 19 % of all bytes), JSON Schema validation (9 %), and the trace graph (9 %). Those are structural — they are what the Stage 2 plan (`CompactGraph`) is for. Raising the collector target further (400, 800) keeps buying CPU at a steep memory price: 400 costs +40 % RSS at 200,000 requirements for about 10 % wall time, and disabling the collector entirely costs more than twice the memory and is not faster.
+
+The shipped default stays at 100 anyway: 200 is faster but a million-requirement tree then needs ~3 GB of live heap and blows the 1 GB peak-RSS budget, so the collector is paid for in CPU (~7 % of a 1M `check`) instead.
 
 A tight `GOMEMLIMIT` is *not* a cure: pinned to 512 MiB on a 200,000-requirement tree the collector spends 57 % of CPU trying to keep up and the run takes 81 % longer. `REQMD_GOGC` is there for the case where you know your CI box has memory to spare.
 
 ## Memory
 
-Peak memory tracks the tree size: 36 MB for the real spec, ~430 MB at 100,000 requirements, ~800 MB at 200,000. `reqmd watch` holds the resident tree, so a watch session sits at roughly the cold-run peak for as long as it runs; a 100,000-requirement corpus is hundreds of megabytes resident.
+Peak memory tracks the tree size: 36 MB for the real spec, ~175 MB at 100,000 requirements, ~305 MB at 200,000 — `check` figures; `export html` peaks higher, at 556 MB and 1.1 GB. `reqmd watch` holds the resident tree, so a watch session sits at roughly the cold-run peak for as long as it runs; a 100,000-requirement corpus is a couple of hundred megabytes resident.
 
 ## What this means for CI
 
@@ -121,13 +124,13 @@ reqmd check --strict requirements/
 Two things that do **not** work as a way to make CI cheaper:
 
 - **Checking a subtree instead of the whole tree.** A check on one document directory cannot validate cross-document trace chains: the references that leave the directory resolve nowhere, so the run either fails on references that exist elsewhere or passes while proving nothing about the chain. The check is cheap enough on the assembled tree; splitting it removes the guarantee you were buying.
-- **Caching `--json` output keyed on a tree hash.** `check` builds its graph in memory on every run and takes ~120 ms on a 2k-requirement tree. There is no cache to maintain because there is nothing worth caching.
+- **Caching `--json` output keyed on a tree hash.** `check` builds its graph in memory on every run and takes ~100 ms on a 3,857-requirement tree. There is no cache to maintain because there is nothing worth caching.
 
 For reporting views, narrow with `--filter` rather than a smaller root: the graph is still built from the full tree, so trace refs keep resolving, while the output only shows the requirements you asked for.
 
 ## Known limits
 
-- **Resident memory scales with the tree.** `reqmd watch` at 100,000 requirements is a few hundred megabytes; a million-requirement resident tree does not fit yet, so watch mode is for trees in the hundreds of thousands. Cold runs are fine at 200,000.
+- **Resident memory scales with the tree.** `reqmd watch` at 100,000 requirements is a couple of hundred megabytes; a million-requirement resident tree does not fit yet, so watch mode is for trees in the hundreds of thousands. Cold runs are fine at 200,000.
 - **`export html` is not incremental.** At 100,000 requirements it is seconds, not milliseconds. Use `serve` for browsing and keep the export a build step.
 - **A subtree check does not validate trace chains.** Covered above; it is the one measurement-adjacent mistake that silently weakens CI.
 
@@ -156,7 +159,7 @@ go build -o reqmd ./cmd/reqmd
                   -out /tmp/reqmd-bench-results.json
 ```
 
-The numbers on this page are single runs, which is why the watch figures are given as ranges. `bench.sh` defaults to more runs per measurement and reports the median; its saved JSON includes the CPU model, core count, Go version, and kernel for reproducibility.
+The numbers on this page are the median of three runs; the watch figures are ranges from an earlier build and predate the compact-graph work. `bench.sh` defaults to more runs per measurement and reports the median; its saved JSON includes the CPU model, core count, Go version, and kernel for reproducibility.
 
 **Hardware:** 12th Gen Intel Core i5-1245U (12 threads), 2022 mainstream laptop CPU, Linux, Go 1.27. A desktop or server CPU with more performance cores will be faster; the ratios between phases will hold.
 
