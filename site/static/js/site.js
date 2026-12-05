@@ -152,107 +152,249 @@
   const results = modal.querySelector("[data-search-results]");
   const panel = modal.querySelector(".search-panel");
 
-  let fuse = null;
-  let indexLoaded = false;
+  // Orama is imported lazily from a pinned CDN bundle (nothing is vendored).
+  const ORAMA_URL = "https://cdn.jsdelivr.net/npm/@orama/orama@3.1.18/+esm";
+  const INDEX_URL = modal.dataset.indexUrl || "/index.json";
+  const SEARCH_SCHEMA = {
+    id: "string",
+    url: "string",
+    pageTitle: "string",
+    heading: "string",
+    section: "enum",
+    synonyms: "string",
+    body: "string",
+  };
+  const SEARCH_PROPERTIES = ["heading", "synonyms", "pageTitle", "body"];
+  const SEARCH_BOOST = { heading: 4, synonyms: 3, pageTitle: 2.5, body: 1 };
+  const STOP_WORDS = (
+    "a an and are as at be by can do does for from how i in is it of on or " +
+    "that the this to what when where which with"
+  ).split(" ");
+  const QUERY_LIMIT = 12;
+  const MAX_RESULTS = 10;
+  const SNIPPET_LEN = 160;
+  const DEBOUNCE_MS = 80;
+
+  let orama = null;
+  let db = null;
+  let dbPromise = null;
+  let requestId = 0;
+  let debounceTimer = null;
+  let activeSection = "";
+  let lastTerm = "";
   let focusIdx = -1;
   let currentResults = [];
   let lastFocused = null;
 
-  function loadIndex() {
-    if (indexLoaded) return Promise.resolve();
-    const inline = document.getElementById("search-index");
-    if (inline && inline.textContent.trim()) {
-      try {
-        // Hugo's jsonify wraps a JSON string with quotes; parse twice to unwrap.
-        const data = JSON.parse(JSON.parse(inline.textContent));
-        indexLoaded = true;
-        return Promise.resolve(data);
-      } catch (e) { /* fall through to fetch */ }
-    }
-    return fetch("/index.json", { credentials: "same-origin" })
-      .then(r => r.ok ? r.json() : Promise.reject(new Error("index.json " + r.status)))
-      .catch(() => []);
-  }
-
-  const fuseOpts = {
-    keys: [
-      { name: "title", weight: 0.5 },
-      { name: "summary", weight: 0.3 },
-      { name: "content", weight: 0.2 },
-    ],
-    threshold: 0.32,
-    ignoreLocation: true,
-    minMatchCharLength: 2,
-    includeMatches: true,
-    includeScore: true,
-  };
-
-  function getFuse(data) {
-    if (fuse) return fuse;
-    const Fuse = window.Fuse;
-    if (!Fuse) return null;
-    fuse = new Fuse(data, fuseOpts);
-    return fuse;
-  }
-
   function escapeHtml(s) {
-    return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+    return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;",
+    }[c]));
   }
 
-  function highlight(text, matches) {
-    if (!matches || !matches.length) return escapeHtml(text);
-    const indices = matches
-      .filter(m => m.key === "title" || m.key === "summary" || m.key === "content")
-      .flatMap(m => m.indices)
-      .filter(([s, e]) => e - s >= 1)
-      .sort((a, b) => a[0] - b[0]);
-    if (!indices.length) return escapeHtml(text);
-    let out = "";
-    let last = 0;
-    for (const [s, e] of indices) {
-      if (s < last) continue;
-      out += escapeHtml(text.slice(last, s));
-      out += "<mark>" + escapeHtml(text.slice(s, e + 1)) + "</mark>";
-      last = e + 1;
+  function escapeRegExp(s) {
+    return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+
+  // Highlighting runs on the raw text and escapes each slice: terms are never
+  // replaced inside already-escaped HTML.
+  function buildHighlightedSnippet(text, rawQuery, maxLen) {
+    const clean = String(text || "").replace(/\s+/g, " ").trim();
+    if (!clean) return "";
+    maxLen = maxLen || SNIPPET_LEN;
+    const terms = String(rawQuery || "").toLowerCase().split(/\s+/).filter((t) => t.length >= 2);
+    const lower = clean.toLowerCase();
+    let first = -1;
+    for (const t of terms) {
+      const i = lower.indexOf(t);
+      if (i !== -1 && (first === -1 || i < first)) first = i;
     }
-    out += escapeHtml(text.slice(last));
+    let start = 0;
+    if (first > 40) start = Math.max(0, first - 45);
+    const end = Math.min(clean.length, start + maxLen);
+    const snippet = clean.slice(start, end);
+    const spans = [];
+    for (const t of terms) {
+      const re = new RegExp(escapeRegExp(t), "gi");
+      let m;
+      while ((m = re.exec(snippet)) !== null) {
+        spans.push([m.index, m.index + m[0].length]);
+        re.lastIndex = m.index + 1;
+      }
+    }
+    spans.sort((a, b) => a[0] - b[0]);
+    const merged = [];
+    for (const s of spans) {
+      const prev = merged[merged.length - 1];
+      if (prev && s[0] <= prev[1]) prev[1] = Math.max(prev[1], s[1]);
+      else merged.push([s[0], s[1]]);
+    }
+    let out = start > 0 ? "…" : "";
+    let pos = 0;
+    for (const [s, e] of merged) {
+      out += escapeHtml(snippet.slice(pos, s)) + "<mark>" + escapeHtml(snippet.slice(s, e)) + "</mark>";
+      pos = e;
+    }
+    out += escapeHtml(snippet.slice(pos));
+    if (end < clean.length) out += "…";
     return out;
   }
 
-  function snippet(text, matches, maxLen) {
-    maxLen = maxLen || 160;
-    if (!matches || !matches.length) return escapeHtml(text.slice(0, maxLen)) + (text.length > maxLen ? "…" : "");
-    const m = matches.find(m => m.key === "content" || m.key === "summary");
-    if (!m || !m.indices.length) return escapeHtml(text.slice(0, maxLen)) + (text.length > maxLen ? "…" : "");
-    const start = Math.max(0, (m.value || "").indexOf(m.indices[0][0]) - 40);
-    const slice = (m.value || "").slice(start, start + maxLen);
-    return highlight(slice, [{ key: m.key, indices: m.indices.map(([s, e]) => [s - start, e - start]).filter(([s, e]) => s >= 0 && e < maxLen) }]);
+  // Single-flight, lazily created database. The promise is cleared on failure
+  // so a later call can retry.
+  function loadIndex() {
+    if (dbPromise) return dbPromise;
+    dbPromise = Promise.all([
+      import(ORAMA_URL),
+      fetch(INDEX_URL, { credentials: "same-origin" }).then((res) => {
+        if (!res.ok) throw new Error("index.json " + res.status);
+        return res.json();
+      }),
+    ]).then(([bundle, docs]) => {
+      orama = bundle && typeof bundle.create === "function" ? bundle : bundle.default;
+      const database = orama.create({
+        schema: SEARCH_SCHEMA,
+        components: {
+          tokenizer: {
+            language: "english",
+            stemming: true,
+            stemmerSkipProperties: ["id", "url"],
+            stopWords: STOP_WORDS,
+          },
+        },
+      });
+      orama.insertMultiple(database, docs);
+      db = database;
+      return database;
+    }).catch((err) => {
+      dbPromise = null;
+      db = null;
+      throw err;
+    });
+    return dbPromise;
   }
 
-  function renderResults(rs) {
-    const total = rs.length;
-    if (!total) {
+  // The english tokenizer keeps "-" inside tokens, so strip leading dashes on
+  // both the index and the query side ("--disjoint-check" -> "disjoint-check").
+  function normalizeTerm(raw) {
+    return String(raw == null ? "" : raw).replace(/(^|[^A-Za-z0-9-])--?(?=[A-Za-z])/g, "$1").trim();
+  }
+
+  async function runSearch(rawTerm, section) {
+    if (!db) await loadIndex();
+    const term = normalizeTerm(rawTerm);
+    if (!term) return { hits: [], facets: {} };
+    const words = term.split(/\s+/).filter(Boolean);
+    const tolerance = words.some((w) => w.length >= 4) ? 1 : 0;
+
+    const query = (threshold) => {
+      const params = {
+        term,
+        tolerance,
+        limit: QUERY_LIMIT,
+        properties: SEARCH_PROPERTIES,
+        boost: SEARCH_BOOST,
+        facets: { section: {} },
+        threshold,
+      };
+      if (section) params.where = { section: { eq: section } };
+      return orama.search(db, params);
+    };
+
+    let res = await query(0);
+    if (((res && res.hits) || []).length < 3 && words.length > 1) {
+      const relaxed = await query(1);
+      if (relaxed && relaxed.hits) res = relaxed;
+    }
+
+    const facets = (res && res.facets && res.facets.section && res.facets.section.values) || {};
+    const seen = new Set();
+    const hits = [];
+    for (const hit of (res && res.hits) || []) {
+      const doc = hit && hit.document;
+      if (!doc || seen.has(doc.url)) continue;
+      seen.add(doc.url);
+      hits.push(hit);
+      if (hits.length >= MAX_RESULTS) break;
+    }
+    return { hits, facets };
+  }
+
+  function renderFacets(facets) {
+    const names = Object.keys(facets || {});
+    // Keep the chips on screen while a section filter is active, otherwise the
+    // single remaining facet would leave the user unable to clear it.
+    if (names.length <= 1 && !activeSection) return "";
+    const chips = [
+      '<button type="button" class="search-chip' + (activeSection ? "" : " is-active") +
+        '" data-facet="">All</button>',
+    ];
+    for (const name of names) {
+      const count = facets[name];
+      if (!count) continue;
+      chips.push(
+        '<button type="button" class="search-chip' + (name === activeSection ? " is-active" : "") +
+          '" data-facet="' + escapeHtml(name) + '">' +
+          escapeHtml(name) + " (" + Number(count) + ")</button>"
+      );
+    }
+    return '<div class="search-facets">' + chips.join("") + "</div>";
+  }
+
+  function renderResults(hits, facets) {
+    currentResults = hits;
+    focusIdx = hits.length ? 0 : -1;
+    if (!hits.length) {
       results.innerHTML = '<div class="search-empty">No results. Try a different query.</div>';
-      focusIdx = -1;
-      currentResults = [];
       return;
     }
-    currentResults = rs.slice(0, 12);
-    focusIdx = 0;
-    const showing = currentResults.length;
-    const countLine = total > showing
-      ? '<div class="search-count">Showing ' + showing + ' of ' + total + ' results</div>'
-      : '';
-    results.innerHTML = countLine + currentResults.map((r, i) => {
-      const item = r.item;
-      const titleHtml = highlight(item.title, r.matches);
-      const summaryHtml = snippet(item.summary || item.content || "", r.matches);
-      return '<a class="search-result' + (i === 0 ? " is-focused" : "") + '" href="' + escapeHtml(item.url) + '" data-result-idx="' + i + '">' +
-        '<div class="search-result-section">' + escapeHtml(item.section || "") + '</div>' +
-        '<div class="search-result-title">' + titleHtml + '</div>' +
-        '<div class="search-result-summary">' + summaryHtml + '</div>' +
-        '</a>';
+    const rows = hits.map((hit, i) => {
+      const doc = hit.document;
+      const heading = doc.heading || doc.pageTitle || "";
+      // Index data is same-origin and generated by Hugo, but keep the only
+      // unvalidated sink (an href) from ever being an off-site scheme.
+      const href = /^\//.test(doc.url || "") ? doc.url : "/";
+      const crumb = doc.heading && doc.heading !== doc.pageTitle
+        ? '<div class="search-result-crumb">' + escapeHtml(doc.pageTitle) + "</div>"
+        : "";
+      return '<a class="search-result' + (i === focusIdx ? " is-focused" : "") +
+        '" href="' + escapeHtml(href) + '" data-result-idx="' + i + '">' +
+        '<div class="search-result-meta">' +
+        '<span class="search-result-badge">' + escapeHtml(doc.section) + "</span>" +
+        crumb +
+        "</div>" +
+        '<div class="search-result-title">' + escapeHtml(heading) + "</div>" +
+        '<div class="search-result-summary">' +
+        buildHighlightedSnippet(doc.body, lastTerm, SNIPPET_LEN) +
+        "</div>" +
+        "</a>";
     }).join("");
+    results.innerHTML = renderFacets(facets) + rows;
+  }
+
+  function showMessage(text) {
+    currentResults = [];
+    focusIdx = -1;
+    results.innerHTML = '<div class="search-empty">' + escapeHtml(text) + "</div>";
+  }
+
+  function runQuery(rawQuery) {
+    const term = String(rawQuery == null ? "" : rawQuery).trim();
+    lastTerm = normalizeTerm(term);
+    if (!term) {
+      requestId++;
+      activeSection = "";
+      showMessage("Type to search the docs.");
+      return Promise.resolve();
+    }
+    const id = ++requestId;
+    return runSearch(term, activeSection).then(({ hits, facets }) => {
+      if (id !== requestId) return;
+      renderResults(hits, facets);
+    }).catch(() => {
+      if (id !== requestId) return;
+      showMessage("Search index unavailable. Try again in a moment.");
+    });
   }
 
   function openSearch() {
@@ -261,23 +403,12 @@
     modal.setAttribute("aria-hidden", "false");
     document.body.style.overflow = "hidden";
     input.focus();
-    if (!indexLoaded) {
-      results.innerHTML = '<div class="search-empty">Loading index…</div>';
-      loadIndex().then(data => {
-        indexLoaded = true;
-        getFuse(data);
-        if (!fuse) {
-          results.innerHTML = '<div class="search-empty">Search index unavailable (Fuse.js not loaded).</div>';
-        } else if (!input.value.trim()) {
-          results.innerHTML = '<div class="search-empty">Type to search the docs.</div>';
-        } else {
-          renderResults(fuse.search(input.value.trim()));
-        }
-      });
-    } else if (input.value.trim() && fuse) {
-      renderResults(fuse.search(input.value.trim()));
+    // Warm the lazy import/fetch; failures are handled per query.
+    loadIndex().catch(() => {});
+    if (input.value.trim()) {
+      runQuery(input.value);
     } else {
-      results.innerHTML = '<div class="search-empty">Type to search the docs.</div>';
+      showMessage("Type to search the docs.");
     }
   }
 
@@ -285,20 +416,52 @@
     modal.hidden = true;
     modal.setAttribute("aria-hidden", "true");
     document.body.style.overflow = "";
+    requestId++;
+    if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; }
     input.value = "";
     results.innerHTML = "";
+    activeSection = "";
     focusIdx = -1;
-    if (lastFocused && typeof lastFocused.focus === "function") {
-      lastFocused.focus();
-    }
+    currentResults = [];
+    if (lastFocused && typeof lastFocused.focus === "function") lastFocused.focus();
+  }
+
+  function updateFocus() {
+    results.querySelectorAll(".search-result").forEach((el, i) => {
+      el.classList.toggle("is-focused", i === focusIdx);
+      if (i === focusIdx) el.scrollIntoView({ block: "nearest" });
+    });
   }
 
   if (openBtn) openBtn.addEventListener("click", openSearch);
   if (backdrop) backdrop.addEventListener("click", closeSearch);
 
+  if (input) {
+    input.addEventListener("input", () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      const value = input.value;
+      debounceTimer = setTimeout(() => {
+        debounceTimer = null;
+        runQuery(value);
+      }, DEBOUNCE_MS);
+    });
+  }
+
+  // Facet chips are delegated: their markup is rewritten on every render.
+  results.addEventListener("click", (e) => {
+    const chip = e.target.closest("[data-facet]");
+    if (!chip) return;
+    e.preventDefault();
+    if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; }
+    const next = chip.getAttribute("data-facet") || "";
+    activeSection = next === activeSection ? "" : next;
+    runQuery(input.value);
+  });
+
   document.addEventListener("keydown", (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
       e.preventDefault();
+      if (e.repeat) return;
       if (modal.hidden) openSearch(); else closeSearch();
       return;
     }
@@ -309,9 +472,14 @@
     if (!modal.hidden) {
       if (e.key === "ArrowDown") { e.preventDefault(); focusIdx = Math.min(focusIdx + 1, currentResults.length - 1); updateFocus(); }
       if (e.key === "ArrowUp") { e.preventDefault(); focusIdx = Math.max(focusIdx - 1, 0); updateFocus(); }
-      if (e.key === "Enter" && focusIdx >= 0 && currentResults[focusIdx]) {
-        e.preventDefault();
-        window.location.href = currentResults[focusIdx].item.url;
+      // Only when the caret is in the input: Enter on a focused result link or
+      // facet chip must keep its native behaviour.
+      if (e.key === "Enter" && focusIdx >= 0 && document.activeElement === input) {
+        const hit = currentResults[focusIdx];
+        if (hit && hit.document && hit.document.url) {
+          e.preventDefault();
+          window.location.href = hit.document.url;
+        }
       }
     }
   });
@@ -325,25 +493,4 @@
       input.focus();
     }
   });
-
-  function updateFocus() {
-    results.querySelectorAll(".search-result").forEach((el, i) => {
-      el.classList.toggle("is-focused", i === focusIdx);
-      if (i === focusIdx) el.scrollIntoView({ block: "nearest" });
-    });
-  }
-
-if (input) {
-  input.addEventListener("input", () => {
-    if (window.Fuse && !fuse) {
-      // Try to re-init fuse if it failed earlier (e.g. Fuse script loaded after our code)
-      loadIndex().then(data => { fuse = new window.Fuse(data, fuseOpts); renderResults(fuse.search(input.value.trim())); });
-      return;
-    }
-    if (!fuse) return;
-    const q = input.value.trim();
-    if (!q) { results.innerHTML = '<div class="search-empty">Type to search the docs.</div>'; currentResults = []; focusIdx = -1; return; }
-    renderResults(fuse.search(q));
-  });
-}
 })();

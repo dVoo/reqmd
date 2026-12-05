@@ -18,13 +18,11 @@
 
 <link rel="canonical" href="{{ .Permalink }}">
 
-<link rel="preload" as="fetch" href="/index.json" crossorigin>
 {{- $title := cond (eq .Kind "home") .Site.Title (printf "%s — %s" .Title .Site.Title) -}}
 <title>{{ $title }}</title>
 
 <link rel="icon" href="/img/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-<script src="https://cdn.jsdelivr.net/npm/fuse.js@7.0.0/dist/fuse.min.js" defer></script>
 <link rel="preload" as="style" href="/css/site.css">
 <link rel="stylesheet" href="/css/site.css">
 

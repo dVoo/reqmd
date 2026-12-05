@@ -1,0 +1,64 @@
+# Curated search synonyms, keyed by the exact .RelPermalink of the page.
+#
+# site/layouts/home.json folds these into each search record's "synonyms" field
+# so the Orama client can match ALM / requirements-tool jargon the docs never
+# spell out (DOORS, Jama, Polarion, codeBeamer, Jira, OpenFastTrace,
+# sphinx-needs, …) onto the page that explains the reqmd equivalent.
+
+"/quickstart/": "quickstart tutorial tour onboarding getting started"
+
+"/quickstart/00-installation/": "install installation setup binary source build go install quickstart step 0"
+
+"/quickstart/01-get-started/": "init scaffold new project first validation quickstart step 1"
+
+"/quickstart/02-trace-your-spec/": "trace traceability trace links v-model boot sequence quickstart step 2"
+
+"/quickstart/03-export/": "export csv html graph json report formats quickstart step 3"
+
+"/quickstart/04-live-preview/": "serve live preview hot reload watch browser quickstart step 4"
+
+"/quickstart/05-status-disposition/": "status lifecycle draft approved disposition deferred rejected quickstart step 5"
+
+"/quickstart/06-ci-integration/": "ci continuous integration pipeline gate github actions report quickstart step 6"
+
+"/quickstart/07-version-pins/": "version pins pinning pin ~N upstream revision stale suspect links quickstart step 7"
+
+"/quickstart/08-repin/": "repin bulk update pins draft suspect links stale links quickstart step 8"
+
+"/quickstart/09-baseline-diff/": "baseline diff git tags compare revisions regression quickstart step 9"
+
+"/quickstart/10-submodule-configuration/": "submodule submodules subtree document-id portable configuration parent path quickstart step 10"
+
+"/quickstart/11-verification-results-ctrf/": "ctrf verification results junit automated tests outcomes quickstart step 11"
+
+"/quickstart/12-review-documentation/": "review inspection analysis demonstration manual verification results markdown schema quickstart step 12"
+
+"/quickstart/13-custom-templates/": "templates custom schema init preset requirement types quickstart step 13"
+
+"/quickstart/14-variant-management/": "variants variant configuration filter scoping product line quickstart step 14"
+
+"/quickstart/15-custom-importers/": "import importers doors next codebeamer jama polarion csv api exchange format source code proxy requirements quickstart step 15"
+
+"/import/": "import code import exchange format producers overview"
+
+"/import/reqmd-code/": "reqmd-code tree-sitter source code extraction c cpp go python rust proxy requirements trace to code"
+
+"/import/reqmd-import/": "reqmd-import renderer markdown yaml writer exchange format importer"
+
+"/exchange/v1/": "exchange format v1 json schema producer importer contract api ids trace links"
+
+"/about/": "about project license author motivation why reqmd"
+
+"/ai/": "ai agents llm assistant coding agent skill mcp prompt"
+
+"/benchmarks/": "benchmarks performance speed scale requirements throughput"
+
+"/cheat-sheet/": "cheat sheet cli reference commands flags options quick reference"
+
+"/compare/": "compare comparison alternatives sphinx-needs openfasttrace doors doors next jama polarion teamcenter codebeamer azure boards jira alm rm tools"
+
+"/faq/": "faq questions answers common problems troubleshooting"
+
+"/structure/": "structure repo layout branches variants forks submodules subtrees organization"
+
+"/use-cases/": "use cases scenarios automotive aspice iso 26262 safety compliance examples"
