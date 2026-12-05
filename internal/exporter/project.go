@@ -83,7 +83,7 @@ func NewProjectIndex(g graph.QueryGraph, docs []model.Document, hrefFor func(str
 		}
 		row := ProjectDoc{
 			Path:         doc.Path,
-			Href:         hrefFor(doc.Path),
+			Href:         PageHref(hrefFor(doc.Path)),
 			Title:        docTitle(doc),
 			Level:        summary.Level,
 			DocumentID:   summary.DocumentID,

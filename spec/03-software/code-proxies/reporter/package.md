@@ -215,7 +215,7 @@ FormatDiff produces a human-readable colored text diff.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/diff.go
-x-reqmd.source-line: 110
+x-reqmd.source-line: 114
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -227,7 +227,7 @@ shortHash returns the first 7 characters of a SHA, or the full SHA if shorter.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/diff.go
-x-reqmd.source-line: 118
+x-reqmd.source-line: 122
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -239,7 +239,7 @@ formatSubmoduleChange returns the formatted line and color for a submodule chang
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/diff.go
-x-reqmd.source-line: 133
+x-reqmd.source-line: 137
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -252,7 +252,7 @@ Returns an empty string if there are no submodule changes.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/diff.go
-x-reqmd.source-line: 149
+x-reqmd.source-line: 153
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -264,7 +264,7 @@ FormatDiffJSON produces JSON output.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/diff.go
-x-reqmd.source-line: 158
+x-reqmd.source-line: 162
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -356,6 +356,35 @@ trace:
 
 TestFormatDiff_SchemaShapes pins the `  ~ <path>: <old> → <new>` block the
 command prints for every schema delta shape.
+
+### CODE-reporter-TestFormatDiff\_UnfilteredByteIdentical-a4581e0: TestFormatDiff\_UnfilteredByteIdentical
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/reporter/diff_test.go
+x-reqmd.source-line: 137
+x-reqmd.symbol-kind: function
+trace:
+  - CODE-reporter-FormatDiff-2a9528e
+```
+
+TestFormatDiff_UnfilteredByteIdentical pins every byte of an unfiltered report:
+the --filter support must not change what `reqmd baseline diff` printed before
+it, in text or in JSON.
+
+### CODE-reporter-TestFormatDiff\_FilterHeader-0c00ff8: TestFormatDiff\_FilterHeader
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/reporter/diff_test.go
+x-reqmd.source-line: 201
+x-reqmd.symbol-kind: function
+trace:
+  - CODE-reporter-FormatDiff-2a9528e
+```
+
+TestFormatDiff_FilterHeader pins the filter echo: an active filter is named in
+the text header and carried as a field in the JSON output.
 
 ## internal/reporter/reporter.go
 ### CODE-reporter-ValidationError-7751545: ValidationError
@@ -570,7 +599,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter.go
-x-reqmd.source-line: 607
+x-reqmd.source-line: 653
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -585,7 +614,7 @@ pairs json.MarshalIndent(jr, "", "  ") uses at each nesting level.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter.go
-x-reqmd.source-line: 615
+x-reqmd.source-line: 661
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -595,7 +624,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter.go
-x-reqmd.source-line: 678
+x-reqmd.source-line: 724
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -603,12 +632,42 @@ trace: []
 jsonSection builds one document's JSON section, the unit of streaming
 granularity. Requirements are de-duplicated exactly as Format does.
 
+### CODE-reporter-traceCheckCodes-2872341: traceCheckCodes
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/reporter/reporter.go
+x-reqmd.source-line: 364
+x-reqmd.symbol-kind: var
+trace: []
+```
+
+traceCheckCodes are the graph findings that really are rendered as trace,
+coverage and verification-result checks. Any other failing finding — a
+duplicate ID, an attribute-level check — has no line there, so the status
+line must not point the reader at the trace checks for it.
+
+### CODE-reporter-findingsDetail-3129b09: findingsDetail
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/reporter/reporter.go
+x-reqmd.source-line: 382
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+findingsDetail is what a requirement's status line says when its findings
+render on the lines below it: the one finding kind it names if the ID is a
+duplicate, else the generic attribute verdict, which points at the trace
+checks only when the remaining findings are trace checks.
+
 ### CODE-reporter-FormatListTo-62042ec: FormatListTo
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter.go
-x-reqmd.source-line: 363
+x-reqmd.source-line: 409
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -623,7 +682,7 @@ the entire table just to print it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter.go
-x-reqmd.source-line: 369
+x-reqmd.source-line: 415
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -633,7 +692,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter.go
-x-reqmd.source-line: 369
+x-reqmd.source-line: 415
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -643,7 +702,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter.go
-x-reqmd.source-line: 369
+x-reqmd.source-line: 415
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -653,7 +712,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter.go
-x-reqmd.source-line: 375
+x-reqmd.source-line: 421
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -663,7 +722,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter.go
-x-reqmd.source-line: 419
+x-reqmd.source-line: 465
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -679,7 +738,7 @@ and the ID/title column included; only the closed Kind enum is exempt.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter.go
-x-reqmd.source-line: 447
+x-reqmd.source-line: 493
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -693,7 +752,7 @@ attribute-value breakdowns.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter.go
-x-reqmd.source-line: 455
+x-reqmd.source-line: 501
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -703,7 +762,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter.go
-x-reqmd.source-line: 499
+x-reqmd.source-line: 545
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -715,7 +774,7 @@ DocumentSummary is the data needed for list/stats display.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter.go
-x-reqmd.source-line: 509
+x-reqmd.source-line: 555
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -728,7 +787,7 @@ information item (container/info), in document order.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter.go
-x-reqmd.source-line: 520
+x-reqmd.source-line: 566
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -743,7 +802,7 @@ breakdowns.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter.go
-x-reqmd.source-line: 536
+x-reqmd.source-line: 582
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -753,7 +812,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter.go
-x-reqmd.source-line: 549
+x-reqmd.source-line: 595
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -765,7 +824,7 @@ JSON output types (private — serialized via json.Marshal)
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter.go
-x-reqmd.source-line: 559
+x-reqmd.source-line: 605
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -775,7 +834,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter.go
-x-reqmd.source-line: 566
+x-reqmd.source-line: 612
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -785,7 +844,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter.go
-x-reqmd.source-line: 574
+x-reqmd.source-line: 620
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -795,7 +854,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter.go
-x-reqmd.source-line: 584
+x-reqmd.source-line: 630
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -805,7 +864,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter.go
-x-reqmd.source-line: 589
+x-reqmd.source-line: 635
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -815,7 +874,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter.go
-x-reqmd.source-line: 596
+x-reqmd.source-line: 642
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -825,7 +884,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter.go
-x-reqmd.source-line: 735
+x-reqmd.source-line: 781
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -838,7 +897,7 @@ json.MarshalIndent(jr, "", "  ") renders it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter.go
-x-reqmd.source-line: 749
+x-reqmd.source-line: 795
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -851,7 +910,7 @@ document-scoped findings, which carry no requirement ID.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter.go
-x-reqmd.source-line: 774
+x-reqmd.source-line: 820
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -868,7 +927,7 @@ prefix/indent pairs json.MarshalIndent(jr, "", "  ") uses at each depth
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter.go
-x-reqmd.source-line: 782
+x-reqmd.source-line: 828
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -878,7 +937,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter.go
-x-reqmd.source-line: 825
+x-reqmd.source-line: 871
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -893,7 +952,7 @@ the whole-report marshal renders them.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter.go
-x-reqmd.source-line: 830
+x-reqmd.source-line: 876
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -907,7 +966,7 @@ and appends it. An empty prefix means a single-line value (a string field).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter.go
-x-reqmd.source-line: 850
+x-reqmd.source-line: 896
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -921,7 +980,7 @@ the document is the streaming unit, exactly as in Report.FormatJSONTo.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter.go
-x-reqmd.source-line: 858
+x-reqmd.source-line: 904
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1065,12 +1124,28 @@ A document holding the same requirement ID three times lists that ID three
 times in ReqIDs; every finding bucketed to the ID must still print once, and
 the ID counts as the one requirement it is — not as three.
 
+### CODE-reporter-TestFindingsDetail-eeb81e9: TestFindingsDetail
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/reporter/reporter_test.go
+x-reqmd.source-line: 280
+x-reqmd.symbol-kind: function
+trace:
+  - CODE-reporter-findingsDetail-3129b09
+```
+
+TestFindingsDetail pins which annotation a requirement's status line carries
+when its findings are printed below it: a duplicate ID names itself, and a
+non-trace attribute check points at the findings rather than at trace checks
+that hold nothing for it. A duplicate outranks the generic wording.
+
 ### CODE-reporter-TestFormatJSON\_DuplicateReqIDRendersOnce-ce6bf9a: TestFormatJSON\_DuplicateReqIDRendersOnce
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter_test.go
-x-reqmd.source-line: 274
+x-reqmd.source-line: 302
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1080,7 +1155,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter_test.go
-x-reqmd.source-line: 303
+x-reqmd.source-line: 331
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1092,7 +1167,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter_test.go
-x-reqmd.source-line: 328
+x-reqmd.source-line: 356
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1104,7 +1179,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter_test.go
-x-reqmd.source-line: 342
+x-reqmd.source-line: 370
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1116,7 +1191,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter_test.go
-x-reqmd.source-line: 367
+x-reqmd.source-line: 395
 x-reqmd.symbol-kind: function
 trace:
   - CODE-reporter-FormatListTo-62042ec
@@ -1129,7 +1204,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter_test.go
-x-reqmd.source-line: 416
+x-reqmd.source-line: 444
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1139,7 +1214,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter_test.go
-x-reqmd.source-line: 439
+x-reqmd.source-line: 467
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1149,7 +1224,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter_test.go
-x-reqmd.source-line: 477
+x-reqmd.source-line: 505
 x-reqmd.symbol-kind: function
 trace:
   - CODE-reporter-FormatStatsTo-5947f29
@@ -1162,7 +1237,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter_test.go
-x-reqmd.source-line: 519
+x-reqmd.source-line: 547
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1174,7 +1249,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter_test.go
-x-reqmd.source-line: 603
+x-reqmd.source-line: 631
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1184,7 +1259,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter_test.go
-x-reqmd.source-line: 621
+x-reqmd.source-line: 649
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1194,7 +1269,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter_test.go
-x-reqmd.source-line: 648
+x-reqmd.source-line: 676
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1210,7 +1285,7 @@ requirement is invalid exactly once, so valid is 2-1 and the triple closes.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter_test.go
-x-reqmd.source-line: 678
+x-reqmd.source-line: 706
 x-reqmd.symbol-kind: function
 trace:
   - CODE-reporter-FormatListJSONTo-5e30f46
@@ -1221,7 +1296,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter_test.go
-x-reqmd.source-line: 710
+x-reqmd.source-line: 738
 x-reqmd.symbol-kind: function
 trace:
   - CODE-reporter-FormatStatsJSONTo-31a9867
@@ -1232,7 +1307,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter_test.go
-x-reqmd.source-line: 744
+x-reqmd.source-line: 772
 x-reqmd.symbol-kind: function
 trace:
   - CODE-reporter-FormatTo-e514492
@@ -1243,7 +1318,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter_test.go
-x-reqmd.source-line: 784
+x-reqmd.source-line: 812
 x-reqmd.symbol-kind: function
 trace:
   - CODE-reporter-FormatListTo-62042ec
@@ -1261,7 +1336,7 @@ its column (printed in full, never truncated).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter_test.go
-x-reqmd.source-line: 835
+x-reqmd.source-line: 863
 x-reqmd.symbol-kind: function
 trace:
   - CODE-reporter-FormatListTo-62042ec
@@ -1277,7 +1352,7 @@ single space, so every row is one line with the header's column count.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/reporter/reporter_test.go
-x-reqmd.source-line: 876
+x-reqmd.source-line: 904
 x-reqmd.symbol-kind: function
 trace:
   - CODE-reporter-FormatListTo-62042ec

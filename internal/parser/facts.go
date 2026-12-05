@@ -159,6 +159,10 @@ type Facts struct {
 	// computed once every file has contributed, because a relaxed filter may
 	// reference an attribute that only some requirements declare.
 	FilterWarnings []string
+	// SkippedNoSchema lists the directories that hold .md files but no
+	// schema.yaml, so nothing in them was validated. They are not documents;
+	// the caller reports them so a whole directory cannot vanish silently.
+	SkippedNoSchema []string
 }
 
 // FilterError reports a --filter expression that failed inside the stream,
@@ -212,7 +216,7 @@ type docPlan struct {
 // report to carry. Only an unreadable root, a root with no document, or a
 // --filter failure is returned as a bare error.
 func StreamFacts(root string, opts FactsOptions) (*Facts, error) {
-	docDirs, err := findDocDirs(root, opts.Registry.Dirs())
+	docDirs, skipped, err := findDocDirsAndSkipped(root, opts.Registry.Dirs())
 	if err != nil {
 		return nil, err
 	}
@@ -345,6 +349,7 @@ func StreamFacts(root string, opts FactsOptions) (*Facts, error) {
 	// collected when the expression compiled, and the shared tree rule renders
 	// them only for an explicit --relaxed-filter.
 	facts.FilterWarnings = tf.Warnings(declaredAttrs(plans), found)
+	facts.SkippedNoSchema = skipped
 	if len(parseErrors) > 0 {
 		return facts, parseErrors.sorted()
 	}

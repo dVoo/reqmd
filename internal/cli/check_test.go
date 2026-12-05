@@ -536,36 +536,52 @@ func TestCheckCmd_ParseErrorReportsInsteadOfAborting(t *testing.T) {
 
 // TestListStatsExportCmd_ParseErrorExitsTwo pins that the commands that print
 // their own output format collect the same failure: they still write their
-// documented output, and the run reports exit 2.
+// documented output, and the run reports exit 2. `export json` is the exception:
+// like `export html` it ships nothing rather than a partial set of tables.
 func TestListStatsExportCmd_ParseErrorExitsTwo(t *testing.T) {
 	root := writeBrokenSpecTree(t)
-	outDir := t.TempDir()
 
 	cases := []struct {
 		name string
 		cmd  func() *cobra.Command
 		args []string
-		// files is true for the exports, whose documented output is written files
-		// rather than stdout.
-		files  bool
-		isJSON bool
+		// exports is true for the export commands, whose documented output is
+		// written files rather than stdout.
+		exports bool
+		// shipsNothing is true for the export that refuses to leave a partial
+		// result behind: no file at all, only the reported errors.
+		shipsNothing bool
+		isJSON       bool
 	}{
 		{name: "ls", cmd: newListCmd},
 		{name: "ls-json", cmd: newListCmd, args: []string{"--json"}, isJSON: true},
 		{name: "stats", cmd: newStatsCmd},
 		{name: "stats-json", cmd: newStatsCmd, args: []string{"--json"}, isJSON: true},
-		{name: "export-csv", cmd: newCsvCmd, args: []string{"-o", outDir}, files: true},
-		{name: "export-json", cmd: newJSONCmd, args: []string{"-o", outDir}, files: true},
-		{name: "export-html", cmd: newHTMLCmd, args: []string{"-o", outDir}, files: true},
+		{name: "export-csv", cmd: newCsvCmd, exports: true},
+		{name: "export-json", cmd: newJSONCmd, exports: true, shipsNothing: true},
+		{name: "export-html", cmd: newHTMLCmd, exports: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			out, err := runCmd(t, tc.cmd(), append(tc.args, root)...)
+			// One output directory per case, so a sibling export's files can never
+			// satisfy this case's expectation.
+			outDir := t.TempDir()
+			args := append([]string{}, tc.args...)
+			if tc.exports {
+				args = append(args, "-o", outDir)
+			}
+			out, err := runCmd(t, tc.cmd(), append(args, root)...)
 			requireExitCode(t, err, 2)
-			if tc.files {
+			if tc.exports {
 				written, rerr := os.ReadDir(outDir)
 				if rerr != nil {
 					t.Fatalf("read output dir: %v", rerr)
+				}
+				if tc.shipsNothing {
+					if len(written) != 0 {
+						t.Fatalf("export wrote %d file(s) on a parse error, want none", len(written))
+					}
+					return
 				}
 				if len(written) == 0 {
 					t.Fatal("no output written: the export must still run for the files that parsed")

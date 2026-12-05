@@ -62,6 +62,89 @@ func TestBaselineDiff_TwoTagFilter(t *testing.T) {
 	}
 }
 
+// TestBaselineDiff_FilterMatchingNothingWarns pins the honest report of a filter
+// that matches no requirement in either snapshot: the run still succeeds, but it
+// says so instead of reading as "the spec did not change", and the report names
+// the filter it ran with.
+func TestBaselineDiff_FilterMatchingNothingWarns(t *testing.T) {
+	repo := t.TempDir()
+	git := gitHelper(t, repo)
+	git("init", "-q")
+	git("config", "user.email", "test@example.com")
+	git("config", "user.name", "Test")
+
+	writeFile(t, repo, "sw/schema.yaml", variantSchema)
+	writeFile(t, repo, "sw/sw.md", "# Software\n\n"+mdReq("SW-001", "Base parser", "status: approved\nvariant: [Base]\n"))
+	git("add", "-A")
+	git("commit", "-qm", "v1")
+	git("tag", "v1")
+	writeFile(t, repo, "sw/sw.md", "# Software\n\n"+mdReq("SW-001", "Base parser", "status: approved\nvariant: [Base]\n")+
+		mdReq("SW-002", "Premium schema", "status: approved\nvariant: [Premium]\n"))
+	git("add", "-A")
+	git("commit", "-qm", "v2")
+	git("tag", "v2")
+
+	out, err := runCmd(t, newBaselineDiffCmd(), repo, "v1", "v2", "--filter", `id == "NOPE"`)
+	if err != nil {
+		t.Fatalf("baseline diff --filter failed: %v\n%s", err, out)
+	}
+	want := `warning: filter "id == \"NOPE\"" matched 0 requirements in v1 and v2`
+	if got := strings.Count(out, want); got != 1 {
+		t.Fatalf("want exactly 1 %q, got %d:\n%s", want, got, out)
+	}
+	if !strings.Contains(out, `Filter: id == "NOPE"`) {
+		t.Errorf("report should name the active filter:\n%s", out)
+	}
+
+	// A filter that matches something prints no such warning.
+	out, err = runCmd(t, newBaselineDiffCmd(), repo, "v1", "v2", "--filter", `"Base" in variant`)
+	if err != nil {
+		t.Fatalf("baseline diff --filter failed: %v\n%s", err, out)
+	}
+	if strings.Contains(out, "matched 0 requirements") {
+		t.Errorf("a matching filter must not warn:\n%s", out)
+	}
+}
+
+// TestBaselineDiff_DuplicateIDWarns pins the duplicate-ID warning: the diff keeps
+// the first declaration (the one the graph's identity uses) and reports the
+// duplicate once instead of dropping it silently.
+func TestBaselineDiff_DuplicateIDWarns(t *testing.T) {
+	repo := t.TempDir()
+	git := gitHelper(t, repo)
+	git("init", "-q")
+	git("config", "user.email", "test@example.com")
+	git("config", "user.name", "Test")
+
+	dup := "# Software\n\n" +
+		mdReq("SW-001", "Base parser", "status: approved\n") +
+		mdReq("SW-001", "Base parser again", "status: draft\n")
+	writeFile(t, repo, "sw/schema.yaml", variantSchema)
+	writeFile(t, repo, "sw/sw.md", dup)
+	git("add", "-A")
+	git("commit", "-qm", "v1")
+	git("tag", "v1")
+
+	writeFile(t, repo, "sw/sw.md", strings.Replace(dup, "status: approved", "status: deprecated", 1))
+	git("add", "-A")
+	git("commit", "-qm", "v2")
+	git("tag", "v2")
+
+	out, err := runCmd(t, newBaselineDiffCmd(), repo, "v1", "v2")
+	if err != nil {
+		t.Fatalf("baseline diff failed: %v\n%s", err, out)
+	}
+	if want := `warning: duplicate requirement ID "SW-001" in sw`; strings.Count(out, want) != 1 {
+		t.Fatalf("want exactly 1 %q in:\n%s", want, out)
+	}
+	if !strings.Contains(out, "~ SW-001  (modified)") {
+		t.Errorf("the first declaration's change should be reported:\n%s", out)
+	}
+	if strings.Contains(out, "(added)") || strings.Contains(out, "(removed)") {
+		t.Errorf("a duplicate ID must not look added or removed:\n%s", out)
+	}
+}
+
 // baseSchema is the v1 schema of the tests below: it declares no `variant`
 // attribute, so a filter on `variant` is undeclared for that snapshot.
 const baseSchema = `$schema: "https://json-schema.org/draft/2020-12/schema"
@@ -139,8 +222,10 @@ func TestBaselineDiff_RelaxedFilterWarnsOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("baseline diff --relaxed-filter failed: %v\n%s", err, out)
 	}
-	if got := strings.Count(out, "warning:"); got != 1 {
-		t.Fatalf("want exactly 1 warning, got %d:\n%s", got, out)
+	// The compile warning must appear once. The zero-match warning the other
+	// assertion pins is a separate, correct warning for this expression.
+	if got := strings.Count(out, `unknown attribute "nosuch"`); got != 1 {
+		t.Fatalf("want exactly 1 compile warning, got %d:\n%s", got, out)
 	}
 }
 

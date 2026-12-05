@@ -5,6 +5,7 @@ package diff
 import (
 	"encoding/json"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/dVoo/reqmd/internal/model"
@@ -81,13 +82,23 @@ type SubmoduleChange struct {
 	Status string `json:"status"`           // "added" | "removed" | "updated"
 }
 
+// DuplicateReq names a requirement ID that one document declares more than
+// once. The diff keeps the first declaration — the one the graph's identity
+// uses — so the later ones are reported here instead of vanishing.
+type DuplicateReq struct {
+	ID      string `json:"id"`
+	DocPath string `json:"docPath"`
+}
+
 // Result is the top-level diff result between two baselines.
 type Result struct {
 	Tag1       string            `json:"tag1"`
 	Tag2       string            `json:"tag2"`
+	Filter     string            `json:"filter,omitempty"` // active --filter expression
 	Documents  []DocDiff         `json:"documents"`
 	Schemas    []SchemaDiff      `json:"schemas,omitempty"`
 	Submodules []SubmoduleChange `json:"submodules,omitempty"`
+	Duplicates []DuplicateReq    `json:"duplicates,omitempty"`
 	Added      int               `json:"added"`
 	Removed    int               `json:"removed"`
 	Modified   int               `json:"modified"`
@@ -97,13 +108,15 @@ type Result struct {
 // Diff compares two sets of parsed documents and returns structured diff results.
 // docs1 is the older baseline (tag1), docs2 is the newer baseline (tag2).
 func Diff(docs1, docs2 []model.Document, schemas1, schemas2 map[string]map[string]any, tag1, tag2 string) *Result {
-	// Build maps: reqID → Requirement, grouped by doc path
-	map1 := buildReqMap(docs1)
-	map2 := buildReqMap(docs2)
+	// Build maps: reqID → Requirement, grouped by doc path. A duplicate ID is
+	// reported, not dropped: the first declaration wins, matching the identity
+	// the graph gives it.
+	map1, dup1 := buildReqMap(docs1)
+	map2, dup2 := buildReqMap(docs2)
 	sections1 := buildSectionPaths(docs1)
 	sections2 := buildSectionPaths(docs2)
 
-	result := &Result{Tag1: tag1, Tag2: tag2}
+	result := &Result{Tag1: tag1, Tag2: tag2, Duplicates: mergeDuplicates(dup1, dup2)}
 
 	differ, _ := r3diff.NewDiffer()
 
@@ -372,17 +385,41 @@ func topLevelKeys(m map[string]any) []string {
 	return keys
 }
 
-// buildReqMap groups requirements by document path.
-func buildReqMap(docs []model.Document) map[string]map[string]*model.Node {
+// buildReqMap groups requirements by document path, keeping the first
+// declaration of an ID and reporting every later one as a duplicate.
+func buildReqMap(docs []model.Document) (map[string]map[string]*model.Node, []DuplicateReq) {
 	result := make(map[string]map[string]*model.Node)
+	var duplicates []DuplicateReq
 	for _, doc := range docs {
 		byID := make(map[string]*model.Node)
 		for _, req := range doc.Requirements() {
+			if _, ok := byID[req.ID]; ok {
+				duplicates = append(duplicates, DuplicateReq{ID: req.ID, DocPath: doc.Path})
+				continue
+			}
 			byID[req.ID] = req
 		}
 		result[doc.Path] = byID
 	}
-	return result
+	return result, duplicates
+}
+
+// mergeDuplicates merges the duplicates of both snapshots into one entry per
+// document and ID: a duplicate declaration usually exists in both snapshots, and
+// the same defect should not be reported twice.
+func mergeDuplicates(lists ...[]DuplicateReq) []DuplicateReq {
+	seen := make(map[DuplicateReq]bool)
+	var out []DuplicateReq
+	for _, list := range lists {
+		for _, d := range list {
+			if seen[d] {
+				continue
+			}
+			seen[d] = true
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 // buildSectionPaths maps document path -> requirement ID -> the joined titles of
@@ -415,7 +452,7 @@ func diffAttrs(differ *r3diff.Differ, old, new map[string]any) []AttrChange {
 	var changes []AttrChange
 	for _, c := range changelog {
 		changes = append(changes, AttrChange{
-			Key:    changeKey(c.Path),
+			Key:    changeKey(c.Path, old, new),
 			OldVal: c.From,
 			NewVal: c.To,
 		})
@@ -442,33 +479,64 @@ func coarseAttrChanges(old, new map[string]any) []AttrChange {
 // changeKey names the changed attribute. r3labs reports a path as a flat list
 // of map keys and slice indexes, so an array-element change arrives as
 // ["variant", "1"]; reporting the bare index would drop the attribute name.
-// Slice steps render as "[i]" and map keys keep the historical last-element
-// form. The key depends on the path alone, so A→B and B→A stay mirrored.
-// shortcut: a map key that is literally a number renders as "[1]", upgrade by
-// walking the values for container types if that ever matters.
-func changeKey(path []string) string {
-	if len(path) == 0 {
-		return ""
-	}
-	last := path[len(path)-1]
-	if len(path) > 1 && isDigits(last) {
-		return strings.Join(path[:len(path)-1], ".") + "[" + last + "]"
-	}
-	return last
-}
-
-// isDigits reports whether s is a non-empty run of ASCII digits, i.e. a slice
-// index in a r3labs change path.
-func isDigits(s string) bool {
-	if s == "" {
-		return false
-	}
-	for _, r := range s {
-		if r < '0' || r > '9' {
-			return false
+// Whether a step is an index is decided by the value it indexes — only a real
+// slice container renders "[i]" — so a map key that is literally a number
+// keeps its own name. The key depends on the path and the containers alone, so
+// A→B and B→A stay mirrored.
+func changeKey(path []string, old, new map[string]any) string {
+	var b strings.Builder
+	for i, step := range path {
+		parent := valueAt(old, path[:i])
+		if parent == nil {
+			parent = valueAt(new, path[:i])
+		}
+		switch parent.(type) {
+		case []any, []string:
+			b.WriteString("[" + step + "]")
+		default:
+			if b.Len() > 0 {
+				b.WriteByte('.')
+			}
+			b.WriteString(step)
 		}
 	}
-	return true
+	return b.String()
+}
+
+// valueAt follows path through nested maps and slices, reporting nil when a
+// step does not exist on that side of the diff.
+func valueAt(v any, path []string) any {
+	for _, step := range path {
+		switch c := v.(type) {
+		case map[string]any:
+			v = c[step]
+		case []any:
+			i, ok := sliceIndex(step, len(c))
+			if !ok {
+				return nil
+			}
+			v = c[i]
+		case []string:
+			i, ok := sliceIndex(step, len(c))
+			if !ok {
+				return nil
+			}
+			v = c[i]
+		default:
+			return nil
+		}
+	}
+	return v
+}
+
+// sliceIndex parses an in-range index, so a path element only walks into a
+// slice when it really indexes it.
+func sliceIndex(s string, n int) (int, bool) {
+	i, err := strconv.Atoi(s)
+	if err != nil || i < 0 || i >= n {
+		return 0, false
+	}
+	return i, true
 }
 
 // Submodules compares two maps of submodule path → commit SHA and returns

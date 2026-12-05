@@ -162,24 +162,29 @@ func (g *Graph) inIDs(slot uint32) []string {
 	return ids
 }
 
-// lastPinnedEdgeIndex returns the index in targets/meta of the last *pinned*
-// edge naming dst, or -1. The per-target pin map this replaces kept the last
-// pinned occurrence per target (an unpinned repeat never erased it), so the pin
-// checks and repin must look at the last pinned occurrence only. Trace lists
-// repeat a target only in hand-written specs, so the scan runs over a handful
-// of entries.
-func lastPinnedEdgeIndex(targets []uint32, meta []outEdgeMeta, dst uint32) int {
-	for k := len(meta) - 1; k >= 0; k-- {
-		if meta[k].flags&edgePinned != 0 && targets[k] == dst {
-			return k
+// firstPinOccurrence reports whether edge j is the first pinned edge naming its
+// target with its pin. A trace list may repeat a target, and each distinct pin
+// is its own claim, so every one of them is checked and repinned; an exact
+// repeat of the same (target, pin) is the same claim and counts once. Trace
+// lists repeat a target only in hand-written specs, so the scan runs over a
+// handful of entries.
+func firstPinOccurrence(targets []uint32, meta []outEdgeMeta, j int) bool {
+	for k := range j {
+		if targets[k] == targets[j] && meta[k].flags&edgePinned != 0 && meta[k].pin == meta[j].pin {
+			return false
 		}
 	}
-	return -1
+	return true
 }
 
 // hasPinnedEdge reports whether any pinned edge of targets names dst. An
 // unpinned repeat of an already-pinned target is not an "unpinned pin" to
 // promote, so the promote path must skip it.
 func hasPinnedEdge(targets []uint32, meta []outEdgeMeta, dst uint32) bool {
-	return lastPinnedEdgeIndex(targets, meta, dst) >= 0
+	for k := range meta {
+		if targets[k] == dst && meta[k].flags&edgePinned != 0 {
+			return true
+		}
+	}
+	return false
 }

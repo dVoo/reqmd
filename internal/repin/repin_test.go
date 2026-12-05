@@ -653,8 +653,8 @@ func TestApply_RewritesOnlyTheTraceValue(t *testing.T) {
 }
 
 // TestApply_CountsOneDuplicatePinOnce covers a trace that spells the same pin
-// twice: both occurrences are the same claim (the check compares the last one),
-// so both are rewritten and the apply report says one.
+// twice: both occurrences are the same claim, so both are rewritten and the
+// apply report says one.
 func TestApply_CountsOneDuplicatePinOnce(t *testing.T) {
 	root := makeTree(t, 5, "UP-001~3, UP-001~3")
 	res, err := Build(root, false, nil)
@@ -662,7 +662,7 @@ func TestApply_CountsOneDuplicatePinOnce(t *testing.T) {
 		t.Fatalf("Build: %v", err)
 	}
 	if len(res.Deltas) != 1 {
-		t.Fatalf("Build = %+v, want 1 delta (last pinned occurrence wins)", res)
+		t.Fatalf("Build = %+v, want 1 delta (identical refs are one claim)", res)
 	}
 	rep, err := Apply(root, res.Deltas)
 	if err != nil {
@@ -674,6 +674,57 @@ func TestApply_CountsOneDuplicatePinOnce(t *testing.T) {
 	got, _ := os.ReadFile(filepath.Join(root, "downstream/dn.md"))
 	if !strings.Contains(string(got), "trace: [UP-001~5, UP-001~5]") {
 		t.Errorf("duplicate pin not rewritten in place, got:\n%s", got)
+	}
+}
+
+// TestApply_RewritesEveryStalePinOnARepeatedTarget pins that a trace list
+// naming the same target twice is fully repinned: a stale pin must never
+// survive behind a later ref, and a second repin has nothing left to do.
+func TestApply_RewritesEveryStalePinOnARepeatedTarget(t *testing.T) {
+	cases := []struct {
+		name    string
+		trace   string
+		want    string
+		changes int
+	}{
+		{"both stale", "UP-001~4, UP-001~1", "UP-001~5, UP-001~5", 2},
+		{"stale then current", "UP-001~4, UP-001~5", "UP-001~5, UP-001~5", 1},
+		{"identical repeat", "UP-001~4, UP-001~4", "UP-001~5, UP-001~5", 1},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			root := makeTree(t, 5, c.trace)
+			res, err := Build(root, false, nil)
+			if err != nil {
+				t.Fatalf("Build: %v", err)
+			}
+			if len(res.Deltas) != c.changes {
+				t.Fatalf("Build = %+v, want %d deltas", res, c.changes)
+			}
+			rep, err := Apply(root, res.Deltas)
+			if err != nil {
+				t.Fatalf("Apply: %v", err)
+			}
+			if rep.Applied != c.changes {
+				t.Errorf("Applied = %d, want %d", rep.Applied, c.changes)
+			}
+			got, err := os.ReadFile(filepath.Join(root, "downstream/dn.md"))
+			if err != nil {
+				t.Fatalf("ReadFile: %v", err)
+			}
+			if want := "trace: [" + c.want + "]"; !strings.Contains(string(got), want) {
+				t.Errorf("want %q, got:\n%s", want, got)
+			}
+
+			// Idempotent: nothing stale is left for a second run.
+			res, err = Build(root, false, nil)
+			if err != nil {
+				t.Fatalf("Build again: %v", err)
+			}
+			if len(res.Deltas) != 0 {
+				t.Errorf("second Build = %+v, want no deltas", res)
+			}
+		})
 	}
 }
 

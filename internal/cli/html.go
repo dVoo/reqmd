@@ -61,6 +61,9 @@ func runExportHTML(root string, res *spec.Result, outputDir string) error {
 	}
 
 	out := newHTMLOutput(root, res.Docs, res.ExportDocs, outputDir)
+	if err := out.preflightOutputs(); err != nil {
+		return err
+	}
 	if err := out.writeDocumentPages(res.Graph, rctx); err != nil {
 		return err
 	}
@@ -92,7 +95,10 @@ type htmlOutput struct {
 // the exported document set, so a page that is not written never gets an href.
 func newHTMLOutput(root string, docs, exportDocs []model.Document, outputDir string) *htmlOutput {
 	hooks := exporter.RenderHooks{
-		PageURL: exporter.PageOutputPath,
+		// The page's own href, from the file name the export writes.
+		PageURL: func(slug string, page int) string {
+			return exporter.PageHref(exporter.PageOutputPath(slug, page))
+		},
 	}
 	names := exporter.OutputPaths(exportDocs)
 	outPathFor := func(docPath string) string {
@@ -155,8 +161,44 @@ func (o *htmlOutput) resolveFor(current string) func(string) string {
 		if err != nil {
 			return "#" + id
 		}
-		return filepath.ToSlash(rel) + "#" + id
+		return exporter.PageHref(filepath.ToSlash(rel)) + "#" + id
 	}
+}
+
+// preflightOutputs rejects a layout that cannot be written whole: two pages
+// claiming one path, or a planned file whose path is already a directory (a
+// document directory named "index.html" or "search-index.js" taken for the
+// file the export writes beside it). It runs before the first byte, so a
+// conflicting layout fails without leaving a partial export behind.
+func (o *htmlOutput) preflightOutputs() error {
+	owner := make(map[string]string, len(o.exportDocs)+2)
+	claim := func(path, writer string) error {
+		if prev, ok := owner[path]; ok {
+			return fmt.Errorf("cannot write %s: both %s and %s resolve to it", path, prev, writer)
+		}
+		owner[path] = writer
+		if fi, err := os.Stat(path); err != nil || !fi.IsDir() {
+			return nil
+		}
+		for _, d := range o.exportDocs {
+			if d.Path == path {
+				return fmt.Errorf("cannot write %s for %s: it is the document directory %s", path, writer, d.Path)
+			}
+		}
+		return fmt.Errorf("cannot write %s for %s: it is a directory", path, writer)
+	}
+	for _, d := range o.exportDocs {
+		page1 := o.outPathFor(d.Path)
+		for p := 1; p <= exporter.DocPageCount(d, o.hooks); p++ {
+			if err := claim(pagePath(page1, p), "document "+d.Path); err != nil {
+				return err
+			}
+		}
+	}
+	if err := claim(o.indexPath, "the project home"); err != nil {
+		return err
+	}
+	return claim(filepath.Join(filepath.Dir(o.indexPath), searchIndexFile), "the search index")
 }
 
 // writeDocumentPages renders every exported document page, one worker per CPU
@@ -376,7 +418,7 @@ func (o *htmlOutput) hrefForIndex(id string) string {
 	if err != nil {
 		return ""
 	}
-	return filepath.ToSlash(rel) + "#" + id
+	return exporter.PageHref(filepath.ToSlash(rel)) + "#" + id
 }
 
 // writeProjectIndex writes the project home page.
@@ -404,7 +446,7 @@ func indexHrefFor(pagePath, indexPath string) string {
 	if err != nil {
 		return "index.html"
 	}
-	return filepath.ToSlash(rel)
+	return exporter.PageHref(filepath.ToSlash(rel))
 }
 
 // writeOutputFile creates path with perm, runs write, and removes the file

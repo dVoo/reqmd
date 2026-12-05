@@ -1,6 +1,7 @@
 package schema
 
 import (
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -705,5 +706,32 @@ func TestCompile_SpecialCharactersInDirectoryName(t *testing.T) {
 				t.Errorf("Validate: %v", err)
 			}
 		})
+	}
+}
+
+// TestCompile_PropertyLimit pins the guard in front of the compiler's quadratic
+// queue: an absurd property count fails fast with a message naming both numbers
+// instead of compiling for minutes, while a large-but-sane schema still compiles.
+func TestCompile_PropertyLimit(t *testing.T) {
+	withProps := func(n int) any {
+		props := make(map[string]any, n)
+		for i := range n {
+			props[fmt.Sprintf("p%d", i)] = map[string]any{"type": "string"}
+		}
+		return map[string]any{"type": "object", "properties": props}
+	}
+
+	_, err := Compile(withProps(maxSchemaProperties+1), ".", nil)
+	if err == nil {
+		t.Fatal("Compile accepted a schema past the property limit")
+	}
+	for _, want := range []string{fmt.Sprintf("%d", maxSchemaProperties+1), fmt.Sprintf("%d", maxSchemaProperties)} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not name %s", err, want)
+		}
+	}
+
+	if _, err := Compile(withProps(2_000), ".", nil); err != nil {
+		t.Errorf("a 2000-property schema must still compile: %v", err)
 	}
 }

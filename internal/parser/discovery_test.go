@@ -406,3 +406,24 @@ x-reqmd:
 		t.Fatalf("Discover error does not report the schema failure: %v", err)
 	}
 }
+
+// TestDiscover_BrokenSymlinkNamesTarget pins the message a vanished link target
+// produces: the entry is still refused (exit 2, as before), but the diagnostic
+// names the link and where it pointed so the author knows what to restore.
+func TestDiscover_BrokenSymlinkNamesTarget(t *testing.T) {
+	root := t.TempDir()
+	writeDiscoveryFile(t, filepath.Join(root, "spec", "schema.yaml"), discoverySchema)
+	writeDiscoveryFile(t, filepath.Join(root, "spec", "a.md"), discoveryDoc)
+	missing := filepath.Join(root, "gone.md")
+	if err := os.Symlink(missing, filepath.Join(root, "spec", "b.md")); err != nil {
+		t.Fatalf("symlink: %v", err)
+	}
+
+	_, err := parser.Discover(filepath.Join(root, "spec"), parser.ParseOptions{})
+	if err == nil {
+		t.Fatal("Discover accepted a broken symlink")
+	}
+	if !strings.Contains(err.Error(), "broken symlink -> "+missing) {
+		t.Errorf("err = %v, want the broken-link target %s", err, missing)
+	}
+}

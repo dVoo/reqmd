@@ -14,7 +14,7 @@ import (
 
 func TestDecodeAttrYAML_Scalars(t *testing.T) {
 	src := "status: approved\npriority: Critical\nversion: 3\nactive: true\n"
-	m, err := decodeAttrYAML(src)
+	m, err := decodeAttrYAML(src, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func TestDecodeAttrYAML_QuotedStrings(t *testing.T) {
 	src := `process-name: "Software Verification"
 category: 'Engineering'
 `
-	m, err := decodeAttrYAML(src)
+	m, err := decodeAttrYAML(src, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ category: 'Engineering'
 
 func TestDecodeAttrYAML_BlockList(t *testing.T) {
 	src := "trace:\n  - STK-001\n  - STK-002\n  - STK-003\n"
-	m, err := decodeAttrYAML(src)
+	m, err := decodeAttrYAML(src, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestDecodeAttrYAML_BlockList(t *testing.T) {
 
 func TestDecodeAttrYAML_FlowSeq(t *testing.T) {
 	src := "trace: [SYS-001, SAFE-003]\n"
-	m, err := decodeAttrYAML(src)
+	m, err := decodeAttrYAML(src, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestDecodeAttrYAML_FlowSeq(t *testing.T) {
 
 func TestDecodeAttrYAML_EmptyValue(t *testing.T) {
 	src := "status:\n"
-	m, err := decodeAttrYAML(src)
+	m, err := decodeAttrYAML(src, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestDecodeAttrYAML_EmptyValue(t *testing.T) {
 
 func TestDecodeAttrYAML_Comments(t *testing.T) {
 	src := "status: approved # this is a comment\n# full line comment\npriority: High\n"
-	m, err := decodeAttrYAML(src)
+	m, err := decodeAttrYAML(src, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ func TestDecodeAttrYAML_Comments(t *testing.T) {
 
 func TestDecodeAttrYAML_BlankLines(t *testing.T) {
 	src := "status: approved\n\n\npriority: High\n"
-	m, err := decodeAttrYAML(src)
+	m, err := decodeAttrYAML(src, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,14 +130,14 @@ func TestDecodeAttrYAML_BlankLines(t *testing.T) {
 }
 
 func TestDecodeAttrYAML_EmptyKey(t *testing.T) {
-	_, err := decodeAttrYAML(": value\n")
+	_, err := decodeAttrYAML(": value\n", nil)
 	if err == nil {
 		t.Fatal("expected error for empty key")
 	}
 }
 
 func TestDecodeAttrYAML_BadYAML(t *testing.T) {
-	_, err := decodeAttrYAML(": : invalid yaml\n")
+	_, err := decodeAttrYAML(": : invalid yaml\n", nil)
 	if err == nil {
 		t.Fatal("expected error for invalid YAML")
 	}
@@ -145,7 +145,7 @@ func TestDecodeAttrYAML_BadYAML(t *testing.T) {
 
 func TestDecodeAttrYAML_MixedTypes(t *testing.T) {
 	src := "status: approved\ntrace:\n  - STK-001\n  - STK-002\nversion: 5\nname: \"Test\"\n"
-	m, err := decodeAttrYAML(src)
+	m, err := decodeAttrYAML(src, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -351,7 +351,7 @@ func TestDecodeAttrYAML_UnsupportedEscapeIsReported(t *testing.T) {
 		"trace:\n  - \"caf\\u00e9\"\n",
 		`trace: ["caf\u00e9"]` + "\n",
 	} {
-		if _, err := decodeAttrYAML(src); !errors.Is(err, errUnsupported) {
+		if _, err := decodeAttrYAML(src, nil); !errors.Is(err, errUnsupported) {
 			t.Errorf("%q: err = %v, want errUnsupported", src, err)
 		}
 	}
@@ -378,7 +378,7 @@ func TestDecodeAttrYAML_QuotedKeyIsReported(t *testing.T) {
 		"\"größe\": 3\n",
 		"? \"\": v\n",
 	} {
-		if _, err := decodeAttrYAML(src); !errors.Is(err, errUnsupported) {
+		if _, err := decodeAttrYAML(src, nil); !errors.Is(err, errUnsupported) {
 			t.Errorf("%q: err = %v, want errUnsupported", src, err)
 		}
 	}
@@ -410,7 +410,7 @@ func TestDecodeAttrYAML_TrailingCommentIsUnsupported(t *testing.T) {
 		"trace: [A] # why\n",
 		"trace:\n  - \"A\" # why\n",
 	} {
-		if _, err := decodeAttrYAML(src); !errors.Is(err, errUnsupported) {
+		if _, err := decodeAttrYAML(src, nil); !errors.Is(err, errUnsupported) {
 			t.Errorf("%q: err = %v, want errUnsupported", src, err)
 		}
 	}
@@ -432,7 +432,7 @@ func TestDecodeAttrs_FlowSequenceParity(t *testing.T) {
 		{src: "trace: [A, B] # [C]\n", want: []any{"A", "B"}},
 		{src: "trace: [A, B] # comment\n", want: []any{"A", "B"}},
 	} {
-		if _, err := decodeAttrYAML(tc.src); !errors.Is(err, errUnsupported) {
+		if _, err := decodeAttrYAML(tc.src, nil); !errors.Is(err, errUnsupported) {
 			t.Errorf("%q: err = %v, want errUnsupported", tc.src, err)
 		}
 		m, err := decodeAttrs(tc.src)
@@ -450,7 +450,7 @@ func TestDecodeAttrs_FlowSequenceParity(t *testing.T) {
 		`trace: ["A" "B"]` + "\n",
 		"trace: ['A' 'B']\n",
 	} {
-		if _, err := decodeAttrYAML(src); !errors.Is(err, errUnsupported) {
+		if _, err := decodeAttrYAML(src, nil); !errors.Is(err, errUnsupported) {
 			t.Errorf("%q: err = %v, want errUnsupported", src, err)
 		}
 		if _, err := decodeAttrs(src); err == nil {
@@ -463,7 +463,7 @@ func TestDecodeAttrs_FlowSequenceParity(t *testing.T) {
 // scalar it cannot type must be reported as errUnsupported so decodeAttrs
 // falls back, never silently stringified.
 func TestDecodeAttrYAML_UnsupportedScalarIsReported(t *testing.T) {
-	if _, err := decodeAttrYAML("weight: 1.5\n"); !errors.Is(err, errUnsupported) {
+	if _, err := decodeAttrYAML("weight: 1.5\n", nil); !errors.Is(err, errUnsupported) {
 		t.Fatalf("err = %v, want errUnsupported", err)
 	}
 }
@@ -717,5 +717,26 @@ func TestNestedAttrReachesSchema(t *testing.T) {
 	}
 	if verr := loose.Validate(reqs[0].Attrs); verr != nil {
 		t.Errorf("a schema declaring meta rejected it: %v", verr)
+	}
+}
+
+// TestApplyAttrYAML_FileLine pins the diagnostics fix: YAML errors used to name
+// a line inside the block, so a block starting at file line 5 reported
+// `line 1`. The start line is threaded in, so both the hand-built scanner error
+// and yaml.v3's own line land on the file line a user can open.
+func TestApplyAttrYAML_FileLine(t *testing.T) {
+	n := &model.Node{Kind: model.KindRequirement, ID: "REQ-1"}
+	err := applyAttrYAML(n, []byte("status: [unclosed\n"), func() int { return 5 })
+	if err == nil {
+		t.Fatal("expected an error for broken attr YAML")
+	}
+	if !strings.Contains(err.Error(), "line 5") {
+		t.Errorf("error %q does not name file line 5", err)
+	}
+	// yaml.v3's own line reference is shifted too: this input fails on the
+	// synthetic block line 2, which is file line 6.
+	err = applyAttrYAML(n, []byte("a: [1,\nb: c\n"), func() int { return 5 })
+	if err == nil || !strings.Contains(err.Error(), "line 6") {
+		t.Errorf("yaml.v3 error = %v, want file line 6", err)
 	}
 }

@@ -56,6 +56,12 @@ HTML exports).`,
 			if err != nil {
 				return err
 			}
+			// A failed export ships no truncated tables: the tree's parse errors are
+			// already reported and the run exits 2, so nothing is written at all
+			// rather than a partial set next to stale siblings.
+			if len(res.ParseErrors) > 0 {
+				return nil
+			}
 
 			// ordinals is keyed off the unfiltered docs so a --filtered export
 			// keeps the authored numbering instead of compressing it.

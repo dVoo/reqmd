@@ -368,6 +368,117 @@ func TestDiff_ArrayElementKey(t *testing.T) {
 	assertKey(t, reverse, "variant[1]", "C", "B")
 }
 
+// TestDiff_ChangeKeyNamesContainers pins where a change key takes its name from:
+// a slice element renders as an index, a map key keeps its own name even when it
+// is spelled like a number, and a top-level attribute is the bare key.
+func TestDiff_ChangeKeyNamesContainers(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		path     []string
+		old, new map[string]any
+		want     string
+	}{
+		{
+			name: "slice element",
+			path: []string{"variant", "1"},
+			old:  map[string]any{"variant": []any{"A", "B"}},
+			new:  map[string]any{"variant": []any{"A", "C"}},
+			want: "variant[1]",
+		},
+		{
+			name: "string slice element",
+			path: []string{"variant", "1"},
+			old:  map[string]any{"variant": []string{"A", "B"}},
+			new:  map[string]any{"variant": []string{"A", "C"}},
+			want: "variant[1]",
+		},
+		{
+			name: "map with a numeric key",
+			path: []string{"matrix", "1"},
+			old:  map[string]any{"matrix": map[string]any{"1": 1}},
+			new:  map[string]any{"matrix": map[string]any{"1": 2}},
+			want: "matrix.1",
+		},
+		{
+			name: "nested map with a numeric key",
+			path: []string{"a", "b", "1"},
+			old:  map[string]any{"a": map[string]any{"b": map[string]any{"1": 1}}},
+			new:  map[string]any{"a": map[string]any{"b": map[string]any{"1": 2}}},
+			want: "a.b.1",
+		},
+		{
+			name: "top-level key",
+			path: []string{"status"},
+			old:  map[string]any{"status": "draft"},
+			new:  map[string]any{"status": "approved"},
+			want: "status",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := changeKey(tc.path, tc.old, tc.new); got != tc.want {
+				t.Errorf("changeKey(%v) = %q, want %q", tc.path, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestDiff_NumericMapKeyIsNotAnIndex pins the end-to-end fix: a map whose key
+// looks like an index is named by that key, not rendered as a slice element.
+func TestDiff_NumericMapKeyIsNotAnIndex(t *testing.T) {
+	build := func(v int) []model.Document {
+		return []model.Document{{
+			Path: "doc",
+			Nodes: []*model.Node{{
+				Kind:  model.KindRequirement,
+				ID:    "SYS-001",
+				Title: "Parser",
+				Attrs: map[string]any{"matrix": map[string]any{"1": v}},
+			}},
+		}}
+	}
+
+	result := Diff(build(1), build(2), nil, nil, "v1", "v2")
+	req := result.Documents[0].Reqs[0]
+	if len(req.AttrChanges) != 1 {
+		t.Fatalf("attr changes = %+v, want exactly one delta", req.AttrChanges)
+	}
+	if got := req.AttrChanges[0].Key; got != "matrix.1" {
+		t.Errorf("key = %q, want %q", got, "matrix.1")
+	}
+}
+
+// TestDiff_DuplicateIDKeepsFirstDeclaration pins the duplicate-ID fix: a second
+// declaration of an ID is reported instead of silently replacing the first, so the
+// first declaration's change is the one the diff shows.
+func TestDiff_DuplicateIDKeepsFirstDeclaration(t *testing.T) {
+	build := func(first, second string) []model.Document {
+		return []model.Document{{
+			Path: "doc",
+			Nodes: []*model.Node{
+				{Kind: model.KindRequirement, ID: "REQ-001", Title: "First", Attrs: map[string]any{"status": first}},
+				{Kind: model.KindRequirement, ID: "REQ-001", Title: "Second", Attrs: map[string]any{"status": second}},
+			},
+		}}
+	}
+
+	result := Diff(build("draft", "draft"), build("approved", "draft"), nil, nil, "v1", "v2")
+
+	if want := []DuplicateReq{{ID: "REQ-001", DocPath: "doc"}}; !slices.Equal(result.Duplicates, want) {
+		t.Errorf("duplicates = %+v, want %+v", result.Duplicates, want)
+	}
+	req := result.Documents[0].Reqs[0]
+	if req.Category != Modified {
+		t.Fatalf("category = %s, want %s: the first declaration changed", req.Category, Modified)
+	}
+	if len(req.AttrChanges) != 1 || req.AttrChanges[0].Key != "status" ||
+		req.AttrChanges[0].OldVal != "draft" || req.AttrChanges[0].NewVal != "approved" {
+		t.Errorf("attr changes = %+v, want the first declaration's status delta", req.AttrChanges)
+	}
+	if result.Modified != 1 {
+		t.Errorf("Modified = %d, want 1", result.Modified)
+	}
+}
+
 // projection builds a one-document schema set from a property map, the shape the
 // compiled projection has when it reaches the diff.
 func projection(props map[string]any) map[string]map[string]any {

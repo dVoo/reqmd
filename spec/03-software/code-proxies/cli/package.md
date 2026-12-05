@@ -50,7 +50,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline.go
-x-reqmd.source-line: 150
+x-reqmd.source-line: 164
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -66,7 +66,7 @@ of silently reporting no schema changes.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline.go
-x-reqmd.source-line: 172
+x-reqmd.source-line: 186
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -79,7 +79,7 @@ false when it lies outside it (such a directory can exist in no snapshot).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline.go
-x-reqmd.source-line: 200
+x-reqmd.source-line: 214
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -92,7 +92,7 @@ gitPathExists reports whether rel exists in ref's tree. git resolves
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline.go
-x-reqmd.source-line: 209
+x-reqmd.source-line: 223
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -108,7 +108,7 @@ tag, an unreadable root, an unusable --schema-dir — stays a plain error (exit
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline.go
-x-reqmd.source-line: 219
+x-reqmd.source-line: 233
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -130,12 +130,41 @@ TestBaselineDiff_TwoTagFilter compares two tags of the repository named on
 the command line and verifies --filter scopes both snapshots (RFC §3.3). A
 missing second ref diffs against HEAD.
 
+### CODE-cli-TestBaselineDiff\_FilterMatchingNothingWarns-ca2575b: TestBaselineDiff\_FilterMatchingNothingWarns
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/baseline_test.go
+x-reqmd.source-line: 69
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestBaselineDiff_FilterMatchingNothingWarns pins the honest report of a filter
+that matches no requirement in either snapshot: the run still succeeds, but it
+says so instead of reading as "the spec did not change", and the report names
+the filter it ran with.
+
+### CODE-cli-TestBaselineDiff\_DuplicateIDWarns-738b0e9: TestBaselineDiff\_DuplicateIDWarns
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/baseline_test.go
+x-reqmd.source-line: 112
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestBaselineDiff_DuplicateIDWarns pins the duplicate-ID warning: the diff keeps
+the first declaration (the one the graph's identity uses) and reports the
+duplicate once instead of dropping it silently.
+
 ### CODE-cli-baseSchema-148db59: baseSchema
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 67
+x-reqmd.source-line: 150
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -148,7 +177,7 @@ attribute, so a filter on `variant` is undeclared for that snapshot.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 78
+x-reqmd.source-line: 161
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -164,7 +193,7 @@ carrying the new attribute appears as added, and the reversed diff mirrors it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 120
+x-reqmd.source-line: 203
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -178,7 +207,7 @@ once per snapshot.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 149
+x-reqmd.source-line: 234
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -191,7 +220,7 @@ compose, and composedBase is that vendored file.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 151
+x-reqmd.source-line: 236
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -201,7 +230,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 165
+x-reqmd.source-line: 250
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -214,7 +243,7 @@ canonical $id.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 178
+x-reqmd.source-line: 263
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -230,7 +259,7 @@ whole run.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 240
+x-reqmd.source-line: 325
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -244,7 +273,7 @@ array's items enum.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 261
+x-reqmd.source-line: 346
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -259,7 +288,7 @@ reviewer reads the change rather than an index that shifted.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 312
+x-reqmd.source-line: 397
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -274,7 +303,7 @@ of snapshot paths, not working-tree ones.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 350
+x-reqmd.source-line: 435
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -287,7 +316,7 @@ schema fails to compile.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 362
+x-reqmd.source-line: 447
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -300,7 +329,7 @@ compile.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 374
+x-reqmd.source-line: 459
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -315,7 +344,7 @@ either — relaxation came from the failure, not from --relaxed-filter.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 391
+x-reqmd.source-line: 476
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -328,7 +357,7 @@ pipeline: the filter compiles permissively and prints no spurious warning.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 409
+x-reqmd.source-line: 494
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -342,7 +371,7 @@ it, so baseline diff must too instead of silently reporting no schema changes.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 437
+x-reqmd.source-line: 522
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -355,7 +384,7 @@ predates (or lost) is history, not a typo, so the diff stays quiet about it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 463
+x-reqmd.source-line: 548
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -369,7 +398,7 @@ the spec tree.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 477
+x-reqmd.source-line: 562
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -382,7 +411,7 @@ schema directory resolves.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 487
+x-reqmd.source-line: 572
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -396,7 +425,7 @@ between them. It returns the repository root; the spec root is "spec".
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 515
+x-reqmd.source-line: 600
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -413,7 +442,7 @@ the enum change or abort on the broken working-tree copy below.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 546
+x-reqmd.source-line: 631
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -429,7 +458,7 @@ tags.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 569
+x-reqmd.source-line: 654
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -444,7 +473,7 @@ stays a snapshot discovery error a caller can act on.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/baseline_test.go
-x-reqmd.source-line: 606
+x-reqmd.source-line: 691
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -524,12 +553,41 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check.go
-x-reqmd.source-line: 251
+x-reqmd.source-line: 256
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 writeReport streams the report to w in text or JSON form.
+
+## internal/cli/check\_diag\_test.go
+### CODE-cli-TestCheckWarnsOnDirWithoutSchema-c59f5f5: TestCheckWarnsOnDirWithoutSchema
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/check_diag_test.go
+x-reqmd.source-line: 13
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCheckWarnsOnDirWithoutSchema pins the silent-skip guard: a directory that
+holds .md files but no schema.yaml validates nothing, so `check` names it
+instead of letting a whole document directory disappear from the report. It
+stays a warning — exit code and stdout are unchanged.
+
+### CODE-cli-TestCheckNoSchemaWarningOnCleanTree-2681f9f: TestCheckNoSchemaWarningOnCleanTree
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/check_diag_test.go
+x-reqmd.source-line: 39
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestCheckNoSchemaWarningOnCleanTree pins that a tree where every .md file
+belongs to a document prints no such warning.
 
 ## internal/cli/check\_test.go
 ### CODE-cli-jsonCheckSummary-95c047d: jsonCheckSummary
@@ -800,21 +858,22 @@ schema that fails to compile already took.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check_test.go
-x-reqmd.source-line: 540
+x-reqmd.source-line: 541
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 TestListStatsExportCmd_ParseErrorExitsTwo pins that the commands that print
 their own output format collect the same failure: they still write their
-documented output, and the run reports exit 2.
+documented output, and the run reports exit 2. `export json` is the exception:
+like `export html` it ships nothing rather than a partial set of tables.
 
 ### CODE-cli-TestRepinCmd\_ParseErrorEmitsEnvelope-643f969: TestRepinCmd\_ParseErrorEmitsEnvelope
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check_test.go
-x-reqmd.source-line: 588
+x-reqmd.source-line: 604
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -830,7 +889,7 @@ x-reqmd.heuristic-trace:
   - DUP-001
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check_test.go
-x-reqmd.source-line: 617
+x-reqmd.source-line: 633
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -845,7 +904,7 @@ the trace target the second declaration resolves against.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check_test.go
-x-reqmd.source-line: 634
+x-reqmd.source-line: 650
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -858,7 +917,7 @@ documents; the caller appends the document's own x-reqmd tail.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check_test.go
-x-reqmd.source-line: 653
+x-reqmd.source-line: 669
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -878,7 +937,7 @@ filtered ID and count it in summary.invalid.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check_test.go
-x-reqmd.source-line: 732
+x-reqmd.source-line: 748
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -893,7 +952,7 @@ an array is just as unusable. Both are startup errors naming the attribute.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/check_test.go
-x-reqmd.source-line: 785
+x-reqmd.source-line: 801
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1143,7 +1202,7 @@ newExportCmd builds the `reqmd export` command with its subcommands.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/export_test.go
-x-reqmd.source-line: 19
+x-reqmd.source-line: 22
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1153,7 +1212,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/export_test.go
-x-reqmd.source-line: 40
+x-reqmd.source-line: 43
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1163,7 +1222,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/export_test.go
-x-reqmd.source-line: 63
+x-reqmd.source-line: 66
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1176,7 +1235,7 @@ alongside the document pages.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/export_test.go
-x-reqmd.source-line: 84
+x-reqmd.source-line: 87
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1189,7 +1248,7 @@ trace links are relative to each document's own directory.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/export_test.go
-x-reqmd.source-line: 107
+x-reqmd.source-line: 110
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1201,7 +1260,7 @@ writeBigSpec writes a single-document spec with n requirements.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/export_test.go
-x-reqmd.source-line: 123
+x-reqmd.source-line: 126
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1215,7 +1274,7 @@ navigation, independently of search.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/export_test.go
-x-reqmd.source-line: 189
+x-reqmd.source-line: 192
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1228,7 +1287,7 @@ same (a/sys and b/sys), b/sys tracing upstream to a/sys. Returns the root.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/export_test.go
-x-reqmd.source-line: 202
+x-reqmd.source-line: 205
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1242,7 +1301,7 @@ while unique leaf names keep the plain name.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/export_test.go
-x-reqmd.source-line: 240
+x-reqmd.source-line: 243
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1258,7 +1317,7 @@ document's card must stay a same-page card rather than become a self link.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/export_test.go
-x-reqmd.source-line: 268
+x-reqmd.source-line: 271
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1274,7 +1333,7 @@ order.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/export_test.go
-x-reqmd.source-line: 287
+x-reqmd.source-line: 290
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1289,7 +1348,7 @@ locates either.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/export_test.go
-x-reqmd.source-line: 309
+x-reqmd.source-line: 312
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1303,7 +1362,7 @@ used to resolve to the same file, so one document's rows were lost at exit 0.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/export_test.go
-x-reqmd.source-line: 350
+x-reqmd.source-line: 353
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1317,7 +1376,7 @@ per-document directories, so the brand href has to climb one level.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/export_test.go
-x-reqmd.source-line: 381
+x-reqmd.source-line: 384
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1332,7 +1391,7 @@ a genuinely unresolved ref stays broken.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/export_test.go
-x-reqmd.source-line: 411
+x-reqmd.source-line: 414
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1345,7 +1404,7 @@ whose target page or anchor does not exist.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/export_test.go
-x-reqmd.source-line: 483
+x-reqmd.source-line: 486
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1361,7 +1420,7 @@ tree never writes.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/export_test.go
-x-reqmd.source-line: 502
+x-reqmd.source-line: 505
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1374,7 +1433,7 @@ tracing its predecessor, so a filtered slice still renders cross-page links.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/export_test.go
-x-reqmd.source-line: 521
+x-reqmd.source-line: 524
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -1387,7 +1446,7 @@ non-finite value (.nan/.inf), which the page model JSON cannot encode.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/export_test.go
-x-reqmd.source-line: 532
+x-reqmd.source-line: 535
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1400,7 +1459,7 @@ the export and leaves no truncated page behind.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/export_test.go
-x-reqmd.source-line: 552
+x-reqmd.source-line: 555
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -1413,7 +1472,7 @@ the search-index tests project.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/export_test.go
-x-reqmd.source-line: 572
+x-reqmd.source-line: 575
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1427,7 +1486,7 @@ measure with a verdict, and an imported proxy that must never be indexed.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/export_test.go
-x-reqmd.source-line: 589
+x-reqmd.source-line: 592
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1440,7 +1499,7 @@ slash-separated path below dir.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/export_test.go
-x-reqmd.source-line: 619
+x-reqmd.source-line: 622
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1453,7 +1512,7 @@ runs of the same export.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/export_test.go
-x-reqmd.source-line: 642
+x-reqmd.source-line: 645
 x-reqmd.symbol-kind: function
 trace:
   - CODE-cli-searchRecords-b20068b
@@ -1469,7 +1528,7 @@ search-index.js — as the full projection.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/export_test.go
-x-reqmd.source-line: 721
+x-reqmd.source-line: 724
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1483,7 +1542,7 @@ carrying metadata only, and referenced page-relative by every page.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/export_test.go
-x-reqmd.source-line: 813
+x-reqmd.source-line: 816
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1496,13 +1555,98 @@ assignment, a trailing semicolon and newline, and no HTML break-out.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/export_test.go
-x-reqmd.source-line: 830
+x-reqmd.source-line: 833
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 assertIndexOmissions pins what the compact index leaves out: prose fields,
 imported proxies, and inline payload markup on any page.
+
+### CODE-cli-writeURLSyntaxSpec-7432cef: writeURLSyntaxSpec
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/export_test.go
+x-reqmd.source-line: 859
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+writeURLSyntaxSpec writes a tree whose document directory leaf names carry
+URL syntax ("a#b", "a?x=1", "a%b", "a&b"), each tracing upstream to a clean
+sys/ document so the export has cross-document links, chain cards and queue
+items.
+
+### CODE-cli-hrefAttrRe-cc38b90: hrefAttrRe
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/export_test.go
+x-reqmd.source-line: 874
+x-reqmd.symbol-kind: var
+trace: []
+```
+
+hrefAttrRe matches the href and data-href attributes an export emits.
+
+### CODE-cli-TestExportHTMLHrefsResolve-b217b42: TestExportHTMLHrefsResolve
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/export_test.go
+x-reqmd.source-line: 881
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestExportHTMLHrefsResolve walks every href an export emitted — in the
+project home, in each document page (chain cards, pager, trace links) and in
+search-index.js — decodes it and stats the file it resolves to. A page name
+the browser would split on its own URL syntax is caught here as the 404 it
+causes, in both output layouts.
+
+### CODE-cli-assertExportHrefsResolve-acf6a09: assertExportHrefsResolve
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/export_test.go
+x-reqmd.source-line: 901
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+assertExportHrefsResolve stats the target of every href in every page of an
+exported tree, and of every record in its offline search index.
+
+### CODE-cli-assertHrefTarget-bb69fa1: assertHrefTarget
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/export_test.go
+x-reqmd.source-line: 948
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+assertHrefTarget decodes one href relative to the page that emitted it and
+stats the file it names. Links to another origin, mail links, data URIs and
+same-page fragments are not this export's files.
+
+### CODE-cli-TestExportHTMLRejectsDirectoryConflict-7105f29: TestExportHTMLRejectsDirectoryConflict
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/export_test.go
+x-reqmd.source-line: 976
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestExportHTMLRejectsDirectoryConflict pins the pre-flight: a document
+directory named index.html/ (or search-index.js/) cannot also be the file the
+export writes beside it, so the export fails before writing anything instead
+of leaving pages without an index behind.
 
 ## internal/cli/filters.go
 ### CODE-cli-relaxedFilterUsage-25ec00b: relaxedFilterUsage
@@ -1794,7 +1938,7 @@ runExportHTML writes one page per document plus the project home.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/html.go
-x-reqmd.source-line: 75
+x-reqmd.source-line: 78
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -1807,7 +1951,7 @@ document pages and the project home.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/html.go
-x-reqmd.source-line: 148
+x-reqmd.source-line: 154
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1815,12 +1959,28 @@ trace: []
 resolveFor maps a requirement ID to an href relative to current's
 directory, so trace links work in both output layouts.
 
+#### CODE-cli-preflightOutputs-5483ad0: preflightOutputs
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/html.go
+x-reqmd.source-line: 173
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+preflightOutputs rejects a layout that cannot be written whole: two pages
+claiming one path, or a planned file whose path is already a directory (a
+document directory named "index.html" or "search-index.js" taken for the
+file the export writes beside it). It runs before the first byte, so a
+conflicting layout fails without leaving a partial export behind.
+
 #### CODE-cli-writeDocumentPages-ee67a29: writeDocumentPages
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/html.go
-x-reqmd.source-line: 167
+x-reqmd.source-line: 209
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1836,7 +1996,7 @@ after construction, so they are shared.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/html.go
-x-reqmd.source-line: 220
+x-reqmd.source-line: 262
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1851,7 +2011,7 @@ order.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/html.go
-x-reqmd.source-line: 272
+x-reqmd.source-line: 314
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1865,7 +2025,7 @@ and the whole tree is searchable from file:// with no server.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/html.go
-x-reqmd.source-line: 294
+x-reqmd.source-line: 336
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1881,7 +2041,7 @@ wrote.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/html.go
-x-reqmd.source-line: 333
+x-reqmd.source-line: 375
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1895,7 +2055,7 @@ its verdict from the graph, and its href from the requirement-output map.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/html.go
-x-reqmd.source-line: 357
+x-reqmd.source-line: 399
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1908,7 +2068,7 @@ relative to the exported root.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/html.go
-x-reqmd.source-line: 370
+x-reqmd.source-line: 412
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1921,7 +2081,7 @@ ID. An ID outside the requirement-output map has no page and no href.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/html.go
-x-reqmd.source-line: 383
+x-reqmd.source-line: 425
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1933,7 +2093,7 @@ writeProjectIndex writes the project home page.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/html.go
-x-reqmd.source-line: 93
+x-reqmd.source-line: 96
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1950,7 +2110,7 @@ the exported document set, so a page that is not written never gets an href.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/html.go
-x-reqmd.source-line: 139
+x-reqmd.source-line: 145
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1964,7 +2124,7 @@ below the pagination threshold is written to exactly the path it always was.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/html.go
-x-reqmd.source-line: 264
+x-reqmd.source-line: 306
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -1977,7 +2137,7 @@ It sits beside index.html, so a page reaches it through its root prefix.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/html.go
-x-reqmd.source-line: 267
+x-reqmd.source-line: 309
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -1989,7 +2149,7 @@ outputFilePerm is the mode of every file an export writes.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/html.go
-x-reqmd.source-line: 324
+x-reqmd.source-line: 366
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2006,7 +2166,7 @@ other field is read from n, which the copy shares).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/html.go
-x-reqmd.source-line: 402
+x-reqmd.source-line: 444
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2020,7 +2180,7 @@ literal "index.html" names a file the export never writes.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/html.go
-x-reqmd.source-line: 413
+x-reqmd.source-line: 455
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3555,7 +3715,7 @@ and a document's prose is loaded (and hash-checked) on demand.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 804
+x-reqmd.source-line: 834
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -3569,7 +3729,7 @@ must name the page the renderer will actually render, or an unbounded
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 888
+x-reqmd.source-line: 918
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -3582,7 +3742,7 @@ rendered, carrying the page a paginated document puts the requirement on.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 904
+x-reqmd.source-line: 934
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -3594,7 +3754,7 @@ docHref is a document's page-1 URL, or the given page's URL.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 1195
+x-reqmd.source-line: 1225
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -3870,7 +4030,7 @@ notifyClients signals every connected browser to reload.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 696
+x-reqmd.source-line: 704
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -3882,7 +4042,7 @@ sseHandler implements Server-Sent Events for live-reload.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 737
+x-reqmd.source-line: 767
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -3894,7 +4054,7 @@ fileHandler serves rendered pages, rendering the requested one on demand.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 778
+x-reqmd.source-line: 808
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -3910,7 +4070,7 @@ than render prose the graph does not describe.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 816
+x-reqmd.source-line: 846
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -3922,7 +4082,7 @@ waitForSnapshot waits up to staleWait for a newer snapshot to be published.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 830
+x-reqmd.source-line: 860
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -3934,7 +4094,7 @@ render renders one page of the current snapshot.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 842
+x-reqmd.source-line: 872
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -3946,7 +4106,7 @@ renderDoc renders one page of one document through the shared renderer.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 875
+x-reqmd.source-line: 905
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -3958,7 +4118,7 @@ renderIndex renders the project home from the graph.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 917
+x-reqmd.source-line: 947
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -3971,7 +4131,7 @@ holds the requirement, keeping the queue's URL state.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 941
+x-reqmd.source-line: 971
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -3986,7 +4146,7 @@ mismatched content.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 992
+x-reqmd.source-line: 1022
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -4004,7 +4164,7 @@ cycle, so that loss is reported rather than swallowed.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 1070
+x-reqmd.source-line: 1100
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -4018,7 +4178,7 @@ hash, plus why a file whose records could not be projected lost them.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 1124
+x-reqmd.source-line: 1154
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -4032,7 +4192,7 @@ graph and the verdict is a graph lookup.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 1170
+x-reqmd.source-line: 1200
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -4045,14 +4205,14 @@ relative to the served root.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 1228
+x-reqmd.source-line: 1258
 x-reqmd.symbol-kind: method
 trace: []
 ```
 
-searchHandler answers GET /api/search from the published index. An index that
-does not exist yet answers an empty response rather than 404: an empty tree is
-a valid tree to search.
+searchHandler answers GET /api/search from the published index. HEAD answers
+the same headers with no body. An index that does not exist yet answers an
+empty response rather than 404: an empty tree is a valid tree to search.
 
 ### CODE-cli-serveOptions-21f776c: serveOptions
 ```yaml reqmd
@@ -4119,12 +4279,38 @@ trace: []
 
 openBrowser opens the given URL in the default system browser.
 
+### CODE-cli-maxSSEClients-d87b378: maxSSEClients
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve.go
+x-reqmd.source-line: 697
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+maxSSEClients caps concurrent live-reload streams: each holds a goroutine and
+a file descriptor for as long as the browser keeps the tab open.
+
+### CODE-cli-sseWriteTimeout-da865fe: sseWriteTimeout
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve.go
+x-reqmd.source-line: 701
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+sseWriteTimeout bounds a single event write, so a client that stopped reading
+cannot pin its goroutine and descriptor forever.
+
 ### CODE-cli-pageNumber-71d6bf9: pageNumber
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 758
+x-reqmd.source-line: 788
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4137,7 +4323,7 @@ also what the renderer clamps.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 771
+x-reqmd.source-line: 801
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -4150,7 +4336,7 @@ snapshot's hashes, so rendering it would show prose newer than the graph.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 979
+x-reqmd.source-line: 1009
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -4162,7 +4348,7 @@ searchJob is one document file to project for the current snapshot.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 1106
+x-reqmd.source-line: 1136
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4175,7 +4361,7 @@ per authored requirement; sections and imported proxies project to nothing.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 1145
+x-reqmd.source-line: 1175
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4188,7 +4374,7 @@ rather than from its own file.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 1161
+x-reqmd.source-line: 1191
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4201,7 +4387,7 @@ plus the requirement's own ID, so two documents may share IDs.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 1183
+x-reqmd.source-line: 1213
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4214,7 +4400,7 @@ title its schema declares, else its directory name.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 1207
+x-reqmd.source-line: 1237
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4227,7 +4413,7 @@ the client keeps in its URL state.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 1262
+x-reqmd.source-line: 1298
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4243,7 +4429,7 @@ while its hits came from the engine's text-only fallback.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 1276
+x-reqmd.source-line: 1312
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4256,7 +4442,7 @@ than null. The caller fills the semantic block from the engine's state.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 1286
+x-reqmd.source-line: 1322
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -4269,7 +4455,7 @@ two concurrent requests for the same page render it once.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 1324
+x-reqmd.source-line: 1360
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -4281,7 +4467,7 @@ reset drops every cached page and invalidates in-flight results.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 1337
+x-reqmd.source-line: 1373
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -4293,7 +4479,7 @@ load returns a cached page for the current generation.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 1354
+x-reqmd.source-line: 1390
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -4306,7 +4492,7 @@ fits its byte budget.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 1371
+x-reqmd.source-line: 1407
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -4318,7 +4504,7 @@ removeLocked drops one entry and its bytes.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 1380
+x-reqmd.source-line: 1416
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -4331,7 +4517,7 @@ time. Concurrent requests for the same key share that one render.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 1299
+x-reqmd.source-line: 1335
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -4343,7 +4529,7 @@ pageEntry is one cached page body.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 1306
+x-reqmd.source-line: 1342
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -4355,7 +4541,7 @@ pageCall is one in-flight render other requests for the same key wait on.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve.go
-x-reqmd.source-line: 1314
+x-reqmd.source-line: 1350
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4800,7 +4986,7 @@ a semantic rebuild swaps the index and the vectors, under -race.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 30
+x-reqmd.source-line: 31
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4812,7 +4998,7 @@ serveGet serves one request from the handler and returns the recorder.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 38
+x-reqmd.source-line: 39
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4824,7 +5010,7 @@ servedIDs lists the requirement IDs the snapshot's graph holds.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 56
+x-reqmd.source-line: 57
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4838,7 +5024,7 @@ resolves across documents.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 78
+x-reqmd.source-line: 79
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4851,7 +5037,7 @@ redirecting to the first document.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 107
+x-reqmd.source-line: 108
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4864,7 +5050,7 @@ document hash waits for the in-flight re-check, then renders the new prose.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 134
+x-reqmd.source-line: 135
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4877,7 +5063,7 @@ catches up, so the request refuses to render mismatched prose.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 154
+x-reqmd.source-line: 155
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4890,7 +5076,7 @@ must not cache a byte-identical copy of the only page per value.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 178
+x-reqmd.source-line: 179
 x-reqmd.symbol-kind: function
 trace:
   - CODE-cli-pageCache-fcb1482
@@ -4903,7 +5089,7 @@ TestPageCacheEvictsByBytes keeps the cache inside its byte budget.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 199
+x-reqmd.source-line: 200
 x-reqmd.symbol-kind: function
 trace:
   - CODE-cli-pageCache-fcb1482
@@ -4919,7 +5105,7 @@ edit.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 230
+x-reqmd.source-line: 231
 x-reqmd.symbol-kind: function
 trace:
   - CODE-cli-pageCache-fcb1482
@@ -4932,7 +5118,7 @@ TestPageCacheSingleFlight renders one page once for two concurrent requests.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 234
+x-reqmd.source-line: 235
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -4942,7 +5128,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 272
+x-reqmd.source-line: 273
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -4955,7 +5141,7 @@ flag, so a test can filter on an attribute and pin the imported exclusion.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 288
+x-reqmd.source-line: 289
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4968,7 +5154,7 @@ requirement, sw holds an approved client tracing sys plus an imported proxy.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 303
+x-reqmd.source-line: 304
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4980,7 +5166,7 @@ serveSearch calls the search endpoint and decodes the response envelope.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 318
+x-reqmd.source-line: 319
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4992,7 +5178,7 @@ searchIDs lists the hit IDs of a response.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 328
+x-reqmd.source-line: 329
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5005,7 +5191,7 @@ BM25 order is a ranking, not part of the contract under test here.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 336
+x-reqmd.source-line: 337
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5018,7 +5204,7 @@ no-store answer, and an empty result that still serializes as [].
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 395
+x-reqmd.source-line: 396
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5031,7 +5217,7 @@ and the facets they scope.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 429
+x-reqmd.source-line: 430
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5044,7 +5230,7 @@ hits, but facets over the records the filters select.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 452
+x-reqmd.source-line: 453
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5057,7 +5243,7 @@ the graph but never indexed.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 473
+x-reqmd.source-line: 474
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5069,7 +5255,7 @@ TestServeSearchLimit covers the documented limit default and maximum.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 510
+x-reqmd.source-line: 511
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5081,7 +5267,7 @@ TestServeSearchMethodNotAllowed pins GET-only.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 525
+x-reqmd.source-line: 526
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5094,7 +5280,7 @@ empty response, not a 404.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 542
+x-reqmd.source-line: 543
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5108,7 +5294,7 @@ file's records and cache entry go.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 601
+x-reqmd.source-line: 602
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5122,7 +5308,7 @@ must never search the next tree while pages still render this one.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 648
+x-reqmd.source-line: 649
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5138,7 +5324,7 @@ short-circuit past the mismatch branch.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 709
+x-reqmd.source-line: 710
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5152,7 +5338,7 @@ cycle, so it must say so instead of dropping them silently.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 746
+x-reqmd.source-line: 747
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5166,7 +5352,7 @@ the cache hit re-derives the verdict, the facet and the filter follow it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 796
+x-reqmd.source-line: 797
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5181,7 +5367,7 @@ agree with the page it is served beside.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 823
+x-reqmd.source-line: 824
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5194,7 +5380,7 @@ index, under -race.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 868
+x-reqmd.source-line: 869
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5209,7 +5395,7 @@ collides in the index and in the engine's row maps.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 903
+x-reqmd.source-line: 904
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5223,7 +5409,7 @@ page-2 requirement that is itself in the broken-trace queue.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 928
+x-reqmd.source-line: 929
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5237,7 +5423,7 @@ project-home queue link both address the page that holds the requirement.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 1007
+x-reqmd.source-line: 1008
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5250,7 +5436,7 @@ the served project home are byte-identical to the exported ones.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 1107
+x-reqmd.source-line: 1108
 x-reqmd.symbol-kind: function
 trace:
   - CODE-cli-serveSnapshot-2e2682e
@@ -5265,7 +5451,7 @@ a title map or a link map.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 1128
+x-reqmd.source-line: 1129
 x-reqmd.symbol-kind: function
 trace:
   - CODE-cli-browserURL-71cd2aa
@@ -5279,7 +5465,7 @@ which serve's own example uses) must still yield a URL the browser accepts.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 1148
+x-reqmd.source-line: 1149
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5296,7 +5482,7 @@ x-reqmd.heuristic-trace:
   - SW-001
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 1176
+x-reqmd.source-line: 1177
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5308,7 +5494,7 @@ writeCTRFStatus writes a one-test CTRF report bound to SW-001.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/cli/serve_test.go
-x-reqmd.source-line: 1185
+x-reqmd.source-line: 1186
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5317,6 +5503,74 @@ TestServeMultiFileH1Section pins that serve reads a document's bodies the way
 `export html` does: a document's later .md file keeps its h1 as a titled
 section, so the page shows a section heading and an outline entry instead of
 an untitled preamble.
+
+### CODE-cli-TestServeDocHrefEncodesPageName-95ad1ac: TestServeDocHrefEncodesPageName
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve_test.go
+x-reqmd.source-line: 1239
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestServeDocHrefEncodesPageName pins that a served page's name is
+percent-encoded in every href while the routing map stays keyed on the raw
+file name: the browser asks for /a%23b-requirements.html and net/http decodes
+the path before the handler looks it up.
+
+### CODE-cli-TestServeSearchHead-5eff070: TestServeSearchHead
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve_test.go
+x-reqmd.source-line: 1267
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestServeSearchHead pins HEAD on /api/search: the GET headers with no body,
+while other methods still answer 405 with the allowed set.
+
+### CODE-cli-TestServeSSEClientCap-4085844: TestServeSSEClientCap
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve_test.go
+x-reqmd.source-line: 1299
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestServeSSEClientCap pins the live-reload cap: past maxSSEClients the
+handler answers 503 with a retry hint instead of holding another connection.
+
+### CODE-cli-TestServeSSELiveReload-c2f2988: TestServeSSELiveReload
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve_test.go
+x-reqmd.source-line: 1320
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+TestServeSSELiveReload keeps the live-reload stream working under the cap and
+the per-write deadline: a client connects, the watcher publishes, and the
+client reads the reload event.
+
+### CODE-cli-waitForSSELine-bac68dc: waitForSSELine
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/cli/serve_test.go
+x-reqmd.source-line: 1361
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+waitForSSELine reads lines until want arrives, failing the test if the stream
+closes first.
 
 ## internal/cli/session.go
 ### CODE-cli-defaultDebounce-b48b2f7: defaultDebounce

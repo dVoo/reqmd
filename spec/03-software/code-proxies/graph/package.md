@@ -940,7 +940,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/checks.go
-x-reqmd.source-line: 561
+x-reqmd.source-line: 562
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -950,7 +950,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/checks.go
-x-reqmd.source-line: 568
+x-reqmd.source-line: 569
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -960,7 +960,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/checks.go
-x-reqmd.source-line: 601
+x-reqmd.source-line: 602
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -970,7 +970,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/checks.go
-x-reqmd.source-line: 644
+x-reqmd.source-line: 645
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -983,7 +983,7 @@ is present in the graph.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/checks.go
-x-reqmd.source-line: 648
+x-reqmd.source-line: 649
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -993,7 +993,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/checks.go
-x-reqmd.source-line: 655
+x-reqmd.source-line: 656
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1003,7 +1003,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/checks.go
-x-reqmd.source-line: 663
+x-reqmd.source-line: 664
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1013,7 +1013,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/checks.go
-x-reqmd.source-line: 670
+x-reqmd.source-line: 671
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1023,7 +1023,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/graph/checks.go
-x-reqmd.source-line: 721
+x-reqmd.source-line: 722
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1209,7 +1209,7 @@ trace: []
 
 inIDs returns the requirement IDs that trace to slot.
 
-### CODE-graph-lastPinnedEdgeIndex-86ff97a: lastPinnedEdgeIndex
+### CODE-graph-firstPinOccurrence-ee2d3b5: firstPinOccurrence
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
@@ -1219,12 +1219,12 @@ x-reqmd.symbol-kind: function
 trace: []
 ```
 
-lastPinnedEdgeIndex returns the index in targets/meta of the last *pinned*
-edge naming dst, or -1. The per-target pin map this replaces kept the last
-pinned occurrence per target (an unpinned repeat never erased it), so the pin
-checks and repin must look at the last pinned occurrence only. Trace lists
-repeat a target only in hand-written specs, so the scan runs over a handful
-of entries.
+firstPinOccurrence reports whether edge j is the first pinned edge naming its
+target with its pin. A trace list may repeat a target, and each distinct pin
+is its own claim, so every one of them is checked and repinned; an exact
+repeat of the same (target, pin) is the same claim and counts once. Trace
+lists repeat a target only in hand-written specs, so the scan runs over a
+handful of entries.
 
 ### CODE-graph-hasPinnedEdge-f1d219c: hasPinnedEdge
 ```yaml reqmd

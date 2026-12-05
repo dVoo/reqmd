@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -1228,5 +1229,149 @@ func TestServeMultiFileH1Section(t *testing.T) {
 	}
 	if !strings.Contains(body, "Chapter prose.") || !strings.Contains(body, "Intro prose.") {
 		t.Error("served page lost the prose of one of the files")
+	}
+}
+
+// TestServeDocHrefEncodesPageName pins that a served page's name is
+// percent-encoded in every href while the routing map stays keyed on the raw
+// file name: the browser asks for /a%23b-requirements.html and net/http decodes
+// the path before the handler looks it up.
+func TestServeDocHrefEncodesPageName(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "a#b/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: doc\n")
+	writeFile(t, root, "a#b/doc.md", "# Doc\n\n"+mdReq("DOC-001", "Requirement", "status: approved\nvariant: [Base]\n"))
+
+	srv, _, err := newServeData(root, nil, nil)
+	if err != nil {
+		t.Fatalf("newServeData: %v", err)
+	}
+	snap := srv.snapshot()
+	href := snap.docHref(0, 1)
+	if href != "a%23b-requirements.html" {
+		t.Fatalf("docHref = %q, want the encoded page name", href)
+	}
+	if req := snap.reqHref(0, "DOC-001"); req != href+"#DOC-001" {
+		t.Errorf("reqHref = %q, want %q", req, href+"#DOC-001")
+	}
+	if home := serveGet(t, srv, "/").Body.String(); !strings.Contains(home, `href="a%23b-requirements.html"`) {
+		t.Error("the project home links a document by its raw, splittable name")
+	}
+	rec := serveGet(t, srv, "/"+href)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /%s status = %d, want 200", href, rec.Code)
+	}
+}
+
+// TestServeSearchHead pins HEAD on /api/search: the GET headers with no body,
+// while other methods still answer 405 with the allowed set.
+func TestServeSearchHead(t *testing.T) {
+	srv, _, err := newServeData(writeSearchSpec(t), nil, nil)
+	if err != nil {
+		t.Fatalf("newServeData: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	srv.searchHandler(rec, httptest.NewRequestWithContext(context.Background(), http.MethodHead, "/api/search?q=widget", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("HEAD status = %d, want 200", rec.Code)
+	}
+	if rec.Body.Len() != 0 {
+		t.Errorf("HEAD answered a %d-byte body", rec.Body.Len())
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/json; charset=utf-8" {
+		t.Errorf("Content-Type = %q, want the GET type", ct)
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Errorf("Cache-Control = %q, want no-store", cc)
+	}
+
+	rec = httptest.NewRecorder()
+	srv.searchHandler(rec, httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/api/search?q=widget", nil))
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST status = %d, want 405", rec.Code)
+	}
+	if allow := rec.Header().Get("Allow"); allow != "GET, HEAD" {
+		t.Errorf("Allow = %q, want \"GET, HEAD\"", allow)
+	}
+}
+
+// TestServeSSEClientCap pins the live-reload cap: past maxSSEClients the
+// handler answers 503 with a retry hint instead of holding another connection.
+func TestServeSSEClientCap(t *testing.T) {
+	srv := &serveData{sseClients: make(map[chan struct{}]struct{})}
+	for range maxSSEClients {
+		srv.sseClients[make(chan struct{}, 1)] = struct{}{}
+	}
+	rec := httptest.NewRecorder()
+	srv.sseHandler(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/events", nil))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503 past the cap", rec.Code)
+	}
+	if got := rec.Header().Get("Retry-After"); got != "5" {
+		t.Errorf("Retry-After = %q, want 5", got)
+	}
+	if len(srv.sseClients) != maxSSEClients {
+		t.Errorf("clients = %d, want the cap unchanged", len(srv.sseClients))
+	}
+}
+
+// TestServeSSELiveReload keeps the live-reload stream working under the cap and
+// the per-write deadline: a client connects, the watcher publishes, and the
+// client reads the reload event.
+func TestServeSSELiveReload(t *testing.T) {
+	srv := &serveData{}
+	ts := httptest.NewServer(http.HandlerFunc(srv.sseHandler))
+	defer ts.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL, nil)
+	if err != nil {
+		t.Fatalf("building request: %v", err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("connecting: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+	lines := make(chan string, 8)
+	go func() {
+		br := bufio.NewReader(resp.Body)
+		for {
+			line, err := br.ReadString('\n')
+			if err != nil {
+				close(lines)
+				return
+			}
+			lines <- strings.TrimSpace(line)
+		}
+	}()
+
+	// The connected event is written after the client is registered, so it is
+	// the signal that a publish will reach it.
+	waitForSSELine(t, lines, "event: connected")
+	srv.notifyClients()
+	waitForSSELine(t, lines, "event: reload")
+}
+
+// waitForSSELine reads lines until want arrives, failing the test if the stream
+// closes first.
+func waitForSSELine(t *testing.T, lines <-chan string, want string) {
+	t.Helper()
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case line, ok := <-lines:
+			if !ok {
+				t.Fatalf("stream closed before %q", want)
+			}
+			if line == want {
+				return
+			}
+		case <-deadline:
+			t.Fatalf("no %q within the deadline", want)
+		}
 	}
 }

@@ -634,7 +634,7 @@ func renderChainCard(b *bufio.Writer, card ChainCard) {
 	}
 	escapedDisplay := html.EscapeString(display)
 	escapedDir := html.EscapeString(card.DirName)
-	escapedHref := html.EscapeString(card.Path)
+	escapedHref := html.EscapeString(PageHref(card.Path))
 
 	if card.IsCurrent || card.Path == "" {
 		_, _ = b.WriteString("      <span class=\"")

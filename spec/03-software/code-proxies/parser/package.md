@@ -8,7 +8,7 @@
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrscan.go
-x-reqmd.source-line: 20
+x-reqmd.source-line: 22
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -26,7 +26,7 @@ scanner, decides what a reqmd block may contain.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrscan.go
-x-reqmd.source-line: 25
+x-reqmd.source-line: 27
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -35,12 +35,28 @@ decodeAttrs parses the contents of an ```reqmd block into a map. It runs the
 fast line scanner first and falls back to yaml.v3 for anything the scanner
 cannot reproduce byte-for-byte (see errUnsupported).
 
+### CODE-parser-decodeAttrsAt-8208693: decodeAttrsAt
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/attrscan.go
+x-reqmd.source-line: 36
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+decodeAttrsAt is decodeAttrs for a block read from a file. startLine resolves
+the 1-based line the block's first line sits on, and is called only when an
+error has to name a line, so a block that decodes never pays for it. A nil
+startLine keeps every line number block-relative, which is what an isolated
+block (a test, a rewrite) wants.
+
 ### CODE-parser-applyAttrYAML-7e815b8: applyAttrYAML
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrscan.go
-x-reqmd.source-line: 51
+x-reqmd.source-line: 64
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -48,14 +64,16 @@ trace: []
 applyAttrYAML decodes a reqmd block into n. It is the one place a reqmd block
 becomes a requirement's attributes — the block parser and the byte scanner
 both call it — so neither the decoding nor the suppression extraction can
-drift between the two parse paths.
+drift between the two parse paths. startLine resolves the 1-based file line
+of the block's first line; it is called only on the error path, so a block
+that decodes costs the byte scanner nothing extra.
 
 ### CODE-parser-decodeAttrYAML-b0e14ba: decodeAttrYAML
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/attrscan.go
-x-reqmd.source-line: 90
+x-reqmd.source-line: 103
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -90,6 +108,67 @@ scalar yaml.v3 would retype (float, timestamp, hex, big integer), or a
 quoted/flow value followed by a trailing comment — returns errUnsupported so
 decodeAttrs re-parses the block with yaml.v3. Callers should use decodeAttrs,
 not this function directly.
+
+### CODE-parser-blockLine-8241dab: blockLine
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/attrscan.go
+x-reqmd.source-line: 256
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+blockLine returns the line an error in a reqmd block names: the file line of
+the block's 0-based line index when the caller knows where the block starts,
+the block-relative line otherwise. It is only ever called to build an error.
+
+### CODE-parser-yamlLineRef-f41651a: yamlLineRef
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/attrscan.go
+x-reqmd.source-line: 267
+x-reqmd.symbol-kind: var
+trace: []
+```
+
+yamlLineRef matches the line reference yaml.v3 writes into an error: the
+`yaml: line N:` of a syntax error and the two-space-indented `  line N:` entry
+of a type error. The colon keeps it from matching a key that merely contains
+the word "line".
+
+### CODE-parser-shiftYAMLLines-0efab7e: shiftYAMLLines
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/attrscan.go
+x-reqmd.source-line: 274
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+shiftYAMLLines moves the line numbers of a yaml.v3 error from block-relative
+to file lines. yaml.Unmarshal counts from the block's first line, so a broken
+block starting at file line 5 otherwise reports `yaml: line 1` — a line in no
+file. Both shapes yaml.v3 emits are shifted (see yamlLineRef); startLine is
+called only when there is something to shift.
+
+### CODE-parser-withYAMLLine-18b11a5: withYAMLLine
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/attrscan.go
+x-reqmd.source-line: 307
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+withYAMLLine names a line for a yaml.v3 error that carries none. yaml.v3
+prints the position only when its mark is past line zero, so a syntax error on
+the first line — a leading tab, a control character — arrives as a bare
+`yaml: <problem>` with no line at all, which is unusable in a report. Such a
+failure is always on the first line: the mark is 0-based there.
 
 ## internal/parser/attrscan\_test.go
 ### CODE-parser-TestDecodeAttrYAML\_Scalars-c181e5c: TestDecodeAttrYAML\_Scalars
@@ -460,6 +539,22 @@ TestNestedAttrReachesSchema pins the boundary the attribute scanner must not
 police: a reqmd block with a nested mapping parses (it reaches yaml.v3 through
 errUnsupported), and the JSON Schema — not the scanner — decides whether the
 document may declare it.
+
+### CODE-parser-TestApplyAttrYAML\_FileLine-eabc38d: TestApplyAttrYAML\_FileLine
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/attrscan_test.go
+x-reqmd.source-line: 727
+x-reqmd.symbol-kind: function
+trace:
+  - CODE-parser-applyAttrYAML-7e815b8
+```
+
+TestApplyAttrYAML_FileLine pins the diagnostics fix: YAML errors used to name
+a line inside the block, so a block starting at file line 5 reported
+`line 1`. The start line is threaded in, so both the hand-built scanner error
+and yaml.v3's own line land on the file line a user can open.
 
 ## internal/parser/attrvalue.go
 ### CODE-parser-parseScalar-0fec6c3: parseScalar
@@ -1095,7 +1190,7 @@ pipeline-level results only the stream can produce.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/facts.go
-x-reqmd.source-line: 169
+x-reqmd.source-line: 173
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -1111,7 +1206,7 @@ wording is preserved.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/facts.go
-x-reqmd.source-line: 175
+x-reqmd.source-line: 179
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1121,7 +1216,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/facts.go
-x-reqmd.source-line: 176
+x-reqmd.source-line: 180
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1131,7 +1226,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/facts.go
-x-reqmd.source-line: 180
+x-reqmd.source-line: 184
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -1144,7 +1239,7 @@ that prevented them.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/facts.go
-x-reqmd.source-line: 195
+x-reqmd.source-line: 199
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -1157,7 +1252,7 @@ parse and validate its files, with the raw schema map already released.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/facts.go
-x-reqmd.source-line: 214
+x-reqmd.source-line: 218
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1179,7 +1274,7 @@ report to carry. Only an unreadable root, a root with no document, or a
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/facts.go
-x-reqmd.source-line: 261
+x-reqmd.source-line: 265
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -1194,7 +1289,7 @@ files to keep the cores busy.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/facts.go
-x-reqmd.source-line: 363
+x-reqmd.source-line: 368
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1214,7 +1309,7 @@ a regular file is reported and skipped.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/facts.go
-x-reqmd.source-line: 419
+x-reqmd.source-line: 424
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1227,7 +1322,7 @@ which is what the --filter typo check validates against.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/facts.go
-x-reqmd.source-line: 425
+x-reqmd.source-line: 430
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1240,7 +1335,7 @@ attribute-set helpers read.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/facts.go
-x-reqmd.source-line: 435
+x-reqmd.source-line: 440
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1253,7 +1348,7 @@ projected property metadata rather than names alone.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/facts.go
-x-reqmd.source-line: 453
+x-reqmd.source-line: 458
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1274,7 +1369,7 @@ re-rendered once the requirements have contributed.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/facts.go
-x-reqmd.source-line: 471
+x-reqmd.source-line: 476
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1286,7 +1381,7 @@ schemaFailed reports whether any document's schema failed to load or compile.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/facts.go
-x-reqmd.source-line: 478
+x-reqmd.source-line: 483
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1300,7 +1395,7 @@ exist yet.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/facts.go
-x-reqmd.source-line: 484
+x-reqmd.source-line: 489
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1313,7 +1408,7 @@ projection, whose parsed tree is dropped before it returns.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/facts.go
-x-reqmd.source-line: 509
+x-reqmd.source-line: 514
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1682,7 +1777,7 @@ scanner is one in-flight Scan.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 181
+x-reqmd.source-line: 182
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1700,7 +1795,7 @@ parseMDFile rejects that file before any parse happens.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 303
+x-reqmd.source-line: 304
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1712,7 +1807,7 @@ blocks scans every line after the frontmatter.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 319
+x-reqmd.source-line: 320
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1724,7 +1819,7 @@ finish decodes a reqmd block left open by EOF and assembles the tree.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 332
+x-reqmd.source-line: 333
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1736,7 +1831,7 @@ line advances the block state by one source line.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 380
+x-reqmd.source-line: 381
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1750,7 +1845,7 @@ is scanned at the document level.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 406
+x-reqmd.source-line: 407
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1763,7 +1858,7 @@ quoteLine.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 456
+x-reqmd.source-line: 457
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1785,7 +1880,7 @@ goldmark's list open (or closes it) through its own empty-item bookkeeping.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 528
+x-reqmd.source-line: 529
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1797,7 +1892,7 @@ closeContainer ends the open block quote or list item.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 536
+x-reqmd.source-line: 537
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1809,7 +1904,7 @@ topLevel scans one line at the document level.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 681
+x-reqmd.source-line: 683
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1827,7 +1922,7 @@ looked like a new paragraph until the underline arrived.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 698
+x-reqmd.source-line: 700
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1841,7 +1936,7 @@ that point on, so it is flushed first.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 711
+x-reqmd.source-line: 713
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1856,7 +1951,7 @@ setext says the underline turned a paragraph into this heading.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 874
+x-reqmd.source-line: 876
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1870,7 +1965,7 @@ link reference definition on it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 909
+x-reqmd.source-line: 911
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1883,7 +1978,7 @@ paragraph parser stores its source segments.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 925
+x-reqmd.source-line: 927
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1899,19 +1994,32 @@ padding, which this scanner does not reproduce.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1008
+x-reqmd.source-line: 1010
 x-reqmd.symbol-kind: method
 trace: []
 ```
 
 collectAttr decodes the pending reqmd block into its requirement node.
 
+#### CODE-parser-attrLine-b45995f: attrLine
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/fastscan.go
+x-reqmd.source-line: 1023
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+attrLine is the 1-based file line the pending reqmd block starts on. It is
+called only on the error path: the hot path never counts lines.
+
 #### CODE-parser-htmlLine-cef76d9: htmlLine
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1034
+x-reqmd.source-line: 1044
 x-reqmd.symbol-kind: method
 trace: []
 ```
@@ -1924,7 +2032,7 @@ the block (so nothing else may claim it).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 209
+x-reqmd.source-line: 210
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1943,7 +2051,7 @@ so the two cannot disagree about where metadata starts and ends.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 229
+x-reqmd.source-line: 230
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1959,7 +2067,7 @@ starting with a carriage return is a paragraph.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 239
+x-reqmd.source-line: 240
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1972,7 +2080,7 @@ line has no indentation restriction: the metadata parser only trims it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 243
+x-reqmd.source-line: 244
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1982,7 +2090,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 260
+x-reqmd.source-line: 261
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -1998,7 +2106,7 @@ different metadata map.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 768
+x-reqmd.source-line: 770
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2015,7 +2123,7 @@ fence this accepts is a fence goldmark parses as a reqmd block.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 792
+x-reqmd.source-line: 794
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -2030,7 +2138,7 @@ exported string predicate compares.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 798
+x-reqmd.source-line: 800
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2045,7 +2153,7 @@ fence parser itself kept.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 810
+x-reqmd.source-line: 812
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -2058,7 +2166,7 @@ its opening and its closing fence.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 818
+x-reqmd.source-line: 820
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2075,7 +2183,7 @@ unclosed block extends to EOF, which is where the block parser ends it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 891
+x-reqmd.source-line: 893
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2088,7 +2196,7 @@ whitespace, at least one `-`, at most 3 spaces of indentation.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 952
+x-reqmd.source-line: 954
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2101,7 +2209,7 @@ length times.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 965
+x-reqmd.source-line: 967
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2113,7 +2221,7 @@ fenceOpenLine reports a fenced code block opening at the start of p.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 983
+x-reqmd.source-line: 985
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2128,7 +2236,7 @@ excludes.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1021
+x-reqmd.source-line: 1031
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -2142,7 +2250,7 @@ how each one ends.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1021
+x-reqmd.source-line: 1031
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -2156,7 +2264,7 @@ how each one ends.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1021
+x-reqmd.source-line: 1031
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -2170,7 +2278,7 @@ how each one ends.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1021
+x-reqmd.source-line: 1031
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -2184,7 +2292,7 @@ how each one ends.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1021
+x-reqmd.source-line: 1031
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -2198,7 +2306,7 @@ how each one ends.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1021
+x-reqmd.source-line: 1031
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -2212,7 +2320,7 @@ how each one ends.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1021
+x-reqmd.source-line: 1031
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -2226,7 +2334,7 @@ how each one ends.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1021
+x-reqmd.source-line: 1031
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -2240,7 +2348,7 @@ how each one ends.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1045
+x-reqmd.source-line: 1055
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2256,7 +2364,7 @@ HTML block.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1083
+x-reqmd.source-line: 1093
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2268,7 +2376,7 @@ htmlClosesOnOpen reports whether the opening line already terminates its block.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1102
+x-reqmd.source-line: 1112
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2281,7 +2389,7 @@ an HTML block, following the order the HTML block parser tries them in.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1135
+x-reqmd.source-line: 1145
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2294,7 +2402,7 @@ htmlRawTextOpen reports a raw-text HTML block start (`<script`, `<style`,
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1152
+x-reqmd.source-line: 1162
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2308,7 +2416,7 @@ name and the character following it are checked (type 6).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1201
+x-reqmd.source-line: 1211
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2318,7 +2426,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1214
+x-reqmd.source-line: 1224
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2331,7 +2439,7 @@ names with optional values and stops at the first thing that is not one.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1265
+x-reqmd.source-line: 1275
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -2343,7 +2451,7 @@ allowedBlockTags is the block-level tag set of HTML block type 6.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1287
+x-reqmd.source-line: 1297
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2358,7 +2466,7 @@ heading parser records the heading's source.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1325
+x-reqmd.source-line: 1335
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2371,7 +2479,7 @@ run of `=` (level 1) or `-` (level 2) with only trailing whitespace after it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1351
+x-reqmd.source-line: 1361
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2389,7 +2497,7 @@ those fall back.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1439
+x-reqmd.source-line: 1449
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2402,7 +2510,7 @@ at or after pos, which is what closes the code span the scanner is skipping.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1461
+x-reqmd.source-line: 1471
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2417,7 +2525,7 @@ break is declined, so the content never holds one.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1479
+x-reqmd.source-line: 1489
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2431,7 +2539,7 @@ source text; an invalid one stays literal and is safe to copy.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1514
+x-reqmd.source-line: 1524
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -2443,7 +2551,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1524
+x-reqmd.source-line: 1534
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2458,7 +2566,7 @@ one-character info at EOF is dropped (a quirk worth reproducing exactly).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1557
+x-reqmd.source-line: 1567
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2471,7 +2579,7 @@ offset just past it, and the ordered list's start number.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1586
+x-reqmd.source-line: 1596
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2485,7 +2593,7 @@ whitespace is an indented code block's.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1603
+x-reqmd.source-line: 1613
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2504,7 +2612,7 @@ isSpaceByte is goldmark's util.IsSpace.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1607
+x-reqmd.source-line: 1617
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2514,7 +2622,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1617
+x-reqmd.source-line: 1627
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2526,7 +2634,7 @@ isTextSpaceByte is one of util's `spaces` (util.TrimLeftSpace/TrimRightSpace).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1621
+x-reqmd.source-line: 1631
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2536,7 +2644,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1629
+x-reqmd.source-line: 1639
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2546,7 +2654,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1639
+x-reqmd.source-line: 1649
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2559,7 +2667,7 @@ util.TrimRightSpaceLength.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1647
+x-reqmd.source-line: 1657
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2569,7 +2677,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1657
+x-reqmd.source-line: 1667
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2582,7 +2690,7 @@ to the next multiple of 4) and the byte offset of its first other byte.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1674
+x-reqmd.source-line: 1684
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2595,7 +2703,7 @@ indentation, plus the single space or tab that may follow it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1691
+x-reqmd.source-line: 1701
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2611,7 +2719,7 @@ that starts with space or a non-ASCII byte.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1703
+x-reqmd.source-line: 1713
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2624,7 +2732,7 @@ isThematicBreakLine reports a thematic break at up to 3 spaces of indentation
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1711
+x-reqmd.source-line: 1721
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2638,7 +2746,7 @@ suffixes of the same line can decide without rescanning.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1736
+x-reqmd.source-line: 1746
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -2652,7 +2760,7 @@ renderer moved to reqmd-import keep parsing cleanly.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1736
+x-reqmd.source-line: 1746
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -2666,7 +2774,7 @@ renderer moved to reqmd-import keep parsing cleanly.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1745
+x-reqmd.source-line: 1755
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2681,7 +2789,7 @@ node in every generated document.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1753
+x-reqmd.source-line: 1763
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2691,7 +2799,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1757
+x-reqmd.source-line: 1767
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2701,7 +2809,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1761
+x-reqmd.source-line: 1771
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2711,7 +2819,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1765
+x-reqmd.source-line: 1775
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2721,7 +2829,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1769
+x-reqmd.source-line: 1779
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2731,7 +2839,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1774
+x-reqmd.source-line: 1784
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2741,7 +2849,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1778
+x-reqmd.source-line: 1788
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2751,7 +2859,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1780
+x-reqmd.source-line: 1790
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2761,7 +2869,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1784
+x-reqmd.source-line: 1794
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2771,7 +2879,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1788
+x-reqmd.source-line: 1798
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2781,7 +2889,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1807
+x-reqmd.source-line: 1817
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2791,7 +2899,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1816
+x-reqmd.source-line: 1826
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2801,7 +2909,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1825
+x-reqmd.source-line: 1835
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2813,7 +2921,7 @@ lineAt returns the line starting at pos, including its newline.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/fastscan.go
-x-reqmd.source-line: 1834
+x-reqmd.source-line: 1844
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3264,7 +3372,7 @@ stays inside the extraction is allowed, one that leaves it is refused.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 29
+x-reqmd.source-line: 30
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -3274,7 +3382,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 34
+x-reqmd.source-line: 35
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -3288,7 +3396,7 @@ emit attrFenceInfo, so the bare fence stays the master form.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 40
+x-reqmd.source-line: 41
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3303,7 +3411,7 @@ isAttrFenceInfo, which compares bytes so a heading check never allocates.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 53
+x-reqmd.source-line: 54
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -3323,7 +3431,7 @@ body is stored as Markdown, so they apply when that Markdown is rendered.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 81
+x-reqmd.source-line: 82
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -3349,7 +3457,7 @@ parse if goldmark ever changes how definitions replace their paragraph.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 108
+x-reqmd.source-line: 109
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -3363,7 +3471,7 @@ completion order.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 118
+x-reqmd.source-line: 119
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -3375,7 +3483,7 @@ fileJob is one .md file to read and parse.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 149
+x-reqmd.source-line: 150
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3411,7 +3519,7 @@ allocator contention dominated the run.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 257
+x-reqmd.source-line: 258
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3426,7 +3534,7 @@ failure and nothing else.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 287
+x-reqmd.source-line: 288
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3442,7 +3550,7 @@ ParseErrors error next to the files that are readable.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 318
+x-reqmd.source-line: 319
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3460,7 +3568,7 @@ type says nothing about its target.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 337
+x-reqmd.source-line: 345
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3470,12 +3578,27 @@ Directories named .reqmd and the configured schema directories are skipped:
 a vendored schema is a shared definition, never a document, so a schema.yaml
 inside one must not turn its directory into a document.
 
+### CODE-parser-findDocDirsAndSkipped-64977cc: findDocDirsAndSkipped
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/parser.go
+x-reqmd.source-line: 354
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+findDocDirsAndSkipped is findDocDirs that also returns the directories holding
+.md files but no schema.yaml. Those are not documents — nothing in them can be
+validated — but a directory the author expected to be validated must not be
+skipped without a word, so `check` names them.
+
 ### CODE-parser-WalkDirs-f5926b9: WalkDirs
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 386
+x-reqmd.source-line: 413
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3507,7 +3630,7 @@ reports.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 436
+x-reqmd.source-line: 463
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3522,7 +3645,7 @@ comparable and the read that follows reports the failure.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 451
+x-reqmd.source-line: 478
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3537,7 +3660,7 @@ without re-reading file contents.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 456
+x-reqmd.source-line: 483
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3549,7 +3672,7 @@ MDFiles returns the .md files of a document directory, sorted by name.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 459
+x-reqmd.source-line: 486
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3561,7 +3684,7 @@ ParseSchema decodes a schema.yaml document.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 469
+x-reqmd.source-line: 496
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3574,7 +3697,7 @@ It returns the raw schema map before any x-reqmd extraction.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 483
+x-reqmd.source-line: 510
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -3591,7 +3714,7 @@ well under a millisecond so chunking cannot help. Cross-file parallelism
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 486
+x-reqmd.source-line: 513
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -3603,7 +3726,7 @@ ParseOptions tunes a parse.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 516
+x-reqmd.source-line: 543
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3617,7 +3740,7 @@ them to detect no-op events) avoid a second read.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 522
+x-reqmd.source-line: 549
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3630,7 +3753,7 @@ scanner leaves it to the caller, which knows the path.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 529
+x-reqmd.source-line: 556
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3640,7 +3763,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 591
+x-reqmd.source-line: 618
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -3655,7 +3778,7 @@ dropped.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 648
+x-reqmd.source-line: 675
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3673,7 +3796,7 @@ boundaries is preserved.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 848
+x-reqmd.source-line: 883
 x-reqmd.symbol-kind: function
 trace:
   - SW-PAR-002
@@ -3692,7 +3815,7 @@ adding a subsection never changes a node's kind.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 876
+x-reqmd.source-line: 911
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3706,7 +3829,7 @@ level L or deeper.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 885
+x-reqmd.source-line: 920
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -3719,7 +3842,7 @@ root-split pre-scan.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 891
+x-reqmd.source-line: 926
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3732,7 +3855,7 @@ Used by the root-split pre-scan to replicate requirement nesting.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 917
+x-reqmd.source-line: 952
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3762,7 +3885,7 @@ If only 0 or 1 roots are found, the caller parses the whole file serially.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 985
+x-reqmd.source-line: 1020
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3775,7 +3898,7 @@ openFence has already accepted.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 996
+x-reqmd.source-line: 1031
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3789,7 +3912,7 @@ no allocation.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 1010
+x-reqmd.source-line: 1045
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3808,7 +3931,7 @@ x-reqmd.heuristic-trace:
   - REQ-001
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 1025
+x-reqmd.source-line: 1060
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3822,7 +3945,7 @@ returns (heading, "").
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 1038
+x-reqmd.source-line: 1073
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -3838,7 +3961,7 @@ drops the markers, resolves the escapes and decodes the entities.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 1047
+x-reqmd.source-line: 1082
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3856,7 +3979,7 @@ through mdParser instead of being read raw.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 1074
+x-reqmd.source-line: 1109
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3881,7 +4004,7 @@ different from the full parse's.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 1115
+x-reqmd.source-line: 1150
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -3897,7 +4020,7 @@ heading got. Inline parsers are CommonMark's, so markup is read identically.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 1130
+x-reqmd.source-line: 1165
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3907,7 +4030,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 1152
+x-reqmd.source-line: 1187
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3921,7 +4044,7 @@ language must survive the round-trip.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 1160
+x-reqmd.source-line: 1195
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3936,7 +4059,7 @@ a fence once the body Markdown is rendered again.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 1172
+x-reqmd.source-line: 1207
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3949,7 +4072,7 @@ the delimiters the exporter needs to render it again.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 1186
+x-reqmd.source-line: 1221
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3959,7 +4082,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 1204
+x-reqmd.source-line: 1239
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3975,7 +4098,7 @@ line breaks between items, turning a list into one run-on paragraph.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/parser/parser.go
-x-reqmd.source-line: 1243
+x-reqmd.source-line: 1278
 x-reqmd.symbol-kind: function
 trace: []
 ```

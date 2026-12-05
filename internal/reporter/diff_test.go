@@ -130,3 +130,87 @@ func TestFormatDiff_SchemaShapes(t *testing.T) {
 		t.Errorf("schema section =\n%s\nwant it to contain\n%s", got, want)
 	}
 }
+
+// TestFormatDiff_UnfilteredByteIdentical pins every byte of an unfiltered report:
+// the --filter support must not change what `reqmd baseline diff` printed before
+// it, in text or in JSON.
+func TestFormatDiff_UnfilteredByteIdentical(t *testing.T) {
+	result := &diff.Result{
+		Tag1: "v1",
+		Tag2: "v2",
+		Documents: []diff.DocDiff{{
+			Path: "sw",
+			Reqs: []diff.ReqDiff{{
+				ID:          "SW-001",
+				Category:    diff.Modified,
+				DocPath:     "sw",
+				AttrChanges: []diff.AttrChange{{Key: "status", OldVal: "draft", NewVal: "approved"}},
+			}},
+			Modified: 1,
+		}},
+		Modified: 1,
+	}
+
+	want := "=== Baseline Diff: v1 → v2 ===\n\n--- sw/ ---\n  ~ SW-001  (modified)\n      status: \"draft\" → \"approved\"\n\nSummary: 1 modified, 0 unchanged\n"
+	if got := plain(FormatDiff(result)); got != want {
+		t.Errorf("text report =\n%q\nwant\n%q", got, want)
+	}
+
+	wantJSON := `{
+  "tag1": "v1",
+  "tag2": "v2",
+  "documents": [
+    {
+      "path": "sw",
+      "requirements": [
+        {
+          "id": "SW-001",
+          "category": "modified",
+          "docPath": "sw",
+          "attrChanges": [
+            {
+              "oldVal": "draft",
+              "newVal": "approved",
+              "key": "status"
+            }
+          ]
+        }
+      ],
+      "added": 0,
+      "removed": 0,
+      "modified": 1,
+      "unchanged": 0
+    }
+  ],
+  "added": 0,
+  "removed": 0,
+  "modified": 1,
+  "unchanged": 0
+}`
+	gotJSON, err := FormatDiffJSON(result)
+	if err != nil {
+		t.Fatalf("FormatDiffJSON: %v", err)
+	}
+	if gotJSON != wantJSON {
+		t.Errorf("JSON report =\n%s\nwant\n%s", gotJSON, wantJSON)
+	}
+}
+
+// TestFormatDiff_FilterHeader pins the filter echo: an active filter is named in
+// the text header and carried as a field in the JSON output.
+func TestFormatDiff_FilterHeader(t *testing.T) {
+	result := &diff.Result{Tag1: "v1", Tag2: "v2", Filter: "id == 5"}
+
+	want := "=== Baseline Diff: v1 → v2 ===\nFilter: id == 5\n\n"
+	if got := plain(FormatDiff(result)); !strings.HasPrefix(got, want) {
+		t.Errorf("header =\n%q\nwant it to start with\n%q", got, want)
+	}
+
+	gotJSON, err := FormatDiffJSON(result)
+	if err != nil {
+		t.Fatalf("FormatDiffJSON: %v", err)
+	}
+	if !strings.Contains(gotJSON, `"filter": "id == 5"`) {
+		t.Errorf("JSON =\n%s\nwant the active filter", gotJSON)
+	}
+}

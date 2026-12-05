@@ -2,6 +2,7 @@ package exporter
 
 import (
 	"fmt"
+	"net/url"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -9,13 +10,9 @@ import (
 	"github.com/dVoo/reqmd/internal/model"
 )
 
-// File-name suffixes of the exported per-document files.
-//
-// shortcut: the name is the document directory's leaf verbatim, so a leaf that
-// carries URL syntax ("a#b", "a?x=1", "a%b") yields an href the browser reads
-// as a fragment/query/escape and the link 404s. Upgrade by percent-encoding the
-// page name at every href sink (export index, chain cards, search records, and
-// serve's docHref) when such directory names matter.
+// File-name suffixes of the exported per-document files. The name is the
+// document directory's leaf verbatim, so it may carry URL syntax ("a#b",
+// "a?x=1", "a%b"); every href built from it goes through PageHref.
 const (
 	PageSuffix = "-requirements.html"
 	CSVSuffix  = "-requirements.csv"
@@ -110,4 +107,24 @@ func PageOutputPath(slug string, page int) string {
 // value RenderHooks.PageURL receives.
 func DocSlug(outPath string) string {
 	return strings.TrimSuffix(filepath.Base(outPath), PageSuffix)
+}
+
+// PageHref encodes an output path for use as an href: one PathEscape per
+// segment, so a name the browser would otherwise split on its own syntax
+// ("a#b" reads as a fragment, "a?x=1" as a query, "a%b" as a broken escape)
+// stays one path segment. It is the identity on [A-Za-z0-9._~-], so ordinary
+// ASCII exports keep their byte-identical hrefs, and it keeps ".." intact for
+// the relative links between a page, its siblings and the project root.
+//
+// Only hrefs are encoded. The file names themselves stay raw, on disk and in
+// every map keyed on them.
+func PageHref(relPath string) string {
+	segs := strings.Split(filepath.ToSlash(relPath), "/")
+	for i, seg := range segs {
+		// PathEscape keeps ':' inside a path segment, but as the only segment of
+		// a relative URL it would read as a scheme; static/app.js safeHref
+		// refuses such an href, so escape it here.
+		segs[i] = strings.ReplaceAll(url.PathEscape(seg), ":", "%3A")
+	}
+	return strings.Join(segs, "/")
 }

@@ -123,9 +123,10 @@ type scanner struct {
 
 	// Pending reqmd block: the fence carrying the attributes of the requirement
 	// emitted just above it.
-	wantAttr bool
-	attrNode *model.Node
-	attrBuf  []byte
+	wantAttr  bool
+	attrNode  *model.Node
+	attrBuf   []byte
+	attrStart int // byte offset in src of the pending block's first line
 
 	fenceChar   byte
 	fenceLen    int
@@ -584,6 +585,7 @@ func (s *scanner) topLevel(start int, text, raw []byte) bool {
 			// This is the reqmd block of the requirement emitted just above: its
 			// content is attribute YAML, not prose.
 			s.fenceAttr = true
+			s.attrStart = start + len(raw)
 			s.attrBuf = s.attrBuf[:0]
 		} else {
 			s.ensureNode()
@@ -1006,12 +1008,20 @@ func startsInterruptingBlock(text []byte) bool {
 
 // collectAttr decodes the pending reqmd block into its requirement node.
 func (s *scanner) collectAttr() bool {
-	if err := applyAttrYAML(s.attrNode, s.attrBuf); err != nil {
+	// attrLine walks the bytes already scanned, so it is passed as a resolver:
+	// only a block that fails to decode pays for the line it starts on.
+	if err := applyAttrYAML(s.attrNode, s.attrBuf, s.attrLine); err != nil {
 		s.res.Err = err
 		return true
 	}
 	s.attrBuf = s.attrBuf[:0]
 	return true
+}
+
+// attrLine is the 1-based file line the pending reqmd block starts on. It is
+// called only on the error path: the hot path never counts lines.
+func (s *scanner) attrLine() int {
+	return 1 + bytes.Count(s.src[:s.attrStart], []byte{'\n'})
 }
 
 // --- HTML blocks ---

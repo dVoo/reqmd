@@ -668,15 +668,30 @@ trace:
 ```
 
 TestApply_CountsOneDuplicatePinOnce covers a trace that spells the same pin
-twice: both occurrences are the same claim (the check compares the last one),
-so both are rewritten and the apply report says one.
+twice: both occurrences are the same claim, so both are rewritten and the
+apply report says one.
+
+### CODE-repin-TestApply\_RewritesEveryStalePinOnARepeatedTarget-62ee4a7: TestApply\_RewritesEveryStalePinOnARepeatedTarget
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/repin/repin_test.go
+x-reqmd.source-line: 683
+x-reqmd.symbol-kind: function
+trace:
+  - CODE-repin-Apply-5d0fd9b
+```
+
+TestApply_RewritesEveryStalePinOnARepeatedTarget pins that a trace list
+naming the same target twice is fully repinned: a stale pin must never
+survive behind a later ref, and a second repin has nothing left to do.
 
 ### CODE-repin-TestApply\_SkipsVersionPinSuppressedBlock-412a082: TestApply\_SkipsVersionPinSuppressedBlock
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 683
+x-reqmd.source-line: 734
 x-reqmd.symbol-kind: function
 trace:
   - CODE-repin-Apply-5d0fd9b
@@ -691,7 +706,7 @@ rewriting it deleted the suppression's reason without a trace.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 728
+x-reqmd.source-line: 779
 x-reqmd.symbol-kind: function
 trace:
   - CODE-repin-Apply-5d0fd9b
@@ -706,7 +721,7 @@ delta and Apply kept finding nothing to write — forever.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 763
+x-reqmd.source-line: 814
 x-reqmd.symbol-kind: function
 trace:
   - CODE-repin-Apply-5d0fd9b
@@ -722,7 +737,7 @@ delta permanently unapplied.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 798
+x-reqmd.source-line: 849
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -734,7 +749,7 @@ mdBlock renders a requirement heading plus its raw ```reqmd block body.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 809
+x-reqmd.source-line: 860
 x-reqmd.symbol-kind: function
 trace:
   - CODE-repin-Applicable-e6c7f70
@@ -750,7 +765,7 @@ skipped, so counting them promised work the run could not do.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 828
+x-reqmd.source-line: 879
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -764,7 +779,7 @@ through the registry.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 842
+x-reqmd.source-line: 893
 x-reqmd.symbol-kind: function
 trace:
   - CODE-repin-Build-e76efe3

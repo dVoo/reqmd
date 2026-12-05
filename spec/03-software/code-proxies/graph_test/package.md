@@ -1742,7 +1742,7 @@ trace:
 
 RepinDeltas: stable sort by file → reqID → sourceRef
 
-### CODE-graph\_test-TestRepinAndPinCheck\_RepeatedTargetKeepsStalePin-9b4a446: TestRepinAndPinCheck\_RepeatedTargetKeepsStalePin
+### CODE-graph\_test-TestRepinAndPinCheck\_DistinctPinsOnSameTarget-08069f1: TestRepinAndPinCheck\_DistinctPinsOnSameTarget
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
@@ -1753,6 +1753,35 @@ trace: []
 ```
 
 Repeated trace targets
+A trace list may pin the same target at several pins. Each distinct pin is
+its own claim, so every stale one is reported and repinned: comparing only the
+last pinned occurrence hid an earlier stale pin from both the check and repin.
+An exact repeat of one (target, pin) stays one claim.
+
+### CODE-graph\_test-TestRepinDeltas\_RepeatedUnpinnedRefOneDelta-4cd5404: TestRepinDeltas\_RepeatedUnpinnedRefOneDelta
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/repin_test.go
+x-reqmd.source-line: 410
+x-reqmd.symbol-kind: function
+trace:
+  - graph/CODE-graph-RepinDeltas-c2e94c2
+```
+
+An unpinned ref repeated in one trace list is one claim too, so promote
+proposes it once.
+
+### CODE-graph\_test-TestRepinAndPinCheck\_RepeatedTargetKeepsStalePin-9b4a446: TestRepinAndPinCheck\_RepeatedTargetKeepsStalePin
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/graph/repin_test.go
+x-reqmd.source-line: 435
+x-reqmd.symbol-kind: function
+trace: []
+```
+
 A trace list may name the same target twice, once pinned and once not. The
 pin is a claim per target, so the stale pin must still be reported and
 repinned even when a later unpinned occurrence of the same target follows —

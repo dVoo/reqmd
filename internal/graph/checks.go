@@ -521,10 +521,11 @@ func (g *Graph) checkVersionPins() []CheckResult {
 		targets, meta := g.edges.outs(s)
 		for j := range meta {
 			edge := meta[j]
-			// Parent edges carry no pin, and only the last pinned occurrence of
-			// a repeated target is compared (see lastPinnedEdgeIndex).
+			// Parent edges carry no pin, and each distinct pin on a repeated
+			// target is its own claim: an exact repeat is checked once (see
+			// firstPinOccurrence).
 			if !edge.isTrace() || edge.flags&edgePinned == 0 ||
-				lastPinnedEdgeIndex(targets, meta, targets[j]) != j {
+				!firstPinOccurrence(targets, meta, j) {
 				continue
 			}
 			targetID, pin := g.ids.str(targets[j]), int(edge.pin)

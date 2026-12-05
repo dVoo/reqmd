@@ -97,6 +97,38 @@ func (c *Compiled) PropertyNames() []string {
 	return names
 }
 
+// maxSchemaProperties bounds the properties one schema may declare.
+//
+// shortcut: the bound stands in for santhosh-tekuri/jsonschema/v6's queue, which
+// scans its pending set per enqueued schema, so compile time grows quadratically:
+// 20k properties ≈ 2s, 60k ≈ 20s, 100k ≈ 82s. Upgrade when that dependency
+// enqueues in amortised constant time.
+const maxSchemaProperties = 50_000
+
+// countProperties counts the property declarations anywhere in a schema, which
+// is what drives the compiler's queue length.
+func countProperties(v any) int {
+	switch t := v.(type) {
+	case map[string]any:
+		n := 0
+		if props, ok := t["properties"].(map[string]any); ok {
+			n += len(props)
+		}
+		for _, item := range t {
+			n += countProperties(item)
+		}
+		return n
+	case []any:
+		n := 0
+		for _, item := range t {
+			n += countProperties(item)
+		}
+		return n
+	default:
+		return 0
+	}
+}
+
 // Compile validates the schema, injects built-in attrs, and compiles it
 // against JSON Schema 2020-12. schemaPath is the directory containing the
 // schema file. reg resolves a $ref whose canonical URL is not a local relative
@@ -107,6 +139,11 @@ func Compile(schemaRaw any, schemaPath string, reg *SchemaRegistry) (*Compiled, 
 	norm, err := Normalize(schemaRaw)
 	if err != nil {
 		return nil, fmt.Errorf("normalizing schema: %w", err)
+	}
+	if n := countProperties(norm); n > maxSchemaProperties {
+		return nil, fmt.Errorf("schema declares %d properties, more than the %d-property limit: "+
+			"compiling past it takes minutes because the JSON Schema compiler scans its queue per "+
+			"enqueued schema, so split the schema instead", n, maxSchemaProperties)
 	}
 
 	absBaseDir, err := filepath.Abs(schemaPath)

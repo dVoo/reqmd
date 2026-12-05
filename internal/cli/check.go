@@ -236,6 +236,11 @@ func validateDir(root string, opts checkOptions, w io.Writer) error {
 		return fmt.Errorf("discovering documents: %w", err)
 	}
 	filter.WriteWarnings(os.Stderr, facts.FilterWarnings)
+	// A directory holding .md files but no schema.yaml validated nothing: say so,
+	// or a whole document directory disappears from the report without a word.
+	for _, dir := range facts.SkippedNoSchema {
+		fmt.Fprintf(os.Stderr, "warning: %s has .md files but no schema.yaml\n", dir)
+	}
 	if os.Getenv("REQMD_SCAN_STATS") != "" {
 		claimed, fallbacks := parser.ScanStats()
 		if total := claimed + fallbacks; total > 0 {

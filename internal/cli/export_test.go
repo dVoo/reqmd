@@ -2,8 +2,11 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"html"
+	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -846,5 +849,152 @@ func assertIndexOmissions(t *testing.T, files map[string][]byte, script string) 
 				t.Errorf("%s still embeds the inline search payload", name)
 			}
 		}
+	}
+}
+
+// writeURLSyntaxSpec writes a tree whose document directory leaf names carry
+// URL syntax ("a#b", "a?x=1", "a%b", "a&b"), each tracing upstream to a clean
+// sys/ document so the export has cross-document links, chain cards and queue
+// items.
+func writeURLSyntaxSpec(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	writeFile(t, root, "sys/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sys\n")
+	writeFile(t, root, "sys/sys.md", "# System\n\n"+mdReq("SYS-001", "Platform", "status: approved\nvariant: [Base]\n"))
+	for i, dir := range []string{"a#b", "a?x=1", "a%b", "a&b"} {
+		writeFile(t, root, filepath.Join(dir, "schema.yaml"),
+			variantSchema+fmt.Sprintf("\nx-reqmd:\n  document-id: doc%d\n  upstream:\n    sources:\n      - ../sys/\n", i))
+		writeFile(t, root, filepath.Join(dir, "doc.md"), "# Doc\n\n"+
+			mdReq(fmt.Sprintf("D%d-001", i), "Traced client", "status: approved\nvariant: [Base]\ntrace: [sys/SYS-001]\n"))
+	}
+	return root
+}
+
+// hrefAttrRe matches the href and data-href attributes an export emits.
+var hrefAttrRe = regexp.MustCompile(`(?:href|data-href)="([^"]*)"`)
+
+// TestExportHTMLHrefsResolve walks every href an export emitted — in the
+// project home, in each document page (chain cards, pager, trace links) and in
+// search-index.js — decodes it and stats the file it resolves to. A page name
+// the browser would split on its own URL syntax is caught here as the 404 it
+// causes, in both output layouts.
+func TestExportHTMLHrefsResolve(t *testing.T) {
+	for _, layout := range []string{"flat", "in-place"} {
+		t.Run(layout, func(t *testing.T) {
+			root := writeURLSyntaxSpec(t)
+			args := []string{"export", "html", root}
+			outDir := root
+			if layout == "flat" {
+				outDir = t.TempDir()
+				args = append(args, "-o", outDir)
+			}
+			if _, err := runCmd(t, NewRootCmd(""), args...); err != nil {
+				t.Fatalf("export html: %v", err)
+			}
+			assertExportHrefsResolve(t, outDir)
+		})
+	}
+}
+
+// assertExportHrefsResolve stats the target of every href in every page of an
+// exported tree, and of every record in its offline search index.
+func assertExportHrefsResolve(t *testing.T, dir string) {
+	t.Helper()
+	pages := 0
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".html") {
+			return err
+		}
+		pages++
+		src, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, m := range hrefAttrRe.FindAllStringSubmatch(string(src), -1) {
+			assertHrefTarget(t, path, m[1])
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walking the export: %v", err)
+	}
+	if pages == 0 {
+		t.Fatalf("no pages under %s", dir)
+	}
+
+	// The offline index carries one href per requirement, relative to index.html.
+	script, err := os.ReadFile(filepath.Join(dir, "search-index.js"))
+	if err != nil {
+		t.Fatalf("reading search-index.js: %v", err)
+	}
+	payload := strings.TrimSuffix(strings.TrimPrefix(string(script), "window.__REQMD_SEARCH_INDEX__="), ";\n")
+	var records []struct {
+		Href string `json:"h"`
+	}
+	if err := json.Unmarshal([]byte(payload), &records); err != nil {
+		t.Fatalf("decoding search-index.js: %v", err)
+	}
+	if len(records) == 0 {
+		t.Error("search-index.js carries no href to check")
+	}
+	for _, rec := range records {
+		assertHrefTarget(t, filepath.Join(dir, "index.html"), rec.Href)
+	}
+}
+
+// assertHrefTarget decodes one href relative to the page that emitted it and
+// stats the file it names. Links to another origin, mail links, data URIs and
+// same-page fragments are not this export's files.
+func assertHrefTarget(t *testing.T, page, href string) {
+	t.Helper()
+	href = html.UnescapeString(href) // the attribute value the browser reads
+	switch {
+	case href == "", strings.HasPrefix(href, "#"), strings.HasPrefix(href, "data:"),
+		strings.HasPrefix(href, "mailto:"), strings.Contains(href, "://"):
+		return
+	}
+	path, _, _ := strings.Cut(href, "#") // drop the anchor
+	path, _, _ = strings.Cut(path, "?")  // drop the page query
+	if path == "" {
+		return
+	}
+	decoded, err := url.PathUnescape(path)
+	if err != nil {
+		t.Errorf("%s: href %q is not a decodable path: %v", page, href, err)
+		return
+	}
+	target := filepath.Join(filepath.Dir(page), filepath.FromSlash(decoded))
+	if _, err := os.Stat(target); err != nil {
+		t.Errorf("%s: href %q resolves to %s: %v", page, href, target, err)
+	}
+}
+
+// TestExportHTMLRejectsDirectoryConflict pins the pre-flight: a document
+// directory named index.html/ (or search-index.js/) cannot also be the file the
+// export writes beside it, so the export fails before writing anything instead
+// of leaving pages without an index behind.
+func TestExportHTMLRejectsDirectoryConflict(t *testing.T) {
+	for _, dir := range []string{"index.html", "search-index.js"} {
+		t.Run(dir, func(t *testing.T) {
+			root := t.TempDir()
+			writeFile(t, root, filepath.Join(dir, "schema.yaml"), variantSchema+"\nx-reqmd:\n  document-id: doc\n")
+			writeFile(t, root, filepath.Join(dir, "doc.md"), "# Doc\n\n"+mdReq("DOC-001", "Requirement", "status: approved\nvariant: [Base]\n"))
+
+			_, err := runCmd(t, NewRootCmd(""), "export", "html", root)
+			if err == nil {
+				t.Fatalf("a document directory named %s/ must fail the export", dir)
+			}
+			if !strings.Contains(err.Error(), filepath.Join(root, dir)) {
+				t.Errorf("error %q must name the conflicting path", err)
+			}
+			if _, err := os.Stat(filepath.Join(root, dir, dir+"-requirements.html")); err == nil {
+				t.Error("a page was written before the conflict was reported")
+			}
+			for _, name := range []string{"index.html", "search-index.js"} {
+				if fi, err := os.Stat(filepath.Join(root, name)); err == nil && !fi.IsDir() {
+					t.Errorf("%s was written before the conflict was reported", name)
+				}
+			}
+		})
 	}
 }

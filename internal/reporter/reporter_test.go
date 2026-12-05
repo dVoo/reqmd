@@ -249,8 +249,8 @@ func TestFormat_DuplicateReqIDPrintsFindingsOnce(t *testing.T) {
 			{Path: "spec/dup", Title: "dup-srs", ReqCount: 1, ReqIDs: []string{"DUP-001", "DUP-001", "DUP-001"}},
 		},
 		GraphChecks: []graph.CheckResult{
-			{Level: graph.LevelError, ReqID: "DUP-001", File: "spec/dup/a.md", Message: "duplicate requirement ID: already defined in a.md"},
-			{Level: graph.LevelWarning, ReqID: "DUP-001", File: "spec/dup/a.md", Message: "reference SYS-001 not found"},
+			{Level: graph.LevelError, Code: graph.CodeDuplicateID, ReqID: "DUP-001", File: "spec/dup/a.md", Message: "duplicate requirement ID: already defined in a.md"},
+			{Level: graph.LevelWarning, Code: graph.CodeBrokenRef, ReqID: "DUP-001", File: "spec/dup/a.md", Message: "reference SYS-001 not found"},
 		},
 	}
 	r.NewIndex()
@@ -261,13 +261,41 @@ func TestFormat_DuplicateReqIDPrintsFindingsOnce(t *testing.T) {
 			t.Errorf("finding %q printed %d times, want 1\ngot:\n%s", msg, n, got)
 		}
 	}
-	if n := strings.Count(got, "DUP-001  attributes valid"); n != 1 {
+	// A duplicate ID is not a trace check: its declaration was dropped before
+	// tracing, so the status line names it instead of pointing at the checks.
+	if n := strings.Count(got, "DUP-001  duplicate ID (see findings below)"); n != 1 {
 		t.Errorf("requirement line printed %d times, want 1\ngot:\n%s", n, got)
 	}
 	// The duplicated ID is one rendered requirement, invalid by its graph
 	// error: the triple must not count the dropped declaration as a second one.
 	if !strings.Contains(got, "Summary: 1 total, 0 valid, 1 invalid, 0 parse errors") {
 		t.Errorf("summary should count the three declarations as one invalid requirement\ngot:\n%s", got)
+	}
+}
+
+// TestFindingsDetail pins which annotation a requirement's status line carries
+// when its findings are printed below it: a duplicate ID names itself, and a
+// non-trace attribute check points at the findings rather than at trace checks
+// that hold nothing for it. A duplicate outranks the generic wording.
+func TestFindingsDetail(t *testing.T) {
+	trace := graph.CheckResult{Level: graph.LevelWarning, Code: graph.CodeBrokenRef}
+	dup := graph.CheckResult{Level: graph.LevelError, Code: graph.CodeDuplicateID}
+	cases := []struct {
+		name   string
+		checks []graph.CheckResult
+		want   string
+	}{
+		{"duplicate-id", []graph.CheckResult{dup}, "duplicate ID (see findings below)"},
+		{"attribute-check", []graph.CheckResult{{Level: graph.LevelError, Code: graph.CodeMandatoryDisposition}}, "attributes valid (see findings below)"},
+		{"trace-check", []graph.CheckResult{trace}, "attributes valid (see trace checks below)"},
+		{"duplicate-and-trace", []graph.CheckResult{dup, trace}, "duplicate ID (see findings below)"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := findingsDetail(tc.checks); got != tc.want {
+				t.Errorf("findingsDetail = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 

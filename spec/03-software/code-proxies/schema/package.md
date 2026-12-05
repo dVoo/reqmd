@@ -3076,19 +3076,49 @@ model and the reporters carry.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 644
+x-reqmd.source-line: 681
 x-reqmd.symbol-kind: method
 trace: []
 ```
 
 Validate checks a requirement's attrs against the compiled schema.
 
+### CODE-schema-maxSchemaProperties-9d85b2c: maxSchemaProperties
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/schema.go
+x-reqmd.source-line: 106
+x-reqmd.symbol-kind: const
+trace: []
+```
+
+maxSchemaProperties bounds the properties one schema may declare.
+
+shortcut: the bound stands in for santhosh-tekuri/jsonschema/v6's queue, which
+scans its pending set per enqueued schema, so compile time grows quadratically:
+20k properties ≈ 2s, 60k ≈ 20s, 100k ≈ 82s. Upgrade when that dependency
+enqueues in amortised constant time.
+
+### CODE-schema-countProperties-b10806a: countProperties
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/schema.go
+x-reqmd.source-line: 110
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+countProperties counts the property declarations anywhere in a schema, which
+is what drives the compiler's queue length.
+
 ### CODE-schema-Compile-cf14b49: Compile
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 104
+x-reqmd.source-line: 136
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3103,7 +3133,7 @@ path; it may be nil, and then only relative file refs resolve.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 230
+x-reqmd.source-line: 267
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3116,7 +3146,7 @@ schema reached under two paths is told apart from two files claiming one $id.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 246
+x-reqmd.source-line: 283
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3131,7 +3161,7 @@ resources and is not safe for concurrent use, so every Compile gets its own.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 261
+x-reqmd.source-line: 298
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3147,7 +3177,7 @@ also rejected a non-string $schema.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 273
+x-reqmd.source-line: 310
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3161,7 +3191,7 @@ marks an omitted $schema.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 284
+x-reqmd.source-line: 321
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -3175,7 +3205,7 @@ base directory and registry picture agree.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 291
+x-reqmd.source-line: 328
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -3188,7 +3218,7 @@ this drops it wholesale rather than growing without limit.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 299
+x-reqmd.source-line: 336
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3205,7 +3235,7 @@ and it decides the projection's column order.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 315
+x-reqmd.source-line: 352
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3215,7 +3245,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 321
+x-reqmd.source-line: 358
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3225,7 +3255,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 330
+x-reqmd.source-line: 367
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3235,7 +3265,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 338
+x-reqmd.source-line: 375
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3248,7 +3278,7 @@ schema is only reusable while the files it loaded still hold the same bytes.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 354
+x-reqmd.source-line: 391
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -3262,7 +3292,7 @@ document defaults, which name document-ids or levels.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 359
+x-reqmd.source-line: 396
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -3276,7 +3306,7 @@ underscore.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 369
+x-reqmd.source-line: 406
 x-reqmd.symbol-kind: var
 trace: []
 ```
@@ -3290,7 +3320,7 @@ understand, and would otherwise be dropped without a word.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 387
+x-reqmd.source-line: 424
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3305,7 +3335,7 @@ tokens) lives in the dedicated collectors.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 434
+x-reqmd.source-line: 471
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3317,7 +3347,7 @@ requireString accepts a non-empty string value. The caller names the field.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 447
+x-reqmd.source-line: 484
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3330,7 +3360,7 @@ pattern (it is used as a trace-ref prefix, so it must be predictable).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 460
+x-reqmd.source-line: 497
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3343,7 +3373,7 @@ strings (the shape used by disjoint-check).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 480
+x-reqmd.source-line: 517
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3356,7 +3386,7 @@ validateUpstream type-checks the upstream block: a map with a non-empty
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 518
+x-reqmd.source-line: 555
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3373,7 +3403,7 @@ Returns nil (no error) when the key is absent.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 570
+x-reqmd.source-line: 607
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3389,7 +3419,7 @@ additions are a no-op.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 620
+x-reqmd.source-line: 657
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3406,7 +3436,7 @@ must never leak into the next.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 667
+x-reqmd.source-line: 704
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3421,7 +3451,7 @@ afterwards by Compile, into the returned copy.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 683
+x-reqmd.source-line: 720
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3433,7 +3463,7 @@ normalizeAttrs returns the JSON form of one requirement's attribute map.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 692
+x-reqmd.source-line: 729
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3446,7 +3476,7 @@ the offending key in the error.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 709
+x-reqmd.source-line: 746
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3462,7 +3492,7 @@ same literal means the same value in a schema and in a reqmd block.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 769
+x-reqmd.source-line: 806
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3475,7 +3505,7 @@ the validator panics on them instead of reporting an error.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 781
+x-reqmd.source-line: 818
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3491,7 +3521,7 @@ run. Keywords are checked in a fixed order so the reported error is stable.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 839
+x-reqmd.source-line: 876
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3503,7 +3533,7 @@ requireStringArray enforces an array of strings. The caller names the field.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 855
+x-reqmd.source-line: 892
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3515,7 +3545,7 @@ jsonShape names the JSON type of a decoded YAML value for error messages.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 878
+x-reqmd.source-line: 915
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3532,7 +3562,7 @@ property introspection.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 913
+x-reqmd.source-line: 950
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3548,7 +3578,7 @@ x-reqmd.additional-status-values additions.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema.go
-x-reqmd.source-line: 931
+x-reqmd.source-line: 968
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3563,7 +3593,7 @@ pristine.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 13
+x-reqmd.source-line: 14
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3575,7 +3605,7 @@ validSchema is a valid JSON Schema 2020-12 in YAML map form.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 32
+x-reqmd.source-line: 33
 x-reqmd.symbol-kind: function
 trace:
   - CODE-schema-Compile-cf14b49
@@ -3586,7 +3616,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 43
+x-reqmd.source-line: 44
 x-reqmd.symbol-kind: function
 trace:
   - CODE-schema-Compile-cf14b49
@@ -3597,7 +3627,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 51
+x-reqmd.source-line: 52
 x-reqmd.symbol-kind: function
 trace:
   - CODE-schema-Validate-dc2b0c7
@@ -3608,7 +3638,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 69
+x-reqmd.source-line: 70
 x-reqmd.symbol-kind: function
 trace:
   - CODE-schema-Validate-dc2b0c7
@@ -3619,7 +3649,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 91
+x-reqmd.source-line: 92
 x-reqmd.symbol-kind: function
 trace:
   - CODE-schema-Validate-dc2b0c7
@@ -3630,7 +3660,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 110
+x-reqmd.source-line: 111
 x-reqmd.symbol-kind: function
 trace:
   - CODE-schema-Validate-dc2b0c7
@@ -3641,7 +3671,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 135
+x-reqmd.source-line: 136
 x-reqmd.symbol-kind: function
 trace:
   - CODE-schema-Compile-cf14b49
@@ -3659,7 +3689,7 @@ T8 / T17: additional-status-values accepted and applied to the built-in
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 158
+x-reqmd.source-line: 159
 x-reqmd.symbol-kind: function
 trace:
   - CODE-schema-Compile-cf14b49
@@ -3670,7 +3700,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 173
+x-reqmd.source-line: 174
 x-reqmd.symbol-kind: function
 trace:
   - CODE-schema-Compile-cf14b49
@@ -3683,7 +3713,7 @@ T9: built-in collision rejected as config-error.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 190
+x-reqmd.source-line: 191
 x-reqmd.symbol-kind: function
 trace:
   - CODE-schema-Compile-cf14b49
@@ -3696,7 +3726,7 @@ T10: capitalized additions rejected (lowercase-only is config-error).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 211
+x-reqmd.source-line: 212
 x-reqmd.symbol-kind: function
 trace:
   - CODE-schema-Compile-cf14b49
@@ -3709,7 +3739,7 @@ T18: duplicate additions rejected.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 230
+x-reqmd.source-line: 231
 x-reqmd.symbol-kind: function
 trace:
   - CODE-schema-Compile-cf14b49
@@ -3723,7 +3753,7 @@ built-in redefinition check.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 251
+x-reqmd.source-line: 252
 x-reqmd.symbol-kind: function
 trace:
   - CODE-schema-Compile-cf14b49
@@ -3739,7 +3769,7 @@ so it's not flagged as an "additional" property.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 287
+x-reqmd.source-line: 288
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3751,7 +3781,7 @@ x-reqmd.requires-trace-from document default
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 298
+x-reqmd.source-line: 299
 x-reqmd.symbol-kind: function
 trace:
   - CODE-schema-Compile-cf14b49
@@ -3762,7 +3792,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 310
+x-reqmd.source-line: 311
 x-reqmd.symbol-kind: function
 trace:
   - CODE-schema-Compile-cf14b49
@@ -3773,7 +3803,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 334
+x-reqmd.source-line: 335
 x-reqmd.symbol-kind: function
 trace:
   - CODE-schema-ParseXReqmd-08c877e
@@ -3784,7 +3814,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 345
+x-reqmd.source-line: 346
 x-reqmd.symbol-kind: function
 trace:
   - CODE-schema-ParseXReqmd-08c877e
@@ -3795,7 +3825,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 359
+x-reqmd.source-line: 360
 x-reqmd.symbol-kind: function
 trace:
   - CODE-schema-ParseXReqmd-08c877e
@@ -3806,7 +3836,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 370
+x-reqmd.source-line: 371
 x-reqmd.symbol-kind: function
 trace:
   - CODE-schema-ParseXReqmd-08c877e
@@ -3817,7 +3847,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 386
+x-reqmd.source-line: 387
 x-reqmd.symbol-kind: function
 trace:
   - CODE-schema-ParseXReqmd-08c877e
@@ -3828,7 +3858,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 405
+x-reqmd.source-line: 406
 x-reqmd.symbol-kind: function
 trace:
   - CODE-schema-Compile-cf14b49
@@ -3846,7 +3876,7 @@ nothing declared validated clean (a typo silently disabled validation).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 484
+x-reqmd.source-line: 485
 x-reqmd.symbol-kind: function
 trace:
   - CODE-schema-Compile-cf14b49
@@ -3861,7 +3891,7 @@ used to report every attribute - including undeclared ones - as valid.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 500
+x-reqmd.source-line: 501
 x-reqmd.symbol-kind: function
 trace:
   - CODE-schema-Compile-cf14b49
@@ -3877,7 +3907,7 @@ accept schemas whose keywords mean something else, so it is a schema error
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 529
+x-reqmd.source-line: 530
 x-reqmd.symbol-kind: function
 trace:
   - CODE-schema-Compile-cf14b49
@@ -3893,7 +3923,7 @@ canonicalisation regression cannot pass silently.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 564
+x-reqmd.source-line: 565
 x-reqmd.symbol-kind: function
 trace:
   - CODE-schema-Compile-cf14b49
@@ -3909,7 +3939,7 @@ neighbour must not compile to a silently unvalidated attribute.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 578
+x-reqmd.source-line: 579
 x-reqmd.symbol-kind: function
 trace:
   - CODE-schema-Validate-dc2b0c7
@@ -3920,7 +3950,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 626
+x-reqmd.source-line: 627
 x-reqmd.symbol-kind: function
 trace:
   - CODE-schema-Compile-cf14b49
@@ -3936,7 +3966,7 @@ as JSON).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 658
+x-reqmd.source-line: 659
 x-reqmd.symbol-kind: function
 trace:
   - CODE-schema-Validate-dc2b0c7
@@ -3951,7 +3981,7 @@ with non-string keys is named instead of silently dropped.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/schema/schema_test.go
-x-reqmd.source-line: 686
+x-reqmd.source-line: 687
 x-reqmd.symbol-kind: function
 trace:
   - CODE-schema-Compile-cf14b49
@@ -3961,6 +3991,21 @@ TestCompile_SpecialCharactersInDirectoryName pins the file:// base URI: a
 directory name is user data, so '#', '%', '?' or a newline in it must stay a
 path segment. Building the URI by string concatenation made every tree in
 such a directory uncheckable ("must not have a fragment" / invalid escape).
+
+### CODE-schema-TestCompile\_PropertyLimit-863e74e: TestCompile\_PropertyLimit
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/schema/schema_test.go
+x-reqmd.source-line: 715
+x-reqmd.symbol-kind: function
+trace:
+  - CODE-schema-Compile-cf14b49
+```
+
+TestCompile_PropertyLimit pins the guard in front of the compiler's quadratic
+queue: an absurd property count fails fast with a message naming both numbers
+instead of compiling for minutes, while a large-but-sane schema still compiles.
 
 ## internal/schema/traceid\_test.go
 ### CODE-schema-TestTraceRefPatternMatchesRenderer-9d39e22: TestTraceRefPatternMatchesRenderer

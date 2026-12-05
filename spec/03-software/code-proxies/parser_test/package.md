@@ -279,3 +279,18 @@ against the remaining schemas reported "declared in no schema.yaml" and hid
 the schema's own PARSE ERROR (exit 2). The set is validated only when every
 schema compiled, the rule --filter already follows.
 
+### CODE-parser\_test-TestDiscover\_BrokenSymlinkNamesTarget-dc51c06: TestDiscover\_BrokenSymlinkNamesTarget
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/parser/discovery_test.go
+x-reqmd.source-line: 413
+x-reqmd.symbol-kind: function
+trace:
+  - parser/CODE-parser-Discover-cc87d2f
+```
+
+TestDiscover_BrokenSymlinkNamesTarget pins the message a vanished link target
+produces: the entry is still refused (exit 2, as before), but the diagnostic
+names the link and where it pointed so the author knows what to restore.
+

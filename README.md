@@ -475,7 +475,14 @@ These attributes are reserved by reqmd and injected automatically — you must
 | `version` | `int` | Version number for trace pinning (e.g. `SYS-001~3`) |
 | `status` | `enum` | Approval lifecycle. Default: `approved`. Only `approved` satisfies traceability coverage. |
 
-All built-in attributes are **optional**. Redefining them in `schema.yaml` is a compile error — in the root
+All built-in attributes are **optional**. A schema may declare at most 50,000
+properties across its composition: past that the JSON Schema compiler's queue
+scan turns compilation quadratic (20k ≈ 2s, 100k ≈ 82s), so `reqmd` refuses the
+schema with a message naming the count and the limit instead of stalling a CI
+run. A directory's spec never approaches it — a generated one that does should
+be split.
+
+Redefining them in `schema.yaml` is a compile error — in the root
 `properties` and in any object subschema the root is composed of (`allOf`/`anyOf`/`oneOf`/`then`/`else`
 and their `$ref` targets). An `if` subschema is a condition, not a redefinition, so
 `if: {properties: {status: {const: review}}}` is legal.
@@ -654,8 +661,12 @@ directory can be linked in. It does **not** read non-regular files: a FIFO,
 socket, or device is rejected loudly instead of blocking the walk — a `*.md`
 becomes a `PARSE ERROR` row (`reading: not a regular file`, exit 2), and a
 `schema.yaml` fails discovery (`discovering documents: … not a regular file`,
-exit 1). A directory name containing `#`, `%`, `?`, or a newline validates
-normally — it does not break the schema's base URI.
+exit 1). A `*.md` symlink whose target is gone reports itself as
+`broken symlink -> <target>` (still exit 2). A directory holding `.md` files but
+no `schema.yaml` validates nothing, so `check` names it on stderr
+(`warning: <dir> has .md files but no schema.yaml`) — a warning only, the exit
+code and the report are unchanged. A directory name containing `#`, `%`, `?`,
+or a newline validates normally — it does not break the schema's base URI.
 
 ### 7. Document frontmatter (YAML)
 
@@ -1004,7 +1015,13 @@ produces a semantic diff:
 
 `--filter` is compiled **once** over both snapshots' schemas, so filtering on
 an attribute that only the newer ref declares works (with `--relaxed-filter`,
-an attribute no snapshot declares warns a single time).
+an attribute no snapshot declares warns a single time). A filter that keeps no
+requirement in either snapshot warns rather than printing an empty diff that
+reads as "nothing changed".
+
+A requirement ID declared twice in one document is reported as a `duplicates`
+entry (and on stderr) instead of vanishing: the diff keeps the first
+declaration, the identity the graph uses.
 
 Use `--json` for a structured report suitable for CI or release-note generation.
 Errors exit non-zero — a missing tag or a failed `git archive` exits 1, while a
@@ -1123,8 +1140,10 @@ applying). `repin` rewrites **only the trace reference value** — an `~N` insid
 `disposition-reason`, a custom attribute, or body prose is left byte-identical,
 quoted trace items keep their quoting, and a `reqmd` fence left unclosed at EOF
 is still rewritten. A requirement whose `reqmd-suppress` names `version-pin` is
-skipped. The dry run lists every delta (predated ones included, since they are
-not applied) and summarises them by kind — `N outdated, N unpinned, N predated` —
+skipped. A trace list that names one target twice is each pin's own claim:
+every outdated pin in it is rewritten, not only the last one. The dry run lists
+every delta (predated ones included, since they are not applied) and summarises
+them by kind — `N outdated, N unpinned, N predated` —
 while the prompt and `applied N changes` count only the pins that will be/were
 actually written; predated pins are then listed again as skipped, for manual
 review.
@@ -1553,6 +1572,10 @@ header is unique: a schema property named like one of those fixed columns
 | **HTML** | Color-coded verdict chips on measure cards — green (pass), red (fail), orange (inconclusive), gray (skipped), plus an explicit **no verdict** chip for eligible measures without a result. The rolled-up evidence list shows the contributing case, outcome, and source file. |
 | **JSON** | `results.ndjson` — one row per measure verdict (rolled-up outcome, contributing cases, source). Only with `--results`; otherwise the file is written empty. |
 
+`export json` is all-or-nothing: a tree with `PARSE ERROR` rows writes **no**
+table and exits 2, so a warehouse loader never ingests a partial snapshot at
+exit 0. `export csv` and `export html` still export what they could read.
+
 ```sh
 reqmd export csv requirements/ --results ci-out/ -o docs/
 reqmd export html requirements/ --results ci-out/ -o docs/
@@ -1618,6 +1641,9 @@ that does not exist), a root that cannot be read, or a tree in which no
 `schema.yaml` was found. Nothing was validated, so a script that reads only the
 code cannot tell "your requirements are invalid" from "reqmd never got to look"
 — check the message, which names the directory, the root or the missing schema.
+
+A `reqmd` block's YAML error names the line in the **`.md` file**, not the line
+inside the block, and a `schema.yaml` syntax error names its line too.
 
 A parse error is a **row in the report**, not an abort. Every tree-reading
 command — `check`, `ls`, `stats`, `export csv|html|json`, `repin` — still

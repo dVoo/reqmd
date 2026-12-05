@@ -107,7 +107,9 @@ func runBaselineDiff(cmd *cobra.Command, args []string, opts baselineDiffOptions
 	// the newer ref is declared, and relaxed-mode warnings are printed once.
 	// Filtering stays before diffing: an attribute transition still shows as
 	// added on the newer side of the view.
+	filtered := false
 	if opts.filterExpr != "" {
+		unfiltered := countRequirements(docs1) + countRequirements(docs2)
 		union := make([]model.Document, 0, len(docs1)+len(docs2))
 		union = append(append(union, docs1...), docs2...)
 		f, warnings, ferr := filter.CompileForDocs(union, opts.filterExpr, opts.relaxedFilter)
@@ -121,10 +123,22 @@ func runBaselineDiff(cmd *cobra.Command, args []string, opts baselineDiffOptions
 		if docs2, err = f.FilterDocs(docs2); err != nil {
 			return fmt.Errorf("applying filter %q: %w", opts.filterExpr, err)
 		}
+		// A filter that matches nothing anywhere would otherwise read as a clean
+		// "the spec did not change" report, so say it matched nothing.
+		if unfiltered > 0 && countRequirements(docs1)+countRequirements(docs2) == 0 {
+			fmt.Fprintf(cmd.ErrOrStderr(), "warning: filter %q matched 0 requirements in %s and %s\n", opts.filterExpr, tag1, tag2)
+		}
+		filtered = true
 	}
 
 	// Diff.
 	result := diff.Diff(docs1, docs2, schemas1, schemas2, tag1, tag2)
+	if filtered {
+		result.Filter = opts.filterExpr
+	}
+	for _, dup := range result.Duplicates {
+		fmt.Fprintf(cmd.ErrOrStderr(), "warning: duplicate requirement ID %q in %s\n", dup.ID, dup.DocPath)
+	}
 
 	// Detect submodule changes (Option B: call separately, don't grow Diff signature)
 	subs1, err := parser.ListSubmodulesAtTag(root, tag1)

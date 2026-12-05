@@ -692,6 +692,14 @@ func openBrowser(url string) error {
 	return nil
 }
 
+// maxSSEClients caps concurrent live-reload streams: each holds a goroutine and
+// a file descriptor for as long as the browser keeps the tab open.
+const maxSSEClients = 64
+
+// sseWriteTimeout bounds a single event write, so a client that stopped reading
+// cannot pin its goroutine and descriptor forever.
+const sseWriteTimeout = 10 * time.Second
+
 // sseHandler implements Server-Sent Events for live-reload.
 func (s *serveData) sseHandler(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
@@ -700,14 +708,16 @@ func (s *serveData) sseHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-
 	client := make(chan struct{}, 1)
 	s.sseMu.Lock()
 	if s.sseClients == nil {
 		s.sseClients = make(map[chan struct{}]struct{})
+	}
+	if len(s.sseClients) >= maxSSEClients {
+		s.sseMu.Unlock()
+		w.Header().Set("Retry-After", "5")
+		http.Error(w, "too many live-reload clients", http.StatusServiceUnavailable)
+		return
 	}
 	s.sseClients[client] = struct{}{}
 	s.sseMu.Unlock()
@@ -718,17 +728,37 @@ func (s *serveData) sseHandler(w http.ResponseWriter, r *http.Request) {
 		s.sseMu.Unlock()
 	}()
 
-	// Send initial connected event
-	_, _ = fmt.Fprintf(w, "event: connected\ndata: \n\n")
-	flusher.Flush()
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
 
+	// send writes one event under a write deadline and reports the write error,
+	// which ends the stream: the client is gone rather than slow.
+	send := func(event string) error {
+		// A ResponseWriter without deadline support (a test recorder) still
+		// streams; only the timeout is missed.
+		err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(sseWriteTimeout))
+		if err != nil && !errors.Is(err, http.ErrNotSupported) {
+			return err
+		}
+		if _, err := fmt.Fprintf(w, "event: %s\ndata: \n\n", event); err != nil {
+			return err
+		}
+		flusher.Flush()
+		return nil
+	}
+
+	if err := send("connected"); err != nil {
+		return
+	}
 	for {
 		select {
 		case <-r.Context().Done():
 			return
 		case <-client:
-			_, _ = fmt.Fprintf(w, "event: reload\ndata: \n\n")
-			flusher.Flush()
+			if err := send("reload"); err != nil {
+				return
+			}
 		}
 	}
 }
@@ -905,7 +935,7 @@ func (snap *serveSnapshot) docHref(docIdx uint32, page int) string {
 	if int(docIdx) >= len(snap.docs) {
 		return "#"
 	}
-	href := snap.outPaths[snap.docs[docIdx].Path]
+	href := exporter.PageHref(snap.outPaths[snap.docs[docIdx].Path])
 	if page > 1 {
 		href = fmt.Sprintf("%s?page=%d", href, page)
 	}
@@ -916,7 +946,7 @@ func (snap *serveSnapshot) docHref(docIdx uint32, page int) string {
 // holds the requirement, keeping the queue's URL state.
 func (s *serveData) queueHref(snap *serveSnapshot) func(docPath, reqID, query string) string {
 	return func(docPath, reqID, query string) string {
-		href := snap.outPaths[docPath]
+		href := exporter.PageHref(snap.outPaths[docPath])
 		page := 1
 		if idx, ok := snap.graph.LookupID(reqID); ok {
 			page = exporter.PageOf(snap.graph, idx, snap.hooks)
@@ -1222,12 +1252,14 @@ func searchQuery(r *http.Request) search.Query {
 	return query
 }
 
-// searchHandler answers GET /api/search from the published index. An index that
-// does not exist yet answers an empty response rather than 404: an empty tree is
-// a valid tree to search.
+// searchHandler answers GET /api/search from the published index. HEAD answers
+// the same headers with no body. An index that does not exist yet answers an
+// empty response rather than 404: an empty tree is a valid tree to search.
 func (s *serveData) searchHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		w.Header().Set("Allow", http.MethodGet)
+	switch r.Method {
+	case http.MethodGet, http.MethodHead:
+	default:
+		w.Header().Set("Allow", "GET, HEAD")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
@@ -1249,6 +1281,10 @@ func (s *serveData) searchHandler(w http.ResponseWriter, r *http.Request) {
 	// Every answer describes the tree as it was a moment ago, so nothing may
 	// cache it.
 	w.Header().Set("Cache-Control", "no-store")
+	if r.Method == http.MethodHead {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
 	if err := json.NewEncoder(w).Encode(resp); err != nil {
 		fmt.Fprintf(os.Stderr, "writing search response: %v\n", err)
 	}

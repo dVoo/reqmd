@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -320,6 +321,13 @@ func RegularMode(path string, e os.DirEntry) (os.FileMode, error) {
 	if mode&os.ModeSymlink != 0 {
 		info, err := os.Stat(path)
 		if err != nil {
+			// A link whose target is gone is a broken spec entry, not a broken
+			// machine: name the target so the author knows what to restore.
+			if errors.Is(err, fs.ErrNotExist) {
+				if target, linkErr := os.Readlink(path); linkErr == nil {
+					return 0, fmt.Errorf("reading %s: broken symlink -> %s", path, target)
+				}
+			}
 			return 0, fmt.Errorf("reading %s: %w", path, err)
 		}
 		mode = info.Mode()
@@ -335,12 +343,21 @@ func RegularMode(path string, e os.DirEntry) (os.FileMode, error) {
 // a vendored schema is a shared definition, never a document, so a schema.yaml
 // inside one must not turn its directory into a document.
 func findDocDirs(root string, schemaDirs []string) ([]string, error) {
-	var docDirs []string
-	err := WalkDirs(root, schemaDirs, func(dir string) error {
+	docDirs, _, err := findDocDirsAndSkipped(root, schemaDirs)
+	return docDirs, err
+}
+
+// findDocDirsAndSkipped is findDocDirs that also returns the directories holding
+// .md files but no schema.yaml. Those are not documents — nothing in them can be
+// validated — but a directory the author expected to be validated must not be
+// skipped without a word, so `check` names them.
+func findDocDirsAndSkipped(root string, schemaDirs []string) (docDirs, skipped []string, err error) {
+	err = WalkDirs(root, schemaDirs, func(dir string) error {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			return err
 		}
+		hasSchema := false
 		for _, e := range entries {
 			if e.IsDir() || e.Name() != "schema.yaml" {
 				continue
@@ -348,18 +365,28 @@ func findDocDirs(root string, schemaDirs []string) ([]string, error) {
 			if _, err := RegularMode(filepath.Join(dir, e.Name()), e); err != nil {
 				return err
 			}
-			docDirs = append(docDirs, dir)
+			hasSchema = true
 			break
+		}
+		if hasSchema {
+			docDirs = append(docDirs, dir)
+			return nil
+		}
+		for _, e := range entries {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), ".md") {
+				skipped = append(skipped, dir)
+				break
+			}
 		}
 		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("walking %s: %w", root, err)
+		return nil, nil, fmt.Errorf("walking %s: %w", root, err)
 	}
 	if len(docDirs) == 0 {
-		return nil, fmt.Errorf("no schema.yaml found under %s", root)
+		return nil, nil, fmt.Errorf("no schema.yaml found under %s", root)
 	}
-	return docDirs, nil
+	return docDirs, skipped, nil
 }
 
 // WalkDirs calls fn for root and every directory below it, depth first in
@@ -758,7 +785,15 @@ func parseMDChunk(src []byte, sourcePath string, opts ParseOptions) ([]*model.No
 				continue
 			}
 			if cur != nil && waitingForAttr && IsAttrFenceInfo(codeInfo(v, src)) {
-				if err := applyAttrYAML(cur, v.Value.Bytes(src)); err != nil {
+				// The block's own position, resolved only when the decode fails.
+				startLine := func() int {
+					segs := v.Value.Segments()
+					if len(segs) == 0 {
+						return 1
+					}
+					return 1 + bytes.Count(src[:segs[0].Start], []byte{'\n'})
+				}
+				if err := applyAttrYAML(cur, v.Value.Bytes(src), startLine); err != nil {
 					return nil, "", frontmatter, fmt.Errorf("%s: %w", sourcePath, err)
 				}
 				waitingForAttr = false

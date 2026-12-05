@@ -2,6 +2,7 @@ package exporter
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -115,6 +116,33 @@ func TestCSVOutputPaths(t *testing.T) {
 		}
 		if !strings.HasSuffix(name, ".csv") {
 			t.Errorf("%s = %q, want a .csv file name", dir, name)
+		}
+	}
+}
+
+// TestPageHref pins the href encoding of output paths: identity on ordinary
+// ASCII names (so existing exports stay byte-identical), one escape per path
+// segment for a name the browser would otherwise split, and a path that decodes
+// back to the file on disk.
+func TestPageHref(t *testing.T) {
+	tests := []struct{ path, want string }{
+		{"sys-requirements.html", "sys-requirements.html"},
+		{"../../index.html", "../../index.html"},
+		{"a/sys/sys-requirements-p2.html", "a/sys/sys-requirements-p2.html"},
+		{"a#b-requirements.html", "a%23b-requirements.html"},
+		{"a?x=1-requirements.html", "a%3Fx=1-requirements.html"},
+		{"a%b-requirements.html", "a%25b-requirements.html"},
+		{"a:b", "a%3Ab"},
+		{"a#b/a#b-requirements.html", "a%23b/a%23b-requirements.html"},
+		{"a b", "a%20b"},
+		{"d\u00f3c-requirements.html", "d%C3%B3c-requirements.html"},
+	}
+	for _, tt := range tests {
+		if got := PageHref(tt.path); got != tt.want {
+			t.Errorf("PageHref(%q) = %q, want %q", tt.path, got, tt.want)
+		}
+		if decoded, err := url.PathUnescape(PageHref(tt.path)); err != nil || decoded != tt.path {
+			t.Errorf("PageHref(%q) decodes to %q (err %v), want the path back", tt.path, decoded, err)
 		}
 	}
 }

@@ -266,11 +266,12 @@ func (r *Report) writeText(b *bufio.Writer) {
 						hasError = true
 					}
 				}
+				detail := findingsDetail(graphMsgs)
 				switch {
 				case hasError:
-					fmt.Fprintf(b, "  ❌  %s  attributes valid (see trace checks below)\n", reqID)
+					fmt.Fprintf(b, "  ❌  %s  %s\n", reqID, detail)
 				case hasWarn:
-					fmt.Fprintf(b, "  ⚠  %s  attributes valid (see trace checks below)\n", reqID)
+					fmt.Fprintf(b, "  ⚠  %s  %s\n", reqID, detail)
 				case verdict != "":
 					if verdictSource != "" {
 						fmt.Fprintf(b, "  ✅  %s  all attributes valid (%s — %s)\n", reqID, verdict, verdictSource)
@@ -354,6 +355,51 @@ func (r *Report) writeText(b *bufio.Writer) {
 		fmt.Fprintf(b, ", %d warnings", warnCount)
 	}
 	b.WriteString("\n")
+}
+
+// traceCheckCodes are the graph findings that really are rendered as trace,
+// coverage and verification-result checks. Any other failing finding — a
+// duplicate ID, an attribute-level check — has no line there, so the status
+// line must not point the reader at the trace checks for it.
+var traceCheckCodes = map[string]bool{
+	graph.CodeBrokenRef:             true,
+	graph.CodeMissingParent:         true,
+	graph.CodeCircular:              true,
+	graph.CodeUnknownCoverageSource: true,
+	graph.CodeMissingCoverage:       true,
+	graph.CodeUntraced:              true,
+	graph.CodeNoDownstream:          true,
+	graph.CodeVersionPin:            true,
+	graph.CodeFailingVerdict:        true,
+	graph.CodeMissingVerdict:        true,
+	graph.CodeUnboundResult:         true,
+}
+
+// findingsDetail is what a requirement's status line says when its findings
+// render on the lines below it: the one finding kind it names if the ID is a
+// duplicate, else the generic attribute verdict, which points at the trace
+// checks only when the remaining findings are trace checks.
+func findingsDetail(graphMsgs []graph.CheckResult) string {
+	duplicate, nonTrace := false, false
+	for _, g := range graphMsgs {
+		if g.Level != graph.LevelError && g.Level != graph.LevelWarning {
+			continue
+		}
+		switch {
+		case g.Code == graph.CodeDuplicateID:
+			duplicate = true
+		case g.Code != "" && !traceCheckCodes[g.Code]:
+			nonTrace = true
+		}
+	}
+	switch {
+	case duplicate:
+		return "duplicate ID (see findings below)"
+	case nonTrace:
+		return "attributes valid (see findings below)"
+	default:
+		return "attributes valid (see trace checks below)"
+	}
 }
 
 // FormatListTo streams the list table to w. Every column width is a constant

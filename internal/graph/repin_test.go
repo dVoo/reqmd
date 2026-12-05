@@ -345,6 +345,89 @@ func TestRepinDeltas_Sorted(t *testing.T) {
 // Repeated trace targets
 // ---------------------------------------------------------------------------
 
+// A trace list may pin the same target at several pins. Each distinct pin is
+// its own claim, so every stale one is reported and repinned: comparing only the
+// last pinned occurrence hid an earlier stale pin from both the check and repin.
+// An exact repeat of one (target, pin) stays one claim.
+func TestRepinAndPinCheck_DistinctPinsOnSameTarget(t *testing.T) {
+	cases := []struct {
+		name     string
+		trace    []any
+		wantRefs []string
+	}{
+		{"both stale", []any{"UP-001~1", "UP-001~2"}, []string{"UP-001~1", "UP-001~2"}},
+		{"stale then current", []any{"UP-001~1", "UP-001~3"}, []string{"UP-001~1"}},
+		{"identical repeat", []any{"UP-001~1", "UP-001~1"}, []string{"UP-001~1"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			g, err := graph.New([]model.Document{
+				doc("/docs/up", req("UP-001", "/docs/up/up.md", map[string]any{
+					"title":   "Up",
+					"version": 3,
+				})),
+				doc("/docs/down", req("DN-001", "/docs/down/dn.md", map[string]any{
+					"title": "Down",
+					"trace": c.trace,
+				})),
+			}, nil)
+			if err != nil {
+				t.Fatalf("New: %v", err)
+			}
+
+			var pins []graph.CheckResult
+			for _, r := range g.CheckResults() {
+				if r.Code == graph.CodeVersionPin {
+					pins = append(pins, r)
+				}
+			}
+			if len(pins) != len(c.wantRefs) {
+				t.Fatalf("version-pin findings = %d, want %d: %+v", len(pins), len(c.wantRefs), pins)
+			}
+
+			deltas := g.RepinDeltas(false)
+			var gotRefs []string
+			for _, d := range deltas {
+				gotRefs = append(gotRefs, d.SourceRef)
+			}
+			if len(deltas) != len(c.wantRefs) {
+				t.Fatalf("RepinDeltas = %+v, want %d deltas", deltas, len(c.wantRefs))
+			}
+			for i := range gotRefs {
+				if gotRefs[i] != c.wantRefs[i] {
+					t.Errorf("deltas[%d].SourceRef = %q, want %q", i, gotRefs[i], c.wantRefs[i])
+				}
+				if deltas[i].NewPin != 3 {
+					t.Errorf("delta = %+v, want NewPin 3", deltas[i])
+				}
+			}
+		})
+	}
+}
+
+// An unpinned ref repeated in one trace list is one claim too, so promote
+// proposes it once.
+func TestRepinDeltas_RepeatedUnpinnedRefOneDelta(t *testing.T) {
+	g, err := graph.New([]model.Document{
+		doc("/docs/up", req("UP-001", "/docs/up/up.md", map[string]any{
+			"version": 4,
+		})),
+		doc("/docs/down", req("DN-001", "/docs/down/dn.md", map[string]any{
+			"trace": []any{"UP-001", "UP-001"},
+		})),
+	}, nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	deltas := g.RepinDeltas(true)
+	if len(deltas) != 1 {
+		t.Fatalf("RepinDeltas(true) = %+v, want 1 unpinned delta", deltas)
+	}
+	if deltas[0].SourceRef != "UP-001" || deltas[0].NewPin != 4 {
+		t.Errorf("delta = %+v, want UP-001 -> ~4", deltas[0])
+	}
+}
+
 // A trace list may name the same target twice, once pinned and once not. The
 // pin is a claim per target, so the stale pin must still be reported and
 // repinned even when a later unpinned occurrence of the same target follows —

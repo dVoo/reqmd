@@ -23,7 +23,11 @@ func FormatDiff(result *diff.Result) string {
 	var b strings.Builder
 
 	// Header
-	fmt.Fprintf(&b, "%s=== Baseline Diff: %s → %s ===%s\n\n", colorBold, result.Tag1, result.Tag2, colorReset)
+	fmt.Fprintf(&b, "%s=== Baseline Diff: %s → %s ===%s\n", colorBold, result.Tag1, result.Tag2, colorReset)
+	if result.Filter != "" {
+		fmt.Fprintf(&b, "Filter: %s\n", result.Filter)
+	}
+	fmt.Fprintln(&b)
 
 	// Per-document diffs
 	for _, doc := range result.Documents {

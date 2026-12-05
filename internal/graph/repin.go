@@ -50,16 +50,21 @@ func (g *Graph) RepinDeltas(promoteUnpinned bool) []RepinDelta {
 		}
 		reqID, file := g.ids.str(s), g.fileOf(s)
 		targets, meta, refs := g.edges.outEdges(s)
+		// A trace list may repeat a ref. The same text is one claim and one
+		// rewrite, so it yields one delta; distinct pins on the same target is
+		// each their own delta.
+		seen := make(map[string]struct{}, len(meta))
 		for j := range meta {
 			edge := meta[j]
 			if !edge.isTrace() {
 				continue
 			}
-			if edge.flags&edgePinned != 0 && lastPinnedEdgeIndex(targets, meta, targets[j]) != j {
-				continue
-			}
 			dst := targets[j]
 			targetID, originalRef := g.ids.str(dst), refs[j]
+			if _, dup := seen[originalRef]; dup {
+				continue
+			}
+			seen[originalRef] = struct{}{}
 			pin, pinned := int(edge.pin), edge.flags&edgePinned != 0
 
 			// Unpinned promote path: opt-in only, and never for a target the same

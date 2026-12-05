@@ -3515,43 +3515,35 @@ sortedKeys returns the keys of a string-keyed map in sorted order.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/outpath.go
-x-reqmd.source-line: 19
+x-reqmd.source-line: 16
 x-reqmd.symbol-kind: const
 trace: []
 ```
 
-File-name suffixes of the exported per-document files.
-
-shortcut: the name is the document directory's leaf verbatim, so a leaf that
-carries URL syntax ("a#b", "a?x=1", "a%b") yields an href the browser reads
-as a fragment/query/escape and the link 404s. Upgrade by percent-encoding the
-page name at every href sink (export index, chain cards, search records, and
-serve's docHref) when such directory names matter.
+File-name suffixes of the exported per-document files. The name is the
+document directory's leaf verbatim, so it may carry URL syntax ("a#b",
+"a?x=1", "a%b"); every href built from it goes through PageHref.
 
 ### CODE-exporter-PageSuffix-075ae60: PageSuffix
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/outpath.go
-x-reqmd.source-line: 19
+x-reqmd.source-line: 16
 x-reqmd.symbol-kind: const
 trace: []
 ```
 
-File-name suffixes of the exported per-document files.
-
-shortcut: the name is the document directory's leaf verbatim, so a leaf that
-carries URL syntax ("a#b", "a?x=1", "a%b") yields an href the browser reads
-as a fragment/query/escape and the link 404s. Upgrade by percent-encoding the
-page name at every href sink (export index, chain cards, search records, and
-serve's docHref) when such directory names matter.
+File-name suffixes of the exported per-document files. The name is the
+document directory's leaf verbatim, so it may carry URL syntax ("a#b",
+"a?x=1", "a%b"); every href built from it goes through PageHref.
 
 ### CODE-exporter-OutputPaths-a85ac6d: OutputPaths
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/outpath.go
-x-reqmd.source-line: 31
+x-reqmd.source-line: 28
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3569,7 +3561,7 @@ parent path segments joined by "-" (spec §3.5).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/outpath.go
-x-reqmd.source-line: 39
+x-reqmd.source-line: 36
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3584,7 +3576,7 @@ name overwrite each other, losing one document's rows at exit 0.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/outpath.go
-x-reqmd.source-line: 43
+x-reqmd.source-line: 40
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3594,7 +3586,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/outpath.go
-x-reqmd.source-line: 79
+x-reqmd.source-line: 76
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3607,7 +3599,7 @@ no other output file.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/outpath.go
-x-reqmd.source-line: 102
+x-reqmd.source-line: 99
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3620,13 +3612,33 @@ keeps the document's own file name so every existing link still resolves.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/outpath.go
-x-reqmd.source-line: 111
+x-reqmd.source-line: 108
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 DocSlug is the document's output name without the page suffix, i.e. the
 value RenderHooks.PageURL receives.
+
+### CODE-exporter-PageHref-d27fe84: PageHref
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/outpath.go
+x-reqmd.source-line: 121
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+PageHref encodes an output path for use as an href: one PathEscape per
+segment, so a name the browser would otherwise split on its own syntax
+("a#b" reads as a fragment, "a?x=1" as a query, "a%b" as a broken escape)
+stays one path segment. It is the identity on [A-Za-z0-9._~-], so ordinary
+ASCII exports keep their byte-identical hrefs, and it keeps ".." intact for
+the relative links between a page, its siblings and the project root.
+
+Only hrefs are encoded. The file names themselves stay raw, on disk and in
+every map keyed on them.
 
 ## internal/exporter/pages.go
 ### CODE-exporter-DefaultPageSize-5ce9675: DefaultPageSize
@@ -3972,7 +3984,7 @@ renderer used by `export html` and `serve`.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/pages_test.go
-x-reqmd.source-line: 14
+x-reqmd.source-line: 15
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3985,7 +3997,7 @@ pagedDoc is a document of `sections` top-level sections, each holding
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/pages_test.go
-x-reqmd.source-line: 38
+x-reqmd.source-line: 39
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3998,7 +4010,7 @@ code path.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/pages_test.go
-x-reqmd.source-line: 49
+x-reqmd.source-line: 50
 x-reqmd.symbol-kind: function
 trace:
   - CODE-exporter-OutputPaths-a85ac6d
@@ -4013,7 +4025,7 @@ parent segments.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/pages_test.go
-x-reqmd.source-line: 95
+x-reqmd.source-line: 96
 x-reqmd.symbol-kind: function
 trace:
   - CODE-exporter-CSVOutputPaths-e2fb33d
@@ -4023,12 +4035,28 @@ TestCSVOutputPaths pins that the CSV file names disambiguate exactly like the
 page names: a flat -o directory would otherwise let two documents whose
 directory leaf names match overwrite each other at exit 0.
 
+### CODE-exporter-TestPageHref-65c1944: TestPageHref
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages_test.go
+x-reqmd.source-line: 127
+x-reqmd.symbol-kind: function
+trace:
+  - CODE-exporter-PageHref-d27fe84
+```
+
+TestPageHref pins the href encoding of output paths: identity on ordinary
+ASCII names (so existing exports stay byte-identical), one escape per path
+segment for a name the browser would otherwise split, and a path that decodes
+back to the file on disk.
+
 ### CODE-exporter-TestRenderDocPageSinglePage-2b3cb38: TestRenderDocPageSinglePage
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/pages_test.go
-x-reqmd.source-line: 124
+x-reqmd.source-line: 152
 x-reqmd.symbol-kind: function
 trace:
   - CODE-exporter-RenderDocPage-e9b71bb
@@ -4042,7 +4070,7 @@ emits one page with no pagination markup.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/pages_test.go
-x-reqmd.source-line: 141
+x-reqmd.source-line: 169
 x-reqmd.symbol-kind: function
 trace:
   - CODE-exporter-RenderDocPage-e9b71bb
@@ -4056,7 +4084,7 @@ of whole top-level subtrees, page-local content, and the pager links.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/pages_test.go
-x-reqmd.source-line: 183
+x-reqmd.source-line: 211
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4070,7 +4098,7 @@ check is on the markup, not the bare string.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/pages_test.go
-x-reqmd.source-line: 191
+x-reqmd.source-line: 219
 x-reqmd.symbol-kind: function
 trace:
   - CODE-exporter-RenderIndex-0dc8902
@@ -4086,7 +4114,7 @@ The palette chrome is the same in both, so the home is searchable either way.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/pages_test.go
-x-reqmd.source-line: 259
+x-reqmd.source-line: 287
 x-reqmd.symbol-kind: function
 trace:
   - CODE-exporter-RenderDocPage-e9b71bb
@@ -4101,7 +4129,7 @@ the inline app script, with no ES module and no server-only reference.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/pages_test.go
-x-reqmd.source-line: 301
+x-reqmd.source-line: 329
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4114,7 +4142,7 @@ tells rank pagination (serve) apart from subtree packing (export html).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/pages_test.go
-x-reqmd.source-line: 323
+x-reqmd.source-line: 351
 x-reqmd.symbol-kind: function
 trace:
   - CODE-exporter-RenderDocPage-e9b71bb
@@ -4129,7 +4157,7 @@ pages, and the same pager links as subtree packing.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/pages_test.go
-x-reqmd.source-line: 368
+x-reqmd.source-line: 396
 x-reqmd.symbol-kind: function
 trace:
   - CODE-exporter-PageOf-8a55774
