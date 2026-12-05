@@ -14,14 +14,17 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dVoo/reqmd/internal/exporter"
 	"github.com/dVoo/reqmd/internal/graph"
 	"github.com/dVoo/reqmd/internal/model"
 	"github.com/dVoo/reqmd/internal/parser"
+	"github.com/dVoo/reqmd/internal/search"
 	"github.com/dVoo/reqmd/internal/workspace"
 
 	"github.com/spf13/cobra"
@@ -158,7 +161,13 @@ type serveSnapshot struct {
 	// resolved from the graph.
 	rctx  *exporter.RenderContext
 	hooks exporter.RenderHooks
-	reqs  int
+}
+
+// cachedFileRecords is one .md file's projected search records plus the content
+// hash they were projected from, so an unchanged file costs no read.
+type cachedFileRecords struct {
+	hash [32]byte
+	recs []search.Record
 }
 
 // serveData holds shared state for the serve command.
@@ -174,6 +183,12 @@ type serveData struct {
 	sseMu        sync.Mutex
 	staleWait    time.Duration
 	hooks        exporter.RenderHooks
+	// searchCache holds each file's records. Only buildSnapshot touches it, and
+	// buildSnapshot runs serially, so it needs no lock of its own.
+	searchCache map[string]cachedFileRecords
+	// search is the published index. A request reads it while a rebuild is in
+	// flight, so the swap is atomic and the index itself is immutable.
+	search atomic.Pointer[search.TextIndex]
 }
 
 // newServeData opens the resident workspace and builds the render snapshot.
@@ -197,12 +212,16 @@ func newServeData(root string, resultsPaths, schemaDirs []string) (*serveData, w
 		resultsPaths: resultsPaths,
 		cache:        newPageCache(defaultPageCacheBytes),
 		staleWait:    staleBodyWait,
+		searchCache:  make(map[string]cachedFileRecords),
 		hooks: exporter.RenderHooks{
 			// A serve page addresses its siblings by query only, keeping the base
 			// URL of the page the reader is already on.
 			PageURL:          func(_ string, page int) string { return fmt.Sprintf("?page=%d", page) },
 			PageByRank:       true,
 			LiveReloadScript: true,
+			// serve always searches through its own endpoint: it keeps no bodies,
+			// so the offline index an export embeds cannot be built here.
+			SearchEndpoint: "/api/search",
 		},
 	}
 	snap, err := s.buildSnapshot()
@@ -217,9 +236,9 @@ func newServeData(root string, resultsPaths, schemaDirs []string) (*serveData, w
 // after the workspace's own re-check, so it never races a mutation.
 //
 // The graph's dense query state is filled on demand: its fill is a sync.Once and
-// runs the verdict roll-ups inside it, so the first request pays it once and no
-// concurrent reader can race it. Prewarming here would repeat a whole-node pass
-// on every edit for a page nobody may be looking at.
+// runs the verdict roll-ups inside it, so no concurrent reader can race it. The
+// search projection reads DocSummary, LookupID, DocIndex and VerificationState
+// for every requirement, so that fill happens on every rebuild regardless.
 func (s *serveData) buildSnapshot() (*serveSnapshot, error) {
 	g := s.ws.Graph()
 
@@ -242,16 +261,10 @@ func (s *serveData) buildSnapshot() (*serveSnapshot, error) {
 	for i, doc := range docs {
 		snap.byOutPath[outPaths[doc.Path]] = uint32(i)
 	}
-	// A body-less document reports no requirements, so the count comes from the
-	// graph; that is also the number the pagination and search thresholds
-	// compare against.
-	for i := range docs {
-		snap.reqs += int(g.DocSummary(uint32(i)).Count)
-	}
-	if snap.hooks.SearchOmitted(snap.reqs) {
-		snap.hooks.SearchEndpoint = "/api/search"
-	}
 	snap.hooks.QueueHref = s.queueHref(snap)
+	// The records describe this snapshot, so they are rebuilt from it before it
+	// is published: a request must never search a tree the snapshot predates.
+	s.rebuildSearch(snap)
 	return snap, nil
 }
 
@@ -655,61 +668,264 @@ func (s *serveData) loadDocBodies(snap *serveSnapshot, docIdx uint32) (model.Doc
 	return doc, nil
 }
 
-// searchHit is one /api/search row. The project home's client renders doc, id
-// and title and follows href.
-type searchHit struct {
-	ID    string `json:"id"`
-	Title string `json:"title,omitempty"`
-	Doc   string `json:"doc"`
-	Page  int    `json:"page"`
-	Href  string `json:"href"`
+// searchJob is one document file to project for the current snapshot.
+type searchJob struct {
+	docIdx    uint32
+	file      workspace.FileHash
+	h1Section bool
 }
 
-// searchLimit caps one /api/search response, so a one-letter query cannot
-// return a million rows.
-const searchLimit = 200
-
-// searchHandler answers the cross-document search above the pagination
-// threshold, where the project home no longer embeds the requirement index.
-func (s *serveData) searchHandler(w http.ResponseWriter, r *http.Request) {
-	snap := s.snapshot()
-	hits := []searchHit{}
-	if q := strings.TrimSpace(r.URL.Query().Get("q")); q != "" {
-		for _, h := range snap.graph.Search(q, searchLimit) {
-			page := exporter.PageOf(snap.graph, mustIndex(snap.graph, h.ID), snap.hooks)
-			doc := ""
-			if int(h.DocIdx) < len(snap.docs) {
-				doc = docName(snap.docs[h.DocIdx])
-			}
-			hits = append(hits, searchHit{
-				ID:    h.ID,
-				Title: h.Title,
-				Doc:   doc,
-				Page:  page,
-				Href:  snap.docHref(h.DocIdx, page) + "#" + h.ID,
-			})
+// rebuildSearch reprojects every document file's requirements into records and
+// publishes the resulting index. serve holds no bodies, so a file is read,
+// hash-checked and parsed only when its content moved; a file that cannot be
+// read, or that changed under the workspace mid-cycle, keeps its previous
+// records — the next watcher cycle catches up, and a torn read never fails the
+// snapshot.
+func (s *serveData) rebuildSearch(snap *serveSnapshot) {
+	if s.searchCache == nil {
+		s.searchCache = make(map[string]cachedFileRecords)
+	}
+	jobs := make([]searchJob, 0, len(snap.files))
+	for i, doc := range snap.docs {
+		for j, file := range snap.files[doc.Path] {
+			jobs = append(jobs, searchJob{docIdx: uint32(i), file: file, h1Section: j > 0})
 		}
 	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(w).Encode(hits)
-}
-
-// mustIndex resolves a search hit's ID back to its node slot. The ID comes from
-// the same graph, so a miss cannot happen; -1 makes PageOf answer page 1.
-func mustIndex(g *graph.Graph, id string) uint32 {
-	if idx, ok := g.LookupID(id); ok {
-		return idx
+	recs := make([][]search.Record, len(jobs))
+	fresh := make([]bool, len(jobs))
+	// A cold start pays every file's parse, so it fans out; an incremental
+	// rebuild touches a handful of files and stays serial.
+	workers := 1
+	if len(s.searchCache) == 0 && len(jobs) > 1 {
+		workers = min(runtime.NumCPU(), len(jobs))
 	}
-	return ^uint32(0)
+	work := func(worker int) {
+		for i := worker; i < len(jobs); i += workers {
+			recs[i], fresh[i] = s.fileRecords(snap, jobs[i], workers == 1)
+		}
+	}
+	if workers == 1 {
+		work(0)
+	} else {
+		var wg sync.WaitGroup
+		wg.Add(workers)
+		for w := range workers {
+			go func(worker int) {
+				defer wg.Done()
+				work(worker)
+			}(w)
+		}
+		wg.Wait()
+	}
+
+	// The cache is written here, in document and file order, never on the
+	// workers: buildSnapshot is the only writer and it stays serial.
+	seen := make(map[string]bool, len(jobs))
+	docs := make(map[uint32]search.Doc, len(snap.docs))
+	all := make([]search.Record, 0, len(jobs)*8)
+	for i, job := range jobs {
+		seen[job.file.Path] = true
+		if fresh[i] {
+			s.searchCache[job.file.Path] = cachedFileRecords{hash: job.file.Hash, recs: recs[i]}
+		} else {
+			// The file did not move, but a cached record also carries state that
+			// lives outside it - the document identity, the verdict and the href -
+			// and the graph can move without the file moving. Re-derive those from
+			// this snapshot so a cache hit never serves a stale facet.
+			doc, ok := docs[job.docIdx]
+			if !ok {
+				doc = s.searchDoc(snap, job.docIdx)
+				docs[job.docIdx] = doc
+			}
+			refreshRecords(doc, recs[i])
+		}
+		all = append(all, recs[i]...)
+	}
+	for path := range s.searchCache {
+		if !seen[path] {
+			delete(s.searchCache, path) // the file or its document is gone
+		}
+	}
+	search.SortRecords(all)
+	s.search.Store(search.NewTextIndex(all))
 }
 
-// docName is a document's display name: its heading title, else its directory
-// name.
-func docName(doc model.Document) string {
+// fileRecords projects one file's requirements into records. It reports whether
+// they are freshly projected, and so belong in the cache under this snapshot's
+// hash.
+func (s *serveData) fileRecords(snap *serveSnapshot, job searchJob, allowChunking bool) ([]search.Record, bool) {
+	prev, cached := s.searchCache[job.file.Path]
+	if cached && prev.hash == job.file.Hash {
+		return prev.recs, false
+	}
+	src, err := os.ReadFile(job.file.Path)
+	if err != nil {
+		return prev.recs, false
+	}
+	if sha256.Sum256(src) != job.file.Hash {
+		// The bytes on disk are newer than the graph, so index the ones the
+		// graph describes instead of a tree no snapshot agrees with.
+		return prev.recs, false
+	}
+	// The options mirror loadDocBodies: a document's later files keep their h1
+	// as a section, and the tree is parsed the way its page is rendered.
+	nodes, _, _, err := parser.ParseSrc(src, job.file.Path, parser.ParseOptions{
+		AllowChunking: allowChunking,
+		H1AsSection:   job.h1Section,
+	})
+	if err != nil {
+		return prev.recs, false
+	}
+	return projectRecords(s.searchDoc(snap, job.docIdx), nodes), true
+}
+
+// projectRecords walks one file's tree in document order and keeps one record
+// per authored requirement; sections and imported proxies project to nothing.
+func projectRecords(doc search.Doc, nodes []*model.Node) []search.Record {
+	var out []search.Record
+	var walk func(nodes []*model.Node)
+	walk = func(nodes []*model.Node) {
+		for _, n := range nodes {
+			if rec, ok := search.RecordFrom(doc, n); ok {
+				out = append(out, rec)
+			}
+			walk(n.Children)
+		}
+	}
+	walk(nodes)
+	return out
+}
+
+// searchDoc is the document context one file's requirements are projected into.
+// serve keeps neither bodies nor attribute maps, so the identity comes from the
+// graph and the verdict is a graph lookup.
+func (s *serveData) searchDoc(snap *serveSnapshot, docIdx uint32) search.Doc {
+	summary := snap.graph.DocSummary(docIdx)
+	doc := snap.docs[docIdx]
+	return search.Doc{
+		ID:    s.docID(summary, doc),
+		Title: docDisplayTitle(doc),
+		Level: summary.Level,
+		Href:  func(reqID string) string { return snap.reqHref(docIdx, reqID) },
+		// The graph spells "no verdict" empty; search spells it "none".
+		Verdict: func(reqID string) string {
+			idx, ok := snap.graph.LookupID(reqID)
+			if !ok {
+				return ""
+			}
+			return snap.graph.VerificationState(idx).String()
+		},
+	}
+}
+
+// refreshRecords re-derives the fields a record inherits from its document
+// rather than from its own file.
+func refreshRecords(doc search.Doc, recs []search.Record) {
+	for i := range recs {
+		r := &recs[i]
+		r.DocID, r.DocTitle, r.Level = doc.ID, doc.Title, doc.Level
+		r.Verdict = doc.VerdictOf(r.ID)
+		if doc.Href != nil {
+			r.Href = doc.Href(r.ID)
+		}
+	}
+}
+
+// docID names a document in the index: its x-reqmd document-id, else its path
+// relative to the served root.
+func (s *serveData) docID(summary graph.DocSummary, doc model.Document) string {
+	if summary.DocumentID != "" {
+		return summary.DocumentID
+	}
+	rel, err := filepath.Rel(s.root, doc.Path)
+	if err != nil || rel == "." {
+		return filepath.Base(doc.Path)
+	}
+	return filepath.ToSlash(filepath.Clean(rel))
+}
+
+// docDisplayTitle is a document's display name: its heading title, else the
+// title its schema declares, else its directory name.
+func docDisplayTitle(doc model.Document) string {
 	if doc.Title != "" {
 		return doc.Title
 	}
+	if doc.SchemaTitle != "" {
+		return doc.SchemaTitle
+	}
 	return filepath.Base(doc.Path)
+}
+
+// reqHref is a requirement's URL inside the served preview: the page that holds
+// it plus its anchor.
+func (snap *serveSnapshot) reqHref(docIdx uint32, reqID string) string {
+	page := 1
+	// An ID shared by two documents resolves to one node, so the page is only
+	// trustworthy when the node really belongs to this document.
+	if idx, ok := snap.graph.LookupID(reqID); ok && snap.graph.DocIndex(idx) == docIdx {
+		page = exporter.PageOf(snap.graph, idx, snap.hooks)
+	}
+	return snap.docHref(docIdx, page) + "#" + reqID
+}
+
+// searchQuery reads one /api/search request: free text plus the facet filters
+// the client keeps in its URL state.
+func searchQuery(r *http.Request) search.Query {
+	q := r.URL.Query()
+	query := search.Query{
+		Q:       strings.TrimSpace(q.Get("q")),
+		Doc:     q.Get("doc"),
+		Level:   q.Get("level"),
+		Status:  q.Get("status"),
+		Verdict: q.Get("verdict"),
+		Attrs:   q["attr"],
+	}
+	// An unparsable limit stays 0, which the index reads as its default; it also
+	// clamps anything above its maximum.
+	if raw := q.Get("limit"); raw != "" {
+		query.Limit, _ = strconv.Atoi(raw)
+	}
+	return query
+}
+
+// searchHandler answers GET /api/search from the published index. An index that
+// does not exist yet answers an empty response rather than 404: an empty tree is
+// a valid tree to search.
+func (s *serveData) searchHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	query := searchQuery(r)
+	resp := emptySearchResponse(query)
+	if idx := s.search.Load(); idx != nil {
+		resp = idx.Search(query)
+	}
+	if resp.Hits == nil {
+		resp.Hits = []search.Hit{}
+	}
+	if resp.Facets == nil {
+		resp.Facets = search.Facets{}
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	// Every answer describes the tree as it was a moment ago, so nothing may
+	// cache it.
+	w.Header().Set("Cache-Control", "no-store")
+	if err := json.NewEncoder(w).Encode(resp); err != nil {
+		fmt.Fprintf(os.Stderr, "writing search response: %v\n", err)
+	}
+}
+
+// emptySearchResponse is the envelope a client always gets: hits is [] rather
+// than null, and the semantic engine is off until a later changeset adds one.
+func emptySearchResponse(q search.Query) search.Response {
+	return search.Response{
+		Query:    q.Q,
+		Hits:     []search.Hit{},
+		Facets:   search.Facets{},
+		Semantic: search.Semantic{Status: "off"},
+	}
 }
 
 // pageCache is a byte-bounded LRU of rendered pages with per-key single-flight:

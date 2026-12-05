@@ -152,13 +152,6 @@ type EdgeView struct {
 	Parent bool // heading-hierarchy edge, not a declared trace ref
 }
 
-// SearchHit is one Search result.
-type SearchHit struct {
-	ID     string
-	Title  string
-	DocIdx uint32
-}
-
 // QueryGraph is the read-only surface the HTML exporter and serve consume.
 type QueryGraph interface {
 	NodeCount32() uint32
@@ -183,7 +176,6 @@ type QueryGraph interface {
 	Outbound(idx uint32) []EdgeView
 	Inbound(idx uint32) []EdgeView
 	DocUpstream(docIdx uint32) []uint32
-	Search(query string, limit int) []SearchHit
 	HasResults() bool
 	InFilter(idx uint32) bool
 }
@@ -573,28 +565,4 @@ func (g *Graph) InFilter(idx uint32) bool {
 		return false
 	}
 	return g.inFilter(g.ids.str(idx))
-}
-
-// Search scans the compact ID/title arena for a case-insensitive substring of
-// the ID or title and returns the hits in document order. limit <= 0 means no
-// cap.
-func (g *Graph) Search(query string, limit int) []SearchHit {
-	if query == "" {
-		return nil
-	}
-	needle := strings.ToLower(query)
-	var hits []SearchHit
-	for slot := range g.nodes {
-		s := uint32(slot)
-		id := g.ids.str(s)
-		title := g.Title(s)
-		if !strings.Contains(strings.ToLower(id), needle) && !strings.Contains(strings.ToLower(title), needle) {
-			continue
-		}
-		hits = append(hits, SearchHit{ID: id, Title: title, DocIdx: g.nodes[s].docIdx})
-		if limit > 0 && len(hits) >= limit {
-			break
-		}
-	}
-	return hits
 }

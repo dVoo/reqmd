@@ -312,13 +312,39 @@ func renderDocHead(b *bufio.Writer, title string) {
 // themes, so no second brand colour is introduced.
 const brandMark = `<svg class="app-bar__mark" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h6v6H4z"/><path d="M14 4h6v6h-6z"/><path d="M4 14h6v6H4z"/><path d="M14 14h6v6h-6z"/><path d="M10 7h4"/><path d="M7 10v4"/><path d="M14 17h4"/><path d="M17 14v4"/></svg>`
 
+// rootPrefix is the prefix that turns an export-root-relative href into a
+// page-relative one, derived from the page's own relative link to the project
+// home: "" when the page sits beside index.html, "../" per directory level
+// below it. Document pages and the project home derive it the same way, so a
+// cross-document link resolves from either.
+func rootPrefix(indexHref string) string {
+	if i := strings.LastIndexByte(indexHref, '/'); i >= 0 {
+		return indexHref[:i+1]
+	}
+	return ""
+}
+
+// renderBodyTag writes the open <body> tag with the page chrome the client
+// reads: the page kind, the live search endpoint (serve only) and the prefix
+// that reaches the export root (only for a page below it).
+func renderBodyTag(b *bufio.Writer, page string, h RenderHooks, rootPrefix string) {
+	_, _ = fmt.Fprintf(b, "<body data-page=\"%s\"", html.EscapeString(page))
+	if h.SearchEndpoint != "" {
+		_, _ = fmt.Fprintf(b, ` data-search-endpoint="%s"`, html.EscapeString(h.SearchEndpoint))
+	}
+	if rootPrefix != "" {
+		_, _ = fmt.Fprintf(b, ` data-root-prefix="%s"`, html.EscapeString(rootPrefix))
+	}
+	_, _ = b.WriteString(">\n")
+}
+
 // renderBodyOpen writes the <body>, the app bar, the shell open, and the
 // server-rendered outline. The view switcher lives in the app bar so the
 // sticky toolbar is exactly one search-and-filter row. indexHref is the page's
 // relative link to the project home: in the per-document-directory layout the
-// page sits one level below it.
-func renderBodyOpen(b *bufio.Writer, pageTitle, indexHref string) {
-	_, _ = b.WriteString("<body data-page=\"document\">\n")
+// page sits one level below it, which also sets the page's root prefix.
+func renderBodyOpen(b *bufio.Writer, pageTitle, indexHref string, h RenderHooks) {
+	renderBodyTag(b, "document", h, rootPrefix(indexHref))
 	_, _ = b.WriteString(`<a class="skip-link" href="#main">Skip to content</a>` + "\n")
 	_, _ = fmt.Fprintf(b, `<header class="app-bar">
   <button type="button" class="icon-btn toc-toggle" data-action="toggle-toc" aria-label="Toggle outline" aria-controls="toc" aria-expanded="false">&#9776;</button>

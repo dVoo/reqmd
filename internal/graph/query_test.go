@@ -205,38 +205,6 @@ func TestQueryGraph_Titles(t *testing.T) {
 	}
 }
 
-// TestQueryGraph_Search checks the linear ID/title scan, including its cap and
-// determinism (document order).
-func TestQueryGraph_Search(t *testing.T) {
-	g := buildFixture(t, queryFixture())
-
-	leafDoc := docIndex(t, g, "/docs/leaf")
-	hits := g.Search("leaf", 0)
-	if len(hits) != 4 {
-		t.Fatalf("Search(leaf) = %d hits, want 4: %+v", len(hits), hits)
-	}
-	for i, h := range hits {
-		want := fmt.Sprintf("LEAF-00%d", i+1)
-		if h.ID != want {
-			t.Errorf("hit %d = %s, want %s", i, h.ID, want)
-		}
-		if h.DocIdx != leafDoc {
-			t.Errorf("hit %d doc = %d, want %d", i, h.DocIdx, leafDoc)
-		}
-	}
-	if got := len(g.Search("leaf", 2)); got != 2 {
-		t.Errorf("Search with limit 2 = %d hits", got)
-	}
-	// Title matches count too, and the hit carries the title.
-	titled := g.Search("Child", 0)
-	if len(titled) != 1 || titled[0].ID != "MID-005" || titled[0].Title != "Child" {
-		t.Errorf("Search(Child) = %+v, want the MID-005 title hit", titled)
-	}
-	if got := g.Search("", 0); got != nil {
-		t.Errorf("empty query = %v, want nil", got)
-	}
-}
-
 // TestQueryGraph_FilterInvalidatesDenseState proves the coverage array is
 // recomputed for the active --filter view instead of going stale.
 func TestQueryGraph_FilterInvalidatesDenseState(t *testing.T) {
@@ -431,9 +399,6 @@ func querySnapshot(g *graph.Graph) string {
 				g.VerificationDetail(s), g.Outbound(s), g.Inbound(s),
 				g.TraceLinks(s), g.InFilter(s))
 		}
-	}
-	for _, q := range []string{"", "MID", "up-00"} {
-		fmt.Fprintf(&sb, "search %q %+v\n", q, g.Search(q, 0))
 	}
 	return sb.String()
 }

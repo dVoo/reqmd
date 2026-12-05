@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,6 +21,7 @@ import (
 	"github.com/dVoo/reqmd/internal/graph"
 	"github.com/dVoo/reqmd/internal/model"
 	"github.com/dVoo/reqmd/internal/parser"
+	"github.com/dVoo/reqmd/internal/search"
 	"github.com/dVoo/reqmd/internal/workspace"
 )
 
@@ -87,9 +91,13 @@ func TestServeProjectHome(t *testing.T) {
 	if !strings.Contains(body, "sys-requirements.html") || !strings.Contains(body, "sw-requirements.html") {
 		t.Error("project home missing document catalog links")
 	}
-	// Below the threshold the search index stays embedded, as in the export.
-	if !strings.Contains(body, `id="project-reqs"`) {
-		t.Error("project home should embed the search payload below the threshold")
+	// serve always searches through its endpoint: it holds no bodies, so the
+	// offline index an export inlines is never built here.
+	if !strings.Contains(body, `data-search-endpoint="/api/search"`) {
+		t.Error("project home does not carry the search endpoint")
+	}
+	if strings.Contains(body, `id="project-reqs"`) {
+		t.Error("serve must not embed the offline search payload")
 	}
 }
 
@@ -233,42 +241,401 @@ func TestPageCacheSingleFlight(t *testing.T) {
 	}
 }
 
-// TestServeSearchHandler covers /api/search hits and misses.
+// searchSchema declares the custom `variant` attribute and the imported-proxy
+// flag, so a test can filter on an attribute and pin the imported exclusion.
+const searchSchema = `$schema: "https://json-schema.org/draft/2020-12/schema"
+title: "Search Requirements"
+type: object
+properties:
+  variant:
+    type: array
+    items:
+      type: string
+      enum: [Base, Premium]
+  x-reqmd.imported:
+    type: boolean
+additionalProperties: false
+`
+
+// writeSearchSpec builds two documents: sys holds an approved and a draft
+// requirement, sw holds an approved client tracing sys plus an imported proxy.
+func writeSearchSpec(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	writeFile(t, root, "sys/schema.yaml", searchSchema+"\nx-reqmd:\n  document-id: sys\n  level: system\n")
+	writeFile(t, root, "sys/sys.md", "# System\n\n"+
+		mdReq("SYS-001", "Platform temperature", "status: approved\nvariant: [Base]\n")+
+		mdReq("SYS-002", "Draft telemetry", "status: draft\nvariant: [Premium]\n"))
+	writeFile(t, root, "sw/schema.yaml", searchSchema+"\nx-reqmd:\n  document-id: sw\n  level: software\n  upstream:\n    sources:\n      - ../sys/\n")
+	writeFile(t, root, "sw/sw.md", "# Software\n\n"+
+		mdReq("SW-001", "Temperature client", "status: approved\nvariant: [Premium]\ntrace: [sys/SYS-001]\n")+
+		mdReq("IMP-001", "Imported proxy", "x-reqmd.imported: true\ntrace: [sys/SYS-001]\n"))
+	return root
+}
+
+// serveSearch calls the search endpoint and decodes the response envelope.
+func serveSearch(t *testing.T, srv *serveData, target string) (search.Response, *httptest.ResponseRecorder) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	srv.searchHandler(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, target, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("%s status = %d, want 200", target, rec.Code)
+	}
+	var resp search.Response
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decoding %s: %v", target, err)
+	}
+	return resp, rec
+}
+
+// searchIDs lists the hit IDs of a response.
+func searchIDs(resp search.Response) []string {
+	ids := make([]string, 0, len(resp.Hits))
+	for _, hit := range resp.Hits {
+		ids = append(ids, hit.ID)
+	}
+	return ids
+}
+
+// sortedIDs lists a response's hit IDs in sorted order, for set comparisons:
+// BM25 order is a ranking, not part of the contract under test here.
+func sortedIDs(resp search.Response) []string {
+	ids := searchIDs(resp)
+	sort.Strings(ids)
+	return ids
+}
+
+// TestServeSearchHandler covers the /api/search envelope: one documented hit, the
+// no-store answer, and an empty result that still serializes as [].
 func TestServeSearchHandler(t *testing.T) {
-	root := writeCoverageSpec(t)
+	root := writeSearchSpec(t)
 	srv, _, err := newServeData(root, nil, nil)
 	if err != nil {
 		t.Fatalf("newServeData: %v", err)
 	}
-	search := func(query string) []searchHit {
-		t.Helper()
-		rec := httptest.NewRecorder()
-		req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/api/search?q="+query, nil)
-		srv.searchHandler(rec, req)
-		if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
-			t.Fatalf("content type = %q, want JSON", ct)
-		}
-		var hits []searchHit
-		if err := json.Unmarshal(rec.Body.Bytes(), &hits); err != nil {
-			t.Fatalf("decoding hits: %v", err)
-		}
-		return hits
+
+	resp, rec := serveSearch(t, srv, "/api/search?q=platform")
+	if ct := rec.Header().Get("Content-Type"); ct != "application/json; charset=utf-8" {
+		t.Errorf("content type = %q, want application/json; charset=utf-8", ct)
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Errorf("Cache-Control = %q, want no-store", cc)
+	}
+	if resp.Query != "platform" || resp.Total != 1 || len(resp.Hits) != 1 {
+		t.Fatalf("query=%q total=%d hits=%v, want one SYS-001 hit", resp.Query, resp.Total, searchIDs(resp))
+	}
+	hit := resp.Hits[0]
+	want := search.Hit{
+		ID:        "SYS-001",
+		DocID:     "sys",
+		DocTitle:  "System",
+		Level:     "system",
+		Status:    "approved",
+		Verdict:   "none",
+		Title:     "Platform temperature",
+		Href:      "sys-requirements.html#SYS-001",
+		MatchKind: "text",
+	}
+	if hit.ID != want.ID || hit.DocID != want.DocID || hit.DocTitle != want.DocTitle ||
+		hit.Level != want.Level || hit.Status != want.Status || hit.Verdict != want.Verdict ||
+		hit.Title != want.Title || hit.Href != want.Href || hit.MatchKind != want.MatchKind {
+		t.Errorf("hit = %+v, want %+v", hit, want)
+	}
+	if resp.Semantic.Enabled || resp.Semantic.Status != "off" {
+		t.Errorf("semantic = %+v, want the disabled state", resp.Semantic)
+	}
+	if got := resp.Facets["doc"]["sys"]; got != 1 {
+		t.Errorf("facets[doc][sys] = %d, want 1", got)
+	}
+	if got := resp.Facets["status"]["approved"]; got != 1 {
+		t.Errorf("facets[status][approved] = %d, want 1", got)
 	}
 
-	hits := search("SYS-001")
-	if len(hits) != 1 {
-		t.Fatalf("hits = %d, want 1", len(hits))
+	// A miss is an empty list, never null: the client iterates it.
+	miss, rec := serveSearch(t, srv, "/api/search?q=nothing-matches-this")
+	if miss.Total != 0 || len(miss.Hits) != 0 {
+		t.Errorf("miss returned %d hits, want none", len(miss.Hits))
 	}
-	if hits[0].ID != "SYS-001" || hits[0].Doc != "System" || hits[0].Page != 1 {
-		t.Errorf("hit = %+v, want SYS-001 in System on page 1", hits[0])
+	if !strings.Contains(rec.Body.String(), `"hits":[]`) {
+		t.Errorf("empty result must serialize hits as []: %s", rec.Body.String())
 	}
-	if hits[0].Href != "sys-requirements.html#SYS-001" {
-		t.Errorf("href = %q, want the document page deep link", hits[0].Href)
+	if len(miss.Facets) != 4 {
+		t.Errorf("facets = %v, want the four dimensions", miss.Facets)
+	}
+}
+
+// TestServeSearchFilters covers the doc, level, status, verdict and attr filters
+// and the facets they scope.
+func TestServeSearchFilters(t *testing.T) {
+	root := writeSearchSpec(t)
+	srv, _, err := newServeData(root, nil, nil)
+	if err != nil {
+		t.Fatalf("newServeData: %v", err)
+	}
+	for _, tc := range []struct {
+		name   string
+		target string
+		want   []string
+	}{
+		{"unfiltered", "/api/search?q=temperature", []string{"SW-001", "SYS-001"}},
+		{"doc", "/api/search?q=temperature&doc=sys", []string{"SYS-001"}},
+		{"level", "/api/search?q=temperature&level=system", []string{"SYS-001"}},
+		{"verdict none", "/api/search?q=temperature&verdict=none", []string{"SW-001", "SYS-001"}},
+		{"verdict pass", "/api/search?q=temperature&verdict=pass", nil},
+		{"status draft", "/api/search?q=telemetry&status=draft", []string{"SYS-002"}},
+		{"status approved excludes the draft", "/api/search?q=telemetry&status=approved", nil},
+		{"attr", "/api/search?q=temperature&attr=variant%3DPremium", []string{"SW-001"}},
+		{"attr and status", "/api/search?q=telemetry&attr=variant%3DPremium&status=draft", []string{"SYS-002"}},
+		{"attr and doc", "/api/search?q=telemetry&attr=variant%3DPremium&doc=sw", nil},
+		{"two attrs are ANDed", "/api/search?q=temperature&attr=variant%3DPremium&attr=safety.asil%3DD", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resp, _ := serveSearch(t, srv, tc.target)
+			if got := sortedIDs(resp); !slices.Equal(got, tc.want) {
+				t.Fatalf("hits = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestServeSearchEmptyQueryWithFilter pins the documented empty-query answer: no
+// hits, but facets over the records the filters select.
+func TestServeSearchEmptyQueryWithFilter(t *testing.T) {
+	root := writeSearchSpec(t)
+	srv, _, err := newServeData(root, nil, nil)
+	if err != nil {
+		t.Fatalf("newServeData: %v", err)
+	}
+	resp, _ := serveSearch(t, srv, "/api/search?doc=sys")
+	if resp.Total != 0 || len(resp.Hits) != 0 {
+		t.Errorf("total=%d hits=%v, want none without a query", resp.Total, searchIDs(resp))
+	}
+	if got := resp.Facets["doc"]["sys"]; got != 2 {
+		t.Errorf("facets[doc][sys] = %d, want 2", got)
+	}
+	if _, ok := resp.Facets["doc"]["sw"]; ok {
+		t.Errorf("facets = %v, want no records from the filtered-out document", resp.Facets)
+	}
+	if got := resp.Facets["status"]["draft"]; got != 1 {
+		t.Errorf("facets[status][draft] = %d, want 1", got)
+	}
+}
+
+// TestServeSearchExcludesImported pins that an imported code proxy is served by
+// the graph but never indexed.
+func TestServeSearchExcludesImported(t *testing.T) {
+	root := writeSearchSpec(t)
+	srv, _, err := newServeData(root, nil, nil)
+	if err != nil {
+		t.Fatalf("newServeData: %v", err)
+	}
+	if _, ok := srv.snapshot().graph.LookupID("IMP-001"); !ok {
+		t.Fatal("the fixture must serve the imported proxy as a requirement")
+	}
+	resp, _ := serveSearch(t, srv, "/api/search?q=proxy")
+	if resp.Total != 0 || len(resp.Hits) != 0 {
+		t.Errorf("imported proxy was indexed: %v", searchIDs(resp))
+	}
+	// It is not counted in a facet either: sw holds one authored requirement.
+	resp, _ = serveSearch(t, srv, "/api/search")
+	if got := resp.Facets["doc"]["sw"]; got != 1 {
+		t.Errorf("facets[doc][sw] = %d, want 1", got)
+	}
+}
+
+// TestServeSearchLimit covers the documented limit default and maximum.
+func TestServeSearchLimit(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "many/schema.yaml", searchSchema+"\nx-reqmd:\n  document-id: many\n  level: many\n")
+	var b strings.Builder
+	b.WriteString("# Many\n\n")
+	for i := 1; i <= 60; i++ {
+		b.WriteString(mdReq(fmt.Sprintf("MANY-%03d", i), fmt.Sprintf("Widget %d", i), "status: approved\n"))
+	}
+	writeFile(t, root, "many/many.md", b.String())
+
+	srv, _, err := newServeData(root, nil, nil)
+	if err != nil {
+		t.Fatalf("newServeData: %v", err)
+	}
+	for _, tc := range []struct {
+		name    string
+		target  string
+		wantHit int
+	}{
+		{"default", "/api/search?q=widget", 20},
+		{"explicit", "/api/search?q=widget&limit=5", 5},
+		{"above the maximum", "/api/search?q=widget&limit=999", 50},
+		{"unparsable", "/api/search?q=widget&limit=many", 20},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resp, _ := serveSearch(t, srv, tc.target)
+			if resp.Total != 60 {
+				t.Errorf("total = %d, want 60", resp.Total)
+			}
+			if len(resp.Hits) != tc.wantHit {
+				t.Errorf("hits = %d, want %d", len(resp.Hits), tc.wantHit)
+			}
+		})
+	}
+}
+
+// TestServeSearchMethodNotAllowed pins GET-only.
+func TestServeSearchMethodNotAllowed(t *testing.T) {
+	root := writeSearchSpec(t)
+	srv, _, err := newServeData(root, nil, nil)
+	if err != nil {
+		t.Fatalf("newServeData: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	srv.searchHandler(rec, httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/api/search?q=widget", nil))
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("status = %d, want 405", rec.Code)
+	}
+}
+
+// TestServeSearchBeforeIndex pins the cold-start answer: no published index is an
+// empty response, not a 404.
+func TestServeSearchBeforeIndex(t *testing.T) {
+	srv := &serveData{}
+	resp, rec := serveSearch(t, srv, "/api/search?q=anything")
+	if resp.Total != 0 || len(resp.Hits) != 0 {
+		t.Errorf("total=%d hits=%v, want an empty answer", resp.Total, searchIDs(resp))
+	}
+	if resp.Semantic.Enabled || resp.Semantic.Status != "off" {
+		t.Errorf("semantic = %+v, want the disabled state", resp.Semantic)
+	}
+	if rec.Header().Get("Cache-Control") != "no-store" {
+		t.Error("the empty answer must not be cacheable either")
+	}
+}
+
+// TestServeSearchIncrementalRebuild pins the per-file record cache: an edit
+// reprojects the changed file only, a new file joins the index and a deleted
+// file's records and cache entry go.
+func TestServeSearchIncrementalRebuild(t *testing.T) {
+	root := writeSearchSpec(t)
+	srv, _, err := newServeData(root, nil, nil)
+	if err != nil {
+		t.Fatalf("newServeData: %v", err)
+	}
+	swPath := filepath.Join(root, "sw", "sw.md")
+	sysPath := filepath.Join(root, "sys", "sys.md")
+	if len(srv.searchCache[swPath].recs) == 0 || len(srv.searchCache[sysPath].recs) == 0 {
+		t.Fatalf("cache = %d entries, want one per file", len(srv.searchCache))
+	}
+	swRecs := &srv.searchCache[swPath].recs[0]
+
+	// Editing sys must leave sw's records untouched, so its file is never
+	// re-read or re-parsed.
+	writeFile(t, root, "sys/sys.md", "# System\n\n"+
+		mdReq("SYS-001", "Platform temperature", "status: approved\nvariant: [Base]\n")+
+		mdReq("SYS-002", "Draft telemetry", "status: draft\nvariant: [Premium]\n")+
+		mdReq("SYS-003", "Fresh control loop", "status: approved\nvariant: [Base]\n"))
+	if err := srv.apply(workspace.ChangeSet{Paths: []string{sysPath}}); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	if got := &srv.searchCache[swPath].recs[0]; got != swRecs {
+		t.Error("an untouched file was reprojected instead of reused")
+	}
+	resp, _ := serveSearch(t, srv, "/api/search?q=control")
+	if len(resp.Hits) != 1 || resp.Hits[0].ID != "SYS-003" {
+		t.Errorf("hits = %v, want the newly added SYS-003", searchIDs(resp))
 	}
 
-	if got := search("nothing-matches-this"); len(got) != 0 {
-		t.Errorf("miss returned %d hits, want none", len(got))
+	// Deleting a file drops its records from the index and the cache.
+	extra := filepath.Join(root, "sw", "extra.md")
+	writeFile(t, root, "sw/extra.md", "# Extra\n\n"+mdReq("EXT-001", "Extra widget", "status: approved\n"))
+	if err := srv.apply(workspace.ChangeSet{Paths: []string{extra}}); err != nil {
+		t.Fatalf("apply: %v", err)
 	}
+	if resp, _ := serveSearch(t, srv, "/api/search?q=extra"); len(resp.Hits) != 1 || resp.Hits[0].ID != "EXT-001" {
+		t.Errorf("hits = %v, want the added EXT-001", searchIDs(resp))
+	}
+	if err := os.Remove(extra); err != nil {
+		t.Fatalf("removing %s: %v", extra, err)
+	}
+	if err := srv.apply(workspace.ChangeSet{Paths: []string{extra}}); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	if _, ok := srv.searchCache[extra]; ok {
+		t.Error("a deleted file kept its cache entry")
+	}
+	if resp, _ := serveSearch(t, srv, "/api/search?q=extra"); len(resp.Hits) != 0 {
+		t.Errorf("a deleted file kept its records: %v", searchIDs(resp))
+	}
+}
+
+// TestServeSearchRefreshesCachedDocFields pins that a cache hit re-derives the
+// fields a record inherits from the graph rather than from its own file: a
+// schema-only cycle leaves every markdown file untouched, yet the index must
+// agree with the page it is served beside.
+func TestServeSearchRefreshesCachedDocFields(t *testing.T) {
+	root := writeSearchSpec(t)
+	srv, _, err := newServeData(root, nil, nil)
+	if err != nil {
+		t.Fatalf("newServeData: %v", err)
+	}
+	schemaPath := filepath.Join(root, "sys", "schema.yaml")
+	writeFile(t, root, "sys/schema.yaml", searchSchema+"\nx-reqmd:\n  document-id: sys2\n  level: system2-level\n")
+	if err := srv.apply(workspace.ChangeSet{Paths: []string{schemaPath}}); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+
+	resp, _ := serveSearch(t, srv, "/api/search?q=platform")
+	if len(resp.Hits) != 1 {
+		t.Fatalf("hits = %v, want one SYS-001 hit", searchIDs(resp))
+	}
+	hit := resp.Hits[0]
+	if hit.DocID != "sys2" || hit.Level != "system2-level" {
+		t.Errorf("hit docId=%q level=%q, want the re-read schema's sys2/system2-level", hit.DocID, hit.Level)
+	}
+	if got := resp.Facets["doc"]["sys2"]; got != 1 {
+		t.Errorf("facets[doc][sys2] = %d, want 1: the doc facet must follow the schema too", got)
+	}
+}
+
+// TestServeSearchConcurrentReads hits the endpoint while a rebuild swaps the
+// index, under -race.
+func TestServeSearchConcurrentReads(t *testing.T) {
+	root := writeSearchSpec(t)
+	srv, _, err := newServeData(root, nil, nil)
+	if err != nil {
+		t.Fatalf("newServeData: %v", err)
+	}
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				rec := httptest.NewRecorder()
+				srv.searchHandler(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/api/search?q=temperature", nil))
+				if rec.Code != http.StatusOK {
+					t.Errorf("status = %d during a rebuild", rec.Code)
+					return
+				}
+			}
+		}()
+	}
+
+	sysPath := filepath.Join(root, "sys", "sys.md")
+	for i := range 5 {
+		writeFile(t, root, "sys/sys.md", "# System\n\n"+
+			mdReq("SYS-001", "Platform temperature", "status: approved\nvariant: [Base]\n")+
+			mdReq(fmt.Sprintf("SYS-%03d", i+2), "Draft telemetry", "status: draft\nvariant: [Premium]\n"))
+		if err := srv.apply(workspace.ChangeSet{Paths: []string{sysPath}}); err != nil {
+			t.Fatalf("apply: %v", err)
+		}
+	}
+	close(stop)
+	wg.Wait()
 }
 
 // writePaginatedSpec builds a tree above the pagination threshold: one document
@@ -306,14 +673,13 @@ func TestServePagination(t *testing.T) {
 		t.Fatalf("newServeData: %v", err)
 	}
 	snap := srv.snapshot()
-	if !snap.hooks.Paginates(snap.reqs) {
-		t.Fatalf("reqs = %d, want above the pagination threshold", snap.reqs)
+	bigIdx := snap.byOutPath["big-requirements.html"]
+	if !snap.hooks.Paginates(int(snap.graph.DocSummary(bigIdx).Count)) {
+		t.Fatalf("doc count = %d, want above the pagination threshold", snap.graph.DocSummary(bigIdx).Count)
 	}
-	// Pagination and the search payload have separate thresholds: 2,001
-	// requirements paginate, but the project is far below the 25,000 search
-	// threshold, so it keeps its embedded index and wires no endpoint.
-	if snap.hooks.SearchEndpoint != "" {
-		t.Errorf("SearchEndpoint = %q, want none below the search threshold", snap.hooks.SearchEndpoint)
+	// serve always wires its search endpoint, well below any former threshold.
+	if snap.hooks.SearchEndpoint != "/api/search" {
+		t.Errorf("SearchEndpoint = %q, want /api/search", snap.hooks.SearchEndpoint)
 	}
 
 	// Page 2 holds requirement ranks 1000..1999, i.e. BIG-01001..BIG-02000.
@@ -357,14 +723,21 @@ func TestServePagination(t *testing.T) {
 	if !strings.Contains(homeBody, "big-requirements.html?view=coverage&amp;page=2#BIG-01500") {
 		t.Error("project-home queue link does not point at the requirement's page")
 	}
-	// Pagination and the search payload have separate thresholds: this project
-	// is above the pagination one (2,001 requirements) but far below the search
-	// one (25,000), so it keeps the offline search index and wires no endpoint.
-	if strings.Contains(homeBody, `data-search-endpoint="/api/search"`) {
-		t.Error("project home below the search threshold must keep the embedded index")
+	if !strings.Contains(homeBody, `data-search-endpoint="/api/search"`) {
+		t.Error("project home does not carry the search endpoint")
 	}
-	if !strings.Contains(homeBody, `id="project-reqs"`) {
-		t.Error("project home below the search threshold must embed the search payload")
+	if strings.Contains(homeBody, `id="project-reqs"`) {
+		t.Error("serve must not embed the offline search payload")
+	}
+
+	// A hit on a paginated document links to the page that holds it. An exact ID
+	// ranks first, so the hit is the requirement itself.
+	resp, _ := serveSearch(t, srv, "/api/search?q=BIG-01500")
+	if len(resp.Hits) == 0 || resp.Hits[0].ID != "BIG-01500" {
+		t.Fatalf("hits = %v, want BIG-01500 first", searchIDs(resp))
+	}
+	if got := resp.Hits[0].Href; got != "big-requirements.html?page=2#BIG-01500" {
+		t.Errorf("paginated hit href = %q, want big-requirements.html?page=2#BIG-01500", got)
 	}
 }
 
@@ -399,7 +772,7 @@ func TestServePageMatchesExport(t *testing.T) {
 	}
 	// serve always injects the live-reload script, so the export side carries it
 	// too: the comparison then covers everything else byte for byte.
-	hooks := exporter.RenderHooks{PageURL: exporter.PageOutputPath, LiveReloadScript: true}
+	hooks := exporter.RenderHooks{PageURL: exporter.PageOutputPath, LiveReloadScript: true, SearchEndpoint: "/api/search"}
 	boundaries := model.ComputeDocBoundaries(docs)
 
 	for _, doc := range docs {

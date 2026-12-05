@@ -20,11 +20,6 @@ const (
 	// document that sat just under it.
 	DefaultPaginationThreshold = 2_000
 	DefaultPageSize            = 1_000
-	// DefaultSearchThreshold is where the project home stops embedding the
-	// inline cross-document search payload. It is deliberately separate from
-	// pagination: a 10k-requirement project keeps its offline search while its
-	// documents paginate.
-	DefaultSearchThreshold = 25_000
 )
 
 // RenderHooks parameterizes the shared page renderer so `export html` and
@@ -40,8 +35,10 @@ type RenderHooks struct {
 	// render the reading view. Nil means the caller already passed the bodies.
 	LoadDocBodies func(docIdx uint32) (model.Document, error)
 
-	// SearchEndpoint, when set, wires the project search input to
-	// fetch(SearchEndpoint + "?q=...") instead of an inline JS payload.
+	// SearchEndpoint is the single mode switch: `serve` always sets it to its
+	// live endpoint, `export html` never does. Set, the page carries the
+	// endpoint for the client and embeds no search payload; unset, the project
+	// home embeds its offline index instead.
 	SearchEndpoint string
 
 	// LiveReloadScript injects the live-reload snippet (serve only).
@@ -51,9 +48,6 @@ type RenderHooks struct {
 	// DefaultPaginationThreshold and DefaultPageSize when not positive.
 	PaginationThreshold int
 	PageSize            int
-	// SearchThreshold defaults to DefaultSearchThreshold and decides whether
-	// the project home embeds its search payload.
-	SearchThreshold int
 
 	// PageByRank slices a paginated document into fixed requirement-count pages
 	// by document rank instead of packing whole top-level subtrees. `serve` uses
@@ -82,16 +76,6 @@ func (h RenderHooks) pageSize() int {
 	return DefaultPageSize
 }
 
-// searchOmitted reports whether the project home must leave the inline search
-// payload out and rely on the live endpoint instead.
-func (h RenderHooks) searchOmitted(total int) bool {
-	limit := h.SearchThreshold
-	if limit <= 0 {
-		limit = DefaultSearchThreshold
-	}
-	return total > limit
-}
-
 // paginate is the page count above the threshold, independent of their size.
 func (h RenderHooks) paginate(reqCount int) bool {
 	return reqCount > h.threshold()
@@ -100,10 +84,6 @@ func (h RenderHooks) paginate(reqCount int) bool {
 // Paginates reports whether a tree with reqCount requirements renders as multiple
 // pages under these hooks.
 func (h RenderHooks) Paginates(reqCount int) bool { return h.paginate(reqCount) }
-
-// SearchOmitted reports whether the project home must leave the inline search
-// payload out. Callers that wire an endpoint ask this, not Paginates.
-func (h RenderHooks) SearchOmitted(total int) bool { return h.searchOmitted(total) }
 
 // DocPageSpec is everything one document page render needs. Page is 1-based;
 // a document below the pagination threshold renders as exactly one page.
@@ -302,7 +282,7 @@ func RenderDocPage(w io.Writer, spec DocPageSpec) error {
 	var diagram bool
 
 	renderDocHead(b, title)
-	renderBodyOpen(b, title, indexHref)
+	renderBodyOpen(b, title, indexHref, spec.Hooks)
 	renderTOC(b, view, rd)
 	_, _ = b.WriteString(`<div class="shell__main">` + "\n")
 	renderDocHeader(b, view, title, spec.Boundary.IsRoot, spec.Boundary.IsLeaf, rd, &diagram)
@@ -386,25 +366,26 @@ func renderLiveReload(b *bufio.Writer) {
 
 // liveReloadScript reloads the page when the serve process republishes a
 // snapshot; the export never emits it.
-const liveReloadScript = `(function(){var src=new EventSource('/events');src.addEventListener('reload',function(){location.reload();});})();`
+const liveReloadScript = `(function(){var src=new EventSource('/events');src.addEventListener('reload',function(){if(document.dispatchEvent(new CustomEvent('reqmd:reload',{cancelable:true})))location.reload();});})();`
 
 // RenderIndex writes the project home page. It is the single project-home
 // renderer used by `export html` and `serve`.
 func RenderIndex(w io.Writer, p *ProjectIndex) error {
 	b := bufio.NewWriterSize(w, pageBufferSize)
-	total := 0
-	for _, d := range p.docs {
-		total += d.Requirements
-	}
 
 	renderDocHead(b, "Requirements project")
-	_, _ = b.WriteString("<body data-page=\"project\">\n")
+	// The project home always sits at the export root: its own link to itself is
+	// plain index.html, so its root prefix is empty. Document pages carry the
+	// same attribute, derived from their own relative link to it.
+	const homeHref = "index.html"
+	renderBodyTag(b, "project", p.hooks, rootPrefix(homeHref))
 	_, _ = b.WriteString(`<a class="skip-link" href="#main">Skip to content</a>` + "\n")
 	_, _ = b.WriteString(`<header class="app-bar">
-  <a class="app-bar__brand" href="index.html">` + brandMark + `reqmd</a>
+  <a class="app-bar__brand" href="` + homeHref + `">` + brandMark + `reqmd</a>
   <span class="app-bar__sep" aria-hidden="true">/</span>
   <span class="app-bar__title">Project</span>
   <div class="app-bar__tools">
+    <button type="button" class="icon-btn" data-action="palette" aria-label="Command palette" title="Command palette (Ctrl+K)" data-mod-hint="palette">Ctrl K</button>
     <button type="button" class="icon-btn" data-action="theme" aria-label="Toggle theme" title="Toggle light/dark">◐</button>
   </div>
 </header>
@@ -416,14 +397,18 @@ func RenderIndex(w io.Writer, p *ProjectIndex) error {
 
 	// Discovery first: the catalog is how a reader gets into a document, so it
 	// sits above the (potentially long) exception queues.
-	inlineSearch := !p.hooks.searchOmitted(total)
-	p.renderSearch(b, inlineSearch)
+	p.renderSearch(b)
 	p.renderTiles(b)
 	p.renderCatalog(b)
 	p.renderQueues(b)
 
 	_, _ = b.WriteString("</main>\n</div>\n")
-	if inlineSearch {
+
+	// The palette and its shortcut dialog are the same chrome a document page
+	// has, so the project home is searchable without leaving it.
+	renderPalette(b)
+	renderShortcuts(b)
+	if p.hooks.SearchEndpoint == "" {
 		renderProjectJSON(b, p)
 	}
 	renderScript(b)
@@ -437,7 +422,3 @@ func RenderIndex(w io.Writer, p *ProjectIndex) error {
 	}
 	return nil
 }
-
-// searchPlaceholder is the note a project home shows when the requirement tree
-// is too large to embed its search index and no search endpoint is available.
-const searchPlaceholder = "Cross-document search is not embedded in this export (the project has more requirements than the search threshold). Use the live preview (reqmd serve) to search the whole tree."

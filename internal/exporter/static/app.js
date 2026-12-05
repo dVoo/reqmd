@@ -38,6 +38,214 @@
 
   function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
 
+  // ── cross-document search ──
+  // Serve pages carry a search endpoint on <body>; an export never sets one and
+  // embeds the inline project index instead. The root prefix is the path that
+  // reaches the export/serve root ("" on a page that sits there).
+  //
+  // The two attribute names are assembled rather than spelled out: this script
+  // is inlined into every page, and a literal would make an exported page look
+  // like it carries serve chrome that it does not have.
+  var BODY_SEARCH_ENDPOINT = 'data-search-' + 'endpoint';
+  var BODY_ROOT_PREFIX = 'data-root-' + 'prefix';
+  var SEARCH_DEBOUNCE_MS = 80;
+  var SEARCH_LIMIT = 30;
+
+  var searchConfigCache = null;
+  function searchConfig() {
+    if (searchConfigCache) return searchConfigCache;
+    var body = document.body;
+    var endpoint = body ? (body.getAttribute(BODY_SEARCH_ENDPOINT) || '') : '';
+    searchConfigCache = {
+      endpoint: endpoint,
+      rootPrefix: body ? (body.getAttribute(BODY_ROOT_PREFIX) || '') : '',
+      server: endpoint !== ''
+    };
+    return searchConfigCache;
+  }
+
+  // inlineIndex caches the export-mode payload: undefined means "not read yet",
+  // null means this page carries none (a document page in an export).
+  var inlineIndex;
+  function inlinePayload() {
+    if (inlineIndex === undefined) inlineIndex = readJSON('project-reqs');
+    return inlineIndex;
+  }
+
+  function queryTerms(q) {
+    return (q || '').toLowerCase().split(/\s+/).filter(function (t) { return t.length > 0; });
+  }
+
+  // classToken turns a server value into a class-name suffix. Statuses and
+  // verdicts are schema-constrained, but the row is built from JSON.
+  function classToken(s) {
+    return String(s || '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+  }
+
+  // highlightSnippet wraps the matched query terms in <mark>. The snippet is
+  // split into text nodes and marks, so it can never inject markup.
+  function highlightSnippet(text, terms) {
+    var source = String(text || '');
+    if (!terms || !terms.length) return [source];
+    var lower = source.toLowerCase();
+    var ranges = [];
+    terms.forEach(function (term) {
+      var at = lower.indexOf(term);
+      while (at !== -1) {
+        ranges.push([at, at + term.length]);
+        at = lower.indexOf(term, at + term.length);
+      }
+    });
+    if (!ranges.length) return [source];
+    ranges.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+    var out = [];
+    var pos = 0;
+    ranges.forEach(function (r) {
+      if (r[1] <= pos) return;
+      var start = Math.max(r[0], pos);
+      if (start > pos) out.push(source.slice(pos, start));
+      out.push(el('mark', { text: source.slice(start, r[1]) }));
+      pos = r[1];
+    });
+    if (pos < source.length) out.push(source.slice(pos));
+    return out;
+  }
+
+  // normalizeSearchHit gives both modes the same row shape; a field the server
+  // omits must not reach the DOM as undefined.
+  function normalizeSearchHit(h) {
+    return {
+      id: String(h && h.id ? h.id : ''),
+      title: (h && h.title) || '',
+      docId: (h && h.docId) || '',
+      docTitle: (h && h.docTitle) || '',
+      level: (h && h.level) || '',
+      status: (h && h.status) || '',
+      verdict: (h && h.verdict) || '',
+      snippet: (h && h.snippet) || '',
+      href: (h && h.href) || '',
+      matchKind: (h && h.matchKind) || 'text'
+    };
+  }
+
+  function normalizeSearchResponse(res, q, filters) {
+    var hits = res && res.hits ? res.hits : [];
+    return {
+      query: (res && res.query) || q || '',
+      total: res && typeof res.total === 'number' ? res.total : hits.length,
+      hits: hits.map(normalizeSearchHit),
+      facets: (res && res.facets) || {},
+      semantic: (res && res.semantic) || null,
+      filters: filters || {}
+    };
+  }
+
+  // createSearchProvider is the one cross-document search path: the palette and
+  // the project-home input both go through it, so the two never disagree.
+  // Server mode fetches the endpoint (debounced, abortable, sequence-guarded);
+  // export mode filters the inline payload. onResult receives a normalized
+  // response, or null when the query is empty and nothing is filtered.
+  function createSearchProvider(onResult, limit) {
+    var cfg = searchConfig();
+    var max = limit || SEARCH_LIMIT;
+    var timer = null;
+    var controller = null;
+    var seq = 0;
+
+    function deliver(res) {
+      onResult(res);
+    }
+
+    function emptyResponse(q, filters) {
+      return { query: q, total: 0, hits: [], facets: {}, semantic: null, filters: filters };
+    }
+
+    // inlineResponse applies the same substring rule the project page always
+    // used. The payload carries no status or verdict, so those chips cannot
+    // narrow it; the palette renders them from the response facets instead.
+    function inlineResponse(q, filters) {
+      var entries = inlinePayload();
+      if (!entries) return null;
+      var needle = (q || '').toLowerCase();
+      if (!needle) return emptyResponse(q, filters);
+      var hits = [];
+      entries.forEach(function (e) {
+        var hay = (e.id + ' ' + (e.title || '') + ' ' + (e.doc || '')).toLowerCase();
+        if (hay.indexOf(needle) === -1) return;
+        hits.push(normalizeSearchHit({
+          id: e.id, title: e.title, docTitle: e.doc, href: e.href, matchKind: 'text'
+        }));
+      });
+      return {
+        query: q, total: hits.length, hits: hits.slice(0, max), facets: {}, semantic: null,
+        filters: filters || {}
+      };
+    }
+
+    function searchParams(q, filters) {
+      var p = new URLSearchParams();
+      p.set('q', q);
+      p.set('limit', String(max));
+      Object.keys(filters || {}).sort().forEach(function (kind) {
+        var values = filters[kind];
+        // The endpoint takes one value per filter kind; the chips behave like
+        // radios so the client cannot ask for a scope the server cannot read.
+        if (values && values.length) p.set(kind, values[0]);
+      });
+      return p;
+    }
+
+    // request runs one server query. The sequence guard keeps a slow response
+    // from overwriting the list a newer keystroke already asked for, and the
+    // aborted request cannot resolve into the box either.
+    function request(q, filters) {
+      var mine = ++seq;
+      if (controller) controller.abort();
+      controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      var url = cfg.endpoint + (cfg.endpoint.indexOf('?') === -1 ? '?' : '&') +
+        searchParams(q, filters).toString();
+      var init = { headers: { Accept: 'application/json' }, credentials: 'same-origin' };
+      if (controller) init.signal = controller.signal;
+      fetch(url, init).then(function (res) {
+        if (!res.ok) throw new Error('search ' + res.status);
+        return res.json();
+      }).then(function (body) {
+        if (mine !== seq) return;
+        deliver(normalizeSearchResponse(body, q, filters));
+      }).catch(function (err) {
+        // A superseded or aborted request is not an error worth rendering.
+        if (mine !== seq || (err && err.name === 'AbortError')) return;
+        deliver(emptyResponse(q, filters));
+      });
+    }
+
+    // Empty query: local commands only, no request. The endpoint would answer
+    // the same facets either way, and an empty palette must not cost a call.
+    function search(q, filters) {
+      var query = (q || '').trim();
+      var active = filters || {};
+      if (timer) { clearTimeout(timer); timer = null; }
+      if (!cfg.server) { deliver(inlineResponse(query, active)); return; }
+      if (!query) {
+        if (controller) controller.abort();
+        seq++;
+        deliver(emptyResponse(query, active));
+        return;
+      }
+      timer = setTimeout(function () {
+        timer = null;
+        request(query, active);
+      }, SEARCH_DEBOUNCE_MS);
+    }
+
+    return {
+      server: cfg.server,
+      rootPrefix: cfg.rootPrefix,
+      crossDoc: cfg.server || !!inlinePayload(),
+      search: search
+    };
+  }
+
   // Attribute search/table limits: deep values stay searchable, but one
   // attribute must never own the search box or a table cell.
   var MAX_ATTR_SEARCH_DEPTH = 8;
@@ -363,6 +571,18 @@
     var paletteEmpty = document.querySelector('[data-palette-empty]');
     var paletteIndex = 0;
     var lastFocus = null;
+    // Cross-document search state: the provider is created with the overlays
+    // below, the response is what the current query rendered, and the filters
+    // are the palette chip state (kept across query changes).
+    var searchProvider = null;
+    var paletteResult = null;
+    var paletteFilters = {};
+    // The facet universe is palette-scoped and only ever grows: the response
+    // facets are counts over the filtered set, so a value can disappear from a
+    // later response while its chip is still selected.
+    var PALETTE_FACET_KINDS = ['doc', 'status', 'verdict'];
+    var paletteFacetUniverse = { doc: {}, status: {}, verdict: {} };
+    var paletteFacetSig = '';
 
     // Diagrams are wired in setupDiagrams; the original stays in the page.
     openDiagramLightbox = function (svg) {
@@ -1548,6 +1768,24 @@
     // ── overlays ──
     var overlayOpen = null;
 
+    // One provider feeds the palette (the project-home input builds its own,
+    // outside this page's controller). A late response repaints only while the
+    // palette is open, so it cannot rewrite a closed box.
+    searchProvider = createSearchProvider(function (res) {
+      paletteResult = res;
+      if (overlayOpen === 'palette') paintPalette(paletteQuery());
+    }, SEARCH_LIMIT);
+
+    // A live reload would throw away an open result list: cancel it, re-run the
+    // search in place, and reload once the palette closes.
+    var reloadPending = false;
+    document.addEventListener('reqmd:reload', function (e) {
+      if (overlayOpen !== 'palette' || !paletteQuery()) return;
+      e.preventDefault();
+      reloadPending = true;
+      renderPalette(paletteQuery());
+    });
+
     function openOverlay(name) {
       var overlay = overlays[name];
       if (!overlay) return;
@@ -1575,6 +1813,12 @@
       overlayOpen = null;
       document.body.classList.remove('overlay-open');
       if (lastFocus && lastFocus.focus) lastFocus.focus();
+      // A reload that was held back by an open search runs now. Selecting a row
+      // navigates after this, so the click still wins over the reload.
+      if (reloadPending) {
+        reloadPending = false;
+        location.reload();
+      }
     }
 
     var commands = [
@@ -1588,21 +1832,49 @@
       { key: 'help:shortcuts', glyph: '?', label: 'Keyboard shortcuts', hint: 'show all shortcuts', run: function () { openOverlay('shortcuts'); } }
     ];
 
-    // paletteItems returns the results for a query. Requirements are matched
-    // on ID and title, ranked by match quality so an exact ID prefix like
-    // "SYS-FMT-" lists the SYS-FMT requirements first.
+    // paletteItems returns the results for a query in reading order: local
+    // commands, then this document's sections, then cross-document hits. A
+    // requirement hit replaces the current-document requirement list the export
+    // matches locally; that local list stays as the export-mode fallback.
     function paletteItems(q) {
       var out = [];
+      var commandHits = [];
       commands.forEach(function (c) {
-        if (!q || c.label.toLowerCase().indexOf(q) !== -1) out.push(c);
+        if (!q || c.label.toLowerCase().indexOf(q) !== -1) commandHits.push(c);
       });
-      if (!q) return out.slice(0, 40);
+      if (!q) return commandHits.slice(0, 40);
+      out = out.concat(commandHits.slice(0, 4));
 
       // Normalized query: punctuation and case are ignored so "sysfm1" finds
       // SYS-FMT-001. Fuzzy matches are only considered from 2 characters on,
       // otherwise a single letter would match almost every requirement.
       var needle = normalize(q);
       var fuzzy = needle.length >= 2;
+
+      // Sections are navigation targets only: they have no ID and are never
+      // counted, but a folder you cannot jump to is not navigable.
+      var sections = [];
+      for (var j = 0; j < sectionNodes.length; j++) {
+        var sec = sectionNodes[j];
+        var secTitle = (sec.title || '').toLowerCase();
+        var secScore = -1;
+        if (secTitle === q || secTitle.indexOf(q) === 0) secScore = 3;
+        else if (secTitle.indexOf(q) !== -1) secScore = 4;
+        else if (fuzzy && fuzzyScore(sec.title, needle) >= 0) secScore = 5;
+        if (secScore < 0) continue;
+        sections.push({ key: 'sec:' + sec.id, glyph: '#', label: sec.id, hint: sec.title || '', sectionAnchor: sec.id });
+      }
+      out = out.concat(sections.slice(0, 5));
+
+      if (searchProvider && searchProvider.crossDoc) {
+        var hits = paletteResult && paletteResult.hits ? paletteResult.hits : [];
+        hits.forEach(function (hit) {
+          out.push({ key: 'hit:' + hit.href + ':' + hit.id, glyph: '§', label: hit.id, hint: hit.title || '', href: hit.href, hit: hit });
+        });
+        return out.slice(0, 40);
+      }
+
+      // Export fallback: rank this document's own requirements.
       var reqHits = [];
       for (var i = 0; i < reqNodes.length; i++) {
         var node = reqNodes[i];
@@ -1619,18 +1891,6 @@
         var node = hit.node;
         out.push({ key: 'req:' + node.id, glyph: '§', label: node.id, hint: node.title || '', reqId: node.id });
       });
-      // Sections are navigation targets only: they have no ID and are never
-      // counted, but a folder you cannot jump to is not navigable.
-      for (var j = 0; j < sectionNodes.length; j++) {
-        var sec = sectionNodes[j];
-        var secTitle = (sec.title || '').toLowerCase();
-        var secScore = -1;
-        if (secTitle === q || secTitle.indexOf(q) === 0) secScore = 3;
-        else if (secTitle.indexOf(q) !== -1) secScore = 4;
-        else if (fuzzy && fuzzyScore(sec.title, needle) >= 0) secScore = 5;
-        if (secScore < 0) continue;
-        out.push({ key: 'sec:' + sec.id, glyph: '#', label: sec.id, hint: sec.title || '', sectionAnchor: sec.id });
-      }
       return out.slice(0, 40);
     }
 
@@ -1791,37 +2051,284 @@
       if (active && active.scrollIntoView) active.scrollIntoView({ block: 'nearest' });
     }
 
+    // paletteAttrs carries everything a row needs to run itself, so a stale
+    // list cannot run the wrong item.
+    function paletteAttrs(item, i, active, extraClass) {
+      var attrs = {
+        type: 'button',
+        className: 'palette__item' + (extraClass || '') + (i === active ? ' is-active' : ''),
+        'data-index': i,
+        'data-glyph': item.glyph,
+        'data-label': item.label,
+        'data-hint': item.hint || ''
+      };
+      if (item.href) attrs['data-href'] = item.href;
+      return attrs;
+    }
+
+    function wirePaletteButton(button, i) {
+      button.addEventListener('click', function () { runPaletteIndex(Number(button.getAttribute('data-index'))); });
+      button.addEventListener('mousemove', function () {
+        if (paletteActive() !== i) setPaletteActive(i);
+      });
+      return button;
+    }
+
+    function plainPaletteButton(item, i, active) {
+      var button = el('button', paletteAttrs(item, i, active), [
+        el('span', { className: 'palette__glyph', 'aria-hidden': 'true', text: item.glyph }),
+        el('span', { className: 'palette__text' }, [
+          el('span', { className: 'palette__label', text: item.label }),
+          el('span', { className: 'palette__hint', text: item.hint || '' })
+        ])
+      ]);
+      return wirePaletteButton(button, i);
+    }
+
+    // hitButton renders one cross-document hit: monospace ID, title, document
+    // badge, status and verdict pills, and the snippet with the query terms
+    // marked. Every part is a DOM node, never snippet HTML.
+    function hitButton(item, i, active, terms) {
+      var hit = item.hit;
+      var meta = [];
+      if (hit.docTitle) meta.push(el('span', { className: 'palette__doc', text: hit.docTitle }));
+      if (hit.status) {
+        meta.push(el('span', { className: 'palette__chip-status chip is-' + classToken(hit.status), text: hit.status }));
+      }
+      if (hit.verdict) {
+        meta.push(el('span', { className: 'palette__verdict chip chip--' + classToken(hit.verdict), text: hit.verdict }));
+      }
+      var button = el('button', paletteAttrs(item, i, active, ' palette__item--hit'), [
+        el('span', { className: 'palette__glyph', 'aria-hidden': 'true', text: item.glyph }),
+        el('span', { className: 'palette__text' }, [
+          el('span', { className: 'palette__label' }, [
+            el('code', { className: 'palette__id', text: hit.id }),
+            hit.title ? el('span', { className: 'palette__hittitle', text: hit.title }) : null
+          ]),
+          hit.snippet ? el('span', { className: 'palette__snippet' }, highlightSnippet(hit.snippet, terms)) : null,
+          meta.length ? el('span', { className: 'palette__meta' }, meta) : null
+        ])
+      ]);
+      return wirePaletteButton(button, i);
+    }
+
+    // renderPalette asks the provider for the current query and paints the
+    // rows. Painting is separate (paintPalette) so a late response can repaint
+    // without starting another request.
     function renderPalette(q) {
+      if (!paletteList) return;
+      if (searchProvider) searchProvider.search(q, paletteFilters);
+      paintPalette(q);
+    }
+
+    function paintPalette(q) {
       if (!paletteList) return;
       clear(paletteList);
       var items = paletteItems(q);
       var active = paletteIndex;
       if (active >= items.length) active = 0;
+      var terms = queryTerms(q);
       items.forEach(function (item, i) {
-        var button = el('button', {
-          type: 'button',
-          className: 'palette__item' + (i === active ? ' is-active' : ''),
-          'data-index': i,
-          'data-glyph': item.glyph,
-          'data-label': item.label,
-          'data-hint': item.hint || ''
-        }, [
-          el('span', { className: 'palette__glyph', 'aria-hidden': 'true', text: item.glyph }),
-          el('span', { className: 'palette__text' }, [
-            el('span', { className: 'palette__label', text: item.label }),
-            el('span', { className: 'palette__hint', text: item.hint || '' })
-          ])
-        ]);
-        button.addEventListener('click', function () { runPaletteIndex(Number(button.getAttribute('data-index'))); });
-        button.addEventListener('mousemove', function () {
-          if (paletteActive() !== i) setPaletteActive(i);
-        });
+        var button = item.hit ? hitButton(item, i, active, terms) : plainPaletteButton(item, i, active);
         paletteList.appendChild(el('li', { role: 'option', 'aria-selected': i === active ? 'true' : 'false' }, [button]));
       });
       paletteIndex = active;
       if (paletteEmpty) paletteEmpty.hidden = items.length > 0;
+      ensurePaletteFilters();
+      paintPaletteFacets();
+      paintPaletteSub();
       var activeButton = paletteList.querySelector('.palette__item.is-active');
       if (activeButton && activeButton.scrollIntoView) activeButton.scrollIntoView({ block: 'nearest' });
+    }
+
+    // chipFilterSpec reads a filter chip's kind and value. The canonical
+    // markup is data-filter="status:approved"; the split attributes are
+    // accepted too so the server-side markup can pick either spelling.
+    function chipFilterSpec(chip) {
+      var spec = chip.getAttribute('data-filter') || chip.getAttribute('data-palette-filter') || '';
+      var value = chip.getAttribute('data-filter-value') || '';
+      var kindAttr = chip.getAttribute('data-filter-kind') || '';
+      var cut = spec.indexOf(':');
+      if (cut > 0) return { kind: spec.slice(0, cut), value: spec.slice(cut + 1) };
+      if (!spec && kindAttr && value) return { kind: kindAttr, value: value };
+      if (spec && value) return { kind: spec, value: value };
+      return null;
+    }
+
+    // mergePaletteFacets grows the palette universe from one response; anything
+    // that is not an object of counts is ignored rather than trusted.
+    function mergePaletteFacets(facets) {
+      if (!facets || typeof facets !== 'object') return;
+      PALETTE_FACET_KINDS.forEach(function (kind) {
+        var counts = facets[kind];
+        if (!counts || typeof counts !== 'object') return;
+        Object.keys(counts).forEach(function (value) {
+          if (value) paletteFacetUniverse[kind][value] = true;
+        });
+      });
+    }
+
+    // paletteFacetValues lists a kind's chips: everything the responses have
+    // reported plus anything currently selected, sorted so a rebuild is stable
+    // and a click never reshuffles the row it sits in.
+    function paletteFacetValues(kind) {
+      var values = {};
+      Object.keys(paletteFacetUniverse[kind]).forEach(function (v) { values[v] = true; });
+      ((paletteFilters && paletteFilters[kind]) || []).forEach(function (v) { if (v) values[v] = true; });
+      return Object.keys(values).sort();
+    }
+
+    // paletteChipState records what a rebuild is about to throw away: whether a
+    // chip is selected and the count it last showed.
+    function paletteChipState(wrap) {
+      var state = {};
+      if (!wrap) return state;
+      Array.prototype.forEach.call(wrap.querySelectorAll('[data-filter]'), function (chip) {
+        var spec = chipFilterSpec(chip);
+        if (!spec) return;
+        var count = chip.querySelector('.palette__chip-count');
+        state[spec.kind + ':' + spec.value] = {
+          on: chip.classList.contains('is-on'),
+          count: count ? count.textContent : ''
+        };
+      });
+      return state;
+    }
+
+    // ensurePaletteFilters builds the facet chips: the templates do not know
+    // the facet universe, so the client owns this markup. It rebuilds only when
+    // a new value appears, carrying the selection and counts across.
+    function ensurePaletteFilters() {
+      if (!paletteList || !paletteList.parentNode) return null;
+      mergePaletteFacets(paletteResult ? paletteResult.facets : null);
+      var panel = paletteList.parentNode;
+      var wrap = panel.querySelector('.palette__filters');
+      var groups = [];
+      PALETTE_FACET_KINDS.forEach(function (kind) {
+        var values = paletteFacetValues(kind);
+        if (values.length) groups.push({ kind: kind, values: values });
+      });
+      if (!groups.length) return wrap;
+      var sig = groups.map(function (g) { return g.kind + '=' + g.values.join(','); }).join(';');
+      if (wrap && sig === paletteFacetSig) return wrap;
+      var state = paletteChipState(wrap);
+      if (!wrap) {
+        wrap = el('div', { className: 'palette__filters', role: 'group', 'aria-label': 'Search filters' });
+        panel.insertBefore(wrap, paletteList);
+      }
+      clear(wrap);
+      groups.forEach(function (group) {
+        group.values.forEach(function (value) {
+          var key = group.kind + ':' + value;
+          var prev = state[key] || {};
+          wrap.appendChild(el('button', {
+            type: 'button',
+            className: 'palette__chip' + (prev.on ? ' is-on' : ''),
+            'data-filter': key
+          }, [
+            el('span', { className: 'palette__chip-label', text: value }),
+            el('span', { className: 'palette__chip-count', text: prev.count || '' })
+          ]));
+        });
+      });
+      paletteFacetSig = sig;
+      setupPaletteFilters();
+      return wrap;
+    }
+
+    // paintPaletteFacets writes the response counts onto the chips the palette
+    // renders. The chip state itself lives on the elements, so it survives
+    // every query change.
+    function paintPaletteFacets() {
+      var wrap = document.querySelector('.palette__filters');
+      if (!wrap) return;
+      var facets = (paletteResult && paletteResult.facets) || {};
+      Array.prototype.forEach.call(wrap.querySelectorAll('[data-filter],[data-palette-filter]'), function (chip) {
+        var spec = chipFilterSpec(chip);
+        if (!spec) return;
+        var counts = facets[spec.kind];
+        var n = counts && typeof counts[spec.value] === 'number' ? counts[spec.value] : null;
+        var label = chip.querySelector('.palette__chip-count');
+        // A selected chip narrows its own facet, so its value may drop out of
+        // the counts; keep the number it last showed rather than blanking it.
+        if (n === null) {
+          if (label && !chip.classList.contains('is-on')) label.textContent = '';
+          return;
+        }
+        if (!label) {
+          label = el('span', { className: 'palette__chip-count' });
+          chip.appendChild(label);
+        }
+        label.textContent = String(n);
+      });
+    }
+
+    // paintPaletteSub names the search scope and how much it matched, so an
+    // empty list reads as "nothing matched" rather than "still loading".
+    function paintPaletteSub() {
+      if (!paletteList || !paletteList.parentNode) return;
+      var panel = paletteList.parentNode;
+      var sub = panel.querySelector('.palette__sub');
+      var text = '';
+      if (searchProvider && searchProvider.server && paletteQuery()) {
+        text = paletteResult
+          ? paletteResult.total + (paletteResult.total === 1 ? ' match across all documents' : ' matches across all documents')
+          : 'Searching all documents…';
+      }
+      if (!text) { if (sub) sub.hidden = true; return; }
+      if (!sub) {
+        sub = el('p', { className: 'palette__sub' });
+        panel.insertBefore(sub, paletteList);
+      }
+      sub.hidden = false;
+      sub.textContent = text;
+    }
+
+    // setupPaletteFilters wires the chips the palette renders. It runs again
+    // after a rebuild, and a rebuild replaces the elements, so a chip never
+    // carries two click handlers.
+    function setupPaletteFilters() {
+      var wrap = document.querySelector('.palette__filters');
+      if (!wrap) return;
+      Array.prototype.forEach.call(wrap.querySelectorAll('[data-filter],[data-palette-filter]'), function (chip) {
+        var spec = chipFilterSpec(chip);
+        if (!spec) return;
+        chip.addEventListener('click', function () { togglePaletteFilter(spec.kind, spec.value, chip); });
+      });
+    }
+
+    // togglePaletteFilter re-runs the current query with the chip applied and
+    // keeps the chips of the other kinds as they are. A kind is a radio group:
+    // the endpoint filters on one value per kind.
+    function togglePaletteFilter(kind, value, chip) {
+      var on = !chip.classList.contains('is-on');
+      Array.prototype.forEach.call(document.querySelectorAll('.palette__filters .is-on'), function (other) {
+        var spec = chipFilterSpec(other);
+        if (spec && spec.kind === kind) other.classList.remove('is-on');
+      });
+      chip.classList.toggle('is-on', on);
+      if (on) paletteFilters[kind] = [value];
+      else delete paletteFilters[kind];
+      renderPalette(paletteQuery());
+    }
+
+    // samePageHref reports whether an href resolves to this very page (search
+    // included), so a hit here is revealed instead of reloaded.
+    function samePageHref(href) {
+      var url;
+      try { url = new URL(href, location.href); } catch { return false; }
+      return url.pathname === location.pathname && url.search === location.search;
+    }
+
+    // openHit navigates to a cross-document hit: root prefix first, then a
+    // same-page fragment jumps in place rather than reloading the document.
+    function openHit(href) {
+      var target = safeHref((searchProvider ? searchProvider.rootPrefix : '') + (href || ''));
+      if (!target) return;
+      var cut = target.indexOf('#');
+      var fragment = cut === -1 ? '' : decodeURIComponent(target.slice(cut + 1));
+      if (fragment && samePageHref(target)) { jumpTo(fragment); return; }
+      location.href = target;
     }
 
     // runPaletteIndex runs the row at index i. The row carries everything it
@@ -1830,18 +2337,17 @@
       var buttons = paletteList ? paletteList.querySelectorAll('.palette__item') : [];
       var button = buttons[i];
       if (!button) return;
-      var reqId = null;
-      var anchor = null;
+      var href = button.getAttribute('data-href');
       var glyph = button.getAttribute('data-glyph');
       var label = button.getAttribute('data-label');
       var command = commands.filter(function (c) { return c.label === label; })[0];
-      if (glyph === '§') reqId = label;
-      if (glyph === '#') anchor = label;
       closeOverlays();
-      if (reqId) {
-        jumpTo(reqId);
-      } else if (anchor) {
-        focusSection(anchor);
+      if (href) {
+        openHit(href);
+      } else if (glyph === '§') {
+        jumpTo(label);
+      } else if (glyph === '#') {
+        focusSection(label);
       } else if (command && typeof command.run === 'function') {
         command.run();
       }
@@ -2065,6 +2571,7 @@
     setupTocResizer();
     setupOutlineClicks();
     setupScrollSpy();
+    setupPaletteFilters();
     apply();
 
     // Expose a tiny surface for tests and same-page integrations.
@@ -2084,34 +2591,32 @@
 
   // ── project page ──
   function initProjectPage() {
-    var reqs = readJSON('project-reqs') || [];
     var input = document.querySelector('[data-project-search]');
     var results = document.querySelector('[data-project-results]');
     if (!input || !results) return;
 
-    function render(q) {
+    var prefix = searchConfig().rootPrefix;
+    // The project-home input shares the cross-document provider: serve mode
+    // queries the endpoint, an export filters the inline index.
+    var provider = createSearchProvider(function (res) { render(res); }, 50);
+
+    function render(res) {
       clear(results);
-      q = (q || '').trim().toLowerCase();
-      if (!q) return;
-      var matches = [];
-      for (var i = 0; i < reqs.length; i++) {
-        var r = reqs[i];
-        var hay = (r.id + ' ' + (r.title || '') + ' ' + (r.doc || '')).toLowerCase();
-        if (hay.indexOf(q) === -1) continue;
-        matches.push(r);
-      }
-      if (!matches.length) {
+      if (!(input.value || '').trim()) return;
+      var hits = (res && res.hits) || [];
+      if (!hits.length) {
         results.appendChild(el('li', { className: 'muted', text: 'No matching requirements.' }));
         return;
       }
-      var summary = matches.length > 50
-        ? 'Showing the first 50 of ' + matches.length + ' matches.'
-        : matches.length + (matches.length === 1 ? ' match.' : ' matches.');
+      var total = res && typeof res.total === 'number' ? res.total : hits.length;
+      var summary = total > hits.length
+        ? 'Showing the first ' + hits.length + ' of ' + total + ' matches.'
+        : total + (total === 1 ? ' match.' : ' matches.');
       results.appendChild(el('li', { className: 'results__count', text: summary }));
-      matches.slice(0, 50).forEach(function (r) {
+      hits.forEach(function (r) {
         results.appendChild(el('li', {}, [
-          el('a', { href: r.href }, [el('code', { text: r.id }), el('span', { className: 'queue__req-title', text: r.title || '' })]),
-          el('span', { className: 'queue__note', text: r.doc })
+          el('a', { href: prefix + (r.href || '') }, [el('code', { text: r.id }), el('span', { className: 'queue__req-title', text: r.title || '' })]),
+          r.docTitle ? el('span', { className: 'queue__note', text: r.docTitle }) : null
         ]));
       });
     }
@@ -2131,11 +2636,9 @@
       if (e.key === 'ArrowUp') { e.preventDefault(); (items[i - 1] || input).focus(); }
     });
 
-    var debounce;
-    input.addEventListener('input', function () {
-      clearTimeout(debounce);
-      debounce = setTimeout(function () { render(input.value); }, 120);
-    });
+    // The provider owns the debounce in server mode; the inline index is
+    // filtered synchronously, so both paths answer from one place.
+    input.addEventListener('input', function () { provider.search(input.value, null); });
 
     // The catalog table is the primary way into a document: make the whole
     // row clickable, not just its title link.

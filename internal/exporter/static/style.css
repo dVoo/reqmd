@@ -905,6 +905,59 @@ body.overlay-open { overflow: hidden; }
 .palette__empty { margin: 0; padding: 0.9rem 1rem; color: var(--fg-muted); font-size: 0.84rem; }
 .palette__foot { display: flex; gap: 1rem; flex-wrap: wrap; border-top: 1px solid var(--border); padding: 0.55rem 1rem; font-size: 0.72rem; color: var(--fg-muted); }
 
+/* Cross-document search: facet chips, search scope, and the hit rows the
+   palette renders from the serve endpoint or the inline index. */
+.palette__filters {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem;
+  padding: 0.45rem 1rem; border-top: 1px solid var(--border);
+}
+.palette__chip {
+  display: inline-flex; align-items: center; gap: 0.3rem;
+  border: 1px solid var(--border); border-radius: var(--radius-pill);
+  background: var(--surface-2); color: var(--fg-muted);
+  padding: 0.05rem 0.5rem; font: 500 0.7rem/1.6 var(--font); cursor: pointer;
+}
+.palette__chip:hover { border-color: var(--border-strong); color: var(--fg); }
+.palette__chip.is-on {
+  color: var(--accent); background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.palette__chip-count { color: var(--fg-subtle); font-variant-numeric: tabular-nums; }
+.palette__chip.is-on .palette__chip-count { color: inherit; }
+.palette__sub { margin: 0; padding: 0.15rem 1rem 0.4rem; color: var(--fg-muted); font-size: 0.72rem; }
+.palette__sub[hidden] { display: none; }
+
+/* A hit row: monospace ID, title, then the document badge with the status and
+   verdict pills. Everything wraps rather than clipping the metadata. */
+.palette__item--hit { align-items: flex-start; }
+.palette__item--hit .palette__glyph { line-height: 1.5; }
+.palette__item--hit .palette__label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem; }
+.palette__id { font-family: var(--mono); font-size: 0.8125rem; color: var(--fg-strong); }
+.palette__hittitle { font-size: 0.875rem; }
+.palette__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; margin-top: 0.15rem; }
+.palette__doc {
+  border: 1px solid var(--border); border-radius: var(--radius-pill);
+  background: var(--surface-2); color: var(--fg-muted);
+  padding: 0 0.45rem; font-size: 0.68rem; line-height: 1.6;
+}
+.palette__chip-status, .palette__verdict { font-size: 0.68rem; line-height: 1.6; padding: 0 0.45rem; }
+.palette__chip-status.is-approved {
+  color: var(--status-approved);
+  background: color-mix(in srgb, var(--status-approved) 12%, var(--surface));
+  border-color: color-mix(in srgb, var(--status-approved) 32%, transparent);
+}
+.palette__chip-status.is-draft {
+  color: var(--status-draft);
+  background: color-mix(in srgb, var(--status-draft) 12%, var(--surface));
+  border-color: color-mix(in srgb, var(--status-draft) 32%, transparent);
+}
+.palette__snippet {
+  color: var(--fg-muted); font-size: 0.75rem;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.palette__item mark { background: var(--accent-weak); color: var(--fg-strong); border-radius: 2px; padding: 0 1px; }
+.palette__item.is-active mark { background: var(--accent); color: var(--accent-contrast); }
+
 .shortcuts { padding: 1.1rem 1.2rem 1.2rem; }
 .shortcuts__head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .shortcuts__head .shortcuts__title { margin: 0; }

@@ -389,3 +389,77 @@ func TestDocTitleFallsBackToPathInExport(t *testing.T) {
 		t.Error("title should fall back to the document path")
 	}
 }
+
+// TestRootPrefix pins the prefix that turns a root-relative export href into a
+// page-relative one: empty beside index.html, "../" per directory level below.
+func TestRootPrefix(t *testing.T) {
+	tests := []struct {
+		indexHref string
+		want      string
+	}{
+		{"index.html", ""},
+		{"../index.html", "../"},
+		{"../../index.html", "../../"},
+		{"", ""},
+	}
+	for _, tt := range tests {
+		if got := rootPrefix(tt.indexHref); got != tt.want {
+			t.Errorf("rootPrefix(%q) = %q, want %q", tt.indexHref, got, tt.want)
+		}
+	}
+}
+
+// TestRenderDocPageBodyChrome pins the body attributes the client reads: the
+// page kind, the root prefix of a page below the export root, and the search
+// endpoint only when serving.
+func TestRenderDocPageBodyChrome(t *testing.T) {
+	doc := model.Document{Path: "/spec/leaf", Title: "Leaf", Nodes: []*model.Node{{ID: "LEAF-001", Kind: model.KindRequirement}}}
+
+	render := func(spec DocPageSpec) string {
+		var buf strings.Builder
+		if err := RenderDocPage(&buf, spec); err != nil {
+			t.Fatalf("RenderDocPage: %v", err)
+		}
+		return buf.String()
+	}
+
+	root := render(DocPageSpec{Doc: doc})
+	if !strings.Contains(root, `<body data-page="document">`) {
+		t.Error("a page at the export root carries no prefix")
+	}
+	if strings.Contains(root, "data-search-endpoint") {
+		t.Error("an exported page carries no search endpoint")
+	}
+
+	nested := render(DocPageSpec{Doc: doc, IndexHref: "../index.html"})
+	if !strings.Contains(nested, `data-root-prefix="../"`) {
+		t.Error("a page one level below the export root needs the ../ prefix")
+	}
+	if !strings.Contains(nested, `class="icon-btn" data-action="palette"`) {
+		t.Error("a document page keeps its palette button")
+	}
+
+	served := render(DocPageSpec{Doc: doc, Hooks: RenderHooks{SearchEndpoint: "/api/search"}})
+	if !strings.Contains(served, `data-search-endpoint="/api/search"`) {
+		t.Error("a served page must carry the search endpoint")
+	}
+}
+
+// TestLiveReloadDispatchesCancelableReload pins the SSE contract: the snippet
+// announces the reload through a cancelable event and reloads only when it was
+// not cancelled, so the client can hold the page open mid-search.
+func TestLiveReloadDispatchesCancelableReload(t *testing.T) {
+	for _, want := range []string{
+		"new EventSource('/events')",
+		"new CustomEvent('reqmd:reload',{cancelable:true})",
+		"if(document.dispatchEvent(",
+		"location.reload()",
+	} {
+		if !strings.Contains(liveReloadScript, want) {
+			t.Errorf("liveReloadScript is missing %q", want)
+		}
+	}
+	if strings.Contains(liveReloadScript, "import ") || strings.Contains(liveReloadScript, "type=\"module\"") {
+		t.Error("the reload snippet must stay a classic script")
+	}
+}

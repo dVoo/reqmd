@@ -177,54 +177,73 @@ func TestRenderDocPagePaginates(t *testing.T) {
 	}
 }
 
-// TestRenderIndexSearchPayload covers the search-index carve-out: below the
-// threshold the index is embedded and the page is unchanged; above it the
-// payload is omitted and a note or a search endpoint takes its place.
-func TestRenderIndexSearchPayload(t *testing.T) {
+// TestRenderIndexSearchMode covers the endpoint as the single mode switch: a
+// served home wires the client to the live endpoint and embeds no payload,
+// while an exported home embeds the offline payload and no endpoint. The
+// palette chrome is the same in both, so the home is searchable either way.
+func TestRenderIndexSearchMode(t *testing.T) {
 	small := pagedDoc(2, 5)
 	href := func(string) string { return "page.html" }
 
-	build := func(docs []model.Document, hooks RenderHooks) string {
-		p := NewProjectIndex(graphFor(t, docs...), docs, href, hooks)
+	build := func(hooks RenderHooks) string {
+		p := NewProjectIndex(graphFor(t, small), []model.Document{small}, href, hooks)
 		var buf strings.Builder
 		if err := RenderIndex(&buf, p); err != nil {
 			t.Fatalf("RenderIndex: %v", err)
 		}
 		return buf.String()
 	}
-
-	below := build([]model.Document{small}, RenderHooks{})
-	if !strings.Contains(below, `id="project-reqs"`) {
-		t.Error("below the threshold the search index must stay embedded")
+	chrome := []string{
+		`data-page="project"`,
+		`data-action="palette"`,
+		`id="palette"`,
+		`id="shortcuts"`,
+		`data-project-search`,
+		`data-project-results`,
 	}
+
+	exported := build(RenderHooks{})
+	if !strings.Contains(exported, `id="project-reqs"`) {
+		t.Error("an export must embed the offline search payload")
+	}
+	if strings.Contains(exported, "data-search-endpoint") {
+		t.Error("an export must not carry a search endpoint")
+	}
+	if strings.Contains(exported, "data-root-prefix") {
+		t.Error("the project home is written at the export root and carries no prefix")
+	}
+	for _, want := range chrome {
+		if !strings.Contains(exported, want) {
+			t.Errorf("exported home is missing %q", want)
+		}
+	}
+
 	var want strings.Builder
 	p := NewProjectIndex(graphFor(t, small), []model.Document{small}, href, RenderHooks{})
 	if err := p.Export(&want); err != nil {
 		t.Fatalf("ProjectIndex.Export: %v", err)
 	}
-	if below != want.String() {
-		t.Error("RenderIndex differs from ProjectIndex.Export below the threshold")
+	if exported != want.String() {
+		t.Error("RenderIndex differs from ProjectIndex.Export")
 	}
 
-	// Pagination and the search payload have separate thresholds.
-	pagerOnly := build([]model.Document{small}, RenderHooks{PaginationThreshold: 5, PageSize: 5})
+	// Pagination alone no longer affects the payload: the endpoint decides.
+	pagerOnly := build(RenderHooks{PaginationThreshold: 5, PageSize: 5})
 	if !strings.Contains(pagerOnly, `id="project-reqs"`) {
 		t.Error("pagination alone must not drop the embedded search payload")
 	}
-	above := build([]model.Document{small}, RenderHooks{PaginationThreshold: 5, PageSize: 5, SearchThreshold: 5})
-	if strings.Contains(above, `id="project-reqs"`) {
-		t.Error("above the threshold the inline search payload must be omitted")
-	}
-	if !strings.Contains(above, searchPlaceholder) {
-		t.Error("an archival export above the threshold must explain the missing search")
-	}
 
-	served := build([]model.Document{small}, RenderHooks{PaginationThreshold: 5, PageSize: 5, SearchThreshold: 5, SearchEndpoint: "/api/search"})
+	served := build(RenderHooks{PaginationThreshold: 5, PageSize: 5, SearchEndpoint: "/api/search"})
 	if strings.Contains(served, `id="project-reqs"`) {
-		t.Error("a served index above the threshold must not embed the payload")
+		t.Error("a served home must not embed the offline payload")
 	}
 	if !strings.Contains(served, `data-search-endpoint="/api/search"`) {
-		t.Error("a served index must wire the search input to its endpoint")
+		t.Error("a served home must carry the search endpoint")
+	}
+	for _, want := range chrome {
+		if !strings.Contains(served, want) {
+			t.Errorf("served home is missing %q", want)
+		}
 	}
 }
 

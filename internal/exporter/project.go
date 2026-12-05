@@ -90,9 +90,9 @@ func NewProjectIndex(g graph.QueryGraph, docs []model.Document, hrefFor func(str
 			}
 		}
 	}
-	// The requirement IDs and titles are only needed by the inline search
-	// payload, which the home page leaves out above the search threshold.
-	collect := !hooks.searchOmitted(total)
+	// The requirement IDs and titles are only needed by the offline search
+	// payload, which only an export (no endpoint) embeds.
+	collect := hooks.SearchEndpoint == ""
 	if collect {
 		p.titleMap = make(map[string]string, total)
 	}
@@ -142,8 +142,8 @@ func docIndexByPath(g graph.QueryGraph, dir string) (uint32, bool) {
 // straight from the graph, scoped to the active --filter view so it describes
 // the requirements the export actually writes: a filtered-out requirement has
 // no page and no anchor to link to. collect adds every in-view requirement ID
-// to *ids (and its title to titleMap), which only the below-threshold inline
-// search payload needs.
+// to *ids (and its title to titleMap), which only an export's inline search
+// payload needs (`SearchEndpoint == ""`).
 func docTotals(g graph.QueryGraph, docIdx uint32, collect bool, titleMap map[string]string, ids *[]string) (CoverageSummary, VerdictSummary, LinkSummary) {
 	var cov CoverageSummary
 	var ver VerdictSummary
@@ -288,84 +288,17 @@ func (p *ProjectIndex) renderTiles(b *bufio.Writer) {
 	_, _ = b.WriteString("</section>\n")
 }
 
-// renderSearch writes the cross-document search input and result list. inline
-// is false above the pagination threshold, where the requirement index is not
-// embedded: the live server then searches through its endpoint instead.
-func (p *ProjectIndex) renderSearch(b *bufio.Writer, inline bool) {
-	if !inline && p.hooks.SearchEndpoint == "" {
-		_, _ = fmt.Fprintf(b, `<section class="project-search" aria-label="Search requirements">
+// renderSearch writes the cross-document search input and result list. The
+// page body carries the endpoint (see RenderHooks.SearchEndpoint), so the
+// markup is identical in both modes: the client reads the mode from the body.
+func (p *ProjectIndex) renderSearch(b *bufio.Writer) {
+	_, _ = b.WriteString(`<section class="project-search" aria-label="Search requirements">
   <h2>Search requirements</h2>
-  <p class="muted">%s</p>
-</section>
-`, html.EscapeString(searchPlaceholder))
-		return
-	}
-	endpoint := ""
-	if p.hooks.SearchEndpoint != "" {
-		endpoint = ` data-search-endpoint="` + html.EscapeString(p.hooks.SearchEndpoint) + `"`
-	}
-	_, _ = fmt.Fprintf(b, `<section class="project-search" aria-label="Search requirements">
-  <h2>Search requirements</h2>
-  <input type="search" class="search" data-project-search%s placeholder="Search ID or title across every document…" autocomplete="off" spellcheck="false" aria-label="Search requirements">
+  <input type="search" class="search" data-project-search placeholder="Search ID or title across every document…" autocomplete="off" spellcheck="false" aria-label="Search requirements">
   <ul class="results" data-project-results></ul>
 </section>
-`, endpoint)
-	if p.hooks.SearchEndpoint != "" {
-		// Only a served index above the threshold searches server-side, so its
-		// client wiring is inline: the shared bundle carries the inline-payload
-		// path and stays byte-identical.
-		_, _ = b.WriteString("<script>\n" + searchEndpointScript + "</script>\n")
-	}
+`)
 }
-
-// searchEndpointScript queries the live search endpoint and renders the same
-// rows the inline payload renders.
-const searchEndpointScript = `(function(){
-  var input=document.querySelector('[data-project-search]');
-  var list=document.querySelector('[data-project-results]');
-  if(!input||!list) return;
-  var endpoint=input.getAttribute('data-search-endpoint');
-  var timer;
-  function row(r){
-    var li=document.createElement('li');
-    var a=document.createElement('a');
-    a.setAttribute('href',r.href||'#');
-    var code=document.createElement('code');
-    code.textContent=r.id||'';
-    var title=document.createElement('span');
-    title.className='queue__req-title';
-    title.textContent=r.title||'';
-    a.appendChild(code);a.appendChild(title);
-    var doc=document.createElement('span');
-    doc.className='queue__note';
-    doc.textContent=r.doc||'';
-    li.appendChild(a);li.appendChild(doc);
-    return li;
-  }
-  function show(rows){
-    while(list.firstChild) list.removeChild(list.firstChild);
-    if(!rows.length){
-      var li=document.createElement('li');
-      li.className='muted';li.textContent='No matching requirements.';
-      list.appendChild(li);return;
-    }
-    var count=document.createElement('li');
-    count.className='results__count';
-    count.textContent=rows.length+(rows.length===1?' match.':' matches.');
-    list.appendChild(count);
-    rows.slice(0,50).forEach(function(r){list.appendChild(row(r));});
-  }
-  input.addEventListener('input',function(){
-    clearTimeout(timer);
-    var q=input.value.trim();
-    timer=setTimeout(function(){
-      if(!q){while(list.firstChild) list.removeChild(list.firstChild);return;}
-      fetch(endpoint+'?q='+encodeURIComponent(q)).then(function(r){return r.json();}).then(show).catch(function(){
-        while(list.firstChild) list.removeChild(list.firstChild);
-      });
-    },120);
-  });
-})();`
 
 // queueItem is one actionable finding on the project page.
 type queueItem struct {

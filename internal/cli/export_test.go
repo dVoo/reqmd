@@ -112,10 +112,9 @@ func writeBigSpec(t *testing.T, n int) string {
 	return root
 }
 
-// TestExportHTML_PaginatesAboveThreshold covers the frozen carve-out: above
-// 25,000 requirements a document exports as 1,000-requirement pages with
-// document navigation, and the project home stops embedding the global search
-// index.
+// TestExportHTML_PaginatesAboveThreshold covers pagination at scale: above the
+// threshold a document exports as 1,000-requirement pages with document
+// navigation, independently of search.
 func TestExportHTML_PaginatesAboveThreshold(t *testing.T) {
 	root := writeBigSpec(t, 25_001)
 	outDir := t.TempDir()
@@ -162,11 +161,11 @@ func TestExportHTML_PaginatesAboveThreshold(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reading index: %v", err)
 	}
-	if strings.Contains(string(index), `id="project-reqs"`) {
-		t.Error("the search index must not be embedded above 25,000 requirements")
+	if !strings.Contains(string(index), `id="project-reqs"`) {
+		t.Error("an export embeds the offline search payload at every size")
 	}
-	if !strings.Contains(string(index), "not embedded in this export") {
-		t.Error("the project home must explain the missing search index")
+	if strings.Contains(string(index), `data-search-endpoint`) {
+		t.Error("an export must not carry a search endpoint")
 	}
 	t.Logf("index.html %d bytes, doc page %d bytes", len(index), len(page2))
 }
