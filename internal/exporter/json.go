@@ -300,7 +300,7 @@ func remainingAttrs(attrs map[string]any) map[string]any {
 				continue
 			}
 		}
-		out[k] = v
+		out[k] = model.JSONSafe(v)
 	}
 	if len(out) == 0 {
 		return nil

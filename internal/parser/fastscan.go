@@ -160,6 +160,10 @@ type scanner struct {
 	// pending marks a paragraph whose level-0 content node may still be replaced
 	// by a setext heading.
 	pending bool
+	// pendingEmpty marks a pending paragraph with nothing but Unicode space in
+	// it: the block parser trims that and drops the paragraph, so it opens no
+	// node. A line holding only form feeds or no-break spaces is the case.
+	pendingEmpty bool
 	// openNode tracks parseMDChunk's `cur != nil`: a heading (or the level-0
 	// headingless node) is open, so the next block attaches to it instead of
 	// starting another level-0 node.
@@ -473,30 +477,50 @@ func (s *scanner) containerContent(c []byte) (decline bool) {
 		return false
 	}
 	p := c[indented:]
-	switch {
-	case p[0] == '>':
-		s.cPara, s.cNested = false, true
-	case isThematicBreak(p):
-		s.cPara = false
-	default:
-		if markerLen, _, _, isList := listMarker(p); isList {
-			if isBlankLine(p[markerLen:]) {
-				return true
-			}
-			// Classify the nested item's own content, which is what the lazy
-			// continuation above this container would actually continue.
-			if s.containerContent(trimLeftSpace(p[markerLen:])) {
-				return true
-			}
-			s.cNested = true
-		} else if _, _, isHeading := atxHeading(p); isHeading {
+	// The nesting chain is walked iteratively, and the thematic-break check is
+	// memoised on the byte that ruled a break out: one line of nested list
+	// markers ("- - - ..." 200k times) would otherwise rescan to the line end at
+	// every level, which is quadratic — 25s for a 400KB line the full parser
+	// reads in 0.2s.
+	breakFailFromEnd := 0
+	for {
+		if len(p) == 0 {
 			s.cPara = false
-		} else if p[0] == '<' && htmlOpenKind(p, false) != htmlNone {
-			s.cPara = false
-		} else {
-			s.cPara = true
+			return false
 		}
+		if p[0] == '>' {
+			s.cPara, s.cNested = false, true
+			return false
+		}
+		if breakFailFromEnd == 0 || len(p) < breakFailFromEnd {
+			isBreak, failAt := thematicBreak(p)
+			if isBreak {
+				s.cPara = false
+				return false
+			}
+			breakFailFromEnd = len(p) - failAt
+		}
+		markerLen, _, _, isList := listMarker(p)
+		if !isList {
+			break
+		}
+		if isBlankLine(p[markerLen:]) {
+			return true
+		}
+		// Classify the nested item's own content, which is what the lazy
+		// continuation above this container would actually continue.
+		p = trimLeftSpace(p[markerLen:])
+		s.cNested = true
 	}
+	if _, _, isHeading := atxHeading(p); isHeading {
+		s.cPara = false
+		return false
+	}
+	if p[0] == '<' && htmlOpenKind(p, false) != htmlNone {
+		s.cPara = false
+		return false
+	}
+	s.cPara = true
 	return false
 }
 
@@ -631,12 +655,17 @@ func (s *scanner) topLevel(start int, text, raw []byte) bool {
 	// Paragraph. It is the one block that may continue onto the next line, so it
 	// stays open for the setext check above — and only becomes content once no
 	// setext underline follows it.
+	hasContent := paragraphHasContent(text)
+	if hasContent {
+		s.pendingEmpty = false
+	}
 	if !inParagraph {
 		// A new paragraph starts: the previous one ended as content, so its
 		// level-0 node is due even though no block has opened one yet.
 		s.flushPending()
 		s.paraStart = start
 		s.pending = !s.openNode
+		s.pendingEmpty = !hasContent
 	}
 	s.para = true
 	return true
@@ -654,6 +683,12 @@ func (s *scanner) flushPending() {
 		return
 	}
 	s.pending = false
+	// A paragraph of nothing but Unicode space is trimmed away by the block
+	// parser, so it opens no node here either.
+	if s.pendingEmpty {
+		s.pendingEmpty = false
+		return
+	}
 	s.ensureNode()
 }
 
@@ -1648,28 +1683,51 @@ func stripQuoteMarker(b []byte) ([]byte, bool) {
 	return b[pos:], true
 }
 
+// paragraphHasContent reports whether the block parser's strings.TrimSpace would
+// keep anything from this line. A line of nothing but Unicode space — a form
+// feed, a no-break space — is trimmed away, so it opens no level-0 node. The
+// first byte answers the ordinary case, so the trim's scan only runs for a line
+// that starts with space or a non-ASCII byte.
+func paragraphHasContent(b []byte) bool {
+	if len(b) == 0 {
+		return false
+	}
+	if c := b[0]; c > ' ' && c < 0x7f {
+		return true
+	}
+	return len(bytes.TrimSpace(b)) > 0
+}
+
 // isThematicBreakLine reports a thematic break at up to 3 spaces of indentation
 // (p already excludes the indentation).
 func isThematicBreak(p []byte) bool {
+	ok, _ := thematicBreak(p)
+	return ok
+}
+
+// thematicBreak is isThematicBreak that also reports the index of the byte that
+// ruled the break out (len(p) when nothing did), so a caller walking shorter
+// suffixes of the same line can decide without rescanning.
+func thematicBreak(p []byte) (bool, int) {
 	var mark byte
 	count := 0
-	for _, c := range p {
+	for i, c := range p {
 		if isSpaceByte(c) {
 			continue
 		}
 		if mark == 0 {
 			if c != '*' && c != '-' && c != '_' {
-				return false
+				return false, i
 			}
 			mark, count = c, 1
 			continue
 		}
 		if c != mark {
-			return false
+			return false, i
 		}
 		count++
 	}
-	return count > 2
+	return count > 2, len(p)
 }
 
 // generatedMarker is the sentinel the renderer writes into every file it owns.

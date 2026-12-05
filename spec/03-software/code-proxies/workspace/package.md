@@ -437,7 +437,7 @@ watchFsnotify is the event-driven implementation.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/watcher.go
-x-reqmd.source-line: 272
+x-reqmd.source-line: 280
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -455,7 +455,7 @@ tool metadata, and watching a .git tree costs thousands of watches.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/watcher.go
-x-reqmd.source-line: 291
+x-reqmd.source-line: 299
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -472,7 +472,7 @@ the moment the tree's shape changed.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/watcher.go
-x-reqmd.source-line: 330
+x-reqmd.source-line: 351
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -486,7 +486,7 @@ discovery chain is always absolute.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/watcher.go
-x-reqmd.source-line: 344
+x-reqmd.source-line: 365
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -499,7 +499,7 @@ upwards from the root.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/watcher.go
-x-reqmd.source-line: 348
+x-reqmd.source-line: 369
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -512,7 +512,7 @@ opts.Root, nearest first, whether or not it exists.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/watcher.go
-x-reqmd.source-line: 360
+x-reqmd.source-line: 381
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -526,7 +526,7 @@ permission problem must not make the whole tree unwatchable.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/watcher.go
-x-reqmd.source-line: 378
+x-reqmd.source-line: 399
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -540,7 +540,7 @@ cannot report its own creation, so only the session can name it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/watcher.go
-x-reqmd.source-line: 383
+x-reqmd.source-line: 404
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -554,7 +554,7 @@ file), and every extra directory a schema resolution depends on.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/watcher.go
-x-reqmd.source-line: 408
+x-reqmd.source-line: 429
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -566,7 +566,7 @@ extraRoots returns the session's schema directories as they are now.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/watcher.go
-x-reqmd.source-line: 418
+x-reqmd.source-line: 439
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -575,12 +575,25 @@ rewatchExtra installs the watch on every extra root the session needs now, so
 a dependency directory that joined the compilation after the watches were
 installed is picked up without a restart.
 
+### CODE-workspace-rootNameSet-b55892d: rootNameSet
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/workspace/watcher.go
+x-reqmd.source-line: 450
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+rootNameSet is the watched root paths as spelled, so an event naming a root
+is not mistaken for an unrelated entry in its parent's chain watch.
+
 ### CODE-workspace-isDir-3370a3b: isDir
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/watcher.go
-x-reqmd.source-line: 428
+x-reqmd.source-line: 460
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -592,7 +605,7 @@ isDir reports whether path exists and is a directory.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/watcher.go
-x-reqmd.source-line: 435
+x-reqmd.source-line: 467
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -605,7 +618,7 @@ and reports the exact paths that changed instead of forcing a full rebuild.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/watcher.go
-x-reqmd.source-line: 475
+x-reqmd.source-line: 507
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -617,7 +630,7 @@ snapshotMtimes records the modification time of every watched file.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/watcher.go
-x-reqmd.source-line: 496
+x-reqmd.source-line: 528
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -631,7 +644,7 @@ reports and manual result documents).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/watcher.go
-x-reqmd.source-line: 510
+x-reqmd.source-line: 542
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2010,12 +2023,27 @@ like any edit, and the watches must be re-aligned with the renamed tree. The
 edit inside the renamed directory is the part that only the re-alignment can
 see.
 
-### CODE-workspace-TestWatch\_HiddenMarkdownIsWatched-b5bd185: TestWatch\_HiddenMarkdownIsWatched
+### CODE-workspace-TestWatch\_ReplacedRootStaysCurrent-278ee3f: TestWatch\_ReplacedRootStaysCurrent
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace_test.go
 x-reqmd.source-line: 1319
+x-reqmd.symbol-kind: function
+trace:
+  - CODE-workspace-Watch-f24549f
+```
+
+TestWatch_ReplacedRootStaysCurrent pins the root's parent watch: a root
+renamed away and recreated keeps its path but not its inode, so the watch on
+the old tree reports nothing and the new tree would stay invisible.
+
+### CODE-workspace-TestWatch\_HiddenMarkdownIsWatched-b5bd185: TestWatch\_HiddenMarkdownIsWatched
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/workspace/workspace_test.go
+x-reqmd.source-line: 1344
 x-reqmd.symbol-kind: function
 trace:
   - CODE-workspace-Watch-f24549f
@@ -2030,7 +2058,7 @@ so the resident session must watch it like any other.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace_test.go
-x-reqmd.source-line: 1342
+x-reqmd.source-line: 1367
 x-reqmd.symbol-kind: function
 trace:
   - CODE-workspace-isIgnoredName-a6dd125
@@ -2045,7 +2073,7 @@ A dotted name is not one of them.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace_test.go
-x-reqmd.source-line: 1357
+x-reqmd.source-line: 1382
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -2058,7 +2086,7 @@ error of its document.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace_test.go
-x-reqmd.source-line: 1363
+x-reqmd.source-line: 1388
 x-reqmd.symbol-kind: function
 trace:
   - CODE-workspace-Apply-9f58289
@@ -2074,7 +2102,7 @@ session whose tree a cold run would call clean.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace_test.go
-x-reqmd.source-line: 1393
+x-reqmd.source-line: 1418
 x-reqmd.symbol-kind: function
 trace:
   - CODE-workspace-Apply-9f58289
@@ -2090,7 +2118,7 @@ permanent.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace_test.go
-x-reqmd.source-line: 1434
+x-reqmd.source-line: 1459
 x-reqmd.symbol-kind: function
 trace:
   - CODE-workspace-Apply-9f58289
@@ -2106,7 +2134,7 @@ to recompile, or the document could never be repaired by creating the file.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace_test.go
-x-reqmd.source-line: 1480
+x-reqmd.source-line: 1505
 x-reqmd.symbol-kind: function
 trace:
   - CODE-workspace-Open-5666d6c
@@ -2123,7 +2151,7 @@ unknown-attribute warning.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace_test.go
-x-reqmd.source-line: 1514
+x-reqmd.source-line: 1539
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2138,7 +2166,7 @@ declared: without it, a strict filter compile fails.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace_test.go
-x-reqmd.source-line: 1535
+x-reqmd.source-line: 1560
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2153,7 +2181,7 @@ tree.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace_test.go
-x-reqmd.source-line: 1547
+x-reqmd.source-line: 1572
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2167,7 +2195,7 @@ caller can compare it with the cold run's.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace_test.go
-x-reqmd.source-line: 1561
+x-reqmd.source-line: 1586
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -2180,7 +2208,7 @@ what a cold run over the same tree produces.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace_test.go
-x-reqmd.source-line: 1582
+x-reqmd.source-line: 1607
 x-reqmd.symbol-kind: function
 trace:
   - CODE-workspace-Apply-9f58289
@@ -2199,7 +2227,7 @@ a cycle that cannot be applied, not a filtered view to publish.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace_test.go
-x-reqmd.source-line: 1619
+x-reqmd.source-line: 1644
 x-reqmd.symbol-kind: function
 trace:
   - CODE-workspace-Apply-9f58289
@@ -2215,7 +2243,7 @@ the attribute picture the filter was compiled with.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/workspace/workspace_test.go
-x-reqmd.source-line: 1658
+x-reqmd.source-line: 1683
 x-reqmd.symbol-kind: function
 trace:
   - CODE-workspace-Apply-9f58289

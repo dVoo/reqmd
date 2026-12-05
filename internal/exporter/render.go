@@ -572,17 +572,18 @@ func renderToolbar(b *bufio.Writer, doc model.Document, rd *renderData) {
 		return attrs[i] < attrs[j]
 	})
 	for _, attr := range attrs {
-		_, _ = fmt.Fprintf(b, `      <details class="filter" data-filter-group=%q>
-        <summary class="filter__toggle">%s<span class="filter__count" data-filter-count=%q></span></summary>
+		escAttr := escapeAttributeValue(attr)
+		_, _ = fmt.Fprintf(b, `      <details class="filter" data-filter-group="%s">
+        <summary class="filter__toggle">%s<span class="filter__count" data-filter-count="%s"></span></summary>
         <div class="filter__menu">
-`, attr, html.EscapeString(formatAttrLabel(attr)), attr)
+`, escAttr, html.EscapeString(formatAttrLabel(attr)), escAttr)
 		for _, value := range rd.Filters[attr] {
 			checked := ""
 			if attr == model.AttrStatus && statusEnabled && value == model.StatusApproved {
 				checked = " checked"
 			}
 			_, _ = fmt.Fprintf(b, `          <label class="filter__option"><input type="checkbox" value="%s" data-filter-attr="%s"%s><span>%s</span></label>`+"\n",
-				escapeAttributeValue(value), attr, checked, html.EscapeString(value))
+				escapeAttributeValue(value), escAttr, checked, html.EscapeString(value))
 		}
 		_, _ = b.WriteString("        </div>\n      </details>\n")
 	}

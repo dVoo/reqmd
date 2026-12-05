@@ -8,7 +8,7 @@
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 32
+x-reqmd.source-line: 33
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -25,7 +25,7 @@ The JSON field names form the stable contract for the
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 49
+x-reqmd.source-line: 50
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -45,7 +45,7 @@ rewritten.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 59
+x-reqmd.source-line: 60
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -60,7 +60,7 @@ confirmation prompt and any "will be applied" statement must show.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 80
+x-reqmd.source-line: 81
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -80,7 +80,7 @@ The returned Result is sorted (delegated to graph.RepinDeltas).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 130
+x-reqmd.source-line: 131
 x-reqmd.symbol-kind: function
 trace:
   - SW-REPIN-001
@@ -107,12 +107,26 @@ delta path can never escape the requirements tree. If a write fails the
 function returns the error; the apply report lists every delta that was
 successfully applied.
 
+### CODE-repin-rewrite-748c1ff: rewrite
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/repin/repin.go
+x-reqmd.source-line: 161
+x-reqmd.symbol-kind: type
+trace: []
+```
+
+Read and rewrite every file before writing any: a failure partway through
+(an escaping link, an unreadable file) must not leave a half-applied tree
+behind an exit status that says nothing was written.
+
 ### CODE-repin-applyToFile-396fcb0: applyToFile
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 197
+x-reqmd.source-line: 214
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -133,7 +147,7 @@ same ref string three times in one trace attribute counts once.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 252
+x-reqmd.source-line: 269
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -153,7 +167,7 @@ Only this range is a pin claim: everything else in the block is authored prose.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 285
+x-reqmd.source-line: 302
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -166,7 +180,7 @@ terminator, or len(buf) for a last line without one.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 294
+x-reqmd.source-line: 311
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -179,7 +193,7 @@ graph drops that requirement's finding, so a rewrite must drop the pin too.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 316
+x-reqmd.source-line: 333
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -192,7 +206,7 @@ entry matches a whole code and not a prefix of a longer one.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 325
+x-reqmd.source-line: 342
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -208,7 +222,7 @@ when a delta is duplicated.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 332
+x-reqmd.source-line: 349
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -221,7 +235,7 @@ any delta whose old ref already equals the new ref (no-op).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 355
+x-reqmd.source-line: 372
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -242,7 +256,7 @@ is overkill here.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 385
+x-reqmd.source-line: 402
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -262,7 +276,7 @@ x-reqmd.heuristic-trace:
   - UP-001~3
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 416
+x-reqmd.source-line: 433
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -289,7 +303,7 @@ flow sequence be quoted: `trace: ["UP-001~3"]` is the same pin as
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 447
+x-reqmd.source-line: 464
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -306,7 +320,7 @@ The transform is:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 458
+x-reqmd.source-line: 475
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -323,7 +337,7 @@ shown by `reqmd repin` in dry-run mode. The format is:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin.go
-x-reqmd.source-line: 481
+x-reqmd.source-line: 498
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -608,12 +622,28 @@ trace:
 TestApply_PreservesFileMode verifies that rewriting a spec file keeps its
 existing permissions instead of forcing a default mode.
 
+### CODE-repin-TestApply\_FailingFileWritesNothing-682be97: TestApply\_FailingFileWritesNothing
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/repin/repin_test.go
+x-reqmd.source-line: 566
+x-reqmd.symbol-kind: function
+trace:
+  - CODE-repin-Apply-5d0fd9b
+```
+
+TestApply_FailingFileWritesNothing pins the two-phase apply: every file is
+read and rewritten before any is written, so a file that cannot be read (a
+link escaping the tree) fails the run without a half-applied result behind a
+non-zero exit.
+
 ### CODE-repin-TestApply\_RewritesOnlyTheTraceValue-7911f14: TestApply\_RewritesOnlyTheTraceValue
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 571
+x-reqmd.source-line: 611
 x-reqmd.symbol-kind: function
 trace:
   - CODE-repin-Apply-5d0fd9b
@@ -631,7 +661,7 @@ into "applied 3 changes".
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 618
+x-reqmd.source-line: 658
 x-reqmd.symbol-kind: function
 trace:
   - CODE-repin-Apply-5d0fd9b
@@ -646,7 +676,7 @@ so both are rewritten and the apply report says one.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 643
+x-reqmd.source-line: 683
 x-reqmd.symbol-kind: function
 trace:
   - CODE-repin-Apply-5d0fd9b
@@ -661,7 +691,7 @@ rewriting it deleted the suppression's reason without a trace.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 688
+x-reqmd.source-line: 728
 x-reqmd.symbol-kind: function
 trace:
   - CODE-repin-Apply-5d0fd9b
@@ -676,7 +706,7 @@ delta and Apply kept finding nothing to write — forever.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 723
+x-reqmd.source-line: 763
 x-reqmd.symbol-kind: function
 trace:
   - CODE-repin-Apply-5d0fd9b
@@ -692,7 +722,7 @@ delta permanently unapplied.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 758
+x-reqmd.source-line: 798
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -704,7 +734,7 @@ mdBlock renders a requirement heading plus its raw ```reqmd block body.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 769
+x-reqmd.source-line: 809
 x-reqmd.symbol-kind: function
 trace:
   - CODE-repin-Applicable-e6c7f70
@@ -720,7 +750,7 @@ skipped, so counting them promised work the run could not do.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 788
+x-reqmd.source-line: 828
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -734,7 +764,7 @@ through the registry.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/repin/repin_test.go
-x-reqmd.source-line: 802
+x-reqmd.source-line: 842
 x-reqmd.symbol-kind: function
 trace:
   - CODE-repin-Build-e76efe3

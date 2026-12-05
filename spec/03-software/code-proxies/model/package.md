@@ -535,7 +535,7 @@ one file, its requirements in document order.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/format.go
-x-reqmd.source-line: 16
+x-reqmd.source-line: 17
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -554,7 +554,7 @@ packages to avoid duplicating the same type switch in four places.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/format.go
-x-reqmd.source-line: 45
+x-reqmd.source-line: 46
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -572,7 +572,7 @@ is absent or holds a non-string value.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/format.go
-x-reqmd.source-line: 54
+x-reqmd.source-line: 55
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -587,7 +587,7 @@ items are dropped.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/format.go
-x-reqmd.source-line: 80
+x-reqmd.source-line: 81
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -600,7 +600,7 @@ AttrList returns an array attr in its native []any form, converting a
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/format.go
-x-reqmd.source-line: 97
+x-reqmd.source-line: 98
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -614,7 +614,7 @@ Returns 0 when the key is absent or undecodable.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/model/format.go
-x-reqmd.source-line: 112
+x-reqmd.source-line: 113
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -622,6 +622,20 @@ trace: []
 FormatAttr renders an attribute value for display: scalars through
 FormatScalar, slices and maps as compact JSON. Unknown types render as
 "" so a table cell never shows Go syntax.
+
+### CODE-model-JSONSafe-c8f490f: JSONSafe
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/model/format.go
+x-reqmd.source-line: 131
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+JSONSafe returns v with every non-finite float64 replaced by its string
+spelling ("NaN", "+Inf", "-Inf"). JSON cannot carry those values, so one
+attribute holding .nan would otherwise fail a whole export or diff report.
 
 ## internal/model/format\_test.go
 ### CODE-model-TestFormatScalarAndAttr\_Uint64-a965422: TestFormatScalarAndAttr\_Uint64

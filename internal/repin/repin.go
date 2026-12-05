@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -154,6 +155,17 @@ func Apply(root string, deltas []graph.RepinDelta) (ApplyReport, error) {
 		byFile[d.File] = append(byFile[d.File], d)
 	}
 
+	// Read and rewrite every file before writing any: a failure partway through
+	// (an escaping link, an unreadable file) must not leave a half-applied tree
+	// behind an exit status that says nothing was written.
+	type rewrite struct {
+		path    string
+		rel     string
+		content []byte
+		mode    os.FileMode
+		matches int
+	}
+	rewrites := make([]rewrite, 0, len(byFile))
 	for path, fileDeltas := range byFile {
 		rel, relErr := filepath.Rel(root, path)
 		if relErr != nil {
@@ -174,10 +186,15 @@ func Apply(root string, deltas []graph.RepinDelta) (ApplyReport, error) {
 		if info, statErr := rootDir.Stat(rel); statErr == nil {
 			mode = info.Mode().Perm()
 		}
-		if writeErr := rootDir.WriteFile(rel, updated, mode); writeErr != nil {
-			return report, fmt.Errorf("writing %s: %w", path, writeErr)
+		rewrites = append(rewrites, rewrite{path: path, rel: rel, content: updated, mode: mode, matches: matches})
+	}
+
+	sort.Slice(rewrites, func(i, j int) bool { return rewrites[i].path < rewrites[j].path })
+	for _, r := range rewrites {
+		if writeErr := rootDir.WriteFile(r.rel, r.content, r.mode); writeErr != nil {
+			return report, fmt.Errorf("writing %s: %w", r.path, writeErr)
 		}
-		report.Applied += matches
+		report.Applied += r.matches
 		report.Files++
 	}
 	report.Skipped = skip

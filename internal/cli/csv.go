@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -61,20 +62,11 @@ func newCsvCmd() *cobra.Command {
 					outPath = filepath.Join(doc.Path, outPath)
 				}
 
-				f, err := os.Create(outPath)
+				err := writeOutputFile(outPath, outputFilePerm, func(w io.Writer) error {
+					return exp.Export(w, doc, props)
+				})
 				if err != nil {
-					return fmt.Errorf("creating %s: %w", outPath, err)
-				}
-
-				// Close reports the last write error, so both are collected before
-				// deciding what to report: a truncated file must not look exported.
-				writeErr := exp.Export(f, doc, props)
-				closeErr := f.Close()
-				if writeErr != nil {
-					return fmt.Errorf("exporting %s: %w", doc.Path, writeErr)
-				}
-				if closeErr != nil {
-					return fmt.Errorf("closing %s: %w", outPath, closeErr)
+					return fmt.Errorf("%s: %w", doc.Path, err)
 				}
 				fmt.Fprintf(os.Stderr, "Wrote %s\n", outPath)
 			}

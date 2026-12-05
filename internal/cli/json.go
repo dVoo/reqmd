@@ -3,6 +3,7 @@ package cli
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -100,22 +101,15 @@ HTML exports).`,
 
 			for _, t := range tables {
 				outPath := filepath.Join(outDir, t.name)
-
-				f, err := os.Create(outPath)
+				err := writeOutputFile(outPath, outputFilePerm, func(w io.Writer) error {
+					bw := bufio.NewWriter(w)
+					if err := t.write(bw); err != nil {
+						return err
+					}
+					return bw.Flush()
+				})
 				if err != nil {
-					return fmt.Errorf("creating %s: %w", outPath, err)
-				}
-				w := bufio.NewWriter(f)
-				if err := t.write(w); err != nil {
-					_ = f.Close()
-					return fmt.Errorf("exporting %s: %w", outPath, err)
-				}
-				if err := w.Flush(); err != nil {
-					_ = f.Close()
-					return fmt.Errorf("flushing %s: %w", outPath, err)
-				}
-				if err := f.Close(); err != nil {
-					return fmt.Errorf("closing %s: %w", outPath, err)
+					return err
 				}
 				fmt.Fprintf(os.Stderr, "Wrote %s\n", outPath)
 			}

@@ -81,6 +81,13 @@ func DiscoverAtTag(root, tag string, explicitSchemaDirs []string) ([]model.Docum
 		return nil, nil, fmt.Errorf("tar extraction failed: %w", err)
 	}
 
+	// The tag is reviewed-but-untrusted input and the parser follows symbolic
+	// links, so a committed link to any readable file would publish that file as
+	// spec content. Refuse a snapshot whose links leave the extraction.
+	if err := refuseEscapingLinks(tmpDir); err != nil {
+		return nil, nil, fmt.Errorf("tree at %q: %w", tag, err)
+	}
+
 	// The inspected tree inside the extraction. A ref that predates the spec root
 	// entirely has nothing to compare, and the error names the repository path the
 	// caller passed rather than the temp directory it was extracted into.
@@ -180,6 +187,35 @@ func schemaError(inspectDir, tmpDir, docPath, verb string, err error) ParseError
 	return rebaseErrors(ParseErrors{row}, inspectDir, tmpDir)
 }
 
+// refuseEscapingLinks fails when the extracted snapshot holds a symbolic link
+// whose target lies outside root. A tag can commit `doc/leak.md -> /etc/passwd`
+// and the document reads follow it, so without this check an untrusted tag
+// publishes that file's contents as requirements.
+func refuseEscapingLinks(root string) error {
+	rootReal, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return fmt.Errorf("resolving %s: %w", root, err)
+	}
+	return filepath.WalkDir(root, func(path string, d os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if d.Type()&os.ModeSymlink == 0 {
+			return nil
+		}
+		// A dangling link is not followed by any read; the read reports it.
+		target, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			return nil
+		}
+		rel, err := filepath.Rel(rootReal, target)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return fmt.Errorf("%s links outside the repository", filepath.ToSlash(relToBase(root, path)))
+		}
+		return nil
+	})
+}
+
 // relToBase returns path relative to base: the spelling a caller reports. It
 // never fails: a path it cannot relate falls back to its stripped form, and the
 // caller reports the read that follows.
@@ -241,11 +277,12 @@ func ListSubmodulesAtTag(root, tag string) (map[string]string, error) {
 		return nil, err
 	}
 
-	// Run git ls-tree -t <tag>
+	// Run git ls-tree -r -t <tag>: -r descends into nested trees, so a
+	// submodule below another directory is found, not only top-level ones.
 	//    Output format per line (space-separated, 4 fields):
 	//      <mode> <type> <sha>\t<path>
 	//    For submodules: mode=160000, type=commit
-	out, err := exec.CommandContext(context.Background(), "git", "-C", root, "ls-tree", "-t", tag).Output()
+	out, err := exec.CommandContext(context.Background(), "git", "-C", root, "ls-tree", "-r", "-t", tag).Output()
 	if err != nil {
 		return nil, fmt.Errorf("git ls-tree %s: %w", tag, err)
 	}
@@ -253,7 +290,7 @@ func ListSubmodulesAtTag(root, tag string) (map[string]string, error) {
 	return parseLsTreeOutput(string(out)), nil
 }
 
-// parseLsTreeOutput parses the output of `git ls-tree -t <tag>` and
+// parseLsTreeOutput parses the output of `git ls-tree -r -t <tag>` and
 // returns only submodule entries (mode 160000, type commit) as
 // path → SHA. Exposed as a separate function for unit testability.
 //

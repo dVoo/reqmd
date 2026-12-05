@@ -10,6 +10,12 @@ import (
 )
 
 // File-name suffixes of the exported per-document files.
+//
+// shortcut: the name is the document directory's leaf verbatim, so a leaf that
+// carries URL syntax ("a#b", "a?x=1", "a%b") yields an href the browser reads
+// as a fragment/query/escape and the link 404s. Upgrade by percent-encoding the
+// page name at every href sink (export index, chain cards, search records, and
+// serve's docHref) when such directory names matter.
 const (
 	PageSuffix = "-requirements.html"
 	CSVSuffix  = "-requirements.csv"

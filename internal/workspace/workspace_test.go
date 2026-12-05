@@ -1313,6 +1313,31 @@ func TestWatch_DocumentDirectoryRenameStaysCurrent(t *testing.T) {
 	applyUntilParity(t, ws, changes, root)
 }
 
+// TestWatch_ReplacedRootStaysCurrent pins the root's parent watch: a root
+// renamed away and recreated keeps its path but not its inode, so the watch on
+// the old tree reports nothing and the new tree would stay invisible.
+func TestWatch_ReplacedRootStaysCurrent(t *testing.T) {
+	root := writeSpec(t)
+	ws, _, err := Open(Options{Root: root})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	changes, err := Watch(ctx, WatchOptions{Root: root, Debounce: 20 * time.Millisecond})
+	if err != nil {
+		t.Fatalf("Watch: %v", err)
+	}
+
+	if err := os.Rename(root, root+"-moved"); err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "sys/schema.yaml", testSchema+"x-reqmd:\n  document-id: sys\n  level: system\n  id-prefix: SYS-\n")
+	write(t, root, "sys/sys.md", "# System\n\n## SYS-900: Replaced\n```reqmd\npriority: High\n```\nProse.\n")
+
+	applyUntilParity(t, ws, changes, root)
+}
+
 // TestWatch_HiddenMarkdownIsWatched pins the ignore list: a leading dot is not
 // an editor artifact, and `.hidden.md` is a spec file for check, ls and export,
 // so the resident session must watch it like any other.

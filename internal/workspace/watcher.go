@@ -121,6 +121,10 @@ func watchFsnotify(ctx context.Context, opts WatchOptions, out chan<- ChangeSet,
 	rewatch := time.NewTicker(watchRewatchInterval)
 	defer rewatch.Stop()
 	lastExtra := extraRoots(opts)
+	// rootNames are the watch roots as spelled: a root's parent is watched so a
+	// replaced root is announced, and only the root itself is the session's
+	// business there.
+	rootNames := rootNameSet(opts)
 
 	dirty := make(map[string]struct{})
 	var rescan bool
@@ -197,9 +201,12 @@ func watchFsnotify(ctx context.Context, opts WatchOptions, out chan<- ChangeSet,
 				continue
 			}
 			if _, chain := chainParents[filepath.Dir(name)]; chain && filepath.Base(name) != reqmdDirName {
-				// Watched only so a .reqmd appearing above the root is announced;
-				// nothing else in that directory belongs to the session's tree.
-				continue
+				// Watched only so a .reqmd appearing above the root, or the root
+				// itself being replaced, is announced; nothing else in that
+				// directory belongs to the session's tree.
+				if _, root := rootNames[name]; !root {
+					continue
+				}
 			}
 			switch {
 			case event.Op&fsnotify.Create != 0 && isDir(name):
@@ -240,6 +247,7 @@ func watchFsnotify(ctx context.Context, opts WatchOptions, out chan<- ChangeSet,
 			// not, so the list is re-read and the tree only walked when it moved.
 			if extra := extraRoots(opts); !slices.Equal(extra, lastExtra) {
 				lastExtra = extra
+				rootNames = rootNameSet(opts)
 				if err := rewatchExtra(watcher, opts, watchedDirs); err != nil {
 					logf("re-watching the schema directories: %v", err)
 				}
@@ -294,6 +302,19 @@ func syncWatches(watcher *fsnotify.Watcher, opts WatchOptions, watched, chainPar
 		if err := watchTree(watcher, root, watched); err != nil {
 			return err
 		}
+		// A watch follows the inode, so a root renamed away and recreated is
+		// never reported by its own watch. The parent's watch announces it.
+		parent := filepath.Dir(root)
+		if containsAbs(roots, parent) {
+			continue
+		}
+		if _, ok := watched[parent]; !ok && isDir(parent) {
+			if err := watcher.Add(parent); err != nil {
+				return err
+			}
+			watched[parent] = struct{}{}
+		}
+		chainParents[parent] = struct{}{}
 	}
 	clear(chainParents)
 	// The .reqmd chain is never walked: it reaches the VCS root, whose trees are
@@ -422,6 +443,17 @@ func rewatchExtra(watcher *fsnotify.Watcher, opts WatchOptions, watched map[stri
 		}
 	}
 	return nil
+}
+
+// rootNameSet is the watched root paths as spelled, so an event naming a root
+// is not mistaken for an unrelated entry in its parent's chain watch.
+func rootNameSet(opts WatchOptions) map[string]struct{} {
+	roots := watchRoots(opts)
+	out := make(map[string]struct{}, len(roots))
+	for _, root := range roots {
+		out[root] = struct{}{}
+	}
+	return out
 }
 
 // isDir reports whether path exists and is a directory.

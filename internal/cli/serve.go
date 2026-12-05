@@ -776,12 +776,13 @@ var errStaleBodies = errors.New("document prose changed since the snapshot")
 // snapshot (up to staleWait), retries once against it, and reports 503 rather
 // than render prose the graph does not describe.
 func (s *serveData) page(name string, page int) ([]byte, error) {
-	key := name
-	if page > 1 {
-		key = fmt.Sprintf("%s?page=%d", name, page)
-	}
 	for attempt := 0; ; attempt++ {
 		snap := s.snapshot()
+		page = snap.clampPage(name, page)
+		key := name
+		if page > 1 {
+			key = fmt.Sprintf("%s?page=%d", name, page)
+		}
 		body, err := s.cache.render(key, func() ([]byte, error) {
 			return s.render(snap, name, page)
 		})
@@ -795,6 +796,20 @@ func (s *serveData) page(name string, page int) ([]byte, error) {
 			return nil, err
 		}
 	}
+}
+
+// clampPage caps a requested page at the document's last page. The cache key
+// must name the page the renderer will actually render, or an unbounded
+// ?page=N value caches one byte-identical copy per value.
+func (snap *serveSnapshot) clampPage(name string, page int) int {
+	docIdx, ok := snap.byOutPath[name]
+	if !ok {
+		return page
+	}
+	if pages := exporter.PageCountFor(int(snap.graph.DocSummary(docIdx).Count), snap.hooks); page > pages {
+		return pages
+	}
+	return page
 }
 
 // waitForSnapshot waits up to staleWait for a newer snapshot to be published.

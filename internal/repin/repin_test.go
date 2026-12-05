@@ -559,6 +559,46 @@ func TestApply_PreservesFileMode(t *testing.T) {
 	}
 }
 
+// TestApply_FailingFileWritesNothing pins the two-phase apply: every file is
+// read and rewritten before any is written, so a file that cannot be read (a
+// link escaping the tree) fails the run without a half-applied result behind a
+// non-zero exit.
+func TestApply_FailingFileWritesNothing(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "a.md", "## DN-001\n```reqmd\ntrace: [UP-001~1]\n```\n")
+	writeFile(t, root, "b.md", "## DN-002\n```reqmd\ntrace: [UP-001~1]\n```\n")
+	outside := t.TempDir()
+	writeFile(t, outside, "c.md", "## DN-003\n```reqmd\ntrace: [UP-001~1]\n```\n")
+	if err := os.Symlink(filepath.Join(outside, "c.md"), filepath.Join(root, "c.md")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	delta := func(name string) graph.RepinDelta {
+		return graph.RepinDelta{
+			Kind:       "outdated",
+			File:       filepath.Join(root, name),
+			TargetID:   "UP-001",
+			SourceRef:  "UP-001~1",
+			OldPin:     1,
+			NewPin:     5,
+			NewVersion: 5,
+		}
+	}
+
+	if _, err := Apply(root, []graph.RepinDelta{delta("a.md"), delta("b.md"), delta("c.md")}); err == nil {
+		t.Fatal("Apply succeeded with a file outside the tree")
+	}
+	for _, name := range []string{"a.md", "b.md"} {
+		got, err := os.ReadFile(filepath.Join(root, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(got), "UP-001~1") {
+			t.Errorf("%s was rewritten before the failing file was detected:\n%s", name, got)
+		}
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Rewrite scope: a pin lives in the trace attribute and nowhere else
 // ---------------------------------------------------------------------------

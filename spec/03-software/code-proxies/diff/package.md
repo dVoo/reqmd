@@ -8,7 +8,7 @@
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 16
+x-reqmd.source-line: 17
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -20,7 +20,7 @@ Category describes what happened to a requirement between baselines.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 19
+x-reqmd.source-line: 20
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -32,7 +32,7 @@ Requirement diff categories.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 19
+x-reqmd.source-line: 20
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -44,7 +44,7 @@ Requirement diff categories.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 19
+x-reqmd.source-line: 20
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -56,7 +56,7 @@ Requirement diff categories.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 19
+x-reqmd.source-line: 20
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -68,19 +68,42 @@ Requirement diff categories.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 27
+x-reqmd.source-line: 28
 x-reqmd.symbol-kind: type
 trace: []
 ```
 
 AttrChange records a single attribute change within a requirement.
 
+#### CODE-diff-MarshalJSON-9e3db05: MarshalJSON
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/diff/diff.go
+x-reqmd.source-line: 36
+x-reqmd.symbol-kind: method
+trace: []
+```
+
+MarshalJSON spells a non-finite number as text, so one .nan attribute cannot
+fail the whole --json report.
+
+### CODE-diff-plain-e7275f4: plain
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/diff/diff.go
+x-reqmd.source-line: 37
+x-reqmd.symbol-kind: type
+trace: []
+```
+
 ### CODE-diff-ReqDiff-2a5fcbf: ReqDiff
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 34
+x-reqmd.source-line: 42
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -92,7 +115,7 @@ ReqDiff is the diff result for a single requirement.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 44
+x-reqmd.source-line: 52
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -104,7 +127,7 @@ DocDiff is the diff result for a single document directory.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 54
+x-reqmd.source-line: 62
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -116,7 +139,7 @@ SchemaChange describes a single property change in a schema.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 61
+x-reqmd.source-line: 69
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -128,7 +151,7 @@ SchemaDiff is the diff result for a single document's schema.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 69
+x-reqmd.source-line: 77
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -140,7 +163,7 @@ SubmoduleChange describes a submodule's pinned-commit change between two baselin
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 77
+x-reqmd.source-line: 85
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -152,7 +175,7 @@ Result is the top-level diff result between two baselines.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 91
+x-reqmd.source-line: 99
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -165,7 +188,7 @@ docs1 is the older baseline (tag1), docs2 is the newer baseline (tag2).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 212
+x-reqmd.source-line: 220
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -187,7 +210,7 @@ value is one line instead of a cascade of shifted indexes.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 250
+x-reqmd.source-line: 258
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -200,7 +223,7 @@ differs, walking their keys in sorted order so the report is deterministic.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 262
+x-reqmd.source-line: 270
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -217,7 +240,7 @@ comparison of two empty maps.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 293
+x-reqmd.source-line: 301
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -229,7 +252,7 @@ unionKeys returns the sorted union of two maps' keys.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 312
+x-reqmd.source-line: 320
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -244,7 +267,7 @@ Everything else compares structurally.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 322
+x-reqmd.source-line: 330
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -257,7 +280,7 @@ and `enum` a []any, and the two compare as the same kind of set.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 337
+x-reqmd.source-line: 345
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -269,7 +292,7 @@ sameSet reports whether two value lists hold the same elements, in any order.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 358
+x-reqmd.source-line: 366
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -279,7 +302,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 368
+x-reqmd.source-line: 376
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -291,7 +314,7 @@ buildReqMap groups requirements by document path.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 384
+x-reqmd.source-line: 392
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -306,19 +329,33 @@ the diff reports it as a "parent" delta on the requirement.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 393
+x-reqmd.source-line: 401
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 diffAttrs compares two attribute maps using r3labs/diff and returns changes.
 
+### CODE-diff-coarseAttrChanges-a43b723: coarseAttrChanges
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/diff/diff.go
+x-reqmd.source-line: 429
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+coarseAttrChanges reports one whole-value change per top-level attribute whose
+value is not JSON-equal, used when r3labs refuses the comparison. It is coarser
+than the library's leaf-level paths but never silently drops a change.
+
 ### CODE-diff-changeKey-12ed667: changeKey
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 425
+x-reqmd.source-line: 449
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -336,7 +373,7 @@ walking the values for container types if that ever matters.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 438
+x-reqmd.source-line: 462
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -349,7 +386,7 @@ index in a r3labs change path.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff.go
-x-reqmd.source-line: 453
+x-reqmd.source-line: 477
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -403,7 +440,7 @@ trace:
   - CODE-diff-Diff-3bcbf07
 ```
 
-### CODE-diff-TestDiff\_Unchanged-af0c165: TestDiff\_Unchanged
+### CODE-diff-TestDiff\_TypeChangeIsModified-196eed3: TestDiff\_TypeChangeIsModified
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
@@ -414,12 +451,23 @@ trace:
   - CODE-diff-Diff-3bcbf07
 ```
 
+### CODE-diff-TestDiff\_Unchanged-af0c165: TestDiff\_Unchanged
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/diff/diff_test.go
+x-reqmd.source-line: 167
+x-reqmd.symbol-kind: function
+trace:
+  - CODE-diff-Diff-3bcbf07
+```
+
 ### CODE-diff-TestDiff\_Mixed-32f4ddb: TestDiff\_Mixed
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff_test.go
-x-reqmd.source-line: 163
+x-reqmd.source-line: 193
 x-reqmd.symbol-kind: function
 trace:
   - CODE-diff-Diff-3bcbf07
@@ -430,7 +478,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff_test.go
-x-reqmd.source-line: 220
+x-reqmd.source-line: 250
 x-reqmd.symbol-kind: function
 trace:
   - CODE-diff-Diff-3bcbf07
@@ -446,7 +494,7 @@ about.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff_test.go
-x-reqmd.source-line: 266
+x-reqmd.source-line: 296
 x-reqmd.symbol-kind: function
 trace:
   - CODE-diff-Diff-3bcbf07
@@ -461,7 +509,7 @@ modification and must not be reported as unchanged.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff_test.go
-x-reqmd.source-line: 308
+x-reqmd.source-line: 338
 x-reqmd.symbol-kind: function
 trace:
   - CODE-diff-Diff-3bcbf07
@@ -475,7 +523,7 @@ its attribute, not after the bare slice index r3labs reports in the path.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff_test.go
-x-reqmd.source-line: 343
+x-reqmd.source-line: 373
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -488,7 +536,7 @@ compiled projection has when it reaches the diff.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff_test.go
-x-reqmd.source-line: 349
+x-reqmd.source-line: 379
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -501,7 +549,7 @@ lines the reporter prints.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff_test.go
-x-reqmd.source-line: 362
+x-reqmd.source-line: 392
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -514,7 +562,7 @@ here, without importing the package that renders it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff_test.go
-x-reqmd.source-line: 388
+x-reqmd.source-line: 418
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -529,7 +577,7 @@ property is one line rather than none.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff_test.go
-x-reqmd.source-line: 528
+x-reqmd.source-line: 558
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -542,7 +590,7 @@ appeared or vanished reports its top-level keys instead of a leaf walk.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff_test.go
-x-reqmd.source-line: 541
+x-reqmd.source-line: 571
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -552,7 +600,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff_test.go
-x-reqmd.source-line: 554
+x-reqmd.source-line: 584
 x-reqmd.symbol-kind: function
 trace:
   - CODE-diff-Submodules-15c6d17
@@ -563,7 +611,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff_test.go
-x-reqmd.source-line: 561
+x-reqmd.source-line: 591
 x-reqmd.symbol-kind: function
 trace:
   - CODE-diff-Submodules-15c6d17
@@ -574,7 +622,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff_test.go
-x-reqmd.source-line: 568
+x-reqmd.source-line: 598
 x-reqmd.symbol-kind: function
 trace:
   - CODE-diff-Submodules-15c6d17
@@ -585,7 +633,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff_test.go
-x-reqmd.source-line: 579
+x-reqmd.source-line: 609
 x-reqmd.symbol-kind: function
 trace:
   - CODE-diff-Submodules-15c6d17
@@ -596,7 +644,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff_test.go
-x-reqmd.source-line: 605
+x-reqmd.source-line: 635
 x-reqmd.symbol-kind: function
 trace:
   - CODE-diff-Submodules-15c6d17
@@ -607,7 +655,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff_test.go
-x-reqmd.source-line: 631
+x-reqmd.source-line: 661
 x-reqmd.symbol-kind: function
 trace:
   - CODE-diff-Submodules-15c6d17
@@ -618,7 +666,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff_test.go
-x-reqmd.source-line: 656
+x-reqmd.source-line: 686
 x-reqmd.symbol-kind: function
 trace:
   - CODE-diff-Submodules-15c6d17
@@ -629,7 +677,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff_test.go
-x-reqmd.source-line: 684
+x-reqmd.source-line: 714
 x-reqmd.symbol-kind: function
 trace:
   - CODE-diff-Submodules-15c6d17
@@ -640,7 +688,7 @@ trace:
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff_test.go
-x-reqmd.source-line: 712
+x-reqmd.source-line: 742
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -653,7 +701,7 @@ compiled property projection — the shape baseline diff actually compares.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/diff/diff_test.go
-x-reqmd.source-line: 742
+x-reqmd.source-line: 772
 x-reqmd.symbol-kind: function
 trace: []
 ```

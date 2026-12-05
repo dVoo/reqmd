@@ -3,6 +3,7 @@
 package diff
 
 import (
+	"encoding/json"
 	"sort"
 	"strings"
 
@@ -28,6 +29,13 @@ type AttrChange struct {
 	OldVal any    `json:"oldVal"`
 	NewVal any    `json:"newVal"`
 	Key    string `json:"key"`
+}
+
+// MarshalJSON spells a non-finite number as text, so one .nan attribute cannot
+// fail the whole --json report.
+func (a AttrChange) MarshalJSON() ([]byte, error) {
+	type plain AttrChange
+	return json.Marshal(plain{Key: a.Key, OldVal: model.JSONSafe(a.OldVal), NewVal: model.JSONSafe(a.NewVal)})
 }
 
 // ReqDiff is the diff result for a single requirement.
@@ -397,11 +405,11 @@ func diffAttrs(differ *r3diff.Differ, old, new map[string]any) []AttrChange {
 
 	changelog, err := differ.Diff(old, new)
 	if err != nil {
-		// r3labs cannot represent every value shape. Reporting "no attribute
-		// changed" would silently hide a modification, so the requirement is
-		// reported as unchanged only when the library agrees; a broken diff is
-		// surfaced as no changes and never as a wrong change list.
-		return nil
+		// r3labs cannot represent every value shape: it refuses to compare two
+		// values whose types differ, which is exactly the modification a reviewer
+		// must see. Fall back to a structural comparison of the top-level
+		// attributes instead of reporting "no attribute changed".
+		return coarseAttrChanges(old, new)
 	}
 
 	var changes []AttrChange
@@ -411,6 +419,22 @@ func diffAttrs(differ *r3diff.Differ, old, new map[string]any) []AttrChange {
 			OldVal: c.From,
 			NewVal: c.To,
 		})
+	}
+	return changes
+}
+
+// coarseAttrChanges reports one whole-value change per top-level attribute whose
+// value is not JSON-equal, used when r3labs refuses the comparison. It is coarser
+// than the library's leaf-level paths but never silently drops a change.
+func coarseAttrChanges(old, new map[string]any) []AttrChange {
+	var changes []AttrChange
+	for _, key := range unionKeys(old, new) {
+		oldVal, oldOK := old[key]
+		newVal, newOK := new[key]
+		if oldOK && newOK && schema.JSONEqual(oldVal, newVal) {
+			continue
+		}
+		changes = append(changes, AttrChange{Key: key, OldVal: oldVal, NewVal: newVal})
 	}
 	return changes
 }

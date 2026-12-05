@@ -149,6 +149,31 @@ func TestServeBodiesStale503(t *testing.T) {
 	}
 }
 
+// TestServePageKeyClampsToLastPage pins the cache key: an unbounded ?page=N
+// must not cache a byte-identical copy of the only page per value.
+func TestServePageKeyClampsToLastPage(t *testing.T) {
+	root := writeCoverageSpec(t)
+	srv, _, err := newServeData(root, nil, nil)
+	if err != nil {
+		t.Fatalf("newServeData: %v", err)
+	}
+	const docPage = "/sys-requirements.html"
+	if rec := serveGet(t, srv, docPage); rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	for page := 2; page <= 20; page++ {
+		if rec := serveGet(t, srv, fmt.Sprintf("%s?page=%d", docPage, page)); rec.Code != http.StatusOK {
+			t.Fatalf("page %d: status = %d, want 200", page, rec.Code)
+		}
+	}
+	srv.cache.mu.Lock()
+	entries := len(srv.cache.entries)
+	srv.cache.mu.Unlock()
+	if entries != 1 {
+		t.Errorf("cache holds %d entries, want 1: every ?page= value clamps to the only page", entries)
+	}
+}
+
 // TestPageCacheEvictsByBytes keeps the cache inside its byte budget.
 func TestPageCacheEvictsByBytes(t *testing.T) {
 	c := newPageCache(100)

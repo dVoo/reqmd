@@ -3515,31 +3515,43 @@ sortedKeys returns the keys of a string-keyed map in sorted order.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/outpath.go
-x-reqmd.source-line: 13
+x-reqmd.source-line: 19
 x-reqmd.symbol-kind: const
 trace: []
 ```
 
 File-name suffixes of the exported per-document files.
+
+shortcut: the name is the document directory's leaf verbatim, so a leaf that
+carries URL syntax ("a#b", "a?x=1", "a%b") yields an href the browser reads
+as a fragment/query/escape and the link 404s. Upgrade by percent-encoding the
+page name at every href sink (export index, chain cards, search records, and
+serve's docHref) when such directory names matter.
 
 ### CODE-exporter-PageSuffix-075ae60: PageSuffix
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/outpath.go
-x-reqmd.source-line: 13
+x-reqmd.source-line: 19
 x-reqmd.symbol-kind: const
 trace: []
 ```
 
 File-name suffixes of the exported per-document files.
 
+shortcut: the name is the document directory's leaf verbatim, so a leaf that
+carries URL syntax ("a#b", "a?x=1", "a%b") yields an href the browser reads
+as a fragment/query/escape and the link 404s. Upgrade by percent-encoding the
+page name at every href sink (export index, chain cards, search records, and
+serve's docHref) when such directory names matter.
+
 ### CODE-exporter-OutputPaths-a85ac6d: OutputPaths
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/outpath.go
-x-reqmd.source-line: 25
+x-reqmd.source-line: 31
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3557,7 +3569,7 @@ parent path segments joined by "-" (spec §3.5).
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/outpath.go
-x-reqmd.source-line: 33
+x-reqmd.source-line: 39
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3572,7 +3584,7 @@ name overwrite each other, losing one document's rows at exit 0.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/outpath.go
-x-reqmd.source-line: 37
+x-reqmd.source-line: 43
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3582,7 +3594,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/outpath.go
-x-reqmd.source-line: 73
+x-reqmd.source-line: 79
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3595,7 +3607,7 @@ no other output file.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/outpath.go
-x-reqmd.source-line: 96
+x-reqmd.source-line: 102
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3608,7 +3620,7 @@ keeps the document's own file name so every existing link still resolves.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/outpath.go
-x-reqmd.source-line: 105
+x-reqmd.source-line: 111
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3747,12 +3759,27 @@ documentPages slices a document into render pages. Below the threshold — and
 for a document that is empty — it returns the document's own node slice in a
 single page, so the render path stays byte-identical.
 
+### CODE-exporter-PageCountFor-047f237: PageCountFor
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/pages.go
+x-reqmd.source-line: 150
+x-reqmd.symbol-kind: function
+trace: []
+```
+
+PageCountFor reports how many pages a document with count requirements
+paginates into under these hooks, so a caller that keys anything on a page
+number asks the renderer's own pagination rule instead of trusting the
+requested value. Exact for PageByRank pagination, the mode serve renders in.
+
 ### CODE-exporter-rankPages-b3ab94c: rankPages
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/pages.go
-x-reqmd.source-line: 149
+x-reqmd.source-line: 161
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3766,7 +3793,7 @@ both pages, pruned to that page's requirements.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/pages.go
-x-reqmd.source-line: 163
+x-reqmd.source-line: 175
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3781,7 +3808,7 @@ on. base is the rank of the first node in nodes.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/pages.go
-x-reqmd.source-line: 188
+x-reqmd.source-line: 200
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3795,7 +3822,7 @@ sliced by requirement rank, so the answer is one division.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/pages.go
-x-reqmd.source-line: 198
+x-reqmd.source-line: 210
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3807,7 +3834,7 @@ treeRequirements counts the requirement nodes rooted at n.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/pages.go
-x-reqmd.source-line: 214
+x-reqmd.source-line: 226
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3819,7 +3846,7 @@ DocPageCount returns how many pages a document renders as under hooks.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/pages.go
-x-reqmd.source-line: 221
+x-reqmd.source-line: 233
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3833,7 +3860,7 @@ re-deriving the slicing.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/pages.go
-x-reqmd.source-line: 237
+x-reqmd.source-line: 249
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3847,7 +3874,7 @@ the requested page on demand.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/pages.go
-x-reqmd.source-line: 338
+x-reqmd.source-line: 350
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3865,7 +3892,7 @@ than an empty href.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/pages.go
-x-reqmd.source-line: 362
+x-reqmd.source-line: 374
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -3877,7 +3904,7 @@ pagerCSS styles the pagination row of a paginated document page.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/pages.go
-x-reqmd.source-line: 372
+x-reqmd.source-line: 384
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3892,7 +3919,7 @@ emits or references the file.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/pages.go
-x-reqmd.source-line: 382
+x-reqmd.source-line: 394
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3906,7 +3933,7 @@ document's identity has one spelling.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/pages.go
-x-reqmd.source-line: 385
+x-reqmd.source-line: 397
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -3918,7 +3945,7 @@ renderLiveReload writes the serve-mode reload snippet.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/pages.go
-x-reqmd.source-line: 391
+x-reqmd.source-line: 403
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -3931,7 +3958,7 @@ snapshot; the export never emits it.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/pages.go
-x-reqmd.source-line: 395
+x-reqmd.source-line: 407
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4890,7 +4917,7 @@ lives in the app bar, so this is a single sticky row.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 601
+x-reqmd.source-line: 602
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4905,7 +4932,7 @@ JSON and preserves them, so a raw CR would match nothing.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 611
+x-reqmd.source-line: 612
 x-reqmd.symbol-kind: const
 trace: []
 ```
@@ -4918,7 +4945,7 @@ spells out before folding the rest into "+N more".
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 615
+x-reqmd.source-line: 616
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4931,7 +4958,7 @@ because their values are structured, so their absence reads as a decision.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 637
+x-reqmd.source-line: 638
 x-reqmd.symbol-kind: function
 trace:
   - SW-EXP-002
@@ -4948,7 +4975,7 @@ survives a JavaScript failure or an offline file:// open.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 672
+x-reqmd.source-line: 673
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4960,7 +4987,7 @@ renderEmptyState writes a consistent empty-state block.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 682
+x-reqmd.source-line: 683
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4976,7 +5003,7 @@ untitled section is the document preamble.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 705
+x-reqmd.source-line: 706
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -4988,7 +5015,7 @@ renderSectionClose closes what renderSectionOpen started.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 715
+x-reqmd.source-line: 716
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5002,7 +5029,7 @@ directly instead of inside a details element nobody can open.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 722
+x-reqmd.source-line: 723
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5016,7 +5043,7 @@ the reading view stays quiet.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 775
+x-reqmd.source-line: 776
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5029,7 +5056,7 @@ can tell whether opening it is worth the click.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 792
+x-reqmd.source-line: 793
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5039,7 +5066,7 @@ trace: []
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 800
+x-reqmd.source-line: 801
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5051,7 +5078,7 @@ renderCardHeader writes the ID/title heading and the anchor link.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 817
+x-reqmd.source-line: 818
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5065,7 +5092,7 @@ verdict. A covered requirement with an approved status adds no chrome.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 840
+x-reqmd.source-line: 841
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5078,7 +5105,7 @@ requirement adds no chrome.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 851
+x-reqmd.source-line: 852
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5091,7 +5118,7 @@ covered or not-required requirement adds no chrome.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 879
+x-reqmd.source-line: 880
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5104,7 +5131,7 @@ for an eligible measure when results were loaded.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 895
+x-reqmd.source-line: 896
 x-reqmd.symbol-kind: type
 trace: []
 ```
@@ -5116,7 +5143,7 @@ attrRow is one rendered attribute cell in a requirement card.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 904
+x-reqmd.source-line: 905
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5130,7 +5157,7 @@ on the requirement sorted A→Z. The trace attribute is skipped.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 933
+x-reqmd.source-line: 934
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5142,7 +5169,7 @@ renderAttrGrid writes the attribute definition list.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 953
+x-reqmd.source-line: 954
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5154,7 +5181,7 @@ renderRationale writes the rationale block when present.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 961
+x-reqmd.source-line: 962
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5166,7 +5193,7 @@ renderEvidenceList writes the rolled-up verification evidence.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 987
+x-reqmd.source-line: 988
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5179,7 +5206,7 @@ authored reference, title, pin, and resolution state.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 998
+x-reqmd.source-line: 999
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5191,7 +5218,7 @@ renderTraceColumn writes one direction column.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 1010
+x-reqmd.source-line: 1011
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5203,7 +5230,7 @@ renderTraceLink writes one link with its pin/version state.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 1045
+x-reqmd.source-line: 1046
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5216,7 +5243,7 @@ content hidden until the client boots.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 1065
+x-reqmd.source-line: 1066
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5228,7 +5255,7 @@ renderShortcuts writes the keyboard-shortcut dialog.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render.go
-x-reqmd.source-line: 1093
+x-reqmd.source-line: 1094
 x-reqmd.symbol-kind: function
 trace: []
 ```
@@ -5455,12 +5482,28 @@ TestRenderDocPageBodyChrome pins the body attributes the client reads: the
 page kind, the root prefix of a page below the export root, and the search
 endpoint only when serving.
 
+### CODE-exporter-TestRenderDocPageEscapesFilterAttributeNames-0b88a4f: TestRenderDocPageEscapesFilterAttributeNames
+```yaml reqmd
+status: approved
+x-reqmd.imported: true
+x-reqmd.source-file: internal/exporter/render_test.go
+x-reqmd.source-line: 452
+x-reqmd.symbol-kind: function
+trace:
+  - CODE-exporter-RenderDocPage-e9b71bb
+```
+
+TestRenderDocPageEscapesFilterAttributeNames pins the attribute context of
+the filter toolbar: an attribute name is written into data-filter-attr and
+data-filter-group, so a name carrying markup must be escaped instead of
+closing the attribute and injecting an element.
+
 ### CODE-exporter-TestLiveReloadDispatchesCancelableReload-1e27054: TestLiveReloadDispatchesCancelableReload
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/exporter/render_test.go
-x-reqmd.source-line: 451
+x-reqmd.source-line: 478
 x-reqmd.symbol-kind: function
 trace: []
 ```

@@ -2,6 +2,7 @@ package model
 
 import (
 	"encoding/json"
+	"math"
 	"strconv"
 )
 
@@ -114,12 +115,39 @@ func FormatAttr(v any) string {
 	case string, bool, int, int64, uint, uint64, float64:
 		return FormatScalar(v)
 	case []any, []string, map[string]any:
-		b, err := json.Marshal(v)
+		b, err := json.Marshal(JSONSafe(v))
 		if err != nil {
 			return ""
 		}
 		return string(b)
 	default:
 		return ""
+	}
+}
+
+// JSONSafe returns v with every non-finite float64 replaced by its string
+// spelling ("NaN", "+Inf", "-Inf"). JSON cannot carry those values, so one
+// attribute holding .nan would otherwise fail a whole export or diff report.
+func JSONSafe(v any) any {
+	switch val := v.(type) {
+	case float64:
+		if math.IsNaN(val) || math.IsInf(val, 0) {
+			return FormatScalar(val)
+		}
+		return val
+	case []any:
+		out := make([]any, len(val))
+		for i := range val {
+			out[i] = JSONSafe(val[i])
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(val))
+		for k, item := range val {
+			out[k] = JSONSafe(item)
+		}
+		return out
+	default:
+		return v
 	}
 }

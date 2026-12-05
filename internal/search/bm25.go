@@ -523,9 +523,10 @@ func matchWindow(text string, terms []string, maxLen int) (string, bool) {
 }
 
 // matchRuneOffset returns the rune offset of the earliest case-insensitive term
-// occurrence in text, or false. Lowercasing can change a code point's length, so
-// the offset is counted in the lowered copy's runes and applied to the original's
-// runes: the window never lands mid-character.
+// occurrence in text, or false. The byte index comes from the lowered copy, so it
+// is converted to a rune offset before the caller slices the original: the window
+// never lands mid-character. strings.ToLower maps runes one to one, so the two
+// rune counts agree.
 func matchRuneOffset(text string, terms []string) (int, bool) {
 	lower := strings.ToLower(text)
 	best := -1

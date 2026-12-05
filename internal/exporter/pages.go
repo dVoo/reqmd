@@ -143,6 +143,18 @@ func documentPages(doc model.Document, h RenderHooks) []docPage {
 	return pages
 }
 
+// PageCountFor reports how many pages a document with count requirements
+// paginates into under these hooks, so a caller that keys anything on a page
+// number asks the renderer's own pagination rule instead of trusting the
+// requested value. Exact for PageByRank pagination, the mode serve renders in.
+func PageCountFor(count int, h RenderHooks) int {
+	if !h.paginate(count) {
+		return 1
+	}
+	size := h.pageSize()
+	return (count + size - 1) / size
+}
+
 // rankPages slices a document into pages of exactly `size` requirements in
 // document rank order. A section that spans a page boundary keeps its heading on
 // both pages, pruned to that page's requirements.

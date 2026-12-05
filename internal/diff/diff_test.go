@@ -134,6 +134,36 @@ func TestDiff_Modified(t *testing.T) {
 	}
 }
 
+func TestDiff_TypeChangeIsModified(t *testing.T) {
+	// r3labs/diff refuses to compare values whose types differ. A type change is
+	// exactly what a reviewer must see, so it must never be reported unchanged.
+	for _, tc := range []struct {
+		name   string
+		before any
+		after  any
+	}{
+		{"scalar to list", "x", []any{"x", "y"}},
+		{"scalar to map", "s", map[string]any{"k": "s"}},
+		{"bool to string", true, "true"},
+		{"list to string", []any{"a", "b"}, "a,b"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			docs1 := []model.Document{{Path: "doc", Nodes: []*model.Node{{ID: "REQ-001", Attrs: map[string]any{"val": tc.before}}}}}
+			docs2 := []model.Document{{Path: "doc", Nodes: []*model.Node{{ID: "REQ-001", Attrs: map[string]any{"val": tc.after}}}}}
+
+			result := Diff(docs1, docs2, nil, nil, "v1", "v2")
+
+			if result.Modified != 1 || result.Unchanged != 0 {
+				t.Fatalf("modified=%d unchanged=%d, want 1/0", result.Modified, result.Unchanged)
+			}
+			changes := result.Documents[0].Reqs[0].AttrChanges
+			if len(changes) != 1 || changes[0].Key != "val" {
+				t.Fatalf("attr changes = %v, want one change on val", changes)
+			}
+		})
+	}
+}
+
 func TestDiff_Unchanged(t *testing.T) {
 	docs := []model.Document{{
 		Path: "doc",

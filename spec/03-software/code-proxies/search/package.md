@@ -577,22 +577,23 @@ matchWindow cuts a snippet around the earliest occurrence of any term.
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/search/bm25.go
-x-reqmd.source-line: 529
+x-reqmd.source-line: 530
 x-reqmd.symbol-kind: function
 trace: []
 ```
 
 matchRuneOffset returns the rune offset of the earliest case-insensitive term
-occurrence in text, or false. Lowercasing can change a code point's length, so
-the offset is counted in the lowered copy's runes and applied to the original's
-runes: the window never lands mid-character.
+occurrence in text, or false. The byte index comes from the lowered copy, so it
+is converted to a rune offset before the caller slices the original: the window
+never lands mid-character. strings.ToLower maps runes one to one, so the two
+rune counts agree.
 
 ### CODE-search-clipRunes-eb81e9a: clipRunes
 ```yaml reqmd
 status: approved
 x-reqmd.imported: true
 x-reqmd.source-file: internal/search/bm25.go
-x-reqmd.source-line: 548
+x-reqmd.source-line: 549
 x-reqmd.symbol-kind: function
 trace: []
 ```

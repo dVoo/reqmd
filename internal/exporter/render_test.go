@@ -445,6 +445,33 @@ func TestRenderDocPageBodyChrome(t *testing.T) {
 	}
 }
 
+// TestRenderDocPageEscapesFilterAttributeNames pins the attribute context of
+// the filter toolbar: an attribute name is written into data-filter-attr and
+// data-filter-group, so a name carrying markup must be escaped instead of
+// closing the attribute and injecting an element.
+func TestRenderDocPageEscapesFilterAttributeNames(t *testing.T) {
+	hostile := `"><img src=x onerror=alert(1)>`
+	doc := model.Document{Path: "/spec/leaf", Title: "Leaf", Nodes: []*model.Node{
+		{ID: "LEAF-001", Kind: model.KindRequirement, Attrs: map[string]any{hostile: "a"}},
+		{ID: "LEAF-002", Kind: model.KindRequirement, Attrs: map[string]any{hostile: "b"}},
+	}}
+	var buf strings.Builder
+	if err := RenderDocPage(&buf, DocPageSpec{Doc: doc}); err != nil {
+		t.Fatalf("RenderDocPage: %v", err)
+	}
+	page := buf.String()
+	if i := strings.Index(page, "<img"); i >= 0 {
+		start := max(0, i-80)
+		t.Errorf("an attribute name broke out of its filter markup: %q", page[start:min(len(page), i+80)])
+	}
+	escaped := `&#34;&gt;&lt;img src=x onerror=alert(1)&gt;`
+	for _, attr := range []string{"data-filter-attr", "data-filter-group", "data-filter-count"} {
+		if !strings.Contains(page, attr+`="`+escaped) {
+			t.Errorf("%s is missing the escaped attribute name", attr)
+		}
+	}
+}
+
 // TestLiveReloadDispatchesCancelableReload pins the SSE contract: the snippet
 // announces the reload through a cancelable event and reloads only when it was
 // not cancelled, so the client can hold the page open mid-search.

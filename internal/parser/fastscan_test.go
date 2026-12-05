@@ -132,6 +132,10 @@ func scanFixtures() map[string]string {
 		"fence not after heading":    "## REQ-001: Section\n\nprose\n\n```reqmd\nstatus: approved\n```\n",
 		"unquote attr yaml":          "## REQ-001: Quoted\n\n```reqmd\nstatus: \"approved\"\ntrace: [STK-001]\n```\n",
 		"suppress twice":             "## REQ-001: A\n\n```reqmd\nreqmd-suppress: [untraced]\n```\n\n## REQ-002: B\n\n```reqmd\nreqmd-suppress: [version-pin]\n```\n",
+		// A long chain of nested list markers on one line: the scanner walks the
+		// chain iteratively, and a thematic-break check that rescanned the line at
+		// every level made it quadratic.
+		"nested list markers": "## REQ-001: A" + attr + strings.Repeat("- ", 2000) + "item\n\n## REQ-002: After" + attr,
 	}
 }
 
@@ -143,6 +147,23 @@ func TestScanMatchesBlockParser(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			compareScan(t, name, []byte(src), ScanOptions{})
 		})
+	}
+}
+
+// TestScanHeadinglessRootSkipsUnicodeSpaceParagraph pins the level-0 node rule
+// for a file whose only prose is Unicode whitespace: the block parser trims the
+// paragraph away, so no headingless node may appear. A line holding only a form
+// feed is not blank to an ASCII blank-line test, which is how the node appeared.
+func TestScanHeadinglessRootSkipsUnicodeSpaceParagraph(t *testing.T) {
+	for _, src := range []string{
+		"\f",
+		"\v",
+		"\u00a0",
+		"\f\f\n",
+		"\f\n\n## REQ-001: A\n",
+		"\f\n\nx\n\n## REQ-001: A\n",
+	} {
+		compareScan(t, "space.md", []byte(src), ScanOptions{EmitHeadinglessRoot: true})
 	}
 }
 
