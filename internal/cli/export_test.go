@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"fmt"
 	"html"
 	"os"
@@ -161,8 +162,17 @@ func TestExportHTML_PaginatesAboveThreshold(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reading index: %v", err)
 	}
-	if !strings.Contains(string(index), `id="project-reqs"`) {
-		t.Error("an export embeds the offline search payload at every size")
+	if !strings.Contains(string(index), `src="search-index.js"`) {
+		t.Error("an export references the offline search index at every size")
+	}
+	// The index names the page file that actually holds a requirement, so a
+	// paginated document is searchable per page.
+	searchIndex, err := os.ReadFile(filepath.Join(outDir, "search-index.js"))
+	if err != nil {
+		t.Fatalf("reading search index: %v", err)
+	}
+	if !strings.Contains(string(searchIndex), `"h":"big-requirements-p2.html#BIG-01000"`) {
+		t.Error("a requirement on page 2 must link to its own page file")
 	}
 	if strings.Contains(string(index), `data-search-endpoint`) {
 		t.Error("an export must not carry a search endpoint")
@@ -451,5 +461,227 @@ func TestExportHTML_NonJSONAttrLeavesNoFile(t *testing.T) {
 	}
 	if _, statErr := os.Stat(filepath.Join(outDir, "a-requirements.html")); !os.IsNotExist(statErr) {
 		t.Fatalf("failed export left a page on disk (stat err = %v)", statErr)
+	}
+}
+
+// searchIndexSchema declares the nested attribute and the imported-proxy flag
+// the search-index tests project.
+const searchIndexSchema = `$schema: "https://json-schema.org/draft/2020-12/schema"
+title: "Search Index Requirements"
+type: object
+properties:
+  safety:
+    type: object
+    properties:
+      asil:
+        type: string
+  verify:
+    type: string
+    enum: [Test, Review]
+  x-reqmd.imported:
+    type: boolean
+additionalProperties: false
+`
+
+// writeSearchIndexSpec writes two documents under their own directories: a
+// nested attribute, a draft, a title containing a closing script sequence, a
+// measure with a verdict, and an imported proxy that must never be indexed.
+func writeSearchIndexSpec(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	writeFile(t, root, "sys/schema.yaml", searchIndexSchema+"x-reqmd:\n  document-id: sys\n  level: system\n")
+	writeFile(t, root, "sys/sys.md", "# System Requirements\n\n"+
+		mdReq("SYS-001", "Platform temperature </script> probe", "status: approved\nsafety:\n  asil: D\n")+
+		mdReq("SYS-002", "Draft telemetry", "status: draft\n"))
+	writeFile(t, root, "sw/schema.yaml", searchIndexSchema+"x-reqmd:\n  document-id: sw\n  level: software\n  upstream:\n    sources:\n      - ../sys/\n")
+	writeFile(t, root, "sw/sw.md", "# Software Requirements\n\n"+
+		mdReq("SW-001", "Temperature client", "status: approved\ntrace: [sys/SYS-001]\n")+
+		mdReq("SW-002", "Sensor measure", "status: approved\nverify: Test\ntrace: [sys/SYS-001]\n")+
+		mdReq("IMP-001", "Imported proxy", "x-reqmd.imported: true\ntrace: [sys/SYS-001]\n"))
+	return root
+}
+
+// snapshotOutput reads every page and index file an export wrote, keyed by its
+// slash-separated path below dir.
+func snapshotOutput(t *testing.T, dir string) map[string][]byte {
+	t.Helper()
+	files := make(map[string][]byte)
+	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		name := d.Name()
+		if !strings.HasSuffix(name, ".html") && !strings.HasSuffix(name, ".js") {
+			return nil
+		}
+		rel, err := filepath.Rel(dir, path)
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		files[filepath.ToSlash(rel)] = data
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("snapshotting %s: %v", dir, err)
+	}
+	return files
+}
+
+// assertSameTree fails on the first page or index file that differs between two
+// runs of the same export.
+func assertSameTree(t *testing.T, first, second map[string][]byte) {
+	t.Helper()
+	for name, want := range first {
+		got, ok := second[name]
+		if !ok {
+			t.Errorf("%s: missing from the second run", name)
+			continue
+		}
+		if !bytes.Equal(want, got) {
+			t.Errorf("%s: %d bytes in the first run, %d in the second", name, len(want), len(got))
+		}
+	}
+	for name := range second {
+		if _, ok := first[name]; !ok {
+			t.Errorf("%s: written by the second run only", name)
+		}
+	}
+}
+
+// TestExportHTMLSearchIndexDeterminism pins the emitted cross-document index:
+// one file at the export root, byte identical across runs in both layouts,
+// carrying metadata only, and referenced page-relative by every page.
+func TestExportHTMLSearchIndexDeterminism(t *testing.T) {
+	root := writeSearchIndexSpec(t)
+	results := writeManualResult(t, "SW-002", "pass")
+	export := func(dir string) {
+		t.Helper()
+		if _, err := runCmd(t, NewRootCmd(""), "export", "html", root, "-o", dir, "--results", results); err != nil {
+			t.Fatalf("export html failed: %v", err)
+		}
+	}
+
+	t.Run("flat", func(t *testing.T) {
+		outA, outB := t.TempDir(), t.TempDir()
+		export(outA)
+		export(outB)
+		first, second := snapshotOutput(t, outA), snapshotOutput(t, outB)
+		assertSameTree(t, first, second)
+
+		script, ok := first["search-index.js"]
+		if !ok {
+			t.Fatalf("no search-index.js at the export root, wrote %v", keysOf(first))
+		}
+		info, err := os.Stat(filepath.Join(outA, "search-index.js"))
+		if err != nil {
+			t.Fatalf("stat search index: %v", err)
+		}
+		if perm := info.Mode().Perm(); perm&0o111 != 0 || perm&0o400 == 0 {
+			t.Errorf("search-index.js mode = %o, want a readable, non-executable file", perm)
+		}
+		assertSearchIndexScript(t, string(script))
+		for _, want := range []string{
+			`"id":"SYS-001"`,
+			`"d":"sys"`,
+			`"dt":"System Requirements"`,
+			`"l":"system"`,
+			`"s":"approved"`,
+			`"a":["safety.asil=D"]`,
+			`"h":"sys-requirements.html#SYS-001"`,
+			`"v":"pass"`,
+			`"v":"none"`,
+			`"s":"draft"`,
+		} {
+			if !strings.Contains(string(script), want) {
+				t.Errorf("search-index.js missing %q", want)
+			}
+		}
+		assertIndexOmissions(t, first, string(script))
+
+		for name, data := range first {
+			if strings.HasSuffix(name, ".html") && !strings.Contains(string(data), `src="search-index.js"`) {
+				t.Errorf("%s does not load the search index", name)
+			}
+		}
+	})
+
+	t.Run("nested", func(t *testing.T) {
+		// Without -o each document page lives inside its own directory, so the
+		// same root is exported twice and the written tree is compared.
+		exported := func() map[string][]byte {
+			if _, err := runCmd(t, NewRootCmd(""), "export", "html", root, "--results", results); err != nil {
+				t.Fatalf("export html failed: %v", err)
+			}
+			return snapshotOutput(t, root)
+		}
+		first := exported()
+		assertSameTree(t, first, exported())
+
+		script, ok := first["search-index.js"]
+		if !ok {
+			t.Fatalf("search-index.js is not at the export root, wrote %v", keysOf(first))
+		}
+		if _, nested := first["sys/search-index.js"]; nested {
+			t.Error("a per-document search index must not be written")
+		}
+		if !strings.Contains(string(script), `"h":"sys/sys-requirements.html#SYS-001"`) {
+			t.Error("an index href must be relative to index.html")
+		}
+		page, ok := first["sys/sys-requirements.html"]
+		if !ok {
+			t.Fatalf("no nested document page, wrote %v", keysOf(first))
+		}
+		if !strings.Contains(string(page), `<script src="../search-index.js" defer></script>`) {
+			t.Error("a nested page must load the index one level up")
+		}
+		if !strings.Contains(string(first["index.html"]), `<script src="search-index.js" defer></script>`) {
+			t.Error("the project home must load the index beside it")
+		}
+		assertIndexOmissions(t, first, string(script))
+	})
+}
+
+// assertSearchIndexScript pins the framing CompactScript guarantees: a window
+// assignment, a trailing semicolon and newline, and no HTML break-out.
+func assertSearchIndexScript(t *testing.T, script string) {
+	t.Helper()
+	if !strings.HasPrefix(script, "window.__REQMD_SEARCH_INDEX__=") {
+		t.Errorf("script does not start with the window assignment: %.60q", script)
+	}
+	if !strings.HasSuffix(script, ";\n") {
+		t.Errorf("script does not end with a semicolon and newline: %.60q", script[max(0, len(script)-60):])
+	}
+	// A requirement title may contain a closing script sequence; encoding it as
+	// JSON escapes every angle bracket, so no title can terminate a script tag.
+	if strings.ContainsAny(script, "<>") {
+		t.Error("an angle bracket survived into the payload unescaped")
+	}
+}
+
+// assertIndexOmissions pins what the compact index leaves out: prose fields,
+// imported proxies, and inline payload markup on any page.
+func assertIndexOmissions(t *testing.T, files map[string][]byte, script string) {
+	t.Helper()
+	for _, key := range []string{`"body"`, `"rationale"`, `"attstext"`} {
+		if strings.Contains(script, key) {
+			t.Errorf("search-index.js carries the %s key", key)
+		}
+	}
+	if strings.Contains(script, "IMP-001") {
+		t.Error("an imported proxy must not be indexed")
+	}
+	for name, data := range files {
+		if strings.HasSuffix(name, ".html") {
+			if strings.Contains(string(data), `type="module"`) {
+				t.Errorf("%s uses an ES module, which file:// blocks", name)
+			}
+			if strings.Contains(string(data), `id="project-reqs"`) {
+				t.Errorf("%s still embeds the inline search payload", name)
+			}
+		}
 	}
 }

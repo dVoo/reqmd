@@ -37,8 +37,8 @@ type RenderHooks struct {
 
 	// SearchEndpoint is the single mode switch: `serve` always sets it to its
 	// live endpoint, `export html` never does. Set, the page carries the
-	// endpoint for the client and embeds no search payload; unset, the project
-	// home embeds its offline index instead.
+	// endpoint for the client; unset, every exported page references the
+	// search-index.js written beside index.html.
 	SearchEndpoint string
 
 	// LiveReloadScript injects the live-reload snippet (serve only).
@@ -310,6 +310,7 @@ func RenderDocPage(w io.Writer, spec DocPageSpec) error {
 	if diagram {
 		_, _ = b.WriteString(mermaidRuntimeOnce)
 	}
+	renderSearchIndexScript(b, indexHref, spec.Hooks)
 	renderScript(b)
 	if spec.Hooks.LiveReloadScript {
 		renderLiveReload(b)
@@ -358,6 +359,22 @@ const pagerCSS = `.pager{display:flex;flex-wrap:wrap;align-items:center;gap:.5re
 .pager__step{color:var(--accent);text-decoration:none;font-weight:600}
 .pager__step:hover{color:var(--accent-hover);text-decoration:underline}
 `
+
+// renderSearchIndexScript references the export's cross-document index. The
+// index is written once at the export root, so each page derives the path from
+// its own link to index.html. serve carries a live endpoint instead and never
+// emits or references the file.
+func renderSearchIndexScript(b *bufio.Writer, indexHref string, h RenderHooks) {
+	if h.SearchEndpoint != "" {
+		return
+	}
+	_, _ = fmt.Fprintf(b, "<script src=\"%ssearch-index.js\" defer></script>\n", html.EscapeString(rootPrefix(indexHref)))
+}
+
+// DocDisplayTitle is a document's display title: the parsed h1, else the title
+// its schema declares. It is the title a page and the search index show, so the
+// document's identity has one spelling.
+func DocDisplayTitle(doc model.Document) string { return docTitle(doc) }
 
 // renderLiveReload writes the serve-mode reload snippet.
 func renderLiveReload(b *bufio.Writer) {
@@ -408,9 +425,7 @@ func RenderIndex(w io.Writer, p *ProjectIndex) error {
 	// has, so the project home is searchable without leaving it.
 	renderPalette(b)
 	renderShortcuts(b)
-	if p.hooks.SearchEndpoint == "" {
-		renderProjectJSON(b, p)
-	}
+	renderSearchIndexScript(b, homeHref, p.hooks)
 	renderScript(b)
 	if p.hooks.LiveReloadScript {
 		renderLiveReload(b)

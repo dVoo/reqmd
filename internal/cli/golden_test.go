@@ -101,8 +101,8 @@ func runGoldenCase(t *testing.T, tc goldenCase) string {
 }
 
 // writtenTree renders every file a command wrote, so a size or content change
-// shows up as a readable diff. HTML pages are pinned by digest: they are large
-// and their exact markup is covered by the exporter tests.
+// shows up as a readable diff. Pages and scripts are pinned by digest: they are
+// large, generated, and their exact bytes are covered by the exporter tests.
 func writtenTree(t *testing.T, dir string) string {
 	t.Helper()
 	var b strings.Builder
@@ -119,7 +119,7 @@ func writtenTree(t *testing.T, dir string) string {
 			return err
 		}
 		fmt.Fprintf(&b, "--- %s (%d bytes)\n", rel, len(data))
-		if strings.HasSuffix(rel, ".html") {
+		if strings.HasSuffix(rel, ".html") || strings.HasSuffix(rel, ".js") {
 			fmt.Fprintf(&b, "sha256 %x\n", sha256.Sum256(data))
 			return nil
 		}

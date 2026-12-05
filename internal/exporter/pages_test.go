@@ -177,10 +177,17 @@ func TestRenderDocPagePaginates(t *testing.T) {
 	}
 }
 
+// hasSearchIndexTag reports whether a page references the export index as a
+// script tag. The inlined client bundle mentions the file name too, so the
+// check is on the markup, not the bare string.
+func hasSearchIndexTag(page string) bool {
+	return strings.Contains(page, `search-index.js" defer></script>`)
+}
+
 // TestRenderIndexSearchMode covers the endpoint as the single mode switch: a
-// served home wires the client to the live endpoint and embeds no payload,
-// while an exported home embeds the offline payload and no endpoint. The
-// palette chrome is the same in both, so the home is searchable either way.
+// served home wires the client to the live endpoint and references no index
+// file, while an exported home references the offline index and no endpoint.
+// The palette chrome is the same in both, so the home is searchable either way.
 func TestRenderIndexSearchMode(t *testing.T) {
 	small := pagedDoc(2, 5)
 	href := func(string) string { return "page.html" }
@@ -203,8 +210,8 @@ func TestRenderIndexSearchMode(t *testing.T) {
 	}
 
 	exported := build(RenderHooks{})
-	if !strings.Contains(exported, `id="project-reqs"`) {
-		t.Error("an export must embed the offline search payload")
+	if !strings.Contains(exported, `<script src="search-index.js" defer></script>`) {
+		t.Error("an export must reference the offline search index at the export root")
 	}
 	if strings.Contains(exported, "data-search-endpoint") {
 		t.Error("an export must not carry a search endpoint")
@@ -227,15 +234,15 @@ func TestRenderIndexSearchMode(t *testing.T) {
 		t.Error("RenderIndex differs from ProjectIndex.Export")
 	}
 
-	// Pagination alone no longer affects the payload: the endpoint decides.
+	// Pagination alone does not affect the index reference: the endpoint decides.
 	pagerOnly := build(RenderHooks{PaginationThreshold: 5, PageSize: 5})
-	if !strings.Contains(pagerOnly, `id="project-reqs"`) {
-		t.Error("pagination alone must not drop the embedded search payload")
+	if !hasSearchIndexTag(pagerOnly) {
+		t.Error("pagination alone must not drop the offline search index reference")
 	}
 
 	served := build(RenderHooks{PaginationThreshold: 5, PageSize: 5, SearchEndpoint: "/api/search"})
-	if strings.Contains(served, `id="project-reqs"`) {
-		t.Error("a served home must not embed the offline payload")
+	if hasSearchIndexTag(served) {
+		t.Error("a served home must not reference the export index file")
 	}
 	if !strings.Contains(served, `data-search-endpoint="/api/search"`) {
 		t.Error("a served home must carry the search endpoint")
@@ -244,6 +251,49 @@ func TestRenderIndexSearchMode(t *testing.T) {
 		if !strings.Contains(served, want) {
 			t.Errorf("served home is missing %q", want)
 		}
+	}
+}
+
+// TestRenderDocPageSearchIndexScript pins the page side of the export index:
+// every exported document page loads the one file by its root prefix, before
+// the inline app script, with no ES module and no server-only reference.
+func TestRenderDocPageSearchIndexScript(t *testing.T) {
+	render := func(hooks RenderHooks, indexHref string) string {
+		var buf strings.Builder
+		err := RenderDocPage(&buf, DocPageSpec{Doc: pagedDoc(2, 2), IndexHref: indexHref, Hooks: hooks})
+		if err != nil {
+			t.Fatalf("RenderDocPage: %v", err)
+		}
+		return buf.String()
+	}
+
+	flat := render(RenderHooks{}, "index.html")
+	if !strings.Contains(flat, `<script src="search-index.js" defer></script>`) {
+		t.Error("a flat export page must load the index beside it")
+	}
+
+	nested := render(RenderHooks{}, "../index.html")
+	if !strings.Contains(nested, `<script src="../search-index.js" defer></script>`) {
+		t.Error("a nested export page must climb to the index at the export root")
+	}
+
+	for name, out := range map[string]string{"flat": flat, "nested": nested} {
+		if strings.Contains(out, `type="module"`) {
+			t.Errorf("%s page uses an ES module, which file:// blocks", name)
+		}
+		// The inline app script is the first bare <script> in the page; the index
+		// reference must precede it, so the client can read the file it loads.
+		if strings.Index(out, "search-index.js") > strings.Index(out, "<script>\n") {
+			t.Errorf("%s page references the index after the inline app script", name)
+		}
+	}
+
+	served := render(RenderHooks{SearchEndpoint: "/api/search"}, "index.html")
+	if hasSearchIndexTag(served) {
+		t.Error("a served page must not reference the export index file")
+	}
+	if !strings.Contains(served, `data-search-endpoint="/api/search"`) {
+		t.Error("a served page must carry the live search endpoint")
 	}
 }
 

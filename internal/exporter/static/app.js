@@ -40,8 +40,9 @@
 
   // ── cross-document search ──
   // Serve pages carry a search endpoint on <body>; an export never sets one and
-  // embeds the inline project index instead. The root prefix is the path that
-  // reaches the export/serve root ("" on a page that sits there).
+  // references the search-index.js file beside index.html instead. The root
+  // prefix is the path that reaches the export/serve root ("" on a page that
+  // sits there).
   //
   // The two attribute names are assembled rather than spelled out: this script
   // is inlined into every page, and a literal would make an exported page look
@@ -64,16 +65,167 @@
     return searchConfigCache;
   }
 
-  // inlineIndex caches the export-mode payload: undefined means "not read yet",
-  // null means this page carries none (a document page in an export).
-  var inlineIndex;
-  function inlinePayload() {
-    if (inlineIndex === undefined) inlineIndex = readJSON('project-reqs');
-    return inlineIndex;
+  // normalize lowercases and drops everything that is not a letter or a
+  // digit, so "sys_fmt-1", "SYS.FMT.1" and "sysfm1" compare equal.
+  function normalize(s) {
+    return (s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  }
+
+  // denseStartsSegment reports whether the separator-free query starts one of
+  // the ID's segments after the document prefix: "swgra" and "gra" hit
+  // SW-GRA-001, "graph" does not.
+  function denseStartsSegment(id, denseQuery) {
+    var segments = id.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    for (var i = 1; i < segments.length; i++) {
+      if (segments[i].indexOf(denseQuery) === 0) return true;
+    }
+    return false;
+  }
+
+  // idSegmentStart reports whether q starts one of the ID's segments,
+  // separators included ("fmt" in "sys-fmt-001").
+  function idSegmentStart(id, q) {
+    var at = id.indexOf(q);
+    while (at !== -1) {
+      if (at > 0 && !/[a-z0-9]/.test(id[at - 1])) return true;
+      at = id.indexOf(q, at + 1);
+    }
+    return false;
   }
 
   function queryTerms(q) {
     return (q || '').toLowerCase().split(/\s+/).filter(function (t) { return t.length > 0; });
+  }
+
+  // ── compact cross-document index (export mode) ──
+  // An export ships search-index.js beside index.html: one record per
+  // requirement carrying metadata and attribute tags only, never a body. The
+  // index is built on the first query, so a page nobody searches pays nothing.
+  var compactPayload;
+  function compactRecords() {
+    if (compactPayload === undefined) {
+      compactPayload = Array.isArray(window.__REQMD_SEARCH_INDEX__) ? window.__REQMD_SEARCH_INDEX__ : null;
+    }
+    return compactPayload;
+  }
+
+  var compactEntryCache;
+  function compactEntries() {
+    if (compactEntryCache !== undefined) return compactEntryCache;
+    compactEntryCache = null;
+    var records = compactRecords();
+    if (!records) return null;
+    var entries = [];
+    records.forEach(function (r) {
+      if (!r || !r.id) return;
+      var tags = Array.isArray(r.a) ? r.a.map(String) : [];
+      var idTokens = fieldTokens(r.id);
+      var titleTokens = fieldTokens(r.t);
+      var docTokens = fieldTokens(r.dt);
+      var tagTokens = fieldTokens(tags.join(' '));
+      entries.push({
+        rec: r,
+        tags: tags,
+        idLower: String(r.id).toLowerCase(),
+        docId: String(r.d || ''),
+        status: String(r.s || ''),
+        verdict: String(r.v || ''),
+        idTokens: idTokens,
+        titleTokens: titleTokens,
+        docTokens: docTokens,
+        tagTokens: tagTokens,
+        tokens: idTokens.concat(titleTokens, docTokens, tagTokens)
+      });
+    });
+    compactEntryCache = entries;
+    return entries;
+  }
+
+  // fieldTokens indexes one field for AND matching: its words plus the
+  // separator-free spelling, so "safety.asil" finds the tag "safety.asil=D".
+  function fieldTokens(text) {
+    var tokens = String(text === undefined || text === null ? '' : text)
+      .toLowerCase().split(/[^a-z0-9]+/).filter(function (t) { return t.length > 0; });
+    if (tokens.length > 1) tokens.push(tokens.join(''));
+    return tokens;
+  }
+
+  // compactQuery pre-normalises the terms once per keystroke: a trailing "s" on
+  // a term of four or more characters is dropped, so "requirements" still
+  // finds "requirement".
+  function compactQuery(q) {
+    var raw = (q || '').toLowerCase().trim();
+    var terms = queryTerms(q).map(function (term) {
+      var stem = term.length >= 4 && term.charAt(term.length - 1) === 's' ? term.slice(0, -1) : term;
+      return { token: stem, dense: normalize(stem), wide: term.length >= 4 };
+    });
+    return {
+      raw: raw,
+      dense: normalize(raw),
+      terms: terms,
+      wide: terms.some(function (t) { return t.wide; })
+    };
+  }
+
+  // withinOneEdit reports whether one string is at most one insertion,
+  // deletion, substitution or transposition away from the other.
+  function withinOneEdit(a, b) {
+    if (a === b) return true;
+    var la = a.length, lb = b.length;
+    if (Math.abs(la - lb) > 1) return false;
+    var i = 0;
+    while (i < la && i < lb && a.charAt(i) === b.charAt(i)) i++;
+    if (la === lb) {
+      if (a.slice(i + 1) === b.slice(i + 1)) return true;
+      return a.charAt(i) === b.charAt(i + 1) && a.charAt(i + 1) === b.charAt(i) &&
+        a.slice(i + 2) === b.slice(i + 2);
+    }
+    return la > lb ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+  }
+
+  // tokenHit reports whether one token carries a term. The typo pass is only
+  // reached from a second attempt, and only for terms long enough to have a
+  // shape worth forgiving.
+  function tokenHit(tokens, term, fuzzy) {
+    for (var i = 0; i < tokens.length; i++) {
+      if (tokens[i].indexOf(term.token) !== -1) return true;
+      if (term.dense && term.dense !== term.token && tokens[i].indexOf(term.dense) !== -1) return true;
+    }
+    if (!fuzzy || !term.wide) return false;
+    for (var j = 0; j < tokens.length; j++) {
+      if (withinOneEdit(term.token, tokens[j]) || withinOneEdit(term.dense, tokens[j])) return true;
+    }
+    return false;
+  }
+
+  // allTermsIn applies AND semantics: every query term must hit the field.
+  function allTermsIn(tokens, terms, fuzzy) {
+    for (var i = 0; i < terms.length; i++) {
+      if (!tokenHit(tokens, terms[i], fuzzy)) return false;
+    }
+    return true;
+  }
+
+  // compactScore ranks one exported record against a prepared query; -1 means
+  // no match. Every tier keeps AND semantics across the terms:
+  //   0    the query is the ID
+  //   1    the query starts an ID segment ("fmt" finds SYS-FMT-001)
+  //   2    every term occurs in the ID's tokens
+  //   3    every term occurs in the title; 3.4 in the document title, 3.6 in
+  //        the attribute tags, so the field carrying the hit breaks the tie
+  //   4    the terms are spread across fields (a title word plus a tag)
+  function compactScore(entry, q, fuzzy) {
+    if (entry.idLower === q.raw) return 0;
+    if (!fuzzy) {
+      if (idSegmentStart(entry.idLower, q.raw)) return 1;
+      if (q.dense && denseStartsSegment(entry.idLower, q.dense)) return 1;
+    }
+    if (allTermsIn(entry.idTokens, q.terms, fuzzy)) return 2;
+    if (allTermsIn(entry.titleTokens, q.terms, fuzzy)) return 3;
+    if (allTermsIn(entry.docTokens, q.terms, fuzzy)) return 3.4;
+    if (allTermsIn(entry.tagTokens, q.terms, fuzzy)) return 3.6;
+    if (allTermsIn(entry.tokens, q.terms, fuzzy)) return 4;
+    return -1;
   }
 
   // classToken turns a server value into a class-name suffix. Statuses and
@@ -160,24 +312,90 @@
       return { query: q, total: 0, hits: [], facets: {}, semantic: null, filters: filters };
     }
 
-    // inlineResponse applies the same substring rule the project page always
-    // used. The payload carries no status or verdict, so those chips cannot
-    // narrow it; the palette renders them from the response facets instead.
-    function inlineResponse(q, filters) {
-      var entries = inlinePayload();
+    // firstFilterValue reads one kind's chip selection: a kind behaves like a
+    // radio group, so only the first value can be active.
+    function firstFilterValue(filters, kind) {
+      var values = filters && filters[kind];
+      return values && values.length ? values[0] : '';
+    }
+
+    // compactHit shapes an exported record exactly like a server hit, so one
+    // row builder renders both modes. The record carries no body, so the
+    // snippet names the attribute tags it does carry.
+    function compactHit(entry) {
+      var rec = entry.rec;
+      return normalizeSearchHit({
+        id: rec.id,
+        title: rec.t,
+        docId: rec.d,
+        docTitle: rec.dt,
+        level: rec.l,
+        status: rec.s,
+        verdict: rec.v,
+        snippet: entry.tags.length ? entry.tags.join(' - ') : (rec.dt || ''),
+        href: rec.h,
+        matchKind: 'text'
+      });
+    }
+
+    function compactMatch(entry, filters) {
+      var doc = firstFilterValue(filters, 'doc');
+      if (doc && entry.docId !== doc) return false;
+      var status = firstFilterValue(filters, 'status');
+      if (status && entry.status !== status) return false;
+      var verdict = firstFilterValue(filters, 'verdict');
+      if (verdict && entry.verdict !== verdict) return false;
+      return true;
+    }
+
+    // compactFacets counts the matched and filtered set per chip kind, exactly
+    // like the Go index: the chips scope the counts, so a selected chip narrows
+    // its own facet. The chip universe only grows, so a value whose count drops
+    // to zero stays selectable.
+    function compactFacets(kept) {
+      var facets = { doc: {}, status: {}, verdict: {} };
+      function add(kind, value) {
+        if (!value) return;
+        facets[kind][value] = (facets[kind][value] || 0) + 1;
+      }
+      kept.forEach(function (entry) {
+        add('doc', entry.docId);
+        add('status', entry.status);
+        add('verdict', entry.verdict);
+      });
+      return facets;
+    }
+
+    // compactResponse answers from the exported index: rank, retry once with
+    // one-edit tolerance when nothing matched, then cut to the limit. A page
+    // without an index answers null and the palette falls back to this
+    // document's own requirements.
+    function compactResponse(q, filters) {
+      var entries = compactEntries();
       if (!entries) return null;
-      var needle = (q || '').toLowerCase();
-      if (!needle) return emptyResponse(q, filters);
-      var hits = [];
-      entries.forEach(function (e) {
-        var hay = (e.id + ' ' + (e.title || '') + ' ' + (e.doc || '')).toLowerCase();
-        if (hay.indexOf(needle) === -1) return;
-        hits.push(normalizeSearchHit({
-          id: e.id, title: e.title, docTitle: e.doc, href: e.href, matchKind: 'text'
-        }));
+      var query = compactQuery(q);
+      if (!query.terms.length) return emptyResponse(q, filters);
+      var matched = [];
+      function collect(fuzzy) {
+        matched = [];
+        entries.forEach(function (entry, i) {
+          var score = compactScore(entry, query, fuzzy);
+          if (score >= 0) matched.push({ entry: entry, score: score, index: i });
+        });
+      }
+      collect(false);
+      if (!matched.length && query.wide) collect(true);
+      matched.sort(function (a, b) { return a.score - b.score || a.index - b.index; });
+      var kept = [];
+      matched.forEach(function (m) {
+        if (compactMatch(m.entry, filters)) kept.push(m.entry);
       });
       return {
-        query: q, total: hits.length, hits: hits.slice(0, max), facets: {}, semantic: null,
+        query: q,
+        total: kept.length,
+        hits: kept.slice(0, max).map(compactHit),
+        facets: compactFacets(kept),
+        semantic: null,
         filters: filters || {}
       };
     }
@@ -225,7 +443,7 @@
       var query = (q || '').trim();
       var active = filters || {};
       if (timer) { clearTimeout(timer); timer = null; }
-      if (!cfg.server) { deliver(inlineResponse(query, active)); return; }
+      if (!cfg.server) { deliver(compactResponse(query, active)); return; }
       if (!query) {
         if (controller) controller.abort();
         seq++;
@@ -241,7 +459,7 @@
     return {
       server: cfg.server,
       rootPrefix: cfg.rootPrefix,
-      crossDoc: cfg.server || !!inlinePayload(),
+      crossDoc: cfg.server || !!compactRecords(),
       search: search
     };
   }
@@ -1834,8 +2052,8 @@
 
     // paletteItems returns the results for a query in reading order: local
     // commands, then this document's sections, then cross-document hits. A
-    // requirement hit replaces the current-document requirement list the export
-    // matches locally; that local list stays as the export-mode fallback.
+    // requirement hit replaces the current-document requirement list; that
+    // local list stays as the fallback for a page carrying no shared index.
     function paletteItems(q) {
       var out = [];
       var commandHits = [];
@@ -1874,7 +2092,8 @@
         return out.slice(0, 40);
       }
 
-      // Export fallback: rank this document's own requirements.
+      // Export fallback (no shared index on this page): rank this document's
+      // own requirements.
       var reqHits = [];
       for (var i = 0; i < reqNodes.length; i++) {
         var node = reqNodes[i];
@@ -1892,12 +2111,6 @@
         out.push({ key: 'req:' + node.id, glyph: '§', label: node.id, hint: node.title || '', reqId: node.id });
       });
       return out.slice(0, 40);
-    }
-
-    // normalize lowercases and drops everything that is not a letter or a
-    // digit, so "sys_fmt-1", "SYS.FMT.1" and "sysfm1" compare equal.
-    function normalize(s) {
-      return (s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
     }
 
     // matchScore ranks a requirement against the palette query; -1 means "no
@@ -1998,28 +2211,6 @@
         hi = found + 1;
       }
       return score + 6;
-    }
-
-    // denseStartsSegment reports whether the separator-free query starts one
-    // of the ID's segments after the document prefix: "swgra" and "gra" hit
-    // SW-GRA-001, "graph" does not.
-    function denseStartsSegment(id, denseQuery) {
-      var segments = id.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-      for (var i = 1; i < segments.length; i++) {
-        if (segments[i].indexOf(denseQuery) === 0) return true;
-      }
-      return false;
-    }
-
-    // idSegmentStart reports whether q starts one of the ID's segments,
-    // separators included ("fmt" in "sys-fmt-001").
-    function idSegmentStart(id, q) {
-      var at = id.indexOf(q);
-      while (at !== -1) {
-        if (at > 0 && !/[a-z0-9]/.test(id[at - 1])) return true;
-        at = id.indexOf(q, at + 1);
-      }
-      return false;
     }
 
     function paletteQuery() {
@@ -2269,11 +2460,16 @@
       if (!paletteList || !paletteList.parentNode) return;
       var panel = paletteList.parentNode;
       var sub = panel.querySelector('.palette__sub');
+      var query = paletteQuery();
       var text = '';
-      if (searchProvider && searchProvider.server && paletteQuery()) {
+      if (searchProvider && searchProvider.server && query) {
         text = paletteResult
           ? paletteResult.total + (paletteResult.total === 1 ? ' match across all documents' : ' matches across all documents')
           : 'Searching all documents…';
+      } else if (searchProvider && searchProvider.crossDoc && query) {
+        // The exported index carries metadata only; the page toolbar stays the
+        // way into full body text.
+        text = 'Cross-document title & attribute search - use the page toolbar for full body text';
       }
       if (!text) { if (sub) sub.hidden = true; return; }
       if (!sub) {

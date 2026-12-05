@@ -12,6 +12,7 @@ import (
 
 	"github.com/dVoo/reqmd/internal/graph"
 	"github.com/dVoo/reqmd/internal/model"
+	"github.com/dVoo/reqmd/internal/search"
 )
 
 // browserFixture builds a document whose requirements exercise every state:
@@ -205,27 +206,46 @@ func findChrome(t *testing.T) string {
 }
 
 // runHeadless loads one exported page through file:// with the given harness
-// appended and returns the decoded RESULT payload.
+// appended and returns the decoded RESULT payload. The page is copied into a
+// fresh directory, so it must not need its siblings.
 func runHeadless(t *testing.T, chrome, pagePath, fragment string, extraArgs []string, harness string) map[string]any {
+	t.Helper()
+	return runHarnessPage(t, chrome, harnessPage(t, t.TempDir(), pagePath, harness), fragment, extraArgs)
+}
+
+// runHeadlessInPlace is runHeadless for a page whose siblings must keep
+// resolving — an export's search-index.js and its other document pages. The
+// harness page is written next to the real one, so relative links still work.
+func runHeadlessInPlace(t *testing.T, chrome, pagePath, fragment string, extraArgs []string, harness string) map[string]any {
+	t.Helper()
+	return runHarnessPage(t, chrome, harnessPage(t, filepath.Dir(pagePath), pagePath, harness), fragment, extraArgs)
+}
+
+// harnessPage writes a copy of the page carrying the harness before </body>.
+func harnessPage(t *testing.T, dir, pagePath, harness string) string {
 	t.Helper()
 	raw, err := os.ReadFile(pagePath)
 	if err != nil {
 		t.Fatalf("reading page: %v", err)
 	}
 	html := strings.Replace(string(raw), "</body>", harness+"</body>", 1)
-	withHarness := filepath.Join(t.TempDir(), "page.html")
-	writeErr := os.WriteFile(withHarness, []byte(html), 0o600)
-	if writeErr != nil {
-		t.Fatalf("writing harness page: %v", writeErr)
+	withHarness := filepath.Join(dir, "harness.html")
+	if err := os.WriteFile(withHarness, []byte(html), 0o600); err != nil {
+		t.Fatalf("writing harness page: %v", err)
 	}
+	return withHarness
+}
 
+// runHarnessPage drives one page in the headless browser.
+func runHarnessPage(t *testing.T, chrome, pagePath, fragment string, extraArgs []string) map[string]any {
+	t.Helper()
 	args := []string{
 		"--headless=new", "--disable-gpu", "--no-sandbox", "--no-first-run",
 		"--user-data-dir=" + t.TempDir(),
 		"--virtual-time-budget=3000", "--dump-dom",
 	}
 	args = append(args, extraArgs...)
-	args = append(args, "file://"+withHarness+fragment)
+	args = append(args, "file://"+pagePath+fragment)
 	cmd := exec.CommandContext(context.Background(), chrome, args...)
 	out, err := cmd.Output()
 	if err != nil {
@@ -245,6 +265,211 @@ func runHeadless(t *testing.T, chrome, pagePath, fragment string, extraArgs []st
 		t.Fatalf("decoding browser result %q: %v", rest, err)
 	}
 	return result
+}
+
+// crossDocExportFixture renders a nested two-document export — index.html at
+// the root, one page per document one level down, and search-index.js beside
+// index.html — into one temp dir and returns the system document's page. It
+// cannot use the CLI's export path (internal/cli imports this package), so it
+// renders the four files with the same calls the exporter makes.
+func crossDocExportFixture(t *testing.T) string {
+	t.Helper()
+	system := model.Document{
+		Path:        "/test/01-system",
+		SchemaTitle: "System Fixture",
+		XReqmd:      &model.XReqmd{DocumentID: "system", Level: "system"},
+		Nodes: []*model.Node{
+			{Kind: model.KindRequirement, ID: "SYS-001", Source: "/test/01-system/a.md", Title: "Covered item",
+				Attrs: map[string]any{"status": "approved"}, Body: "The system shall be covered."},
+		},
+	}
+	software := model.Document{
+		Path:        "/test/02-software",
+		SchemaTitle: "Software Fixture",
+		XReqmd:      &model.XReqmd{DocumentID: "software", Level: "software"},
+		Nodes: []*model.Node{
+			{Kind: model.KindRequirement, ID: "SW-001", Source: "/test/02-software/a.md", Title: "Ledger reconciliation",
+				Attrs: map[string]any{"status": "approved"}, Body: "Nightly reconciliation compares every posted entry."},
+			{Kind: model.KindRequirement, ID: "SW-002", Source: "/test/02-software/b.md", Title: "Safety goal",
+				Attrs: map[string]any{"status": "approved", "safety": map[string]any{"asil": "D"}}},
+		},
+	}
+	docs := []model.Document{system, software}
+	g := graphFor(t, docs...)
+
+	pages := map[string]string{
+		"/test/01-system":   "01-system/system-requirements.html",
+		"/test/02-software": "02-software/software-requirements.html",
+	}
+	hrefFor := func(path string) string { return pages[path] }
+	dir := t.TempDir()
+
+	indexPath := filepath.Join(dir, "index.html")
+	f, err := os.Create(indexPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := RenderIndex(f, NewProjectIndex(g, docs, hrefFor, RenderHooks{})); err != nil {
+		t.Fatalf("project export: %v", err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, doc := range docs {
+		path := filepath.Join(dir, hrefFor(doc.Path))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.Create(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := RenderDocPage(f, DocPageSpec{
+			Graph: g, Doc: doc, Properties: doc.Properties, IndexHref: "../index.html",
+		}); err != nil {
+			t.Fatalf("export %s: %v", doc.Path, err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var records []search.Record
+	for _, doc := range docs {
+		d := search.Doc{
+			ID:    doc.XReqmd.DocumentID,
+			Title: docTitle(doc),
+			Level: doc.XReqmd.Level,
+			Href:  func(reqID string) string { return hrefFor(doc.Path) + "#" + reqID },
+		}
+		for _, node := range doc.Nodes {
+			if rec, ok := search.RecordFrom(d, node); ok {
+				records = append(records, rec)
+			}
+		}
+	}
+	script, err := search.CompactScript(records)
+	if err != nil {
+		t.Fatalf("compact index: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "search-index.js"), script, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	return filepath.Join(dir, pages["/test/01-system"])
+}
+
+// TestHTMLExportBrowserCrossDocSearch covers the export-mode palette: the
+// shared compact index answers a title and an attribute-tag query from a
+// nested document page, and a hit carries the document badge and the link
+// relative to the export root.
+func TestHTMLExportBrowserCrossDocSearch(t *testing.T) {
+	chrome := findChrome(t)
+	pagePath := crossDocExportFixture(t)
+
+	// The page carries search-index.js itself; the harness only drives it.
+	const harness = `<script>
+window.addEventListener('load', function () {
+  var out = { errors: [] };
+  window.onerror = function (m) { out.errors.push(String(m)); };
+  function rows() {
+    return Array.prototype.map.call(document.querySelectorAll('.palette__item--hit'), function (b) {
+      var doc = b.querySelector('.palette__doc');
+      var snippet = b.querySelector('.palette__snippet');
+      return {
+        label: b.getAttribute('data-label'),
+        href: b.getAttribute('data-href'),
+        doc: doc ? doc.textContent : '',
+        snippet: snippet ? snippet.textContent : ''
+      };
+    });
+  }
+  function query(q) {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true }));
+    var input = document.querySelector('[data-palette-input]');
+    input.value = q;
+    input.dispatchEvent(new Event('input'));
+    return rows();
+  }
+  try {
+    out.indexed = Array.isArray(window.__REQMD_SEARCH_INDEX__);
+    out.onSystemPage = !!document.getElementById('SYS-001');
+    out.title = query('ledger');
+    out.chips = Array.prototype.map.call(
+      document.querySelectorAll('.palette__filters .palette__chip'),
+      function (c) { return c.textContent; }
+    );
+    out.tag = query('asil');
+    out.scope = ((document.querySelector('.palette__sub') || {}).textContent || '').trim();
+    out.empty = query('zzqqxx');
+  } catch (e) { out.errors.push(String((e && e.stack) || e)); }
+  document.title = 'RESULT:' + JSON.stringify(out);
+});
+</script>`
+	result := runHeadlessInPlace(t, chrome, pagePath, "", nil, harness)
+	assertNoJSErrors(t, result)
+
+	if result["indexed"] != true {
+		t.Fatal("search-index.js did not load: the client has no compact index")
+	}
+	if result["onSystemPage"] != true {
+		t.Fatal("harness did not open the nested system document page")
+	}
+
+	// A title term that only the other document carries must still be found.
+	titleHits, _ := result["title"].([]any)
+	titleHit, ok := paletteRow(titleHits, "SW-001")
+	if !ok {
+		t.Fatalf("cross-document title search returned %v, want SW-001", result["title"])
+	}
+	if got, _ := titleHit["href"].(string); got != "02-software/software-requirements.html#SW-001" {
+		t.Errorf("hit href = %q, want the index-relative page and anchor", got)
+	}
+	if got, _ := titleHit["doc"].(string); got != "Software Fixture" {
+		t.Errorf("document badge = %q, want the hit's document title", got)
+	}
+
+	// A nested attribute tag is searchable too, and the tag is the snippet.
+	tagHits, _ := result["tag"].([]any)
+	tagHit, ok := paletteRow(tagHits, "SW-002")
+	if !ok {
+		t.Fatalf("attribute-tag search returned %v, want SW-002", result["tag"])
+	}
+	if got, _ := tagHit["snippet"].(string); !strings.Contains(got, "safety.asil=D") {
+		t.Errorf("tag hit snippet = %q, want the matched attribute tag", got)
+	}
+
+	// The chips come from the response facets, so a hit's document is a chip.
+	chips, _ := result["chips"].([]any)
+	facet := ""
+	for _, chip := range chips {
+		if text, _ := chip.(string); strings.HasPrefix(text, "software") {
+			facet = text
+		}
+	}
+	if facet == "" {
+		t.Errorf("facet chips = %v, want the matched document's facet", chips)
+	}
+
+	if scope, _ := result["scope"].(string); !strings.Contains(scope, "attribute search") {
+		t.Errorf("palette subtitle = %q, want the export search scope", scope)
+	}
+	if empty, _ := result["empty"].([]any); len(empty) != 0 {
+		t.Errorf("a query matching nothing returned %v", empty)
+	}
+}
+
+// paletteRow finds a rendered palette row by its ID label.
+func paletteRow(rows []any, label string) (map[string]any, bool) {
+	for _, row := range rows {
+		m, ok := row.(map[string]any)
+		if ok && m["label"] == label {
+			return m, true
+		}
+	}
+	return nil, false
 }
 
 // stringSet converts a decoded JSON array of strings into a set.

@@ -1205,7 +1205,8 @@ func TestProjectIndex(t *testing.T) {
 	for _, want := range []string{
 		`data-page="project"`, "Documents", "System", "Software",
 		"Missing coverage", "Missing verdicts", "Unverified measure",
-		"page-system.html#SYS-002", `id="project-reqs"`,
+		"page-system.html?view=document&amp;f=state.coverage%3Amissing-coverage#SYS-002",
+		`<script src="search-index.js" defer></script>`,
 		`class="tile__bar"`, `class="catalog__level">system<`, `class="cell-bar"`,
 	} {
 		if !strings.Contains(out, want) {
@@ -1429,9 +1430,8 @@ func TestHTMLExportFilteredTraceTargets(t *testing.T) {
 }
 
 // TestProjectIndexFilterScope pins that the project home describes the exported
-// view: a filtered-out requirement gets no queue row, no search entry and no
-// catalog count, so nothing on the home page links to an anchor the filtered
-// export never writes.
+// view: a filtered-out requirement gets no queue row and no catalog count, so
+// nothing on the home page links to an anchor the filtered export never writes.
 func TestProjectIndexFilterScope(t *testing.T) {
 	system := model.Document{
 		Path:        "/spec/system",
@@ -1462,7 +1462,7 @@ func TestProjectIndexFilterScope(t *testing.T) {
 	out := buf.String()
 
 	// The queue still renders and still links its in-view member.
-	if !strings.Contains(out, "Missing coverage") || !strings.Contains(out, "page-system.html#SYS-003") {
+	if !strings.Contains(out, "Missing coverage") || !strings.Contains(out, "f=state.coverage%3Amissing-coverage#SYS-003") {
 		t.Error("the queue must keep its in-view members")
 	}
 	if strings.Contains(out, "SYS-002") {
@@ -1475,11 +1475,6 @@ func TestProjectIndexFilterScope(t *testing.T) {
 		}
 		if d.Requirements != 2 {
 			t.Errorf("system requirements = %d, want the 2 in-view items", d.Requirements)
-		}
-		for _, id := range d.IDs {
-			if id == "SYS-002" {
-				t.Error("the search payload must not index a filtered-out requirement")
-			}
 		}
 	}
 }

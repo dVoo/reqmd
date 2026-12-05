@@ -605,12 +605,14 @@ exit 0
 
 === export-html ===
 exit 0
---- index.html (173568 bytes)
-sha256 20e6a2d1c855a579860d03503bf2e57c543ce745d0678af1ce5e437498c1c340
---- sw-requirements.html (182704 bytes)
-sha256 aff9213c6be7d2ce68b0c4193492a520d9bbfeaa6b76031d863637dd15d9363f
---- sys-requirements.html (181753 bytes)
-sha256 83b4a9928a27271088a3181a51b3733c10de4413a70565840f5ceb3cbde65b6f
---- tests-requirements.html (177845 bytes)
-sha256 9721ff322da1014e1fe5a8aa16f81bef66f17e45155aa9807bd6ff33c0b85e96
+--- index.html (180209 bytes)
+sha256 5333d67dba3622c589d6ecf21ba1997cafc22cd2997ba45d07b93ca95876c96c
+--- search-index.js (1745 bytes)
+sha256 0f59492f5eb43ee84364dfd753bd4fcba73cd7502fdc2dbe27f30c885ae31662
+--- sw-requirements.html (190394 bytes)
+sha256 126460f18b687dc981c450b22fe5b0996451ac7f852a0714fb2b39f8a2afa5df
+--- sys-requirements.html (189443 bytes)
+sha256 d75abb140cef68324f76e325719fecf85b9346bec993003db3aac4af8527dc02
+--- tests-requirements.html (185535 bytes)
+sha256 5c9ceb55babef3a34aff561eb8e47c6a0593d3a0dacfab189640ca0a135c21fd
 

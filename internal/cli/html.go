@@ -12,6 +12,7 @@ import (
 	"github.com/dVoo/reqmd/internal/graph"
 	"github.com/dVoo/reqmd/internal/model"
 	"github.com/dVoo/reqmd/internal/parser"
+	"github.com/dVoo/reqmd/internal/search"
 	"github.com/dVoo/reqmd/internal/spec"
 
 	"github.com/spf13/cobra"
@@ -61,6 +62,9 @@ func runExportHTML(root string, res *spec.Result, outputDir string) error {
 
 	out := newHTMLOutput(root, res.Docs, res.ExportDocs, outputDir)
 	if err := out.writeDocumentPages(res.Graph, rctx); err != nil {
+		return err
+	}
+	if err := out.writeSearchIndex(res.Graph); err != nil {
 		return err
 	}
 	return out.writeProjectIndex(res.Graph)
@@ -227,7 +231,7 @@ func (o *htmlOutput) writeDocumentPage(g graph.QueryGraph, doc model.Document, b
 
 	for p := 1; p <= pages; p++ {
 		outPath := pagePath(page1, p)
-		err := writeHTMLFile(outPath, func(w io.Writer) error {
+		err := writeOutputFile(outPath, outputFilePerm, func(w io.Writer) error {
 			return exporter.RenderDocPage(w, exporter.DocPageSpec{
 				Graph:       g,
 				Doc:         doc,
@@ -249,6 +253,114 @@ func (o *htmlOutput) writeDocumentPage(g graph.QueryGraph, doc model.Document, b
 	return outPaths, nil
 }
 
+// searchIndexFile is the one file an export writes for cross-document search.
+// It sits beside index.html, so a page reaches it through its root prefix.
+const searchIndexFile = "search-index.js"
+
+// outputFilePerm is the mode of every file an export writes.
+const outputFilePerm = 0o644
+
+// writeSearchIndex writes the compact cross-document index once per export.
+// The records carry metadata only, so the index stays a fraction of the pages
+// and the whole tree is searchable from file:// with no server.
+func (o *htmlOutput) writeSearchIndex(g graph.QueryGraph) error {
+	path := filepath.Join(filepath.Dir(o.indexPath), searchIndexFile)
+	err := writeOutputFile(path, outputFilePerm, func(w io.Writer) error {
+		script, err := search.CompactScript(o.searchRecords(g))
+		if err != nil {
+			return err
+		}
+		_, err = w.Write(script)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "Wrote %s\n", path)
+	return nil
+}
+
+// searchRecords projects the exported requirements into the flat records the
+// offline index carries. Hrefs are relative to index.html — the export root —
+// because the client prepends the current page's root prefix; an ID without an
+// output page is not indexed, so no hit can link to a page the export never
+// wrote.
+func (o *htmlOutput) searchRecords(g graph.QueryGraph) []search.Record {
+	var recs []search.Record
+	for _, doc := range o.exportDocs {
+		docIdx, ok := exporter.DocIndexByPath(g, doc.Path)
+		if !ok {
+			continue
+		}
+		d := o.searchDoc(g, docIdx, doc)
+		var walk func(nodes []*model.Node)
+		walk = func(nodes []*model.Node) {
+			for _, n := range nodes {
+				if _, ok := o.reqOut[n.ID]; ok {
+					if rec, ok := search.RecordFrom(d, n); ok {
+						recs = append(recs, rec)
+					}
+				}
+				walk(n.Children)
+			}
+		}
+		walk(doc.Nodes)
+	}
+	return recs
+}
+
+// searchDoc is the document context the requirements of one document project
+// into: its identity comes from the graph summary, its title from the renderer,
+// its verdict from the graph, and its href from the requirement-output map.
+func (o *htmlOutput) searchDoc(g graph.QueryGraph, docIdx uint32, doc model.Document) search.Doc {
+	summary := g.DocSummary(docIdx)
+	title := exporter.DocDisplayTitle(doc)
+	if title == "" {
+		title = filepath.ToSlash(doc.Path)
+	}
+	return search.Doc{
+		ID:    o.docID(summary, doc),
+		Title: title,
+		Level: summary.Level,
+		Href:  o.hrefForIndex,
+		// The graph spells "no verdict" empty; the record spells it "none".
+		Verdict: func(reqID string) string {
+			idx, ok := g.LookupID(reqID)
+			if !ok {
+				return ""
+			}
+			return g.VerificationState(idx).String()
+		},
+	}
+}
+
+// docID names a document in the index: its x-reqmd document-id, else its path
+// relative to the exported root.
+func (o *htmlOutput) docID(summary graph.DocSummary, doc model.Document) string {
+	if summary.DocumentID != "" {
+		return summary.DocumentID
+	}
+	rel, err := filepath.Rel(o.root, doc.Path)
+	if err != nil || rel == "." {
+		return filepath.Base(doc.Path)
+	}
+	return filepath.ToSlash(rel)
+}
+
+// hrefForIndex is a requirement's href relative to index.html, anchored at its
+// ID. An ID outside the requirement-output map has no page and no href.
+func (o *htmlOutput) hrefForIndex(id string) string {
+	target, ok := o.reqOut[id]
+	if !ok {
+		return ""
+	}
+	rel, err := filepath.Rel(filepath.Dir(o.indexPath), target)
+	if err != nil {
+		return ""
+	}
+	return filepath.ToSlash(rel) + "#" + id
+}
+
 // writeProjectIndex writes the project home page.
 func (o *htmlOutput) writeProjectIndex(g graph.QueryGraph) error {
 	hrefFor := func(docPath string) string {
@@ -259,7 +371,7 @@ func (o *htmlOutput) writeProjectIndex(g graph.QueryGraph) error {
 		return filepath.ToSlash(rel)
 	}
 	project := exporter.NewProjectIndex(g, o.exportDocs, hrefFor, o.hooks)
-	if err := writeHTMLFile(o.indexPath, project.Export); err != nil {
+	if err := writeOutputFile(o.indexPath, outputFilePerm, project.Export); err != nil {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "Wrote %s\n", o.indexPath)
@@ -277,10 +389,11 @@ func indexHrefFor(pagePath, indexPath string) string {
 	return filepath.ToSlash(rel)
 }
 
-// writeHTMLFile creates path, runs write, and removes the file again when the
-// write or the close fails, so a failed export ships no truncated page.
-func writeHTMLFile(path string, write func(io.Writer) error) error {
-	f, err := os.Create(path)
+// writeOutputFile creates path with perm, runs write, and removes the file
+// again when the write or the close fails, so a failed export ships no
+// truncated page or half-written index.
+func writeOutputFile(path string, perm os.FileMode, write func(io.Writer) error) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
 	if err != nil {
 		return fmt.Errorf("creating %s: %w", path, err)
 	}

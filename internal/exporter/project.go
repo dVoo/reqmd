@@ -2,7 +2,6 @@ package exporter
 
 import (
 	"bufio"
-	"encoding/json"
 	"fmt"
 	"html"
 	"io"
@@ -55,16 +54,14 @@ type ProjectDoc struct {
 	Coverage     CoverageSummary
 	Verdicts     VerdictSummary
 	Links        LinkSummary
-	IDs          []string
 }
 
 // ProjectIndex is the project-level home page: document discovery,
 // project-wide health, actionable queues, and cross-document search.
 type ProjectIndex struct {
-	graph    graph.QueryGraph
-	titleMap map[string]string
-	docs     []ProjectDoc
-	hooks    RenderHooks
+	graph graph.QueryGraph
+	docs  []ProjectDoc
+	hooks RenderHooks
 }
 
 // NewProjectIndex builds the project home model from the graph's query surface.
@@ -73,35 +70,12 @@ type ProjectIndex struct {
 // Every document is resolved to its graph index by path, never by position.
 func NewProjectIndex(g graph.QueryGraph, docs []model.Document, hrefFor func(string) string, hooks RenderHooks) *ProjectIndex {
 	p := &ProjectIndex{graph: g, hooks: hooks}
-	total := 0
-	idxs := make([]uint32, len(docs))
-	found := make([]bool, len(docs))
-	for i, doc := range docs {
-		idxs[i], found[i] = docIndexByPath(g, doc.Path)
-		if !found[i] || g.DocSummary(idxs[i]).Synthetic {
+	for _, doc := range docs {
+		docIdx, ok := DocIndexByPath(g, doc.Path)
+		if !ok {
 			continue
 		}
-		// Count only what the export writes, so the payload gate below agrees
-		// with the requirement counts the catalog rows report.
-		start, count := g.DocNodeRange(idxs[i])
-		for s := start; s < start+count; s++ {
-			if !g.Synthetic(s) && g.InFilter(s) {
-				total++
-			}
-		}
-	}
-	// The requirement IDs and titles are only needed by the offline search
-	// payload, which only an export (no endpoint) embeds.
-	collect := hooks.SearchEndpoint == ""
-	if collect {
-		p.titleMap = make(map[string]string, total)
-	}
-
-	for i, doc := range docs {
-		if !found[i] {
-			continue
-		}
-		summary := g.DocSummary(idxs[i])
+		summary := g.DocSummary(docIdx)
 		if summary.Synthetic {
 			continue
 		}
@@ -115,7 +89,7 @@ func NewProjectIndex(g graph.QueryGraph, docs []model.Document, hrefFor func(str
 		if row.Title == "" {
 			row.Title = row.Path
 		}
-		row.Coverage, row.Verdicts, row.Links = docTotals(g, idxs[i], collect, p.titleMap, &row.IDs)
+		row.Coverage, row.Verdicts, row.Links = docTotals(g, docIdx)
 		// The catalog describes the exported view: a filtered-out requirement is
 		// neither counted nor linked.
 		row.Requirements = row.Coverage.Requirements
@@ -125,8 +99,8 @@ func NewProjectIndex(g graph.QueryGraph, docs []model.Document, hrefFor func(str
 	return p
 }
 
-// docIndexByPath resolves a document directory to its graph document index.
-func docIndexByPath(g graph.QueryGraph, dir string) (uint32, bool) {
+// DocIndexByPath resolves a document directory to its graph document index.
+func DocIndexByPath(g graph.QueryGraph, dir string) (uint32, bool) {
 	if g == nil {
 		return 0, false
 	}
@@ -141,10 +115,8 @@ func docIndexByPath(g graph.QueryGraph, dir string) (uint32, bool) {
 // docTotals aggregates one document's coverage, verification and link health
 // straight from the graph, scoped to the active --filter view so it describes
 // the requirements the export actually writes: a filtered-out requirement has
-// no page and no anchor to link to. collect adds every in-view requirement ID
-// to *ids (and its title to titleMap), which only an export's inline search
-// payload needs (`SearchEndpoint == ""`).
-func docTotals(g graph.QueryGraph, docIdx uint32, collect bool, titleMap map[string]string, ids *[]string) (CoverageSummary, VerdictSummary, LinkSummary) {
+// no page and no anchor to link to.
+func docTotals(g graph.QueryGraph, docIdx uint32) (CoverageSummary, VerdictSummary, LinkSummary) {
 	var cov CoverageSummary
 	var ver VerdictSummary
 	var links LinkSummary
@@ -194,13 +166,6 @@ func docTotals(g graph.QueryGraph, docIdx uint32, collect bool, titleMap map[str
 				links.Outdated++
 			case graph.DirPredated:
 				links.Predated++
-			}
-		}
-		if collect {
-			id := g.IDString(s)
-			*ids = append(*ids, id)
-			if title := g.Title(s); title != "" {
-				titleMap[id] = title
 			}
 		}
 	}
@@ -324,7 +289,7 @@ func (p *ProjectIndex) renderQueues(b *bufio.Writer) {
 	items := make([][]queueItem, len(projectQueueSpecs))
 	totals := make([]int, len(projectQueueSpecs))
 	for _, doc := range p.docs {
-		docIdx, ok := docIndexByPath(g, doc.Path)
+		docIdx, ok := DocIndexByPath(g, doc.Path)
 		if !ok {
 			continue
 		}
@@ -567,26 +532,4 @@ func attentionClass(bad bool) string {
 		return " cell--attention"
 	}
 	return ""
-}
-
-// projectIndexCapacity pre-sizes the cross-document search index.
-const projectIndexCapacity = 512
-
-// renderProjectJSON writes the cross-document requirement index used by the
-// project search.
-func renderProjectJSON(b *bufio.Writer, p *ProjectIndex) {
-	type entry struct {
-		ID    string `json:"id"`
-		Title string `json:"title,omitempty"`
-		Href  string `json:"href"`
-		Doc   string `json:"doc"`
-	}
-	entries := make([]entry, 0, projectIndexCapacity)
-	for _, d := range p.docs {
-		for _, id := range d.IDs {
-			entries = append(entries, entry{ID: id, Title: p.titleMap[id], Href: d.Href + "#" + id, Doc: d.Title})
-		}
-	}
-	data, _ := json.Marshal(entries)
-	_, _ = fmt.Fprintf(b, "<script type=\"application/json\" id=\"project-reqs\">%s</script>\n", data)
 }
