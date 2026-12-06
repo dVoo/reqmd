@@ -72,7 +72,19 @@ workspace "ReqMD" "Specification authoring, validation, export, source-code and 
         sourceRepository = softwareSystem "Source Repository"        "Git repository containing C, C++, Go, Python, Rust, and other source files with requirement references in comments or docstrings" "External"
         alm              = softwareSystem "ALM System"              "DOORS / codeBeamer / Polarion: database-backed requirement stores that export CSV or expose REST APIs" "External"
         customImporter   = softwareSystem "Custom Importer"         "A Python (or any language) script using the reqmd-io helper to turn an ALM export, CSV, or API into a reqmd-import/v1 bundle" "External"
-        ci               = softwareSystem "CI Pipeline"              "Automated pipeline that runs extraction on changes and publishes trace artifacts" "External"
+        // The published GitHub Actions surface: the reusable workflows and
+        // composite actions this repository ships, which run inside the consumer's
+        // CI and are referenced by release tag. The runner platform is external.
+        ci               = softwareSystem "CI Pipeline"              "GitHub Actions on push / pull request: the setup action, the check, diff and pages reusable workflows and the pr-report action published by this repository run the CLI, consume the CTRF artifacts through --results and publish the verdict comment, the uploaded report artifacts and the Pages site" "External" {
+
+            publishedSurface = container "Published Actions & Workflows" "The GitHub Actions surface this repository ships and consumers reference by release tag: YAML and bash only, no secrets, no pull_request_target, and no pull-requests: write or issues: write inside a reusable workflow, because GitHub rejects that job at startup on a fork pull request" "GitHub Actions YAML / bash" "External" {
+                setupAction    = component "setup action"     "The single install primitive: picks the one release asset for the runner's os/arch (linux/amd64, windows/amd64, darwin/arm64 only), verifies its SHA256SUMS.txt line before renaming it to reqmd, and appends the binary directory to PATH (cygpath-translated on Windows), resolving the tag from inputs.version and failing loudly when neither the input nor github.action_ref names a release" "Composite action"
+                checkWorkflow  = component "check workflow"   "The validation gate: runs check with --strict, --filter, --relaxed-filter, --ignore, --results and --schema-dir split into repeated flags from a quoted argument array, captures the exit code into GITHUB_OUTPUT with the counts, writes the step summary and optionally the report artifact, and re-exits with 0, 1 or 2 so the caller inherits reqmd's own verdict" "Reusable workflow"
+                diffWorkflow   = component "diff workflow"    "Owns a full-history, tags-fetched checkout and runs baseline diff --json between an explicit base ref (or the pull request base commit) and HEAD, so a caller cannot hand it a shallow clone, and fails naming the ref it cannot resolve" "Reusable workflow"
+                pagesWorkflow  = component "pages workflow"   "Runs export html -o _site and deploys it through actions/deploy-pages: permissions: {} at workflow level, contents: read plus pages: read on the build job, pages: write plus id-token: write on the deploy job only, and a deploy-level concurrency group derived from the artifact name so it cannot deadlock against a caller's own Pages pipeline" "Reusable workflow"
+                prReportAction = component "pr-report action" "Renders exactly one sticky pull-request comment holding the check verdict and the requirement diff against the base, sanitizes every untrusted spec string before it reaches Markdown, updates the existing comment in place through the issues comments PATCH endpoint, and without a writable token (a fork) writes the same report to the job step summary with no comment attempted" "Composite action"
+            }
+        }
         testArtifacts    = softwareSystem "Test Result Artifacts"     "Ephemeral CTRF JSON reports and manual review/inspection markdown produced by CI runs and reviewers; loaded per check --results invocation, never persisted in the spec repo" "External"
 
         // People → systems
@@ -159,6 +171,16 @@ workspace "ReqMD" "Specification authoring, validation, export, source-code and 
         importTool.renderer.schemaWriter -> importTool.renderer  "Defers document writes to"
 
         // --- CI runs both tools ---
+        ci.publishedSurface.setupAction    -> reqmd.reqmdCli "Installs the pinned release binary of"
+        ci.publishedSurface.checkWorkflow  -> reqmd.reqmdCli "Invokes check --json over the consumer tree on"
+        ci.publishedSurface.diffWorkflow   -> reqmd.reqmdCli "Invokes baseline diff --json between the base ref and HEAD on"
+        ci.publishedSurface.pagesWorkflow  -> reqmd.reqmdCli "Invokes export html -o _site on"
+        ci.publishedSurface.prReportAction -> reqmd.reqmdCli "Invokes check --json and baseline diff --json on"
+        ci.publishedSurface.checkWorkflow  -> testArtifacts   "Passes the CTRF and manual-result paths into the CLI through --results, and publishes the check report artifact alongside"
+        ci.publishedSurface.diffWorkflow   -> testArtifacts   "Publishes the baseline-diff JSON artifact alongside, when the caller asks for it"
+        ci.publishedSurface.prReportAction -> testArtifacts   "Passes the CTRF and manual-result paths into the CLI through --results from"
+        ci.publishedSurface.prReportAction -> reviewer        "Maintains one sticky verdict and requirement-diff comment for"
+        ci.publishedSurface.pagesWorkflow  -> viewer          "Publishes the exported, offline-ready HTML site for"
         ci -> reqmd.reqmdCli "Runs check/ls/stats/export/serve/baseline on"
         ci -> importTool     "Runs extraction and import on push / pull request"
 
@@ -217,6 +239,25 @@ workspace "ReqMD" "Specification authoring, validation, export, source-code and 
         }
 
         component importTool.renderer "ImportRendererComponents" "Document renderer internals" {
+            include *
+            autoLayout
+        }
+
+        // CI surface views: the workflows and composite actions this repository
+        // publishes for consumers to call. The container is external to reqmd, so
+        // it needs its own context/container views before its components can be
+        // shown.
+        systemContext ci "CISystemContext" "CI pipeline system context" {
+            include *
+            autoLayout
+        }
+
+        container ci "CIContainers" "Published GitHub Actions containers" {
+            include *
+            autoLayout
+        }
+
+        component ci.publishedSurface "CISurfaceComponents" "Published actions and reusable workflows" {
             include *
             autoLayout
         }

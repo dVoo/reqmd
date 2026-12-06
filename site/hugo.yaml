@@ -103,6 +103,9 @@ menu:
     - name: "Quickstart"
       pageRef: "/quickstart"
       weight: 20
+    - name: "GitHub Actions"
+      pageRef: "/ci"
+      weight: 25
     - name: "Cheat sheet"
       pageRef: "/cheat-sheet"
       weight: 30
@@ -131,6 +134,10 @@ menu:
     - name: "Cheat sheet"
       pageRef: "/cheat-sheet"
       weight: 40
+      params: {group: "Reference"}
+    - name: "GitHub Actions"
+      pageRef: "/ci"
+      weight: 45
       params: {group: "Reference"}
     - name: "Code & import"
       pageRef: "/import"

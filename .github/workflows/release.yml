@@ -55,7 +55,7 @@ jobs:
             runner: windows-latest
           - goos: darwin
             goarch: arm64
-            runner: macos-14
+            runner: macos-15
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout
@@ -63,6 +63,8 @@ jobs:
         with:
           # For workflow_dispatch, check out the requested tag explicitly.
           ref: ${{ github.event.inputs.tag || github.ref }}
+          # Publishing happens through the API, never `git push`.
+          persist-credentials: false
 
       - name: Setup Go
         uses: actions/setup-go@v5
@@ -72,11 +74,17 @@ jobs:
 
       - name: Determine version string
         id: ver
+        env:
+          # The tag arrives through env:, never interpolated into the script: a
+          # git refname may legally contain a double quote, so a tag such as
+          # `"; echo pwned #` would otherwise inject bash into this step.
+          TAG_INPUT: ${{ github.event.inputs.tag }}
         run: |
+          set -euo pipefail
           # For tag pushes, GITHUB_REF_NAME is the tag (e.g. v0.1.0).
           # For workflow_dispatch, prefer the inputs.tag value.
-          if [ -n "${{ github.event.inputs.tag }}" ]; then
-            v="${{ github.event.inputs.tag }}"
+          if [ -n "${TAG_INPUT:-}" ]; then
+            v="${TAG_INPUT}"
           else
             v="${GITHUB_REF_NAME}"
           fi
@@ -87,6 +95,9 @@ jobs:
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
+          # The version string reaches the linker flag through env: for the same
+          # reason it is not interpolated above: it comes from a tag name.
+          VERSION: ${{ steps.ver.outputs.version }}
           # Pure Go: no cgo. The resulting binary has no native runtime
           # dependencies.
           CGO_ENABLED: '0'
@@ -96,7 +107,7 @@ jobs:
           if [ "${{ matrix.goos }}" = "windows" ]; then ext=".exe"; fi
           out="reqmd-${{ matrix.goos }}-${{ matrix.goarch }}${ext}"
           go build -trimpath \
-            -ldflags "-X main.version=${{ steps.ver.outputs.version }}" \
+            -ldflags "-X main.version=${VERSION}" \
             -o "$out" ./cmd/reqmd
           echo "Built $(ls -la "$out")"
 
@@ -104,6 +115,7 @@ jobs:
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
+          VERSION: ${{ steps.ver.outputs.version }}
           # tree-sitter needs cgo; the host C toolchain on each runner is
           # enough. The C parser sources are statically linked — no runtime
           # libs needed.
@@ -114,7 +126,7 @@ jobs:
           if [ "${{ matrix.goos }}" = "windows" ]; then ext=".exe"; fi
           out="reqmd-code-${{ matrix.goos }}-${{ matrix.goarch }}${ext}"
           go build -trimpath \
-            -ldflags "-X main.version=${{ steps.ver.outputs.version }}" \
+            -ldflags "-X main.version=${VERSION}" \
             -o "$out" ./reqmd-code/cmd/reqmd-code
           echo "Built $(ls -la "$out")"
 
@@ -122,6 +134,7 @@ jobs:
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
+          VERSION: ${{ steps.ver.outputs.version }}
           # Pure Go (no cgo): the single renderer for the exchange format.
           CGO_ENABLED: '0'
         run: |
@@ -130,7 +143,7 @@ jobs:
           if [ "${{ matrix.goos }}" = "windows" ]; then ext=".exe"; fi
           out="reqmd-import-${{ matrix.goos }}-${{ matrix.goarch }}${ext}"
           go build -trimpath \
-            -ldflags "-X main.version=${{ steps.ver.outputs.version }}" \
+            -ldflags "-X main.version=${VERSION}" \
             -o "$out" ./reqmd-import/cmd/reqmd-import
           echo "Built $(ls -la "$out")"
 
@@ -183,3 +196,41 @@ jobs:
           files: |
             dist/reqmd-*
             dist/SHA256SUMS.txt
+
+  # Install the release on each supported platform the way a user does: the
+  # only place .github/actions/setup is exercised against real assets on
+  # linux, macOS and Windows. A renamed asset, a missing checksum line or a
+  # broken $GITHUB_PATH write fails here instead of in a user's workflow.
+  smoke:
+    name: Smoke test install (${{ matrix.runner }})
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, macos-15, windows-latest]
+    runs-on: ${{ matrix.runner }}
+    # The release job needs contents: write; downloading assets does not.
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # The local action below has to come from the released commit, so
+          # check out the same ref the release job named.
+          ref: ${{ github.event.inputs.tag || github.ref }}
+          persist-credentials: false
+
+      # A relative `./` reference resolves against this checkout of this
+      # repository at this commit, so the smoke test installs through the
+      # exact setup/action.yml that ships with the tag: no separate pin to
+      # keep in sync, and no way to test a different revision of the action
+      # than the one the release advertises.
+      - name: Install reqmd from the published release
+        uses: ./.github/actions/setup
+        with:
+          # Same expression the release job uses for tag_name.
+          version: ${{ github.event.inputs.tag || github.ref_name }}
+
+      - name: Run reqmd
+        run: reqmd --version

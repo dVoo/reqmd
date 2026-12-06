@@ -1,0 +1,209 @@
+name: reqmd pages
+
+# Reusable documentation publisher: export a requirement tree with
+# `reqmd export html` and deploy it to GitHub Pages.
+#
+# The exported tree is self-contained and file://-safe — CSS, JS, the favicon
+# and the shared search-index.js are inlined or emitted beside the pages — so a
+# plain Pages artifact is all that is needed: there is no site generator to run
+# on the runner and no server-side search to stand up. The only external URL in
+# the export is the optional Mermaid runtime on diagram pages.
+#
+# Usage from a caller repository:
+#
+#   jobs:
+#     docs:
+#       uses: dVoo/reqmd/.github/workflows/pages.yml@v0.4-alpha
+#       permissions:
+#         contents: read
+#         pages: write
+#         id-token: write
+#       with:
+#         dir: spec
+#
+# The caller must grant all three scopes, and should pass `version:` when
+# calling from a branch or SHA, because the reqmd release tag cannot be read
+# from a workflow ref then. The deploy job's concurrency group is
+# `pages-<artifact-name>`, deliberately not the conventional `group: pages`: a
+# caller that already deploys its own docs site (the standard Pages template
+# uses exactly `group: pages` with cancel-in-progress: true) would otherwise
+# share one repo-scoped group, and its deployment could cancel this one.
+#
+# One-time prerequisite, as in hugo.yml: Pages must already be enabled on the
+# repository with Source = "GitHub Actions". actions/configure-pages can only
+# switch Pages on when the job holds `pages: write` (it PUTs the enablement
+# API); the build job deliberately holds `pages: read` only, so on a repository
+# without Pages a first run fails at that step until the setting exists.
+#
+# The deploy job refuses to run on pull_request events: a same-repo PR run gets
+# a write token, and publishing a PR's tree to the repository's Pages site is
+# never what a caller wants.
+#
+# `pull_request_target` never appears here, and this workflow declares no
+# write scope at workflow level: on fork PRs GitHub's startup permission check
+# only ever sees `permissions: {}` plus the per-job sets, all of which a caller
+# can grant on a fork. Fork runs simply fail at deploy because they cannot
+# obtain a Pages token — that is the caller's choice to guard, not a startup
+# failure.
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: 'reqmd release tag to install (e.g. v0.4-alpha). Defaults to the tag this workflow was called at.'
+        type: string
+        required: false
+        default: ''
+      dir:
+        description: 'Requirement spec directory to export.'
+        type: string
+        required: false
+        default: 'spec'
+      output:
+        description: 'Directory the HTML export is written to, then uploaded as the Pages artifact.'
+        type: string
+        required: false
+        default: '_site'
+      filter:
+        description: 'Optional expr-lang filter; only matching requirements are exported.'
+        type: string
+        required: false
+        default: ''
+      artifact-name:
+        description: 'Pages artifact name. Change it when one caller publishes several sites.'
+        type: string
+        required: false
+        default: 'github-pages'
+    outputs:
+      page-url:
+        description: 'URL of the deployed Pages site.'
+        value: ${{ jobs.deploy.outputs.page-url }}
+
+# Least privilege at the top level: each job grants only what it needs, so the
+# build job never holds the Pages write token that the deploy job uses.
+permissions: {}
+
+defaults:
+  run:
+    # Explicit bash (rather than the runner's implicit `bash -e`) so the quoted
+    # argument arrays below are portable; every input reaches bash through env:,
+    # never interpolated into the script.
+    shell: bash
+
+jobs:
+  build:
+    name: Build Pages artifact
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Required by actions/configure-pages on private repositories.
+      pages: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # Nothing here pushes; keep the token out of .git/config.
+          persist-credentials: false
+
+      # The setup action cannot see the release tag by itself: GitHub reports an
+      # empty github.action_ref for `./` calls and a bare commit SHA (never a
+      # tag) for `$/` calls, so the tag is resolved here and handed over
+      # explicitly.
+      - name: Resolve version
+        id: version
+        env:
+          WORKFLOW_REF: ${{ job.workflow_ref }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          # `job.workflow_ref` is this workflow's own ref path -
+          # `<owner>/<repo>/.github/workflows/pages.yml@refs/tags/<tag>` - which
+          # is the only one that carries a tag when the caller pinned a tag.
+          resolved="${INPUT_VERSION}"
+          if [ -z "$resolved" ]; then
+            case "$WORKFLOW_REF" in
+              *@refs/tags/v*) resolved="${WORKFLOW_REF##*@refs/tags/}" ;;
+            esac
+          fi
+          if ! printf '%s' "$resolved" | grep -Eq '^v.+'; then
+            echo "::error::cannot determine which reqmd release to install (resolved ref: '${resolved:-<empty>}', workflow ref: '${WORKFLOW_REF:-<empty>}'). Pass with.version: vX.Y when this workflow is referenced by a branch or commit SHA, or on GHES." >&2
+            exit 1
+          fi
+          echo "version=$resolved" >> "$GITHUB_OUTPUT"
+
+      # `$/` is GitHub's self-repository syntax (GitHub.com, runner >= v2.336.0):
+      # it resolves against this workflow's own repository at the running commit,
+      # so a caller checkout is not used and no mutable branch ref is involved.
+      # On GHES, call ./.github/actions/setup after a checkout of dVoo/reqmd, or
+      # pin the composite action to a tag.
+      - name: Setup reqmd
+        uses: $/.github/actions/setup
+        with:
+          version: ${{ steps.version.outputs.version }}
+
+      # Resolves the Pages site URL. It cannot enable Pages here: the build job
+      # holds only `pages: read`, and auto-enablement needs `pages: write` for
+      # the enablement API. No config file is needed either way - the export is
+      # written into a plain directory.
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      # --output creates the directory and any missing parents, and the export
+      # is offline-ready apart from the optional Mermaid runtime on diagram
+      # pages, so nothing else has to be generated for Pages.
+      - name: Export HTML
+        env:
+          SPEC_DIR: ${{ inputs.dir }}
+          OUTPUT_DIR: ${{ inputs.output }}
+          FILTER: ${{ inputs.filter }}
+        run: |
+          set -euo pipefail
+          args=(export html "$SPEC_DIR" -o "$OUTPUT_DIR")
+          # A filter expression routinely contains double quotes, so it is a
+          # single quoted array element, never word-split.
+          if [ -n "${FILTER}" ]; then
+            args+=(--filter "$FILTER")
+          fi
+          reqmd "${args[@]}"
+          if [ ! -f "${OUTPUT_DIR}/index.html" ]; then
+            echo "::error::no index.html in '${OUTPUT_DIR}'; the export produced nothing to publish"
+            exit 1
+          fi
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ inputs.output }}
+          name: ${{ inputs.artifact-name }}
+
+  deploy:
+    name: Deploy to Pages
+    needs: build
+    # Never publish from a pull_request run: on same-repo PRs the job token can
+    # write, so an unguarded deploy would let any branch pusher replace the
+    # repository's Pages site with the PR's tree. `!cancelled()` keeps a
+    # cancelled run from deploying.
+    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      # Required by actions/deploy-pages to mint the Pages OIDC token.
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    # The group belongs on this job, not on the workflow, and it is derived from
+    # the artifact name so it cannot collide with a caller's own Pages pipeline:
+    # the standard template uses `group: pages` with cancel-in-progress: true,
+    # which would cancel this deploy mid-run. An in-flight deployment is never
+    # cancelled - GitHub recommends cancel-in-progress: false for deploys.
+    concurrency:
+      group: pages-${{ inputs.artifact-name }}
+      cancel-in-progress: false
+    outputs:
+      page-url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: ${{ inputs.artifact-name }}

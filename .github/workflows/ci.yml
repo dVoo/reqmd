@@ -52,3 +52,112 @@ jobs:
       - name: Run tests
         working-directory: python
         run: python -m unittest discover -s tests -v
+
+  # Dogfood: the spec/ tree is the tool's own requirement spec, so it is
+  # checked with --strict on every push. This is the only job that runs
+  # reqmd over reqmd's own spec, which is exactly where a new check would
+  # first bite.
+  spec:
+    name: Check spec tree (reqmd)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    # The summary step relies on bash (set -euo pipefail, process grouping).
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # Deliberately built from source, never downloaded from a release:
+      # the newest v*-alpha tag predates the `x-reqmd` keys the current spec
+      # tree uses, so a release binary reports parse errors on a tree that
+      # the checked-out code considers valid.
+      - name: Build reqmd
+        run: go build -o reqmd ./cmd/reqmd
+
+      # set +e captures the verdict instead of letting the shell abort the
+      # step: a parse error still emits report rows (exit 2), and a
+      # duplicate ID exits 1 with summary.invalid == 0.
+      - name: Check spec
+        id: check
+        run: |
+          set +e
+          ./reqmd check spec/ --strict --json > report.json
+          code=$?
+          set -e
+          echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+          echo "reqmd check spec/ --strict --json exited $code"
+
+      # The summary is written even when check failed, otherwise the log is
+      # the only place the findings exist. Strictly from the report: filter
+      # lives in .summary.filter, document findings carry .source (not
+      # .file), and only parse_errors has a file.
+      - name: Summarise report
+        if: ${{ !cancelled() }}
+        env:
+          EXIT_CODE: ${{ steps.check.outputs.exit-code }}
+        run: |
+          set -euo pipefail
+          {
+            echo '## `reqmd check spec/ --strict`'
+            echo
+            if [ -s report.json ] && jq -e . report.json >/dev/null 2>&1; then
+              jq -r '
+                # Untrusted spec text lands in a step summary other people can
+                # read: collapse CR/LF, escape `|` so a value cannot open a new
+                # cell, escape `<`/`>` so it cannot inject HTML or a forged
+                # hidden marker, and break `@` so it cannot produce a mention.
+                def cell: tostring | gsub("[\\r\\n]+"; " ") | gsub("\\|"; "\\|") | gsub("<"; "&lt;") | gsub(">"; "&gt;") | gsub("@"; "@\u200b");
+                def findings:
+                  [ ((.document_findings // [])[]
+                     | {level: (.level // "ERROR"), code: (.code // ""), where: (.source // ""), msg: (.message // "")}),
+                    ((.results // [])[]
+                     | {level: (.level // "ERROR"), code: (.code // ""), where: (.source // ""), msg: (.message // "")}),
+                    ((.parse_errors // [])[]
+                     | {level: "ERROR", code: "parse-error", where: (.file // ""), msg: (.message // "")}),
+                    ((.documents // [])[] as $d
+                     | ($d.requirements // [])[]
+                     | (.checks // [])[]
+                     | select((.level // "") != "INFO")
+                     | {level: .level, code: (.code // ""), where: ($d.path // ""), msg: (.message // "")}) ];
+                .summary as $s
+                | "| total | valid | invalid | warnings | parse errors |",
+                  "| ---: | ---: | ---: | ---: | ---: |",
+                  "| \($s.total) | \($s.valid) | \($s.invalid) | \($s.warnings) | \($s.parse_errors) |",
+                  (if $s.filter then "\nFilter: `\($s.filter | cell)`" else empty end),
+                  (findings as $f
+                   | ($f | length) as $n
+                   | if $n == 0 then "\nNo findings."
+                     else "\nFirst \(if $n > 20 then 20 else $n end) of \($n) findings:\n",
+                          "| level | code | where | message |",
+                          "| --- | --- | --- | --- |",
+                          ($f[:20][] | "| \(.level | cell) | \(.code | cell) | \(.where | cell) | \(.msg | cell) |")
+                     end)
+              ' report.json
+            else
+              # reqmd exits before writing a report on usage errors (missing
+              # dir, bad --filter, bad --schema-dir); stderr has the reason.
+              echo 'No JSON report was produced — see the step log above.'
+            fi
+            echo
+            echo "Exit code: \`${EXIT_CODE}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Fail with the captured code so the job reports reqmd's own verdict
+      # (0 ok, 1 validation error, 2 parse error) instead of a generic exit 1.
+      - name: Apply verdict
+        if: ${{ !cancelled() && steps.check.outputs.exit-code != '0' }}
+        env:
+          EXIT_CODE: ${{ steps.check.outputs.exit-code }}
+        run: |
+          set -euo pipefail
+          echo "reqmd check spec/ --strict failed with exit code ${EXIT_CODE}"
+          exit "${EXIT_CODE}"

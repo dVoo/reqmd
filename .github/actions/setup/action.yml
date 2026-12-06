@@ -1,0 +1,216 @@
+# Composite action: install a released `reqmd` binary onto the runner's PATH.
+#
+# This is the single install primitive every reqmd workflow and action uses, so
+# the download URL, asset naming and checksum policy live in exactly one place.
+# It downloads the raw release asset (there are no tarballs, no goreleaser and
+# no install script) plus the release's SHA256SUMS.txt, verifies the checksum,
+# and then puts the binary on PATH.
+#
+# Why the version is resolved here as well as in the caller: a composite action
+# cannot know its own tag in every situation. `github.action_ref` is empty for a
+# local `./.github/actions/setup` call, is a 40-char commit SHA when the action
+# is reached through GitHub's self-repository syntax `$/...` from a workflow, and
+# is whatever ref (tag, branch or SHA) the caller pinned. So `version` is the
+# supported way to pass a tag, and the action_ref fallback only works when a
+# user references the action by tag. Everything else fails loudly instead of
+# silently installing the wrong build.
+#
+# Every step uses bash so Windows runners run it under git-bash, which ships the
+# tools used below (curl, awk, sha256sum, cygpath) without extra setup.
+
+name: Setup reqmd
+description: >-
+  Download the pinned reqmd release binary for this runner, verify it against
+  the release's SHA256SUMS.txt, and add it to PATH.
+
+inputs:
+  version:
+    description: >-
+      Release tag to install (e.g. v0.4-alpha). Reusable workflows must pass the
+      tag they were called with; when empty the action falls back to
+      github.action_ref, which only resolves to a tag if the caller pinned this
+      action to a tag.
+    required: false
+    default: ''
+  repo:
+    description: >-
+      owner/repo hosting the release assets. Override to test a fork's own
+      release; the default is the upstream repository.
+    required: false
+    default: dVoo/reqmd
+
+outputs:
+  version:
+    description: The resolved release tag that was installed.
+    value: ${{ steps.resolve.outputs.version }}
+  path:
+    description: >-
+      Path to the installed binary (the Windows form of the path on Windows,
+      matching what was appended to GITHUB_PATH).
+    value: ${{ steps.install.outputs.path }}
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve version and release asset
+      id: resolve
+      shell: bash
+      # github.action_ref and inputs.version are bound through env:, never
+      # interpolated into the script: GitHub evaluates ${{ github.action_ref }}
+      # to an empty string when it appears directly inside a run: block.
+      env:
+        ACTION_REF: ${{ github.action_ref }}
+        INPUT_VERSION: ${{ inputs.version }}
+        RUNNER_OS_VALUE: ${{ runner.os }}
+        RUNNER_ARCH_VALUE: ${{ runner.arch }}
+      run: |
+        set -euo pipefail
+
+        # Explicit input wins; the action's own ref is only a fallback for
+        # callers that pinned it to a tag. Strip a qualified ref so both
+        # `v0.4-alpha` and `refs/tags/v0.4-alpha` resolve to a tag.
+        VERSION="${INPUT_VERSION:-$ACTION_REF}"
+        VERSION="${VERSION#refs/tags/}"
+
+        if [ -z "$VERSION" ]; then
+          echo "::error::setup: no version to install - inputs.version is empty and github.action_ref is empty (which happens for local './' calls and for self-repository '\$/' calls). Pass 'version: vX.Y' to this action." >&2
+          exit 1
+        fi
+
+        # Release tags look like v0.4-alpha / v0.3-alpha, so anything after a
+        # leading v is accepted. A commit SHA or a branch name means the caller
+        # pinned this action somewhere that does not identify a release.
+        if [[ ! "$VERSION" =~ ^v.+ ]]; then
+          echo "::error::setup: '${VERSION}' is not a release tag (expected something like v0.4-alpha). Reusable workflows must resolve the tag from job.workflow_ref and pass it as 'version:'; callers pinned to a commit SHA or a branch must pass 'version: vX.Y' explicitly." >&2
+          exit 1
+        fi
+
+        # The three published targets. There is deliberately no darwin/amd64 and
+        # no linux/arm64 asset, so any other pair is a hard failure.
+        EXT=""
+        case "${RUNNER_OS_VALUE}/${RUNNER_ARCH_VALUE}" in
+          Linux/X64)
+            ASSET="reqmd-linux-amd64"
+            ;;
+          Windows/X64)
+            ASSET="reqmd-windows-amd64.exe"
+            EXT=".exe"
+            ;;
+          macOS/ARM64)
+            ASSET="reqmd-darwin-arm64"
+            ;;
+          *)
+            echo "::error::setup: no reqmd release binary for ${RUNNER_OS_VALUE}/${RUNNER_ARCH_VALUE}. Published targets are linux/X64, windows/X64 and macOS/ARM64. Build from source instead: go install github.com/dVoo/reqmd/cmd/reqmd@${VERSION}" >&2
+            exit 1
+            ;;
+        esac
+
+        # Install into a per-version directory under RUNNER_TEMP so two setups in
+        # one job cannot shadow each other. Tags may contain characters that are
+        # awkward in a path, so keep only a safe subset.
+        SAFE_VERSION=$(printf '%s' "$VERSION" | tr -c 'A-Za-z0-9._-' '_')
+        BIN_DIR="${RUNNER_TEMP}/reqmd/${SAFE_VERSION}"
+
+        {
+          echo "version=${VERSION}"
+          echo "asset=${ASSET}"
+          echo "ext=${EXT}"
+          echo "bin-dir=${BIN_DIR}"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Download, verify and install
+      id: install
+      shell: bash
+      env:
+        VERSION: ${{ steps.resolve.outputs.version }}
+        ASSET: ${{ steps.resolve.outputs.asset }}
+        EXT: ${{ steps.resolve.outputs.ext }}
+        BIN_DIR: ${{ steps.resolve.outputs.bin-dir }}
+        INPUT_REPO: ${{ inputs.repo }}
+        RUNNER_OS_VALUE: ${{ runner.os }}
+      run: |
+        set -euo pipefail
+
+        # Cheap shape check: this value is interpolated into a URL and a file
+        # name, and a typo here is far more likely than an attack.
+        if [[ ! "$INPUT_REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
+          echo "::error::setup: inputs.repo '${INPUT_REPO}' is not an owner/repo pair." >&2
+          exit 1
+        fi
+
+        WORK_DIR=$(mktemp -d "${RUNNER_TEMP}/reqmd-download.XXXXXX")
+        BASE_URL="https://github.com/${INPUT_REPO}/releases/download/${VERSION}"
+
+        # Keep the asset under its exact release filename: SHA256SUMS.txt lists
+        # that name, so renaming before verification would never match. --fail
+        # turns a 404 (wrong tag, unsupported asset, private fork) into a
+        # non-zero exit instead of writing an HTML error page to disk.
+        curl --fail --silent --show-error --location --retry 3 \
+          --output "${WORK_DIR}/${ASSET}" "${BASE_URL}/${ASSET}"
+        curl --fail --silent --show-error --location --retry 3 \
+          --output "${WORK_DIR}/SHA256SUMS.txt" "${BASE_URL}/SHA256SUMS.txt"
+
+        for f in "$ASSET" SHA256SUMS.txt; do
+          if [ ! -s "${WORK_DIR}/${f}" ]; then
+            echo "::error::setup: downloaded ${BASE_URL}/${f} but it is empty; aborting." >&2
+            exit 1
+          fi
+        done
+
+        # SHA256SUMS.txt covers every release binary (reqmd, reqmd-code,
+        # reqmd-import), so pull out the one line for this asset instead of
+        # asking the hasher to check a file list it cannot see: macOS shasum has
+        # no --ignore-missing. Strip a CR and any '*' binary-mode marker.
+        expected=$(tr -d '\r' < "${WORK_DIR}/SHA256SUMS.txt" \
+          | awk -v f="$ASSET" '{ name = $2; sub(/^\*/, "", name); if (name == f) { print $1; exit } }')
+        if [ -z "$expected" ]; then
+          echo "::error::setup: SHA256SUMS.txt for ${VERSION} has no entry for ${ASSET}; refusing to install an unverified binary." >&2
+          exit 1
+        fi
+
+        cd "$WORK_DIR"
+        if command -v sha256sum >/dev/null 2>&1; then
+          actual=$(sha256sum "$ASSET" | awk '{print $1}')
+        else
+          # macOS only has shasum.
+          actual=$(shasum -a 256 "$ASSET" | awk '{print $1}')
+        fi
+        if [ "$actual" != "$expected" ]; then
+          echo "::error::setup: checksum mismatch for ${ASSET} (${VERSION}): expected ${expected}, got ${actual}; aborting." >&2
+          exit 1
+        fi
+
+        mkdir -p "$BIN_DIR"
+        mv "${WORK_DIR}/${ASSET}" "${BIN_DIR}/reqmd${EXT}"
+        if [ -z "$EXT" ]; then
+          chmod +x "${BIN_DIR}/reqmd"
+        fi
+
+        # Under git-bash on Windows $BIN_DIR is an MSYS path (/c/...), and
+        # GitHub does not translate what is appended to GITHUB_PATH, so later
+        # PowerShell/native steps would not find reqmd.exe. Publish the Windows
+        # form of the path there (and in the `path` output) instead.
+        if [ "${RUNNER_OS_VALUE}" = "Windows" ]; then
+          WIN_BIN=""
+          if command -v cygpath >/dev/null 2>&1; then
+            WIN_BIN=$(cygpath -aw "$BIN_DIR")
+          elif [ -x /usr/bin/cygpath ]; then
+            WIN_BIN=$(/usr/bin/cygpath -aw "$BIN_DIR")
+          fi
+          if [ -z "$WIN_BIN" ]; then
+            echo "::error::setup: cygpath is unavailable, so ${BIN_DIR} cannot be converted to a Windows path for GITHUB_PATH." >&2
+            exit 1
+          fi
+          echo "$WIN_BIN" >> "$GITHUB_PATH"
+          INSTALLED="${WIN_BIN}\\reqmd.exe"
+        else
+          echo "$BIN_DIR" >> "$GITHUB_PATH"
+          INSTALLED="${BIN_DIR}/reqmd"
+        fi
+
+        {
+          echo "version=${VERSION}"
+          echo "path=${INSTALLED}"
+        } >> "$GITHUB_OUTPUT"
+
+        echo "reqmd ${VERSION} (${ASSET}) verified and installed at ${INSTALLED}"

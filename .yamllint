@@ -1,0 +1,25 @@
+---
+# YAML linting for the shipped GitHub Actions surface (.github/workflows and
+# .github/actions). There is no yamllint job in CI; this file exists so editors
+# and agent tooling agree on the house rules instead of applying the 80-column
+# default to files that cannot honour it.
+#
+# line-length: a `run:` block holds jq programs and single-line ::error::
+# annotations. Breaking an annotation across lines changes what the runner
+# prints, and the repo already ships a 144-character run: command in ci.yml, so
+# a narrow limit would only produce noise. The limit stays generous rather than
+# disabled, so a genuinely unreadable line is still reported.
+extends: default
+
+rules:
+  line-length:
+    max: 300
+    allow-non-breakable-words: true
+  # The workflow files use long single-line comments that wrap mid-sentence.
+  comments-indentation: disable
+  # These are workflow fragments consumed by GitHub, not documents that need a
+  # `---` start marker.
+  document-start: disable
+  # Keys such as `on:` are deliberately unquoted, matching GitHub's own docs.
+  truthy:
+    allowed-values: ['true', 'false', 'on']

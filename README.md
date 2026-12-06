@@ -52,6 +52,7 @@ Summary: 5 total, 5 valid, 0 invalid, 0 parse errors, 1 warnings
 - [Verification & validation results](#verification--validation-results)
 - [Exit codes](#exit-codes)
 - [Real-world workflow](#real-world-workflow)
+- [GitHub Actions](#github-actions)
 - [Design principles](#design-principles)
 - [Self-hosted requirements](#self-hosted-requirements)
 - [Licence](#licence)
@@ -1738,6 +1739,42 @@ to catch missing attributes, broken trace links, and incomplete coverage on
 every PR, and run it on the assembled root — a check on one document directory
 cannot resolve the trace chains that leave it. Use `--json` output for
 programmatic parsing, and `reqmd watch requirements/` while editing.
+
+---
+
+## GitHub Actions
+
+There are three ways to adopt reqmd in GitHub Actions, and none of them builds
+it: the released binary is one static file per platform. **Reusable workflows**
+(`dVoo/reqmd/.github/workflows/check.yml`, `diff.yml`, `pages.yml`) are the
+low-effort path — the called workflow owns its own checkout, installs the
+release, runs the command and fails with reqmd's own exit code, so the calling
+job needs no steps at all. **Composite actions**
+(`.github/actions/setup` to install the verified binary,
+`.github/actions/pr-report` to maintain a sticky pull-request comment) are for a
+job you already own — a self-hosted runner, a matrix, steps before or after.
+**The plain CLI** works in any other job or CI system: download the asset for
+your platform from the [Releases page](https://github.com/dVoo/reqmd/releases),
+verify it against `SHA256SUMS.txt`, and run `reqmd check --strict`. Always pin a
+release tag (`@v0.5-alpha`), never a branch.
+
+```yaml
+# .github/workflows/requirements.yml — in YOUR repository
+name: Requirements
+on: [pull_request]
+
+jobs:
+  requirements:
+    uses: dVoo/reqmd/.github/workflows/check.yml@v0.5-alpha
+    with:
+      dir: requirements/
+      strict: true          # any WARNING fails the gate
+```
+
+Inputs, outputs, the `--strict` gate, fork pull-request permissions, the
+semantic diff between two refs and publishing the HTML export to GitHub Pages
+are documented on [reqmd.dev/ci](https://reqmd.dev/ci/); the workflow and action
+sources live under [`.github/`](.github/) in this repository.
 
 ---
 

@@ -1,0 +1,1116 @@
+# Composite action: run `reqmd check` and `reqmd baseline diff` and post a
+# sticky pull request comment (plus a full job step summary).
+#
+# Checkout is the CALLER's responsibility; this action never runs
+# `actions/checkout`. For `baseline diff` to compare against the PR base commit
+# without falling back to an on-demand shallow fetch, configure checkout with
+# `fetch-depth: 0` (or fetch the base commit beforehand) and
+# `persist-credentials: false`.
+#
+# Security model:
+# - Every `inputs.*` and `github.event.*` value is passed to bash through step
+#   `env:` variables and into `reqmd` through quoted bash arrays (`args=(...)`)
+#   so untrusted expressions (e.g. `--filter '"Premium" in variant'`) can never
+#   inject shell syntax.
+# - Every untrusted value rendered into Markdown passes through explicit
+#   sanitization helpers: prose outside code spans collapses CR/LF, escapes
+#   `<`/`>` to HTML entities (blocking `<details>`/`<img>` breakouts and forged
+#   hidden markers), and inserts a zero-width space after `@` (blocking bot
+#   mentions); inline code spans collapse CR/LF, escape `|` inside table cells,
+#   and wrap in a backtick fence strictly longer than any internal backtick run
+#   (space-padded when starting or ending with a backtick or space).
+# - Fork pull requests carry a read-only job token. This action detects forks
+#   (`head.repo.id != base.repo.id`), skips the REST API with a warning
+#   annotation, and still writes the full report to `GITHUB_STEP_SUMMARY`.
+# - Network steps run with `continue-on-error: true` and emit warnings on API
+#   failure so a rate limit or 403 can never mask the spec validation verdict.
+# - The final step exits with the captured `reqmd check` exit code (0, 1, or 2)
+#   so CI status always reflects the spec, never the commenter.
+
+name: reqmd PR report
+description: >-
+  Run reqmd check and baseline diff on an already-checked-out spec tree, write
+  a Markdown report to the job step summary, and maintain a sanitized sticky
+  pull request comment. Checkout is the caller's responsibility (use
+  fetch-depth: 0 so baseline diff can resolve the base commit).
+
+branding:
+  icon: file-text
+  color: blue
+
+inputs:
+  dir:
+    description: Spec directory to check and diff.
+    required: false
+    default: '.'
+  version:
+    description: >-
+      reqmd release tag to install (e.g. v0.5-alpha). Leave empty to derive it
+      from this action's own tag ref; required when referenced by a branch,
+      commit SHA, or local './' path.
+    required: false
+    default: ''
+  repo:
+    description: >-
+      owner/repo hosting the reqmd release assets (forwarded to setup).
+    required: false
+    default: dVoo/reqmd
+  base-ref:
+    description: >-
+      Older git ref for `reqmd baseline diff`. Defaults to the pull request
+      base commit SHA (empty on non-PR events).
+    required: false
+    default: ${{ github.event.pull_request.base.sha }}
+  head-ref:
+    description: >-
+      Newer git ref for `reqmd baseline diff`. Defaults to HEAD (the checked-out
+      PR merge commit on pull_request).
+    required: false
+    default: HEAD
+  strict:
+    description: Treat WARNING-level findings as errors (`--strict`).
+    required: false
+    default: 'false'
+  filter:
+    description: >-
+      Optional `reqmd --filter` expression applied to both `check` and
+      `baseline diff`.
+    required: false
+    default: ''
+  relaxed-filter:
+    description: Downgrade unknown filter attributes to warnings (`--relaxed-filter`).
+    required: false
+    default: 'false'
+  ignore:
+    description: >-
+      Check codes to drop before computing the report and exit code (`--ignore`,
+      repeatable). Separate multiple codes with commas or whitespace.
+    required: false
+    default: ''
+  results:
+    description: >-
+      Ephemeral verification result paths (`--results`, repeatable). Separate
+      multiple paths with newlines or commas; spaces inside paths are preserved.
+    required: false
+    default: ''
+  schema-dir:
+    description: >-
+      Vendored schema directories indexed by `$id` (`--schema-dir`, repeatable;
+      passed to both `check` and `baseline diff`). Separate multiple paths with
+      newlines or commas; spaces inside paths are preserved.
+    required: false
+    default: ''
+  comment-mode:
+    description: >-
+      When to post or update the sticky PR comment: `always`, `on-change`,
+      `on-failure`, or `never` (step summary is always written).
+    required: false
+    default: always
+  max-entries:
+    description: >-
+      Maximum entries shown inline per section; the overflow folds into a
+      `<details>` block that shows at most the same number again. The renderer
+      narrows this width on its own when a section would exceed the 60,000
+      character comment budget, so a huge diff still shows rows.
+    required: false
+    default: '50'
+  token:
+    description: >-
+      GitHub token used to list and post PR comments (and to fetch a missing
+      base commit when the checkout is shallow). Defaults to the job token. A
+      PAT or app token works too: the sticky comment is found by the footer
+      marker it ends with, not by its author, and it must be able to write
+      issue comments on the pull request.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  exit-code:
+    description: Exit code returned by `reqmd check` (0, 1, or 2).
+    value: ${{ steps.run.outputs.exit-code }}
+  comment-id:
+    description: >-
+      Numeric ID of the created or updated PR comment, or empty when no comment
+      was posted or updated.
+    value: ${{ steps.post.outputs.comment-id }}
+  version:
+    description: Resolved `reqmd` release tag installed by setup.
+    value: ${{ steps.setup.outputs.version }}
+  total:
+    description: Total requirements counted by `reqmd check`.
+    value: ${{ steps.render.outputs.total }}
+  valid:
+    description: Valid requirements counted by `reqmd check`.
+    value: ${{ steps.render.outputs.valid }}
+  invalid:
+    description: Invalid requirements counted by `reqmd check`.
+    value: ${{ steps.render.outputs.invalid }}
+  warnings:
+    description: Warning findings counted by `reqmd check`.
+    value: ${{ steps.render.outputs.warnings }}
+  parse-errors:
+    description: Parse errors counted by `reqmd check`.
+    value: ${{ steps.render.outputs.parse-errors }}
+  added:
+    description: Requirements added between `base-ref` and `head-ref`.
+    value: ${{ steps.render.outputs.added }}
+  removed:
+    description: Requirements removed between `base-ref` and `head-ref`.
+    value: ${{ steps.render.outputs.removed }}
+  modified:
+    description: Requirements modified between `base-ref` and `head-ref`.
+    value: ${{ steps.render.outputs.modified }}
+  unchanged:
+    description: Requirements unchanged between `base-ref` and `head-ref`.
+    value: ${{ steps.render.outputs.unchanged }}
+
+runs:
+  using: composite
+  steps:
+    # Resolve the release tag here before delegating to `$/`: GitHub passes a
+    # 40-char commit SHA (never the caller's tag) as `github.action_ref` inside
+    # a self-repository `$/` action call, so `setup` could not infer the tag on
+    # its own when callers pin `pr-report@vX.Y` without an explicit `version:`.
+    - name: Resolve reqmd version
+      id: version
+      shell: bash
+      env:
+        ACTION_REF: ${{ github.action_ref }}
+        INPUT_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+
+        resolved="${INPUT_VERSION:-$ACTION_REF}"
+        resolved="${resolved#refs/tags/}"
+
+        if [ -z "$resolved" ]; then
+          echo "::error::pr-report: no reqmd version to install - inputs.version is empty and github.action_ref is empty (which happens for local './' calls). Pass 'version: vX.Y' to this action." >&2
+          exit 1
+        fi
+        if [[ ! "$resolved" =~ ^v.+ ]]; then
+          echo "::error::pr-report: '${resolved}' is not a release tag (expected something like v0.5-alpha). Pass 'version: vX.Y' when referencing this action by branch or commit SHA." >&2
+          exit 1
+        fi
+
+        echo "version=${resolved}" >> "$GITHUB_OUTPUT"
+
+    # `$/` resolves to this action's own repository at the exact running commit
+    # without requiring a checkout of dVoo/reqmd or a mutable `@main` pin.
+    - name: Setup reqmd
+      id: setup
+      uses: $/.github/actions/setup
+      with:
+        version: ${{ steps.version.outputs.version }}
+        repo: ${{ inputs.repo }}
+
+    - name: Run reqmd check and baseline diff
+      id: run
+      shell: bash
+      env:
+        INPUT_DIR: ${{ inputs.dir }}
+        INPUT_BASE_REF: ${{ inputs.base-ref }}
+        INPUT_HEAD_REF: ${{ inputs.head-ref }}
+        INPUT_STRICT: ${{ inputs.strict }}
+        INPUT_FILTER: ${{ inputs.filter }}
+        INPUT_RELAXED_FILTER: ${{ inputs.relaxed-filter }}
+        INPUT_IGNORE: ${{ inputs.ignore }}
+        INPUT_RESULTS: ${{ inputs.results }}
+        INPUT_SCHEMA_DIR: ${{ inputs.schema-dir }}
+        GH_TOKEN: ${{ inputs.token }}
+      run: |
+        set -uo pipefail
+
+        spec_dir="${INPUT_DIR:-.}"
+        base_ref="${INPUT_BASE_REF:-}"
+        head_ref="${INPUT_HEAD_REF:-HEAD}"
+
+        work_dir=$(mktemp -d "${RUNNER_TEMP}/reqmd-pr-report.XXXXXX")
+        check_json="${work_dir}/check.json"
+        check_err="${work_dir}/check.stderr"
+        diff_json="${work_dir}/diff.json"
+        diff_err="${work_dir}/diff.stderr"
+        diff_note_file="${work_dir}/diff.note"
+        : > "$diff_note_file"
+
+        # --schema-dir is a repeatable StringArray flag shared by `check` and
+        # `baseline diff`. Split only on commas and newlines so paths with
+        # spaces survive intact.
+        schema_args=()
+        while IFS= read -r sdir; do
+          if [ -n "$sdir" ]; then
+            schema_args+=(--schema-dir "$sdir")
+          fi
+        done < <(printf '%s\n' "${INPUT_SCHEMA_DIR:-}" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+
+        # Build `reqmd check` args in an array so expressions containing quotes
+        # or spaces are never word-split.
+        check_args=(check "$spec_dir" --json)
+        if [ "${INPUT_STRICT}" = "true" ]; then
+          check_args+=(--strict)
+        fi
+        if [ -n "${INPUT_FILTER}" ]; then
+          check_args+=(--filter "${INPUT_FILTER}")
+        fi
+        if [ "${INPUT_RELAXED_FILTER}" = "true" ]; then
+          check_args+=(--relaxed-filter)
+        fi
+
+        # --ignore is repeatable; split on commas and any ASCII whitespace.
+        while IFS= read -r code; do
+          if [ -n "$code" ]; then
+            check_args+=(--ignore "$code")
+          fi
+        done < <(printf '%s\n' "${INPUT_IGNORE:-}" | tr ',\t\r ' '\n')
+
+        # --results is repeatable; split only on commas and newlines so paths
+        # containing spaces survive.
+        while IFS= read -r res_path; do
+          if [ -n "$res_path" ]; then
+            check_args+=(--results "$res_path")
+          fi
+        done < <(printf '%s\n' "${INPUT_RESULTS:-}" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+
+        if [ "${#schema_args[@]}" -gt 0 ]; then
+          check_args+=("${schema_args[@]}")
+        fi
+
+        # Never abort before recording `check_code`: exit 1 (validation error)
+        # and exit 2 (parse error) still produce report rows we must render.
+        check_code=0
+        reqmd "${check_args[@]}" > "$check_json" 2> "$check_err" || check_code=$?
+        if [ -s "$check_err" ]; then
+          cat "$check_err" >&2
+        fi
+        echo "reqmd check exited ${check_code}"
+
+        # Run `reqmd baseline diff` best-effort: missing history in a shallow
+        # clone or a PR introducing `dir` for the first time must degrade to a
+        # note in the report without masking `check_code`.
+        diff_ok="false"
+        if [ -z "$base_ref" ]; then
+          printf '%s' "Baseline diff skipped: no base-ref available for this event." > "$diff_note_file"
+        elif ! git -C "$spec_dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+          printf '%s' "Baseline diff skipped: target directory is not inside a git work tree." > "$diff_note_file"
+        else
+          # Default `actions/checkout@v4` fetches depth 1, so `base_ref` is
+          # often missing locally. Try one shallow fetch before giving up.
+          if ! git -C "$spec_dir" rev-parse --verify --quiet "${base_ref}^{commit}" >/dev/null 2>&1; then
+            fetched="false"
+            if git -C "$spec_dir" fetch --no-tags --depth=1 origin "$base_ref" >/dev/null 2>&1; then
+              fetched="true"
+            elif [ -n "${GH_TOKEN:-}" ]; then
+              # Ephemeral extraheader scoped strictly to the GitHub server so
+              # credentials never reach `.git/config`, the log -- or argv, which
+              # the runner's process list exposes under /proc. Pass it as git
+              # config environment instead of `-c` (git >= 2.31).
+              auth_b64=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\r\n')
+              server_url="${GITHUB_SERVER_URL:-https://github.com}"
+              GIT_CONFIG_COUNT=1 \
+                GIT_CONFIG_KEY_0="http.${server_url}/.extraheader" \
+                GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_b64}" \
+                git -C "$spec_dir" fetch --no-tags --depth=1 origin "$base_ref" >/dev/null 2>&1 \
+                && fetched="true"
+              unset auth_b64
+            fi
+
+            # `git fetch origin <ref>` without a refspec updates only
+            # FETCH_HEAD; it creates no local branch, so a branch name still
+            # does not resolve as `${base_ref}^{commit}` even though the commit
+            # is now in the clone. Reuse the fetched commit itself - baseline
+            # diff takes a SHA just as well.
+            if [ "$fetched" = "true" ] \
+              && ! git -C "$spec_dir" rev-parse --verify --quiet "${base_ref}^{commit}" >/dev/null 2>&1; then
+              fetched_sha=$(git -C "$spec_dir" rev-parse --verify --quiet 'FETCH_HEAD^{commit}' 2>/dev/null || true)
+              if [ -n "$fetched_sha" ]; then
+                base_ref="$fetched_sha"
+              fi
+            fi
+          fi
+
+          if ! git -C "$spec_dir" rev-parse --verify --quiet "${base_ref}^{commit}" >/dev/null 2>&1; then
+            echo "::warning::pr-report: base-ref '${base_ref}' is not in the local git clone even after a shallow fetch. Configure actions/checkout with fetch-depth: 0 to enable baseline diff."
+            printf '%s' "Baseline diff unavailable: base commit is not in the local clone (configure actions/checkout with fetch-depth: 0)." > "$diff_note_file"
+          else
+            diff_args=(baseline diff "$spec_dir" "$base_ref" "$head_ref" --json)
+            if [ -n "${INPUT_FILTER}" ]; then
+              diff_args+=(--filter "${INPUT_FILTER}")
+            fi
+            if [ "${INPUT_RELAXED_FILTER}" = "true" ]; then
+              diff_args+=(--relaxed-filter)
+            fi
+            if [ "${#schema_args[@]}" -gt 0 ]; then
+              diff_args+=("${schema_args[@]}")
+            fi
+
+            diff_code=0
+            reqmd "${diff_args[@]}" > "$diff_json" 2> "$diff_err" || diff_code=$?
+            if [ -s "$diff_err" ]; then
+              cat "$diff_err" >&2
+            fi
+            if [ "$diff_code" -eq 0 ] && [ -s "$diff_json" ] && jq empty "$diff_json" 2>/dev/null; then
+              diff_ok="true"
+            else
+              first_err=""
+              if [ -s "$diff_err" ]; then
+                first_err=$(head -n 1 "$diff_err")
+              fi
+              if [ -n "$first_err" ]; then
+                printf 'Baseline diff unavailable (exit %s): %s' "$diff_code" "$first_err" > "$diff_note_file"
+              else
+                printf 'Baseline diff unavailable (exit %s).' "$diff_code" > "$diff_note_file"
+              fi
+            fi
+          fi
+        fi
+
+        {
+          echo "work-dir=${work_dir}"
+          echo "exit-code=${check_code}"
+          echo "check-json=${check_json}"
+          echo "check-err=${check_err}"
+          echo "diff-json=${diff_json}"
+          echo "diff-ok=${diff_ok}"
+          echo "diff-note-file=${diff_note_file}"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Render report and write step summary
+      id: render
+      shell: bash
+      env:
+        WORK_DIR: ${{ steps.run.outputs.work-dir }}
+        EXIT_CODE: ${{ steps.run.outputs.exit-code }}
+        CHECK_JSON: ${{ steps.run.outputs.check-json }}
+        CHECK_ERR: ${{ steps.run.outputs.check-err }}
+        DIFF_JSON: ${{ steps.run.outputs.diff-json }}
+        DIFF_OK: ${{ steps.run.outputs.diff-ok }}
+        DIFF_NOTE_FILE: ${{ steps.run.outputs.diff-note-file }}
+        RESOLVED_VERSION: ${{ steps.setup.outputs.version }}
+        INPUT_DIR: ${{ inputs.dir }}
+        INPUT_FILTER: ${{ inputs.filter }}
+        INPUT_STRICT: ${{ inputs.strict }}
+        INPUT_MAX_ENTRIES: ${{ inputs.max-entries }}
+        INPUT_COMMENT_MODE: ${{ inputs.comment-mode }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        HEAD_REPO_ID: ${{ github.event.pull_request.head.repo.id }}
+        BASE_REPO_ID: ${{ github.event.pull_request.base.repo.id }}
+      run: |
+        set -euo pipefail
+
+        # ---------------------------------------------------------------------
+        # Mandatory sanitization helpers for untrusted values.
+        # - collapse_ws: collapses runs of CR/LF to a single space.
+        # - sanitize_prose: prose outside code spans — collapses CR/LF, escapes
+        #   < and > to entities (blocking details/img/marker breakouts), and
+        #   inserts U+200B after every @ (preventing bot @mentions).
+        # - sanitize_prose_cell: sanitize_prose plus pipe escaping for tables.
+        # - sanitize_code: inline code span — collapses CR/LF, wraps in a
+        #   backtick fence strictly longer than any internal backtick run, and
+        #   space-pads when starting/ending with a backtick or space. Does NOT
+        #   HTML-escape < or > because entities render literally inside code
+        #   spans in GFM.
+        # - sanitize_code_cell: sanitize_code with `|` escaped as `\|` for GFM
+        #   table cells.
+        # ---------------------------------------------------------------------
+        # Disable bash 5.2+ patsub_replacement so `&` in `${s//</&lt;}` is a
+        # literal ampersand across all bash versions (macOS 3.2, Linux/Win 5.x).
+        shopt -u patsub_replacement 2>/dev/null || true
+        ZWSP=$(printf '\342\200\213')
+
+        collapse_ws() {
+          local s="$1"
+          s="${s//$'\r'/$'\n'}"
+          while [[ "$s" == *$'\n\n'* ]]; do
+            s="${s//$'\n\n'/$'\n'}"
+          done
+          s="${s//$'\n'/ }"
+          printf '%s' "$s"
+        }
+
+        sanitize_prose() {
+          local s
+          s=$(collapse_ws "$1")
+          s="${s//</&lt;}"
+          s="${s//>/&gt;}"
+          s="${s//@/@${ZWSP}}"
+          printf '%s' "$s"
+        }
+
+        sanitize_prose_cell() {
+          local s
+          s=$(sanitize_prose "$1")
+          s="${s//|/\\|}"
+          printf '%s' "$s"
+        }
+
+        sanitize_code() {
+          local s
+          s=$(collapse_ws "$1")
+          if [ -z "$s" ]; then
+            return 0
+          fi
+          local max_run=0 cur=0 i len ch
+          len=${#s}
+          for ((i = 0; i < len; i++)); do
+            ch="${s:i:1}"
+            if [ "$ch" = '`' ]; then
+              cur=$((cur + 1))
+              if [ "$cur" -gt "$max_run" ]; then
+                max_run=$cur
+              fi
+            else
+              cur=0
+            fi
+          done
+          local fence=""
+          for ((i = 0; i <= max_run; i++)); do
+            fence+='`'
+          done
+          local first="${s:0:1}" last="${s:len-1:1}"
+          if [ "$first" = '`' ] || [ "$last" = '`' ] || [ "$first" = ' ' ] || [ "$last" = ' ' ]; then
+            s=" ${s} "
+          fi
+          printf '%s%s%s' "$fence" "$s" "$fence"
+        }
+
+        sanitize_code_cell() {
+          local s
+          s=$(collapse_ws "$1")
+          s="${s//|/\\|}"
+          sanitize_code "$s"
+        }
+
+        # Portable SHA-256 prefix helper (macOS ships `shasum`, not `sha256sum`).
+        hash_scope() {
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum | awk '{print substr($1, 1, 16)}'
+          else
+            shasum -a 256 | awk '{print substr($1, 1, 16)}'
+          fi
+        }
+
+        spec_dir="${INPUT_DIR:-.}"
+        max_entries="${INPUT_MAX_ENTRIES:-50}"
+        if [[ ! "$max_entries" =~ ^[0-9]+$ ]] || [ "$max_entries" -lt 1 ]; then
+          echo "::warning::pr-report: invalid max-entries '${max_entries}'; defaulting to 50."
+          max_entries=50
+        fi
+
+        # Scope the sticky comment marker to a hash of (dir, filter) with a NUL
+        # separator so multiple workflows targeting different directories or
+        # product variants maintain independent sticky comments on the same PR.
+        scope_hash=$(printf '%s\0%s' "$spec_dir" "${INPUT_FILTER:-}" | hash_scope)
+        marker="<!-- reqmd:pr-report:${scope_hash} -->"
+
+        # Pre-sanitize shell-sourced untrusted strings before handing them to jq.
+        dir_code=$(sanitize_code "$spec_dir")
+        version_code=$(sanitize_code "${RESOLVED_VERSION:-unknown}")
+        head_sha="${PR_HEAD_SHA:-${GITHUB_SHA:-}}"
+        head_short="${head_sha:0:7}"
+        head_code=$(sanitize_code "${head_short:-unknown}")
+
+        active_filter="${INPUT_FILTER:-}"
+        check_ok="false"
+        if [ -s "$CHECK_JSON" ] && jq empty "$CHECK_JSON" 2>/dev/null; then
+          check_ok="true"
+          json_filter=$(jq -r '.summary.filter // ""' "$CHECK_JSON")
+          if [ -n "$json_filter" ]; then
+            active_filter="$json_filter"
+          fi
+        fi
+
+        filter_code=""
+        if [ -n "$active_filter" ]; then
+          filter_code=$(sanitize_code "$active_filter")
+        fi
+
+        check_err_prose=""
+        if [ "$check_ok" != "true" ] && [ -s "$CHECK_ERR" ]; then
+          raw_err=$(head -c 2000 "$CHECK_ERR")
+          check_err_prose=$(sanitize_prose "$raw_err")
+        fi
+
+        diff_note_prose=""
+        if [ "$DIFF_OK" != "true" ] && [ -s "$DIFF_NOTE_FILE" ]; then
+          raw_note=$(head -c 500 "$DIFF_NOTE_FILE")
+          diff_note_prose=$(sanitize_prose "$raw_note")
+        fi
+
+        run_url="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+
+        footer_parts=("reqmd ${version_code}")
+        if [ "$spec_dir" != "." ]; then
+          footer_parts+=("dir ${dir_code}")
+        fi
+        if [ -n "$filter_code" ]; then
+          footer_parts+=("filter ${filter_code}")
+        fi
+        footer_parts+=("commit ${head_code}")
+        footer_parts+=("[workflow run](${run_url})")
+
+        footer_line=""
+        for part in "${footer_parts[@]}"; do
+          if [ -n "$footer_line" ]; then
+            footer_line="${footer_line} · ${part}"
+          else
+            footer_line="$part"
+          fi
+        done
+        footer=$(printf -- '---\n<sub>%s</sub>\n%s' "$footer_line" "$marker")
+
+        # Build the full report in jq using --slurpfile so large JSON reports
+        # never hit OS ARG_MAX limits. All JSON values are sanitized with the
+        # exact same rules as the shell helpers above.
+        jq_args=(
+          -n
+          --argjson exit_code "${EXIT_CODE:-1}"
+          --argjson max_entries "$max_entries"
+          --arg strict_input "${INPUT_STRICT:-false}"
+          --arg spec_dir "$spec_dir"
+          --arg dir_code "$dir_code"
+          --arg check_err_prose "$check_err_prose"
+          --arg diff_note_prose "$diff_note_prose"
+          --arg footer "$footer"
+        )
+        if [ "$check_ok" = "true" ]; then
+          jq_args+=(--slurpfile check "$CHECK_JSON")
+        else
+          jq_args+=(--argjson check '[null]')
+        fi
+        if [ "$DIFF_OK" = "true" ]; then
+          jq_args+=(--slurpfile diff "$DIFF_JSON")
+        else
+          jq_args+=(--argjson diff '[null]')
+        fi
+
+        rendered_json="${WORK_DIR}/rendered.json"
+        jq "${jq_args[@]}" '
+          def collapse_ws:
+            tostring | gsub("[\r\n]+"; " ");
+
+          def prose:
+            collapse_ws
+            | gsub("<"; "&lt;")
+            | gsub(">"; "&gt;")
+            | gsub("@"; "@\u200b");
+
+          def prose_cell:
+            prose | gsub("\\|"; "\\|");
+
+          def fence_for:
+            ([scan("`+") | length] | max // 0) as $n
+            | ("`" * ($n + 1));
+
+          def wrap_code:
+            if length == 0 then ""
+            else
+              fence_for as $f
+              | (if startswith("`") or endswith("`") or startswith(" ") or endswith(" ")
+                 then " " + . + " "
+                 else .
+                 end)
+              | "\($f)\(.)\($f)"
+            end;
+
+          def code_span:
+            collapse_ws | wrap_code;
+
+          def code_cell:
+            collapse_ws | gsub("\\|"; "\\|") | wrap_code;
+
+          def val_str:
+            if . == null then "null"
+            elif type == "string" then (if length == 0 then "\"\"" else . end)
+            else tojson
+            end;
+
+          def trunc($n):
+            collapse_ws
+            | if length > $n then .[0:($n - 3)] + "..." else . end;
+
+          def short_ref:
+            tostring
+            | if test("^[0-9a-fA-F]{40}$") then .[0:7] else . end;
+
+          def level_icon:
+            if . == "ERROR" then "❌"
+            elif . == "WARNING" then "⚠️"
+            else "ℹ️"
+            end;
+
+          def plural($n; $one; $many):
+            if $n == 1 then "1 \($one)" else "\($n) \($many)" end;
+
+          ($check[0]) as $c
+          | ($diff[0]) as $d
+
+          # Collect all non-passing findings from check.json:
+          # parse_errors (.file), document_findings (.source, no .id),
+          # results (.id or .source), and per-requirement checks (omit INFO).
+          | (if $c != null then
+              [
+                (($c.parse_errors // [])[]
+                  | {level: "ERROR", code: "parse-error", id: (.file // ""), message: (.message // "")}),
+                (($c.document_findings // [])[]
+                  | select((.level // "") != "INFO")
+                  | {level: (.level // "ERROR"), code: (.code // ""), id: (.source // ""), message: (.message // "")}),
+                (($c.results // [])[]
+                  | select((.level // "") != "INFO")
+                  | {level: (.level // "ERROR"), code: (.code // ""), id: (if (.id // "") != "" then .id else (.source // "") end), message: (.message // "")}),
+                (($c.documents // [])[]
+                  | (.requirements // [])[] as $r
+                  | ($r.checks // [])[]
+                  | select((.level // "") != "INFO")
+                  | {level: (.level // "ERROR"), code: (if (.code // "") != "" then .code else "schema" end), id: ($r.id // ""), message: (.message // "")})
+              ]
+             else [] end) as $all_findings
+          # Show ERROR findings before WARNING findings so critical failures
+          # always appear above the max-entries fold.
+          | ([$all_findings[] | select(.level == "ERROR")] + [$all_findings[] | select(.level != "ERROR")]) as $findings
+
+          | ([$findings[] | select(.level == "ERROR")] | length) as $err_count
+          # One source for the count and the list, so the heading can never
+          # disagree with the rows below it: `summary.warnings` counts findings
+          # this list may not carry (INFO-level rows, ignored codes).
+          | ([$findings[] | select(.level == "WARNING")] | length) as $warn_count
+          | (if $c != null then (($c.summary.strict // false) or ($strict_input == "true")) else ($strict_input == "true") end) as $is_strict
+
+          # Verdict comes strictly from the captured process exit code.
+          | (if $spec_dir != "." then " (\($dir_code))" else "" end) as $dir_label
+          | (if $c != null then
+               " — \(plural($err_count; "error"; "errors")), \(plural($warn_count; "warning"; "warnings"))\(if $exit_code != 0 and $is_strict and $err_count == 0 and $warn_count > 0 then " (strict)" else "" end)"
+             else "" end) as $counts_label
+          | (if $exit_code == 0 then
+               "### ✅ reqmd check passed\($dir_label)\($counts_label)"
+             elif $exit_code == 2 then
+               "### ❌ reqmd check failed (parse error)\($dir_label)\($counts_label)"
+             else
+               "### ❌ reqmd check failed\($dir_label)\($counts_label)"
+             end) as $heading
+
+          | (if $c != null then
+               ($c.summary // {}) as $s
+               | "**Checks:** \($s.total // 0) total · \($s.valid // 0) valid · \($s.invalid // 0) invalid · \($s.parse_errors // 0) parse errors · \($s.warnings // 0) warnings\(if $is_strict then " · strict" else "" end)"
+             else
+               "**Checks:** report could not be rendered (exit \($exit_code))."
+               + (if $check_err_prose != "" then "\n\n> \($check_err_prose)" else "" end)
+             end) as $checks_line
+
+          | (if $d != null then
+               "**Changes** (\($d.tag1 | short_ref | code_span) → \($d.tag2 | short_ref | code_span)): **+\($d.added // 0)** added · **~\($d.modified // 0)** modified · **-\($d.removed // 0)** removed · \($d.unchanged // 0) unchanged"
+             elif $diff_note_prose != "" then
+               "**Changes:** \($diff_note_prose)"
+             else
+               ""
+             end) as $changes_line
+
+          | ([$heading, $checks_line, (if $changes_line != "" then $changes_line else empty end)] | join("\n\n")) as $header
+
+          # Collected change sets, so the section builders only render: changed
+          # requirements (never the unchanged ones), the flattened schema and
+          # submodule list, and the duplicate IDs.
+          | (if $d != null then
+               [($d.documents // [])[] | (.requirements // [])[] | select(.category != "unchanged")]
+             else [] end) as $req_changes
+          | (if $d != null then
+               [
+                 (($d.schemas // [])[] as $sc |
+                   ((($sc.added // [])[] | "- \($sc.path | code_span): added key \(code_span)"),
+                    (($sc.removed // [])[] | "- \($sc.path | code_span): removed key \(code_span)"),
+                    (($sc.changes // [])[] | "- \($sc.path | code_span) \(.path | code_span): \(.oldVal | val_str | trunc(120) | code_span) → \(.newVal | val_str | trunc(120) | code_span)"))),
+                 (($d.submodules // [])[] |
+                   "- submodule \(.path | code_span) (\(.status | prose))"
+                   + (if (.oldSha // "") != "" or (.newSha // "") != "" then
+                        ": \(if (.oldSha // "") != "" then (.oldSha | short_ref | code_span) else "`none`" end) → \(if (.newSha // "") != "" then (.newSha | short_ref | code_span) else "`none`" end)"
+                      else "" end))
+               ]
+             else [] end) as $schema_items
+          | (if $d != null then ($d.duplicates // []) else [] end) as $dups
+
+          # Sections are builders over a per-section row budget `$e`, not fixed
+          # strings: the 60,000-character budget below shrinks the tables
+          # instead of dropping a whole section, because a 720-row requirement
+          # diff must still show rows. Folded overflow is capped at the same
+          # width, so one section never renders more than 2 x $e rows.
+          | 60000 as $budget
+          | (def fmt_finding:
+               "- \(.level | level_icon)"
+               + (if (.code // "") != "" then " \(.code | code_span)" else "" end)
+               + (if (.id // "") != "" then " \(.id | code_span)" else "" end)
+               + " — \(.message | prose)";
+
+             def fold($more_shown; $remaining; $label; $body):
+               "\n\n<details>\n<summary>Show \($more_shown) of the remaining \($remaining) \($label)</summary>\n\n\($body)\n</details>";
+
+             # Findings (omitted when empty)
+             def sec_findings($e):
+               ($findings | length) as $n
+               | if $n == 0 then ""
+                 else
+                   ($findings[0:$e] | map(fmt_finding) | join("\n")) as $shown
+                   | "#### Findings (\($n))\n\n\($shown)"
+                     + (if $n > $e then
+                          fold([$n - $e, $e] | min; $n - $e; "findings";
+                               ($findings[$e:($e * 2)] | map(fmt_finding) | join("\n")))
+                        else "" end)
+                 end;
+
+             def fmt_req_row:
+               (if .category == "added" then "+ added"
+                elif .category == "removed" then "- removed"
+                else "~ modified"
+                end) as $cat
+               | (if .category == "modified" and ((.attrChanges // []) | length) > 0 then
+                    (.attrChanges
+                     | map("\(.key | code_cell): \(.oldVal | val_str | trunc(120) | code_cell) → \(.newVal | val_str | trunc(120) | code_cell)")
+                     | join("<br>"))
+                  elif (.title // "") != "" then
+                    (.title | trunc(120) | prose_cell)
+                  else
+                    "—"
+                  end) as $details
+               | "| \($cat) | \(.id | code_cell) | \((.docPath // "") | code_cell) | \($details) |";
+
+             # Requirement changes (unchanged requirements are never listed)
+             def sec_req_changes($e):
+               "| Change | ID | Document | Details |\n| --- | --- | --- | --- |" as $tbl_hdr
+               | ($req_changes | length) as $n
+               | if $n == 0 then ""
+                 else
+                   ($req_changes[0:$e] | map(fmt_req_row) | join("\n")) as $shown
+                   | "#### Requirement changes (\($n))\n\n\($tbl_hdr)\n\($shown)"
+                     + (if $n > $e then
+                          fold([$n - $e, $e] | min; $n - $e; "requirement changes";
+                               "\($tbl_hdr)\n\($req_changes[$e:($e * 2)] | map(fmt_req_row) | join("\n"))")
+                        else "" end)
+                 end;
+
+             # Schema changes (and submodule changes, if any)
+             def sec_schemas($e):
+               ($schema_items | length) as $n
+               | if $n == 0 then ""
+                 else
+                   "#### Schema changes (\($n))\n\n\($schema_items[0:$e] | join("\n"))"
+                   + (if $n > $e then
+                        fold([$n - $e, $e] | min; $n - $e; "schema changes";
+                             ($schema_items[$e:($e * 2)] | join("\n")))
+                      else "" end)
+                 end;
+
+             def fmt_dup: "- \(.id | code_span) in \((.docPath // "") | code_span)";
+
+             # Duplicate requirement IDs (omitted when empty)
+             def sec_dups($e):
+               ($dups | length) as $n
+               | if $n == 0 then ""
+                 else
+                   "#### Duplicate requirement IDs (\($n))\n\n\($dups[0:$e] | map(fmt_dup) | join("\n"))"
+                   + (if $n > $e then
+                        fold([$n - $e, $e] | min; $n - $e; "duplicates";
+                             ($dups[$e:($e * 2)] | map(fmt_dup) | join("\n")))
+                      else "" end)
+                 end;
+
+             def join_parts($parts): ($parts | map(select(. != "")) | join("\n\n"));
+
+             def assemble($f; $r; $s; $dp):
+               join_parts([$header, $f, $r, $s, $dp]) as $core
+               | {core: $core, body: "\($core)\n\n\($footer)"};
+
+             def omit($what): "_\($what) omitted to fit the 60,000-character comment budget._";
+
+             def build($e): assemble(sec_findings($e); sec_req_changes($e); sec_schemas($e); sec_dups($e));
+
+             # Try the requested width first, then narrower ones, and only drop
+             # a section when even one row per section cannot fit. Never drop
+             # the header, the verdict or the footer.
+             def fitted:
+               first(
+                 ([$max_entries, 25, 10, 5, 1][]
+                  | . as $e
+                  | select($e <= $max_entries or $e == 1)
+                  | build($e)
+                  | select((.body | length) <= $budget)))
+               // assemble(omit("Findings"); omit("Requirement changes");
+                           omit("Schema changes"); omit("Duplicates"));
+
+             fitted
+            ) as $final
+
+          | {
+              core: $final.core,
+              body: $final.body,
+              total: (if $c != null then ($c.summary.total // 0) else 0 end),
+              valid: (if $c != null then ($c.summary.valid // 0) else 0 end),
+              invalid: (if $c != null then ($c.summary.invalid // 0) else 0 end),
+              warnings: $warn_count,
+              parse_errors: (if $c != null then ($c.summary.parse_errors // 0) else 0 end),
+              added: (if $d != null then ($d.added // 0) else 0 end),
+              removed: (if $d != null then ($d.removed // 0) else 0 end),
+              modified: (if $d != null then ($d.modified // 0) else 0 end),
+              unchanged: (if $d != null then ($d.unchanged // 0) else 0 end),
+              has_changes: ((($req_changes | length) + ($schema_items | length) + ($dups | length)) > 0)
+            }
+        ' > "$rendered_json"
+
+        body_file="${WORK_DIR}/body.md"
+        core_file="${WORK_DIR}/body_core.md"
+        jq -r '.body' "$rendered_json" > "$body_file"
+        jq -r '.core' "$rendered_json" > "$core_file"
+
+        # Always write the report to the job step summary (including on forks
+        # and when comment-mode is `never`).
+        cat "$body_file" >> "$GITHUB_STEP_SUMMARY"
+        printf '\n' >> "$GITHUB_STEP_SUMMARY"
+
+        # Gate PR commenting strictly:
+        # - Non-PR events have empty PR_NUMBER -> skip silently (not a fork).
+        # - Fork PRs have PR_NUMBER non-empty and HEAD_REPO_ID != BASE_REPO_ID
+        #   (or empty when the fork was deleted) -> warn and skip REST calls.
+        can_comment="false"
+        case "${INPUT_COMMENT_MODE:-always}" in
+          always|on-change|on-failure)
+            if [ -n "${PR_NUMBER:-}" ]; then
+              if [[ ! "${PR_NUMBER}" =~ ^[0-9]+$ ]]; then
+                echo "::warning::pr-report: unexpected pull request number '${PR_NUMBER}'; skipping PR comment."
+              elif [ -z "${HEAD_REPO_ID:-}" ] || [ "${HEAD_REPO_ID}" != "${BASE_REPO_ID:-}" ]; then
+                echo "::warning::pr-report: pull request #${PR_NUMBER} is from a fork repository (read-only token); skipping PR comment. The full report is available in the job step summary."
+              else
+                can_comment="true"
+              fi
+            fi
+            ;;
+          never)
+            ;;
+          *)
+            echo "::warning::pr-report: unknown comment-mode '${INPUT_COMMENT_MODE}'; expected always, on-change, on-failure, or never. Skipping PR comment."
+            ;;
+        esac
+
+        {
+          echo "body-file=${body_file}"
+          echo "core-file=${core_file}"
+          echo "marker=${marker}"
+          echo "can-comment=${can_comment}"
+          jq -r '
+            "total=\(.total)",
+            "valid=\(.valid)",
+            "invalid=\(.invalid)",
+            "warnings=\(.warnings)",
+            "parse-errors=\(.parse_errors)",
+            "added=\(.added)",
+            "removed=\(.removed)",
+            "modified=\(.modified)",
+            "unchanged=\(.unchanged)",
+            "has-changes=\(.has_changes)"
+          ' "$rendered_json"
+        } >> "$GITHUB_OUTPUT"
+
+    # Network step: find the first existing comment that carries our scoped
+    # hidden marker in its canonical footer. Always continue-on-error so API
+    # rate limits or permission errors never fail CI.
+    - name: Find existing sticky PR comment
+      id: lookup
+      if: ${{ !cancelled() && steps.render.outputs.can-comment == 'true' }}
+      continue-on-error: true
+      shell: bash
+      env:
+        WORK_DIR: ${{ steps.run.outputs.work-dir }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        MARKER: ${{ steps.render.outputs.marker }}
+        GH_TOKEN: ${{ inputs.token }}
+      run: |
+        set -euo pipefail
+
+        if [ -z "${GH_TOKEN:-}" ]; then
+          echo "::warning::pr-report: token is empty; skipping PR comment lookup."
+          exit 0
+        fi
+
+        api_base="${GITHUB_API_URL:-https://api.github.com}/repos/${GITHUB_REPOSITORY}"
+        page_file="${WORK_DIR}/comments_page.json"
+        existing_core_file="${WORK_DIR}/existing_core.md"
+        found_id=""
+
+        for page in $(seq 1 20); do
+          url="${api_base}/issues/${PR_NUMBER}/comments?per_page=100&page=${page}"
+          # Pass the bearer token via stdin config so it never appears in ps.
+          http_code=$(
+            printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" \
+              | curl --silent --show-error --location \
+                  --config - \
+                  -H "Accept: application/vnd.github+json" \
+                  -H "X-GitHub-Api-Version: 2022-11-28" \
+                  -o "$page_file" \
+                  -w '%{http_code}' \
+                  "$url"
+          ) || {
+            echo "::warning::pr-report: network error while listing PR #${PR_NUMBER} comments; skipping PR comment."
+            exit 0
+          }
+
+          if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ]; then
+            api_msg=$(jq -r '.message // ""' "$page_file" 2>/dev/null || true)
+            echo "::warning::pr-report: failed to list PR #${PR_NUMBER} comments (HTTP ${http_code}${api_msg:+: ${api_msg}}); skipping PR comment."
+            exit 0
+          fi
+
+          if ! jq -e 'type == "array"' "$page_file" >/dev/null 2>&1; then
+            echo "::warning::pr-report: unexpected response while listing PR #${PR_NUMBER} comments; skipping PR comment."
+            exit 0
+          fi
+
+          match_json=$(jq -c --arg marker "$MARKER" '
+            # Match the whole footer this action writes, not the marker
+            # substring: the marker is a hash of two public inputs, so any
+            # other bot comment that echoes PR text can be made to contain it,
+            # and a PATCH would overwrite that unrelated comment. Matching the
+            # footer (and not the author) also keeps sticky reuse working when
+            # the caller passes a PAT or app token, whose comments are authored
+            # by that identity rather than github-actions[bot]. A format change
+            # can only make this match fail, which posts a fresh comment.
+            [ .[]
+              | select(((.body // "") | endswith("\n" + $marker))
+                       and ((.body // "") | contains("\n\n---\n<sub>reqmd ")))
+            ][0] // empty
+          ' "$page_file")
+
+          if [ -n "$match_json" ]; then
+            found_id=$(printf '%s' "$match_json" | jq -r '.id // empty')
+            # Strip the footer (everything from our canonical footer separator
+            # onward) so `on-change` compares verdict + diff + findings without
+            # tripping on the commit SHA or workflow run URL.
+            printf '%s' "$match_json" | jq -r '
+              (.body // "")
+              | gsub("\r\n"; "\n")
+              | split("\n\n---\n<sub>reqmd ")[0]
+            ' > "$existing_core_file"
+            break
+          fi
+
+          count=$(jq 'length' "$page_file")
+          if [ "$count" -lt 100 ]; then
+            break
+          fi
+        done
+
+        # One echo per output line: a second command on the same line is still
+        # a valid bash word list, so it silently becomes part of the previous
+        # value and the consumer of `lookup-ok` never fires.
+        {
+          echo "lookup-ok=true"
+          echo "existing-id=${found_id}"
+          echo "existing-core-file=${existing_core_file}"
+        } >> "$GITHUB_OUTPUT"
+
+    # Network step: create or update the sticky PR comment according to
+    # `comment-mode`. Always continue-on-error so a rate limit or 403 never
+    # breaks the PR check.
+    - name: Post or update sticky PR comment
+      id: post
+      if: ${{ !cancelled() && steps.lookup.outputs.lookup-ok == 'true' }}
+      continue-on-error: true
+      shell: bash
+      env:
+        WORK_DIR: ${{ steps.run.outputs.work-dir }}
+        EXIT_CODE: ${{ steps.run.outputs.exit-code }}
+        BODY_FILE: ${{ steps.render.outputs.body-file }}
+        CORE_FILE: ${{ steps.render.outputs.core-file }}
+        HAS_CHANGES: ${{ steps.render.outputs.has-changes }}
+        EXISTING_ID: ${{ steps.lookup.outputs.existing-id }}
+        EXISTING_CORE_FILE: ${{ steps.lookup.outputs.existing-core-file }}
+        INPUT_COMMENT_MODE: ${{ inputs.comment-mode }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        GH_TOKEN: ${{ inputs.token }}
+      run: |
+        set -euo pipefail
+
+        should_post="false"
+        case "${INPUT_COMMENT_MODE:-always}" in
+          always)
+            should_post="true"
+            ;;
+          on-failure)
+            # Post on any non-zero exit code, and also update an existing sticky
+            # comment when a later push fixes the failure so it does not stay
+            # stale and red on the PR.
+            if [ "${EXIT_CODE:-1}" -ne 0 ] || [ -n "${EXISTING_ID:-}" ]; then
+              should_post="true"
+            fi
+            ;;
+          on-change)
+            if [ -n "${EXISTING_ID:-}" ]; then
+              # Update whenever the rendered body without the footer differs
+              # from the previous sticky comment (which also updates stale
+              # comments when failures are fixed or changes are reverted).
+              if [ ! -f "$EXISTING_CORE_FILE" ] || ! cmp -s "$CORE_FILE" "$EXISTING_CORE_FILE"; then
+                should_post="true"
+              fi
+            else
+              if [ "${EXIT_CODE:-1}" -ne 0 ] || [ "${HAS_CHANGES}" = "true" ]; then
+                should_post="true"
+              fi
+            fi
+            ;;
+        esac
+
+        if [ "$should_post" != "true" ]; then
+          echo "Skipping PR comment (comment-mode=${INPUT_COMMENT_MODE}, exit-code=${EXIT_CODE}, has-changes=${HAS_CHANGES}, existing-id=${EXISTING_ID:-none})"
+          exit 0
+        fi
+
+        payload_file="${WORK_DIR}/payload.json"
+        resp_file="${WORK_DIR}/post_resp.json"
+        jq -Rs '{body: .}' "$BODY_FILE" > "$payload_file"
+
+        api_base="${GITHUB_API_URL:-https://api.github.com}/repos/${GITHUB_REPOSITORY}"
+        if [ -n "${EXISTING_ID:-}" ]; then
+          method="PATCH"
+          # GitHub's update-comment endpoint has no `{pr_number}` segment.
+          url="${api_base}/issues/comments/${EXISTING_ID}"
+        else
+          method="POST"
+          url="${api_base}/issues/${PR_NUMBER}/comments"
+        fi
+
+        http_code=$(
+          printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" \
+            | curl --silent --show-error --location \
+                --config - \
+                -X "$method" \
+                -H "Accept: application/vnd.github+json" \
+                -H "X-GitHub-Api-Version: 2022-11-28" \
+                -H "Content-Type: application/json" \
+                --data-binary "@${payload_file}" \
+                -o "$resp_file" \
+                -w '%{http_code}' \
+                "$url"
+        ) || {
+          echo "::warning::pr-report: network error while attempting ${method} on PR #${PR_NUMBER} comment."
+          exit 0
+        }
+
+        if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ]; then
+          api_msg=$(jq -r '.message // ""' "$resp_file" 2>/dev/null || true)
+          echo "::warning::pr-report: failed to ${method} PR #${PR_NUMBER} comment (HTTP ${http_code}${api_msg:+: ${api_msg}})."
+          exit 0
+        fi
+
+        comment_id=$(jq -r '.id // empty' "$resp_file" 2>/dev/null || true)
+        if [ -n "$comment_id" ]; then
+          echo "comment-id=${comment_id}" >> "$GITHUB_OUTPUT"
+          echo "${method} PR comment ${comment_id} succeeded"
+        fi
+
+    # Propagate reqmd check's exact exit code (0, 1, or 2) so the CI job status
+    # reflects the spec check, never the PR commenter.
+    - name: Apply reqmd check verdict
+      id: verdict
+      if: ${{ !cancelled() && steps.run.outputs.exit-code != '0' }}
+      shell: bash
+      env:
+        EXIT_CODE: ${{ steps.run.outputs.exit-code }}
+      run: |
+        set -euo pipefail
+        echo "reqmd check failed with exit code ${EXIT_CODE}" >&2
+        exit "${EXIT_CODE:-1}"

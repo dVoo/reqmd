@@ -1,0 +1,375 @@
+# Reusable: the validation gate. Runs `reqmd check` over a requirement tree
+# and fails the calling job with reqmd's own exit code (0 ok, 1 validation
+# error, 2 parse error).
+#
+# Call it from another workflow (never on its own):
+#
+#   jobs:
+#     check:
+#       uses: dVoo/reqmd/.github/workflows/check.yml@v0.5-alpha
+#       with:
+#         dir: spec/
+#         strict: true
+#
+# Outputs are written before the job fails, so a consuming job that needs them
+# after a failed check must add `if: always()`. Do not put the reusable call
+# behind `strategy.matrix` if you rely on outputs from a failing run: GitHub
+# drops outputs from failed matrix executions.
+#
+# This workflow owns its checkout so callers cannot get it wrong. `check`
+# never needs git history, so the default depth-1 clone is enough.
+#
+# permissions are deliberately contents: read only. A callee that declares
+# pull-requests: write or issues: write is rejected at startup on fork pull
+# requests (the caller's token is read-only there). Callers that also use the
+# pr-report composite action may grant pull-requests: write themselves; GitHub
+# downgrades it to read-only on forks and pr-report skips commenting there.
+
+name: reqmd check
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: >-
+          reqmd release tag to install (e.g. v0.5-alpha). Leave empty to derive
+          it from the caller's tag; required when this workflow is referenced
+          by a branch or commit SHA, because no tag can be inferred then.
+        type: string
+        required: false
+        default: ''
+      dir:
+        description: Directory holding the requirement tree to validate.
+        type: string
+        required: false
+        default: '.'
+      strict:
+        description: Fail on WARNING-level findings (--strict). Use this as the gate.
+        type: boolean
+        required: false
+        default: false
+      filter:
+        description: >-
+          expr-lang expression selecting which requirements are checked
+          (--filter). Passed through an env var, so quotes and spaces are safe.
+        type: string
+        required: false
+        default: ''
+      relaxed-filter:
+        description: Downgrade unknown filter attributes to warnings (--relaxed-filter).
+        type: boolean
+        required: false
+        default: false
+      ignore:
+        description: >-
+          Check codes dropped before the exit code is computed (--ignore,
+          repeatable). Separate multiple codes with commas or whitespace.
+        type: string
+        required: false
+        default: ''
+      results:
+        description: >-
+          Verification-results paths, CTRF and/or manual Markdown (--results,
+          repeatable). Separate entries with newlines or commas; entries are
+          never split on spaces, so paths containing spaces work.
+        type: string
+        required: false
+        default: ''
+      schema-dir:
+        description: >-
+          Vendored schema directories indexed by $id (--schema-dir,
+          repeatable). Separate multiple entries with newlines or commas;
+          entries are never split on spaces, so paths containing spaces work.
+        type: string
+        required: false
+        default: ''
+      upload-report:
+        description: Upload the raw JSON report as a build artifact.
+        type: boolean
+        required: false
+        default: false
+      artifact-name:
+        description: >-
+          Name of the uploaded JSON report artifact (only used with
+          upload-report: true). actions/upload-artifact@v4 refuses a duplicate
+          name in one run, so give each call in the same run its own name.
+        type: string
+        required: false
+        default: reqmd-check-json
+    outputs:
+      exit-code:
+        description: reqmd's process exit code (0 valid, 1 validation error, 2 parse error).
+        value: ${{ jobs.check.outputs.exit-code }}
+      total:
+        description: Number of requirements considered by this run.
+        value: ${{ jobs.check.outputs.total }}
+      valid:
+        description: Number of requirements with no ERROR-level finding.
+        value: ${{ jobs.check.outputs.valid }}
+      invalid:
+        description: Number of requirements with at least one ERROR-level finding.
+        value: ${{ jobs.check.outputs.invalid }}
+      warnings:
+        description: Number of WARNING-level findings.
+        value: ${{ jobs.check.outputs.warnings }}
+      parse-errors:
+        description: Number of files that could not be read or parsed.
+        value: ${{ jobs.check.outputs.parse-errors }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    # bash explicitly (not the runner's default sh): the steps rely on
+    # args=(...) arrays and process substitution to keep untrusted inputs out
+    # of the command line, and on pipefail.
+    shell: bash
+
+jobs:
+  check:
+    name: Validate requirement tree
+    runs-on: ubuntu-latest
+    outputs:
+      exit-code: ${{ steps.check.outputs.exit-code }}
+      total: ${{ steps.check.outputs.total }}
+      valid: ${{ steps.check.outputs.valid }}
+      invalid: ${{ steps.check.outputs.invalid }}
+      warnings: ${{ steps.check.outputs.warnings }}
+      parse-errors: ${{ steps.check.outputs.parse-errors }}
+    steps:
+      # persist-credentials: false because nothing here pushes; the checkout
+      # only supplies the tree being validated.
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Resolve version
+        id: version
+        env:
+          WORKFLOW_REF: ${{ job.workflow_ref }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          # The setup action cannot see the release tag by itself: GitHub
+          # reports an empty github.action_ref for `./` calls and a bare commit
+          # SHA (never a tag) for `$/` calls, so the tag has to be resolved
+          # here. `job.workflow_ref` is the called workflow's own ref path -
+          # `<owner>/<repo>/.github/workflows/check.yml@refs/tags/<tag>` - which
+          # is the one ref that is a tag when the caller pinned a tag.
+          resolved="${INPUT_VERSION}"
+          if [ -z "$resolved" ]; then
+            case "$WORKFLOW_REF" in
+              *@refs/tags/v*) resolved="${WORKFLOW_REF##*@refs/tags/}" ;;
+            esac
+          fi
+          if ! printf '%s' "$resolved" | grep -Eq '^v.+'; then
+            echo "::error::cannot determine which reqmd release to install (resolved ref: '${resolved:-<empty>}', workflow ref: '${WORKFLOW_REF:-<empty>}'). Pass with.version: vX.Y when this workflow is referenced by a branch or commit SHA, or on GHES." >&2
+            exit 1
+          fi
+          echo "version=$resolved" >> "$GITHUB_OUTPUT"
+
+      # `$/` is GitHub.com's self-repository syntax: it resolves this
+      # repository at the commit currently running, with no @ref and without a
+      # checkout. It needs runner >= v2.336.0 and does not exist on GHES;
+      # there, call the composite action directly or pin it after a tag.
+      - name: Setup reqmd
+        uses: $/.github/actions/setup
+        with:
+          version: ${{ steps.version.outputs.version }}
+
+      - name: Run reqmd check
+        id: check
+        env:
+          INPUT_DIR: ${{ inputs.dir }}
+          INPUT_STRICT: ${{ inputs.strict }}
+          INPUT_FILTER: ${{ inputs.filter }}
+          INPUT_RELAXED_FILTER: ${{ inputs.relaxed-filter }}
+          INPUT_IGNORE: ${{ inputs.ignore }}
+          INPUT_RESULTS: ${{ inputs.results }}
+          INPUT_SCHEMA_DIR: ${{ inputs.schema-dir }}
+          REPORT: ${{ runner.temp }}/reqmd-check.json
+        run: |
+          set -uo pipefail
+
+          # Build the command as an array with quoted elements: --filter
+          # expressions routinely contain double quotes (e.g. '"Premium" in
+          # variant'), and an unquoted expansion would split them into separate
+          # arguments.
+          args=(check "${INPUT_DIR:-.}" --json)
+
+          # --ignore, --results and --schema-dir are repeatable StringArray
+          # flags. Split the comma/newline forms into one flag per value and
+          # skip empty entries entirely rather than passing `--flag ''`.
+          split_into_flags() {
+            local flag="$1" raw="${2:-}" separators="$3" item
+            while IFS= read -r item; do
+              item="${item#"${item%%[![:space:]]*}"}"
+              item="${item%"${item##*[![:space:]]}"}"
+              if [ -n "$item" ]; then
+                args+=("$flag" "$item")
+              fi
+            done < <(printf '%s\n' "$raw" | tr "$separators" '\n')
+          }
+
+          if [ "${INPUT_STRICT:-false}" = "true" ]; then
+            args+=(--strict)
+          fi
+          if [ "${INPUT_RELAXED_FILTER:-false}" = "true" ]; then
+            args+=(--relaxed-filter)
+          fi
+          if [ -n "${INPUT_FILTER:-}" ]; then
+            args+=(--filter "${INPUT_FILTER}")
+          fi
+          # Check codes never contain spaces, so whitespace is a safe
+          # separator here.
+          split_into_flags --ignore "${INPUT_IGNORE:-}" ',[:space:]'
+          # Paths may contain spaces: split on commas and newlines only.
+          split_into_flags --results "${INPUT_RESULTS:-}" ',\r'
+          split_into_flags --schema-dir "${INPUT_SCHEMA_DIR:-}" ',\r'
+
+          printf '+ reqmd'
+          printf ' %q' "${args[@]}"
+          printf '\n'
+
+          # set +e captures the verdict instead of letting the shell abort the
+          # step: a parse error still emits report rows (exit 2), and a
+          # duplicate ID exits 1 with summary.invalid == 0. stderr is left
+          # attached so usage errors (missing dir, bad --filter) stay visible.
+          set +e
+          reqmd "${args[@]}" > "$REPORT"
+          code=$?
+          set -e
+
+          echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+
+          # Only read the report when the CLI actually produced JSON. A usage
+          # error leaves stdout empty, in which case the exit code is the only
+          # truth; the zero counts keep the outputs well-formed.
+          if [ -s "$REPORT" ] && jq empty "$REPORT" 2>/dev/null; then
+            jq -r '.summary | "total=\(.total // 0)\nvalid=\(.valid // 0)\ninvalid=\(.invalid // 0)\nwarnings=\(.warnings // 0)\nparse-errors=\(.parse_errors // 0)"' "$REPORT" >> "$GITHUB_OUTPUT"
+          else
+            {
+              echo 'total=0'
+              echo 'valid=0'
+              echo 'invalid=0'
+              echo 'warnings=0'
+              echo 'parse-errors=0'
+            } >> "$GITHUB_OUTPUT"
+          fi
+
+      # The summary is written even when check failed, otherwise the log is the
+      # only place the findings exist. Strictly from the report: the filter
+      # lives in .summary.filter, document findings carry .source (not .file)
+      # and no .id, and only parse_errors has a file.
+      #
+      # `cell` renders untrusted spec content into a job step summary other
+      # people can read: collapse CR/LF, escape `|` so a value cannot open a new
+      # table cell, escape `<`/`>` so it cannot inject HTML or a forged hidden
+      # marker, and break `@` so a value cannot produce a mention.
+      - name: Summarize check
+        if: ${{ !cancelled() }}
+        env:
+          REPORT: ${{ runner.temp }}/reqmd-check.json
+          EXIT_CODE: ${{ steps.check.outputs.exit-code }}
+        run: |
+          set -euo pipefail
+
+          {
+            echo '## `reqmd check`'
+            echo
+            if [ -s "$REPORT" ] && jq empty "$REPORT" 2>/dev/null; then
+              jq -r '
+                def cell: tostring | gsub("\\r?\\n|\\r"; " ") | gsub("\\|"; "\\|") | gsub("<"; "&lt;") | gsub(">"; "&gt;") | gsub("@"; "@\u200b");
+                def findings:
+                  [ ((.document_findings // [])[]
+                     | {level: (.level // "ERROR"), code: (.code // ""), id: "",
+                        source: (.source // ""), message: (.message // "")}),
+                    ((.results // [])[]
+                     | {level: (.level // "ERROR"), code: (.code // ""), id: (.id // ""),
+                        source: (.source // ""), message: (.message // "")}),
+                    ((.parse_errors // [])[]
+                     | {level: "ERROR", code: "parse-error", id: "",
+                        source: (.file // ""), message: (.message // "")}),
+                    ((.documents // [])[] as $d
+                     | ($d.requirements // [])[] as $r
+                     | ($r.checks // [])[]
+                     | select((.level // "") != "INFO")
+                     | {level: (.level // ""), code: (.code // ""), id: ($r.id // ""),
+                        source: ($d.path // ""), message: (.message // "")}) ]
+                  # Surface ERRORs first, so a tree with thousands of warnings
+                  # still shows the findings that decide the gate in the first 20.
+                  | sort_by(if .level == "ERROR" then 0 else 1 end);
+
+                .summary as $s
+                | "| Metric | Count |",
+                  "| --- | ---: |",
+                  "| Total | \($s.total // 0) |",
+                  "| Valid | \($s.valid // 0) |",
+                  "| Invalid | \($s.invalid // 0) |",
+                  "| Parse errors | \($s.parse_errors // 0) |",
+                  "| Warnings | \($s.warnings // 0) |",
+                  (if ($s.filter // "") != "" then "\nFilter: `\($s.filter | cell)`" else empty end),
+                  (findings as $f
+                   | ($f | length) as $n
+                   | if $n == 0 then "\nNo findings."
+                     else
+                       "\nFirst \(if $n > 20 then 20 else $n end) of \($n) findings:\n",
+                       "| Level | Code | Requirement | Source | Message |",
+                       "| --- | --- | --- | --- | --- |",
+                       ($f[:20][] | "| \(.level | cell) | \(.code | cell) | \(.id | cell) | \(.source | cell) | \(.message | cell) |")
+                     end)
+              ' "$REPORT"
+            else
+              # reqmd exits before writing a report on usage errors (missing
+              # dir, bad --filter, bad --schema-dir); stderr has the reason.
+              echo 'No JSON report was produced — see the step log above for the error.'
+            fi
+            echo
+            if [ -n "${EXIT_CODE:-}" ]; then
+              echo "Exit code: \`${EXIT_CODE}\`"
+            else
+              echo 'Exit code: not captured (an earlier step failed).'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # `!cancelled()` rather than `always()`: upload when the run is still
+      # going and the caller asked for it, but not after a cancellation, and
+      # never for callers that leave upload-report: false. if-no-files-found
+      # keeps a failed check (which writes no report) from masking the step
+      # that actually failed.
+      #
+      # The name is an input, not a constant: upload-artifact@v4 fails the step
+      # on a duplicate name in one run, so a caller that checks two trees (or
+      # runs a strict and a relaxed pass) sets artifact-name per call. A failed
+      # upload would otherwise mask reqmd's own verdict.
+      - name: Upload check JSON
+        if: ${{ !cancelled() && inputs.upload-report }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: ${{ runner.temp }}/reqmd-check.json
+          if-no-files-found: warn
+          retention-days: 7
+
+      # Fail with the captured code so the job reports reqmd's own verdict
+      # (1 validation error, 2 parse error) instead of a generic exit 1. The
+      # empty guard matters when an earlier step failed and never set the
+      # output.
+      - name: Apply verdict
+        if: ${{ !cancelled() && steps.check.outputs.exit-code != '' && steps.check.outputs.exit-code != '0' }}
+        env:
+          EXIT_CODE: ${{ steps.check.outputs.exit-code }}
+        run: |
+          set -euo pipefail
+          case "$EXIT_CODE" in
+            1|2)
+              echo "::error::reqmd check failed with exit code ${EXIT_CODE}."
+              exit "$EXIT_CODE"
+              ;;
+            *)
+              echo "::error::reqmd check failed (exit code: ${EXIT_CODE:-unknown})."
+              exit 1
+              ;;
+          esac

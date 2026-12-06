@@ -1,0 +1,346 @@
+# Reusable: the semantic requirement diff between two git refs.
+#
+# Call it from another workflow (never on its own):
+#
+#   jobs:
+#     diff:
+#       uses: dVoo/reqmd/.github/workflows/diff.yml@v0.5-alpha
+#       with:
+#         base-ref: v0.4-alpha
+#
+# Outputs (added/removed/modified/unchanged) are only populated when the
+# `reqmd baseline diff` step wrote a report, so a consuming job that must run
+# even after a failure needs `if: always()`.
+#
+# This workflow owns its own checkout on purpose: `baseline diff` shells out to
+# `git rev-parse --verify <ref>^{commit}` and `git archive`, so the refs it
+# compares must exist in the clone. If callers supplied the checkout, one of
+# them would eventually forget `fetch-depth: 0` and the run would die with
+# `tag "<ref>" not found: exit status 128` (the default depth-1 clone only has
+# the tip commit). Doing it here makes that impossible.
+#
+# permissions are deliberately contents: read only. A callee that asks for
+# pull-requests: write or issues: write is rejected at startup on fork pull
+# requests (the caller's token is read-only there), and this workflow never
+# comments on anything.
+
+name: reqmd diff
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: >-
+          reqmd release tag to install (e.g. v0.5-alpha). Leave empty to derive
+          it from the caller's tag; required when this workflow is referenced
+          by a branch or commit SHA, because no tag can be inferred then.
+        type: string
+        required: false
+        default: ''
+      dir:
+        description: Path to the git repository root whose spec tree is compared.
+        type: string
+        required: false
+        default: '.'
+      base-ref:
+        description: >-
+          Older ref to compare against (a tag, a full commit SHA or a ref that
+          exists in the clone). Leave empty to use the pull request base commit;
+          that is empty on push/workflow_dispatch events, so pass an explicit
+          ref there (e.g. the previous release tag).
+        type: string
+        required: false
+        # Deliberately a plain string: a reusable-workflow input default is
+        # documented as a literal, so an expression here would arrive as text
+        # under some GitHub versions. The PR base commit is read from the event
+        # inside the step instead, where expressions are always evaluated.
+        default: ''
+      head-ref:
+        description: >-
+          Newer ref. HEAD is the checked-out PR merge commit on pull_request,
+          so base-ref -> HEAD is exactly the pull request's net change.
+        type: string
+        required: false
+        default: HEAD
+      filter:
+        description: >-
+          reqmd --filter expression applied to both snapshots before diffing.
+          Passed through an env var, so quotes and spaces are safe.
+        type: string
+        required: false
+        default: ''
+      relaxed-filter:
+        description: Downgrade unknown filter attributes to warnings.
+        type: boolean
+        required: false
+        default: false
+      schema-dir:
+        description: >-
+          Vendored schema directories indexed by $id (--schema-dir, repeatable).
+          Separate multiple entries with newlines or commas; entries are never
+          split on spaces, so paths containing spaces work.
+        type: string
+        required: false
+        default: ''
+      upload-json:
+        description: Upload the raw diff JSON as a build artifact.
+        type: boolean
+        required: false
+        default: false
+      artifact-name:
+        description: >-
+          Name of the uploaded diff JSON artifact (only used with
+          upload-json: true). actions/upload-artifact@v4 refuses a duplicate
+          name in one run, so give each call in the same run its own name.
+        type: string
+        required: false
+        default: reqmd-diff-json
+    outputs:
+      added:
+        description: Number of requirements added between the two refs.
+        value: ${{ jobs.diff.outputs.added }}
+      removed:
+        description: Number of requirements removed between the two refs.
+        value: ${{ jobs.diff.outputs.removed }}
+      modified:
+        description: Number of requirements modified between the two refs.
+        value: ${{ jobs.diff.outputs.modified }}
+      unchanged:
+        description: Number of requirements that are identical between the two refs.
+        value: ${{ jobs.diff.outputs.unchanged }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    # bash explicitly (not the runner's default sh): the steps rely on
+    # args=(...) arrays, process substitution and `set -o pipefail` to keep
+    # untrusted inputs out of the command line.
+    shell: bash
+
+jobs:
+  diff:
+    name: Semantic diff
+    runs-on: ubuntu-latest
+    outputs:
+      added: ${{ steps.report.outputs.added }}
+      removed: ${{ steps.report.outputs.removed }}
+      modified: ${{ steps.report.outputs.modified }}
+      unchanged: ${{ steps.report.outputs.unchanged }}
+    steps:
+      # Full history and tags: that is what makes every base ref resolvable.
+      # persist-credentials: false because nothing here pushes.
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Resolve version
+        id: version
+        env:
+          WORKFLOW_REF: ${{ job.workflow_ref }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          # The setup action cannot see the release tag by itself: GitHub
+          # reports an empty github.action_ref for `./` calls and a bare commit
+          # SHA (never a tag) for `$/` calls, so the tag has to be resolved
+          # here. `job.workflow_ref` is the called workflow's own ref path -
+          # `<owner>/<repo>/.github/workflows/diff.yml@refs/tags/<tag>` - which
+          # is the one ref that is a tag when the caller pinned a tag.
+          resolved="${INPUT_VERSION}"
+          if [ -z "$resolved" ]; then
+            case "$WORKFLOW_REF" in
+              *@refs/tags/v*) resolved="${WORKFLOW_REF##*@refs/tags/}" ;;
+            esac
+          fi
+          if ! printf '%s' "$resolved" | grep -Eq '^v.+'; then
+            echo "::error::cannot determine which reqmd release to install (resolved ref: '${resolved:-<empty>}', workflow ref: '${WORKFLOW_REF:-<empty>}'). Pass with.version: vX.Y when this workflow is referenced by a branch or commit SHA, or on GHES." >&2
+            exit 1
+          fi
+          echo "version=$resolved" >> "$GITHUB_OUTPUT"
+
+      # `$/` is GitHub.com's self-repository syntax: it resolves this
+      # repository at the commit currently running, with no @ref and without a
+      # checkout. It needs runner >= v2.336.0 and does not exist on GHES;
+      # there, call the composite action directly or pin it after a tag.
+      - name: Setup reqmd
+        uses: $/.github/actions/setup
+        with:
+          version: ${{ steps.version.outputs.version }}
+
+      - name: Run reqmd baseline diff
+        id: diff
+        env:
+          INPUT_DIR: ${{ inputs.dir }}
+          INPUT_BASE_REF: ${{ inputs.base-ref }}
+          # The pull request base commit reaches bash through env:, never through
+          # the input default: env: values are always expression-evaluated.
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          INPUT_HEAD_REF: ${{ inputs.head-ref }}
+          INPUT_FILTER: ${{ inputs.filter }}
+          INPUT_RELAXED_FILTER: ${{ inputs.relaxed-filter }}
+          INPUT_SCHEMA_DIR: ${{ inputs.schema-dir }}
+        run: |
+          set -uo pipefail
+
+          # Optional inputs default to empty strings, so read them with :- to
+          # keep `set -u` from tripping on an input the caller left out.
+          base_ref="${INPUT_BASE_REF:-}"
+          head_ref="${INPUT_HEAD_REF:-HEAD}"
+
+          # An input default that GitHub did not evaluate arrives as the literal
+          # expression text. Treat that exactly like an empty ref so the message
+          # below explains the fix instead of git failing on a nonsense ref. The
+          # marker has to be assembled from two pieces: written verbatim here,
+          # `$` + `{{` would start an expression in this very script.
+          unresolved='$'""'{{'
+          case "$base_ref" in
+            "$unresolved"*) base_ref='' ;;
+          esac
+
+          # inputs.base-ref is empty by default; the PR base commit only exists
+          # on pull_request events, so it is not a usable default for the other
+          # triggers.
+          if [ -z "$base_ref" ]; then
+            base_ref="${PR_BASE:-}"
+          fi
+
+          # A missing base ref does not exist on push/workflow_dispatch, so say
+          # that instead of letting an empty ref reach the tool.
+          if [ -z "$base_ref" ]; then
+            echo "::error::base-ref is empty: it defaults to the pull request base commit, which this event does not carry. Pass with.base-ref (for example the previous release tag) when calling on push or workflow_dispatch." >&2
+            exit 1
+          fi
+
+          # A ref that is not in the clone makes reqmd fail with
+          # `tag "<ref>" not found`. Say why and how to fix it before that
+          # message is all the caller sees.
+          if ! git -C "${INPUT_DIR:-.}" rev-parse --verify --quiet "${base_ref}^{commit}" >/dev/null; then
+            echo "::error::base ref '${base_ref}' is not present in this clone. Checkout fetched full history (fetch-depth: 0) and tags, so the ref does not exist - use the SHA or tag name of a real commit." >&2
+            exit 1
+          fi
+
+          # Build the command as an array with quoted elements: -g expressions
+          # routinely contain double quotes (e.g. '"Premium" in variant'), and
+          # an unquoted expansion would split them into separate arguments.
+          args=(baseline diff "${INPUT_DIR:-.}" "$base_ref" "$head_ref" --json)
+          if [ -n "${INPUT_FILTER:-}" ]; then
+            args+=(--filter "${INPUT_FILTER}")
+          fi
+          if [ "${INPUT_RELAXED_FILTER:-false}" = "true" ]; then
+            args+=(--relaxed-filter)
+          fi
+          # --schema-dir is a repeatable StringArray flag. Split on commas and
+          # newlines only - never on spaces - so paths with spaces survive.
+          while IFS= read -r schema_dir; do
+            if [ -n "$schema_dir" ]; then
+              args+=(--schema-dir "$schema_dir")
+            fi
+          done < <(printf '%s\n' "${INPUT_SCHEMA_DIR:-}" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+
+          report="${RUNNER_TEMP}/reqmd-diff.json"
+          log="${RUNNER_TEMP}/reqmd-diff.stderr"
+          rm -f "$report" "$log"
+
+          # `reqmd baseline diff` exits 0 with a report on success and non-zero
+          # without one on a usage error, a missing ref, a bad --filter or a
+          # parse error - so the exit code, not the output, decides pass/fail.
+          code=0
+          reqmd "${args[@]}" > "$report" 2> "$log" || code=$?
+
+          # Warnings (duplicate requirement IDs, a filter that matched nothing)
+          # go to stderr; print them instead of swallowing them. Deliberately no
+          # `::warning::` wrapper: reqmd echoes paths and schema values from the
+          # reviewed tree, and the runner percent-decodes `%25`/`%0A`/`%0D` in a
+          # workflow command, so wrapping untrusted text would let a hostile spec
+          # file forge annotations (or `::add-mask::`/`::stop-commands::`).
+          if [ -s "$log" ]; then
+            cat "$log" >&2
+          fi
+
+          if [ "$code" -ne 0 ]; then
+            echo "::error::reqmd baseline diff failed (exit ${code}) and produced no report; see the messages above." >&2
+            exit "$code"
+          fi
+          if [ ! -s "$report" ] || ! jq empty "$report" 2>/dev/null; then
+            echo "::error::reqmd baseline diff exited 0 but wrote no valid JSON report to ${report}." >&2
+            exit 1
+          fi
+
+          echo "report-path=${report}" >> "$GITHUB_OUTPUT"
+
+      - name: Summarize diff
+        id: report
+        env:
+          REPORT: ${{ steps.diff.outputs.report-path }}
+        run: |
+          set -euo pipefail
+
+          if [ ! -s "$REPORT" ] || ! jq empty "$REPORT" 2>/dev/null; then
+            echo "No reqmd diff report was produced; see the failing step above for the error." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # Counts come from the report root (schemas, submodules and duplicates
+          # are separate sections). They are written as outputs so callers can
+          # gate their own steps on them.
+          while IFS= read -r line; do
+            echo "$line" >> "$GITHUB_OUTPUT"
+          done < <(jq -r '"added=\(.added // 0)", "removed=\(.removed // 0)", "modified=\(.modified // 0)", "unchanged=\(.unchanged // 0)"' "$REPORT")
+
+          # `documents[].requirements[]` also carries every unchanged
+          # requirement, so filter on the category before listing anything.
+          # Values are arbitrary JSON and untrusted (a requirement title is
+          # whatever the spec says), hence tojson for non-strings and a
+          # sanitize pass that strips backticks, newlines and tabs.
+          jq -r '
+            def txt: if type == "string" then . else tojson end;
+            def clean: gsub("[`\r\n\t]+"; " ") | .[0:160];
+            def changes: [(.documents // [])[] | (.requirements // [])[] | select(.category != "unchanged")];
+
+            "### reqmd diff: `\(.tag1 | txt | clean)` -> `\(.tag2 | txt | clean)`",
+            "",
+            "| added | removed | modified | unchanged |",
+            "| ---: | ---: | ---: | ---: |",
+            "| \(.added // 0) | \(.removed // 0) | \(.modified // 0) | \(.unchanged // 0) |",
+            "",
+            (if (.filter // "") != "" then "Filter: `\(.filter | clean)`\n" else empty end),
+            (changes as $c
+              | if ($c | length) == 0
+                then "No requirement changes."
+                else
+                  "Changed requirements (\($c | length) total, first \([($c | length), 20] | min) shown):",
+                  "",
+                  "```",
+                  ($c[0:20][] | "\(.category) \(.id | txt | clean) (\(.docPath | txt | clean))"),
+                  "```"
+                end),
+            (if ((.schemas // []) | length) > 0
+              then "\nSchema changes:", "",
+                "```",
+                ((.schemas // [])[] | "\(.path | txt | clean): +\((.added // []) | length) keys, -\((.removed // []) | length) keys, \((.changes // []) | length) values"),
+                "```"
+              else empty end),
+            (if ((.submodules // []) | length) > 0
+              then "\nSubmodules: " + ((.submodules // []) | map("\(.status) \(.path | txt | clean)") | join(", "))
+              else empty end)
+          ' "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+
+      # `!cancelled()` rather than `always()`: upload when the run is still
+      # going and the caller asked for it, but not after a cancellation, and
+      # never for callers that set upload-json: false. The report-path guard
+      # keeps a failed diff (which writes no report) from uploading an empty
+      # path, and `if-no-files-found: warn` keeps a missing report from masking
+      # the step that actually failed.
+      - name: Upload diff JSON
+        if: ${{ !cancelled() && inputs.upload-json && steps.diff.outputs.report-path != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: ${{ steps.diff.outputs.report-path }}
+          if-no-files-found: warn
+          retention-days: 7
