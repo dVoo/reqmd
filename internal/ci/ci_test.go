@@ -297,9 +297,13 @@ func TestActions(t *testing.T) {
 	}{
 		// Sticky-comment marker: lose it and every push appends a duplicate.
 		"pr-report": {marker: true},
-		// The release publishes exactly these three reqmd binaries; a rename
-		// here breaks every caller's install.
-		"setup": {wants: []string{"reqmd-linux-amd64", "reqmd-windows-amd64.exe", "reqmd-darwin-arm64"}},
+		// The release publishes both halves of every asset name: the target
+		// triple and one binary per tool. A rename of either breaks every
+		// caller's install, and setup composes them as <tool>-<triple><ext>.
+		"setup": {wants: []string{"linux-amd64", "windows-amd64", "darwin-arm64", "reqmd-code", "reqmd-import"}},
+		// The generator is a building block: it must install its own tools, name
+		// the renderer's destination flag and never wire itself into a workflow.
+		"code-proxies": {wants: []string{"reqmd-code", "reqmd-import", "-o"}},
 	}
 	for _, path := range files {
 		path := path
@@ -325,6 +329,30 @@ func TestActions(t *testing.T) {
 			}
 			want(t, !contract.marker || hasMarker(f.raw), "%s: no hidden <!-- reqmd... --> sticky-comment marker", f.rel)
 		})
+	}
+}
+
+// TestReleaseShipsInstalledBinaries closes the gap between the install action and
+// the release workflow: setup installs every name in its TOOLS list, so a release
+// that builds fewer (or a differently named) binary fails in a caller's workflow
+// instead of here. The asset name is <tool>-<triple><ext> on both sides.
+func TestReleaseShipsInstalledBinaries(t *testing.T) {
+	root := repoRoot(t)
+	setup := load(t, root, filepath.Join(root, ".github", "actions", "setup", "action.yml"))
+	release := load(t, root, filepath.Join(root, ".github", "workflows", "release.yml"))
+
+	tools := regexp.MustCompile(`(?m)^\s*TOOLS="([^"]+)"$`).FindStringSubmatch(setup.raw)
+	if tools == nil {
+		t.Fatalf("%s: no TOOLS=\"reqmd ...\" line", setup.rel)
+	}
+	// `out="reqmd-code-${{ matrix.goos }}-..."` in the release: the tool name
+	// is the literal that precedes the target triple.
+	built := map[string]bool{}
+	for _, m := range regexp.MustCompile(`out="(reqmd[-a-z]*)-\$\{\{ matrix\.goos`).FindAllStringSubmatch(release.raw, -1) {
+		built[m[1]] = true
+	}
+	for _, tool := range strings.Fields(tools[1]) {
+		want(t, built[tool], "%s: setup installs %q but %s never builds it; a caller's install would 404", setup.rel, tool, release.rel)
 	}
 }
 

@@ -83,7 +83,7 @@ jobs:
 ```
 
 That job needs no steps of its own — no checkout, no Go toolchain. The reusable
-workflow clones the tree, verifies and installs the release binary, runs
+workflow clones the tree, verifies and installs the release binaries, runs
 `reqmd check --json`, renders the findings on the job's run page, and then fails
 with reqmd's own exit code (0 ok, 1 validation error, 2 parse error), so the job
 is red exactly when your tree is. Other inputs: `filter`, `relaxed-filter`,
@@ -98,7 +98,9 @@ ref. The outputs (`exit-code`, `total`, `valid`, `invalid`, `warnings`,
 If you already own the job — a self-hosted runner, a matrix, steps before or
 after — use the composite actions for the parts you are missing instead:
 `dVoo/reqmd/.github/actions/setup@v0.5-alpha` downloads, checksum-verifies and
-puts `reqmd` on `PATH` (it does no checkout), and
+puts `reqmd`, `reqmd-code` and `reqmd-import` on `PATH` (it does no checkout),
+`dVoo/reqmd/.github/actions/code-proxies@v0.5-alpha` runs the extractor and the
+renderer so a code layer does not have to be committed at all, and
 `dVoo/reqmd/.github/actions/pr-report@v0.5-alpha` maintains the sticky pull
 request comment.
 

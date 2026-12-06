@@ -1,17 +1,18 @@
 ---
 title: "GitHub Actions"
-description: "The shipped CI surface as building blocks: an install action, reusable workflows for validation, baseline diff and Pages, and a sticky PR report you can drop into your own pipeline."
+description: "The shipped CI surface as building blocks: an install action, a code-proxy generator, reusable workflows for validation, baseline diff and Pages, and a sticky PR report you can drop into your own pipeline."
 weight: 45
 ---
 
 reqmd ships its CI surface as GitHub-native building blocks: one install action,
-three reusable workflows, and one pull-request report action. None of them is
-specific to this repository, so a spec tree in your repository can validate,
-diff, and publish itself with a handful of YAML lines.
+one code-proxy generator, three reusable workflows, and one pull-request report
+action. None of them is specific to this repository, so a spec tree in your
+repository can validate, diff, and publish itself with a handful of YAML lines.
 
-Every block installs the same release asset you would download by hand
-(`reqmd-<os>-<arch>`, verified against `SHA256SUMS.txt`), so a CI run and a
-developer laptop get the same binary.
+Every block installs the same three release binaries you would download by hand
+— `reqmd`, `reqmd-code` and `reqmd-import`, named `<tool>-<os>-<arch>` (plus
+`.exe` on Windows) and verified against the release's one `SHA256SUMS.txt` — so
+a CI run and a developer laptop get the same tools.
 
 ## Pick the shape that fits
 
@@ -56,15 +57,24 @@ surface does not cover (`reqmd ls`, `reqmd stats`, `reqmd export csv`,
 ```
 
 The three shapes compose: the workflows install through the same setup action,
-and any step after a `uses:` of it can call `reqmd` directly, because the binary
-is on `PATH` for the rest of the job.
+and any step after a `uses:` of it can call `reqmd`, `reqmd-code` or
+`reqmd-import` directly, because the binaries are on `PATH` for the rest of the
+job.
 
 ## The setup action
 
-`dVoo/reqmd/.github/actions/setup` downloads one release asset, verifies its
-SHA-256 against the release's `SHA256SUMS.txt`, and appends the install
-directory to `GITHUB_PATH`. Nothing is installed globally and no archive is
-unpacked; the assets are single-file binaries.
+`dVoo/reqmd/.github/actions/setup` downloads the three release binaries,
+verifies each one's SHA-256 against its own line in the release's single
+`SHA256SUMS.txt`, moves them into one per-version directory under `RUNNER_TEMP`,
+and appends that directory to `GITHUB_PATH`. Nothing is installed globally and
+no archive is unpacked; the assets are single-file binaries.
+
+`reqmd-code` and `reqmd-import` are installed beside `reqmd` because they are
+one pipeline — `reqmd-code` extracts a bundle and `reqmd-import` renders it —
+and a caller installing them separately would repeat the URL, the asset naming
+and the checksum rules in a second place. All three ship in the same release,
+so installing them together costs one `SHA256SUMS.txt` download rather than
+three.
 
 | Input | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -74,7 +84,7 @@ unpacked; the assets are single-file binaries.
 | Output | Meaning |
 | --- | --- |
 | `version` | The tag that was actually installed. |
-| `path` | Absolute path of the binary (the Windows form of it on Windows). |
+| `bin-dir` | The directory holding the three binaries (its Windows form on Windows, matching what was appended to `PATH`). |
 
 ```yaml
 - id: reqmd
@@ -90,9 +100,18 @@ unpacked; the assets are single-file binaries.
 - name: Record what ran
   env:
     REQMD_VERSION: ${{ steps.reqmd.outputs.version }}
-    REQMD_PATH: ${{ steps.reqmd.outputs.path }}
-  run: echo "checked with reqmd ${REQMD_VERSION} (${REQMD_PATH})"
+    REQMD_BIN: ${{ steps.reqmd.outputs.bin-dir }}
+  run: echo "checked with reqmd ${REQMD_VERSION} (${REQMD_BIN})"
 ```
+
+The binaries are on `PATH` for every later step, so `bin-dir` is only needed by
+a step that has to name one of them as a path — a tool config, a checksum
+record, a build that embeds the version it was checked with.
+
+A second call for the same version in the same job finds all three binaries in
+place and only re-publishes the `PATH` entry, so chaining the
+[code-proxies action](#the-code-proxies-action) after setup costs no second
+download.
 
 ### Pin it, then say which version
 
@@ -112,11 +131,14 @@ a hard error.
 
 ### Supported runners
 
-| Runner | Runner OS / arch | Asset |
+Each tool is published for three target triples, so nine assets come from one
+tag:
+
+| Runner | Runner OS / arch | Assets |
 | --- | --- | --- |
-| `ubuntu-*` | linux / amd64 | `reqmd-linux-amd64` |
-| `windows-*` | windows / amd64 | `reqmd-windows-amd64.exe` |
-| `macos-15` and later, `macos-latest` (Apple Silicon) | darwin / arm64 | `reqmd-darwin-arm64` |
+| `ubuntu-*` | linux / amd64 | `reqmd-linux-amd64`, `reqmd-code-linux-amd64`, `reqmd-import-linux-amd64` |
+| `windows-*` | windows / amd64 | `reqmd-windows-amd64.exe`, `reqmd-code-windows-amd64.exe`, `reqmd-import-windows-amd64.exe` |
+| `macos-15` and later, `macos-latest` (Apple Silicon) | darwin / arm64 | `reqmd-darwin-arm64`, `reqmd-code-darwin-arm64`, `reqmd-import-darwin-arm64` |
 
 There is no `darwin/amd64` asset and no `linux/arm64` asset. On any other
 combination the action fails and prints the fallback:
@@ -129,7 +151,77 @@ combination the action fails and prints the fallback:
 ```
 
 Building from source also works when you want a commit that has no tagged
-release yet.
+release yet; it builds all three binaries, and `go install` covers each module
+(`./cmd/reqmd`, `./reqmd-code/cmd/reqmd-code`, `./reqmd-import/cmd/reqmd-import`).
+
+## The code-proxies action
+
+`dVoo/reqmd/.github/actions/code-proxies` generates the code-proxy requirement
+documents: it runs `reqmd-code` over the source root into a bundle file under
+`RUNNER_TEMP`, then renders that bundle with `reqmd-import -o <out>`. Run it
+before `reqmd check` in the same job and the check sees a code layer of one
+requirement per extracted symbol, with nothing to commit.
+
+The two tools run as two steps over a file, never as
+`reqmd-code … | reqmd-import -o <dir>`: under `pipefail` a bundle the renderer
+rejects makes the reader exit while the writer dies of `SIGPIPE`, so the step
+reports `reqmd-code`'s exit `141` and the message blames the tool that was
+working. A file keeps each tool's own status — `1` for a bundle the renderer
+rejects, `2` for an unreadable or unwritable destination — and leaves the bundle
+on disk for inspection.
+
+| Input | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `out` | string | *required* | Directory the generated documents are written to, inside the spec tree you check, e.g. `spec/03-software/code-proxies`. |
+| `src` | string | `.` | Source root to extract symbols from. `.` covers every module of a multi-module repository; a narrower path silently drops packages. |
+| `id-prefix` | string | `CODE-` | Prefix of every generated requirement ID (`--id-prefix`). |
+| `lang` | string | `''` | One language — `c`, `cpp`, `go`, `python` or `rust`. Empty extracts every registered language. |
+| `link-tests` | string | `'true'` | Link a unit test to the symbol its name refers to (`--link-tests`), by name convention only; an explicit `reqmd:trace` directive in the source wins. |
+| `heuristic-traces` | string | `'false'` | Also mine bare requirement IDs from source comments (`--heuristic-traces`). Off by default: a comment naming a requirement that no longer exists becomes a broken-reference finding, and `--strict` fails on a warning. |
+| `version` | string | `''` | Release tag to install. Derived from the action's own ref when empty. |
+| `repo` | string | `dVoo/reqmd` | `owner/repo` hosting the release assets, forwarded to the setup action. |
+
+| Output | Meaning |
+| --- | --- |
+| `out` | The directory the documents were written to. |
+| `version` | The release tag the action installed. |
+
+`out` is required and has no default: it has to be a directory inside the tree
+`reqmd check` reads, and every consumer names its spec root differently, so a
+guessed path would write proxies where the check that follows never looks.
+
+```yaml
+jobs:
+  requirements:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: dVoo/reqmd/.github/actions/code-proxies@v0.5-alpha
+        with:
+          out: spec/03-software/code-proxies
+
+      # After the generator: a check that runs first reads the tree without the
+      # generated layer.
+      - run: reqmd check spec/ --strict
+```
+
+The action installs through the setup action, so a job that already ran setup
+pays only the `PATH` entry rather than a second download, and it leaves
+`reqmd`, `reqmd-code` and `reqmd-import` on `PATH` for the steps after it.
+
+Generating is what makes committing the layer optional. This repository still
+commits `spec/03-software/code-proxies/` — run `reqmd stats spec/03-software/code-proxies/`
+for the current count, a few thousand derived requirements — and its own
+pipeline checks that committed copy; the action is a building block a consumer
+can adopt, and no reusable workflow calls it yet. That is also its limit: a
+reusable workflow owns its own checkout and runs `reqmd check` as its first
+tool, so a tree that is generated at run time has to come from a job you write
+yourself, as above. A tree that exists only in that job's working directory is
+in neither ref that `baseline diff` extracts, so [the diff workflow](#diffyml--the-baseline-diff)
+compares only what the tree holds in git.
 
 ## The reusable workflows
 
@@ -770,8 +862,8 @@ before truncating.
 
 | Symptom | Cause and fix |
 | --- | --- |
-| `curl: (22) ... 404` during setup | The tag has no release, or no asset for this runner (`darwin/amd64` and `linux/arm64` are not published). Pin a real tag and use a supported runner, or build from source. |
-| `SHA256SUMS.txt for vX has no entry for ...` or `checksum mismatch` | The asset and the checksum list disagree, usually a truncated download or a fork release missing a binary. The action refuses to install unverified; rerun, or fix the release. |
+| `curl: (22) ... 404` during setup | The tag has no release, or no asset for this runner or for one of the three tools (`darwin/amd64` and `linux/arm64` are not published, nor is a tool the release forgot to build). Pin a real tag and use a supported runner, or build from source. |
+| `SHA256SUMS.txt for vX has no entry for ...` or `checksum mismatch` | The asset and the checksum list disagree, usually a truncated download or a fork release missing one of the three binaries. The action refuses to install unverified; rerun, or fix the release. |
 | `no version to install` / `cannot determine which reqmd release to install` | You pinned by SHA, by a branch, or called through `./`. Pass `version: vX.Y` to the action, or `with.version: vX.Y` to the reusable workflow. |
 | `tag "<ref>" not found: exit status 128` | The ref is not in the clone. `diff.yml` fetches full history and tags, so it usually means the ref name is wrong, or your own checkout has depth 1 (add `fetch-depth: 0`). |
 | `<dir> does not exist in the tree at "<ref>"` | The spec directory (or the `dir` input) is not in that snapshot, for example a tree added after the tag you diff against. |

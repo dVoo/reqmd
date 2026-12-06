@@ -30,6 +30,12 @@ root, not one package tree, and running it twice writes byte-identical files.
 pages carry the convention links and prose-mined IDs they produce, and
 `--id-prefix CODE-` keeps this repo's proxies distinct from the `IMP-` default.
 
+Committing the output is optional. In a GitHub Actions job you own,
+[`code-proxies`](/ci/#the-code-proxies-action) runs the same two tools — a
+`reqmd-code` bundle in a temporary file, then `reqmd-import -o` into the spec
+tree — so the layer can be generated in the run that checks it and stay out of
+git.
+
 ## Output anatomy
 
 Requirements are rendered one `.md` file per package (`package.md`), under an

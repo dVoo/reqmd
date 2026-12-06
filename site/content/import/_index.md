@@ -98,6 +98,13 @@ reqmd check my-feature/                       # still pass
 #    - run: reqmd check spec/
 ```
 
+Step 3 does not have to be a commit. In a GitHub Actions job you own,
+[`code-proxies`](/ci/#the-code-proxies-action) runs `reqmd-code` and
+`reqmd-import` before the check, so the proxies exist for the duration of the
+run and the tree keeps only what a human wrote. Committing them stays the other
+option: a committed layer is reviewable in a pull request and needs no
+generator step.
+
 The agent — and the human — can then answer questions like:
 
 - *What functions implement SYS-001?* — `grep -r "SYS-001" spec/03-software/code-proxies/`

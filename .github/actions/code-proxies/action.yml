@@ -1,0 +1,186 @@
+# Composite action: generate the code-proxy requirement documents for a
+# repository's own source, into a directory inside the checked spec tree.
+#
+# Why a separate action: `reqmd-code` extracts symbols and `reqmd-import`
+# renders them, and both are release binaries — so a consumer can produce the
+# code layer of its spec tree during the run instead of committing thousands of
+# generated requirements. This is a building block only: no reusable workflow in
+# this repository calls it yet, so a caller either uses it in its own job or
+# keeps committing the generated tree.
+#
+# The two tools are chained through a file in $RUNNER_TEMP, never a shell pipe.
+# `reqmd-code ... | reqmd-import -o dir` under `set -o pipefail` reports
+# `reqmd-import`'s failure as an exit code of 141 from `reqmd-code`: the reader
+# exits on a bad bundle, the writer dies of SIGPIPE, and the step's message
+# blames the wrong tool. Sequential steps keep each tool's own exit status (1
+# for a bad bundle, 2 for an unreadable or unwritable destination) and leave the
+# bundle on disk for inspection.
+#
+# `out` is required and has no default: every consumer names its spec root
+# differently, and a guessed path would silently write proxies where the
+# `reqmd check` that follows never looks.
+
+name: Generate reqmd code proxies
+description: >-
+  Extract symbols from the repository's source with reqmd-code and render them
+  as generated requirement documents with reqmd-import, for checking in the same
+  pipeline run instead of committing them.
+
+branding:
+  icon: code
+  color: purple
+
+inputs:
+  out:
+    description: >-
+      Directory to write the generated documents into, relative to the
+      workspace, and inside the spec tree the caller checks (for example
+      `spec/03-software/code-proxies`). Required: reqmd-import refuses to render
+      without an explicit destination.
+    required: true
+  src:
+    description: >-
+      Source root to extract symbols from, relative to the workspace. The
+      repository root (`.`) covers every module of a multi-module repository;
+      a narrower path silently drops packages.
+    required: false
+    default: '.'
+  id-prefix:
+    description: Prefix of every generated requirement ID (`--id-prefix`).
+    required: false
+    default: 'CODE-'
+  lang:
+    description: >-
+      Restrict extraction to one language (`--lang`: c, cpp, go, python, rust).
+      Empty extracts every registered language.
+    required: false
+    default: ''
+  link-tests:
+    description: >-
+      Link unit tests to the symbols their names refer to (`--link-tests`).
+      Name-convention matches only; an explicit `reqmd:trace` directive wins.
+    required: false
+    default: 'true'
+  heuristic-traces:
+    description: >-
+      Also extract bare requirement IDs from source comments
+      (`--heuristic-traces`). Off by default: a comment naming a requirement
+      that no longer exists becomes a broken-reference finding, which is a
+      warning that `--strict` turns into a failed check.
+    required: false
+    default: 'false'
+  version:
+    description: >-
+      reqmd release tag to install (e.g. v0.5-alpha). Leave empty to derive it
+      from this action's own tag ref; required when referenced by a branch,
+      commit SHA, or local './' path.
+    required: false
+    default: ''
+  repo:
+    description: >-
+      owner/repo hosting the reqmd release assets (forwarded to setup).
+    required: false
+    default: dVoo/reqmd
+
+outputs:
+  out:
+    description: Directory the generated documents were written to.
+    value: ${{ steps.generate.outputs.out }}
+  version:
+    description: Resolved reqmd release tag installed by setup.
+    value: ${{ steps.setup.outputs.version }}
+
+runs:
+  using: composite
+  steps:
+    # Resolve the release tag here before delegating to `$/`: GitHub passes a
+    # 40-char commit SHA (never the caller's tag) as `github.action_ref` inside
+    # a self-repository `$/` action call, so `setup` could not infer the tag on
+    # its own when callers pin `code-proxies@vX.Y` without an explicit `version:`.
+    - name: Resolve reqmd version
+      id: version
+      shell: bash
+      env:
+        ACTION_REF: ${{ github.action_ref }}
+        INPUT_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+
+        resolved="${INPUT_VERSION:-$ACTION_REF}"
+        resolved="${resolved#refs/tags/}"
+
+        if [ -z "$resolved" ]; then
+          echo "::error::code-proxies: no reqmd version to install - inputs.version is empty and github.action_ref is empty (which happens for local './' calls). Pass 'version: vX.Y' to this action." >&2
+          exit 1
+        fi
+        if [[ ! "$resolved" =~ ^v.+ ]]; then
+          echo "::error::code-proxies: '${resolved}' is not a release tag (expected something like v0.5-alpha). Pass 'version: vX.Y' when referencing this action by branch or commit SHA." >&2
+          exit 1
+        fi
+
+        echo "version=${resolved}" >> "$GITHUB_OUTPUT"
+
+    # `$/` resolves to this action's own repository at the exact running commit
+    # without requiring a checkout of dVoo/reqmd or a mutable `@main` pin. A
+    # caller that already ran setup in this job pays nothing: setup finds the
+    # binaries in place and only re-publishes the PATH entry.
+    - name: Setup reqmd
+      id: setup
+      uses: $/.github/actions/setup
+      with:
+        version: ${{ steps.version.outputs.version }}
+        repo: ${{ inputs.repo }}
+
+    - name: Generate code proxies
+      id: generate
+      shell: bash
+      env:
+        INPUT_OUT: ${{ inputs.out }}
+        INPUT_SRC: ${{ inputs.src }}
+        INPUT_ID_PREFIX: ${{ inputs.id-prefix }}
+        INPUT_LANG: ${{ inputs.lang }}
+        INPUT_LINK_TESTS: ${{ inputs.link-tests }}
+        INPUT_HEURISTIC_TRACES: ${{ inputs.heuristic-traces }}
+      run: |
+        set -euo pipefail
+
+        out="${INPUT_OUT:-}"
+        if [ -z "$out" ]; then
+          echo "::error::code-proxies: inputs.out is empty; pass the directory inside the spec tree that reqmd check reads." >&2
+          exit 1
+        fi
+        src="${INPUT_SRC:-.}"
+
+        if [ ! -d "$src" ]; then
+          echo "::error::code-proxies: source root '${src}' is not a directory." >&2
+          exit 1
+        fi
+
+        # Build the argument arrays so a path containing a space survives and
+        # the boolean inputs are real flags, not the strings "true"/"false".
+        extract_args=("$src" --id-prefix "$INPUT_ID_PREFIX")
+        if [ -n "${INPUT_LANG:-}" ]; then
+          extract_args+=(--lang "$INPUT_LANG")
+        fi
+        if [ "${INPUT_LINK_TESTS}" = "true" ]; then
+          extract_args+=(--link-tests)
+        fi
+        if [ "${INPUT_HEURISTIC_TRACES}" = "true" ]; then
+          extract_args+=(--heuristic-traces)
+        fi
+
+        # No suffix after the Xs: BSD/macOS mktemp requires the template to end
+        # in them, and reqmd-import does not care about the extension.
+        bundle=$(mktemp "${RUNNER_TEMP}/reqmd-code-bundle.XXXXXX")
+
+        # Each tool keeps its own exit code: a rejected bundle (1) and an
+        # unwritable destination (2) must not be reported as one another.
+        reqmd-code "${extract_args[@]}" -o "$bundle"
+        reqmd-import "$bundle" -o "$out"
+
+        # Removed only on success: `set -e` has already aborted when the
+        # renderer rejected the bundle, and there the file is the only record
+        # of what it objected to.
+        rm -f "$bundle"
+
+        echo "out=${out}" >> "$GITHUB_OUTPUT"

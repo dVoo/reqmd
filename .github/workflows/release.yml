@@ -1,6 +1,6 @@
 # Build and publish cross-platform binaries when a tag (v*) is pushed.
 #
-# Produces `reqmd` and `reqmd-code` for:
+# Produces `reqmd`, `reqmd-code` and `reqmd-import` for:
 #   - linux/amd64
 #   - windows/amd64
 #   - darwin/arm64    (macOS Apple Silicon)
@@ -14,8 +14,9 @@
 # runtime libraries are needed — tree-sitter's C parsers are statically
 # linked into the binary.
 #
-# Artifacts (6 raw binaries + one SHA256SUMS.txt) are attached to a GitHub
-# Release tied to the pushed tag via softprops/action-gh-release.
+# Artifacts (nine raw binaries — three tools for each of the three target
+# triples — plus one SHA256SUMS.txt) are attached to a GitHub Release tied to
+# the pushed tag via softprops/action-gh-release.
 #
 # Trigger: any tag matching v* (e.g. v0.1.0). Also runnable manually via
 # workflow_dispatch for re-runs against an existing tag.
@@ -232,5 +233,12 @@ jobs:
           # Same expression the release job uses for tag_name.
           version: ${{ github.event.inputs.tag || github.ref_name }}
 
-      - name: Run reqmd
-        run: reqmd --version
+      - name: Run every installed tool
+        run: |
+          set -euo pipefail
+          # All three binaries ship in this release and the setup action installs
+          # all three, so a missing or misnamed asset fails here — on each of the
+          # three platforms — instead of in a consumer's workflow.
+          reqmd --version
+          reqmd-code --version
+          reqmd-import --version

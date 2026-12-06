@@ -1,10 +1,13 @@
-# Composite action: install a released `reqmd` binary onto the runner's PATH.
+# Composite action: install the released `reqmd`, `reqmd-code` and
+# `reqmd-import` binaries onto the runner's PATH.
 #
 # This is the single install primitive every reqmd workflow and action uses, so
 # the download URL, asset naming and checksum policy live in exactly one place.
-# It downloads the raw release asset (there are no tarballs, no goreleaser and
-# no install script) plus the release's SHA256SUMS.txt, verifies the checksum,
-# and then puts the binary on PATH.
+# It downloads the raw release assets (there are no tarballs, no goreleaser and
+# no install script) plus the release's one SHA256SUMS.txt, verifies every
+# binary against its own line, and then puts the one shared binary directory on
+# PATH. All three tools ship in the same release, so installing them together
+# costs one SHA256SUMS.txt download, not three.
 #
 # Why the version is resolved here as well as in the caller: a composite action
 # cannot know its own tag in every situation. `github.action_ref` is empty for a
@@ -15,13 +18,18 @@
 # user references the action by tag. Everything else fails loudly instead of
 # silently installing the wrong build.
 #
+# A second call for the same version finds the binaries already in place and
+# only re-publishes the PATH entry, so a caller that chains this action with
+# `code-proxies` (which calls it too) does not download the release twice.
+#
 # Every step uses bash so Windows runners run it under git-bash, which ships the
 # tools used below (curl, awk, sha256sum, cygpath) without extra setup.
 
 name: Setup reqmd
 description: >-
-  Download the pinned reqmd release binary for this runner, verify it against
-  the release's SHA256SUMS.txt, and add it to PATH.
+  Download the pinned reqmd, reqmd-code and reqmd-import release binaries for
+  this runner, verify each against the release's SHA256SUMS.txt, and add their
+  shared directory to PATH.
 
 inputs:
   version:
@@ -43,16 +51,16 @@ outputs:
   version:
     description: The resolved release tag that was installed.
     value: ${{ steps.resolve.outputs.version }}
-  path:
+  bin-dir:
     description: >-
-      Path to the installed binary (the Windows form of the path on Windows,
-      matching what was appended to GITHUB_PATH).
-    value: ${{ steps.install.outputs.path }}
+      Directory holding the installed binaries (the Windows form of the path on
+      Windows, matching what was appended to GITHUB_PATH).
+    value: ${{ steps.install.outputs.bin-dir }}
 
 runs:
   using: composite
   steps:
-    - name: Resolve version and release asset
+    - name: Resolve version and release target
       id: resolve
       shell: bash
       # github.action_ref and inputs.version are bound through env:, never
@@ -86,18 +94,20 @@ runs:
         fi
 
         # The three published targets. There is deliberately no darwin/amd64 and
-        # no linux/arm64 asset, so any other pair is a hard failure.
+        # no linux/arm64 asset, so any other pair is a hard failure. SUFFIX is
+        # the <os>-<arch> part every asset name shares; the tool name is
+        # prepended per binary in the install step.
         EXT=""
         case "${RUNNER_OS_VALUE}/${RUNNER_ARCH_VALUE}" in
           Linux/X64)
-            ASSET="reqmd-linux-amd64"
+            SUFFIX="linux-amd64"
             ;;
           Windows/X64)
-            ASSET="reqmd-windows-amd64.exe"
+            SUFFIX="windows-amd64"
             EXT=".exe"
             ;;
           macOS/ARM64)
-            ASSET="reqmd-darwin-arm64"
+            SUFFIX="darwin-arm64"
             ;;
           *)
             echo "::error::setup: no reqmd release binary for ${RUNNER_OS_VALUE}/${RUNNER_ARCH_VALUE}. Published targets are linux/X64, windows/X64 and macOS/ARM64. Build from source instead: go install github.com/dVoo/reqmd/cmd/reqmd@${VERSION}" >&2
@@ -113,7 +123,7 @@ runs:
 
         {
           echo "version=${VERSION}"
-          echo "asset=${ASSET}"
+          echo "suffix=${SUFFIX}"
           echo "ext=${EXT}"
           echo "bin-dir=${BIN_DIR}"
         } >> "$GITHUB_OUTPUT"
@@ -123,7 +133,7 @@ runs:
       shell: bash
       env:
         VERSION: ${{ steps.resolve.outputs.version }}
-        ASSET: ${{ steps.resolve.outputs.asset }}
+        SUFFIX: ${{ steps.resolve.outputs.suffix }}
         EXT: ${{ steps.resolve.outputs.ext }}
         BIN_DIR: ${{ steps.resolve.outputs.bin-dir }}
         INPUT_REPO: ${{ inputs.repo }}
@@ -138,58 +148,92 @@ runs:
           exit 1
         fi
 
-        WORK_DIR=$(mktemp -d "${RUNNER_TEMP}/reqmd-download.XXXXXX")
+        TOOLS="reqmd reqmd-code reqmd-import"
         BASE_URL="https://github.com/${INPUT_REPO}/releases/download/${VERSION}"
+        mkdir -p "$BIN_DIR"
 
-        # Keep the asset under its exact release filename: SHA256SUMS.txt lists
-        # that name, so renaming before verification would never match. --fail
-        # turns a 404 (wrong tag, unsupported asset, private fork) into a
-        # non-zero exit instead of writing an HTML error page to disk.
-        curl --fail --silent --show-error --location --retry 3 \
-          --output "${WORK_DIR}/${ASSET}" "${BASE_URL}/${ASSET}"
-        curl --fail --silent --show-error --location --retry 3 \
-          --output "${WORK_DIR}/SHA256SUMS.txt" "${BASE_URL}/SHA256SUMS.txt"
-
-        for f in "$ASSET" SHA256SUMS.txt; do
-          if [ ! -s "${WORK_DIR}/${f}" ]; then
-            echo "::error::setup: downloaded ${BASE_URL}/${f} but it is empty; aborting." >&2
-            exit 1
+        # A second setup call in the same job already has the binaries: only the
+        # PATH entry below is per-step, the directory itself persists. Collected
+        # as a space-separated string rather than an array because an empty
+        # array expanded under `set -u` is an unbound variable on the bash 3.2
+        # that macOS runners ship.
+        missing=""
+        for tool in $TOOLS; do
+          if [ ! -x "${BIN_DIR}/${tool}${EXT}" ]; then
+            missing="$missing $tool"
           fi
         done
 
-        # SHA256SUMS.txt covers every release binary (reqmd, reqmd-code,
-        # reqmd-import), so pull out the one line for this asset instead of
-        # asking the hasher to check a file list it cannot see: macOS shasum has
-        # no --ignore-missing. Strip a CR and any '*' binary-mode marker.
-        expected=$(tr -d '\r' < "${WORK_DIR}/SHA256SUMS.txt" \
-          | awk -v f="$ASSET" '{ name = $2; sub(/^\*/, "", name); if (name == f) { print $1; exit } }')
-        if [ -z "$expected" ]; then
-          echo "::error::setup: SHA256SUMS.txt for ${VERSION} has no entry for ${ASSET}; refusing to install an unverified binary." >&2
-          exit 1
-        fi
-
-        cd "$WORK_DIR"
-        if command -v sha256sum >/dev/null 2>&1; then
-          actual=$(sha256sum "$ASSET" | awk '{print $1}')
+        if [ -z "$missing" ]; then
+          echo "reqmd ${VERSION} (${SUFFIX}) already installed in ${BIN_DIR}"
         else
-          # macOS only has shasum.
-          actual=$(shasum -a 256 "$ASSET" | awk '{print $1}')
-        fi
-        if [ "$actual" != "$expected" ]; then
-          echo "::error::setup: checksum mismatch for ${ASSET} (${VERSION}): expected ${expected}, got ${actual}; aborting." >&2
-          exit 1
-        fi
+          WORK_DIR=$(mktemp -d "${RUNNER_TEMP}/reqmd-download.XXXXXX")
 
-        mkdir -p "$BIN_DIR"
-        mv "${WORK_DIR}/${ASSET}" "${BIN_DIR}/reqmd${EXT}"
-        if [ -z "$EXT" ]; then
-          chmod +x "${BIN_DIR}/reqmd"
+          # One sums file covers all three binaries, so fetch it once.
+          if ! curl --fail --silent --show-error --location --retry 3 \
+            --output "${WORK_DIR}/SHA256SUMS.txt" "${BASE_URL}/SHA256SUMS.txt"; then
+            echo "::error::setup: cannot download ${BASE_URL}/SHA256SUMS.txt - does ${VERSION} exist and publish release assets?" >&2
+            exit 1
+          fi
+          if [ ! -s "${WORK_DIR}/SHA256SUMS.txt" ]; then
+            echo "::error::setup: downloaded ${BASE_URL}/SHA256SUMS.txt but it is empty; aborting." >&2
+            exit 1
+          fi
+
+          for tool in $missing; do
+            ASSET="${tool}-${SUFFIX}${EXT}"
+
+            # Keep the asset under its exact release filename: SHA256SUMS.txt
+            # lists that name, so renaming before verification would never
+            # match. --fail turns a 404 (wrong tag, unsupported asset, private
+            # fork) into a non-zero exit instead of writing an HTML error page
+            # to disk. Name the asset in the failure: a tag that predates one of
+            # the three tools ships no asset for it, which is the one cause a
+            # caller cannot guess from a bare curl exit code.
+            if ! curl --fail --silent --show-error --location --retry 3 \
+              --output "${WORK_DIR}/${ASSET}" "${BASE_URL}/${ASSET}"; then
+              echo "::error::setup: cannot download ${BASE_URL}/${ASSET} - ${VERSION} may predate this tool, which needs a release that publishes all three binaries." >&2
+              exit 1
+            fi
+            if [ ! -s "${WORK_DIR}/${ASSET}" ]; then
+              echo "::error::setup: downloaded ${BASE_URL}/${ASSET} but it is empty; aborting." >&2
+              exit 1
+            fi
+
+            # SHA256SUMS.txt covers every release binary, so pull out the one
+            # line for this asset instead of asking the hasher to check a file
+            # list it cannot see: macOS shasum has no --ignore-missing. Strip a
+            # CR and any '*' binary-mode marker.
+            expected=$(tr -d '\r' < "${WORK_DIR}/SHA256SUMS.txt" \
+              | awk -v f="$ASSET" '{ name = $2; sub(/^\*/, "", name); if (name == f) { print $1; exit } }')
+            if [ -z "$expected" ]; then
+              echo "::error::setup: SHA256SUMS.txt for ${VERSION} has no entry for ${ASSET}; refusing to install an unverified binary." >&2
+              exit 1
+            fi
+
+            if command -v sha256sum >/dev/null 2>&1; then
+              actual=$(sha256sum "${WORK_DIR}/${ASSET}" | awk '{print $1}')
+            else
+              # macOS only has shasum.
+              actual=$(shasum -a 256 "${WORK_DIR}/${ASSET}" | awk '{print $1}')
+            fi
+            if [ "$actual" != "$expected" ]; then
+              echo "::error::setup: checksum mismatch for ${ASSET} (${VERSION}): expected ${expected}, got ${actual}; aborting." >&2
+              exit 1
+            fi
+
+            mv "${WORK_DIR}/${ASSET}" "${BIN_DIR}/${tool}${EXT}"
+            if [ -z "$EXT" ]; then
+              chmod +x "${BIN_DIR}/${tool}"
+            fi
+            echo "installed ${ASSET} as ${BIN_DIR}/${tool}${EXT}"
+          done
         fi
 
         # Under git-bash on Windows $BIN_DIR is an MSYS path (/c/...), and
         # GitHub does not translate what is appended to GITHUB_PATH, so later
         # PowerShell/native steps would not find reqmd.exe. Publish the Windows
-        # form of the path there (and in the `path` output) instead.
+        # form of the path there (and in the `bin-dir` output) instead.
         if [ "${RUNNER_OS_VALUE}" = "Windows" ]; then
           WIN_BIN=""
           if command -v cygpath >/dev/null 2>&1; then
@@ -202,15 +246,14 @@ runs:
             exit 1
           fi
           echo "$WIN_BIN" >> "$GITHUB_PATH"
-          INSTALLED="${WIN_BIN}\\reqmd.exe"
+          INSTALLED="$WIN_BIN"
         else
           echo "$BIN_DIR" >> "$GITHUB_PATH"
-          INSTALLED="${BIN_DIR}/reqmd"
+          INSTALLED="$BIN_DIR"
         fi
 
         {
-          echo "version=${VERSION}"
-          echo "path=${INSTALLED}"
+          echo "bin-dir=${INSTALLED}"
         } >> "$GITHUB_OUTPUT"
 
-        echo "reqmd ${VERSION} (${ASSET}) verified and installed at ${INSTALLED}"
+        echo "reqmd ${VERSION} (${SUFFIX}) installed in ${INSTALLED}"

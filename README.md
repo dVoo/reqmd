@@ -1745,17 +1745,20 @@ programmatic parsing, and `reqmd watch requirements/` while editing.
 ## GitHub Actions
 
 There are three ways to adopt reqmd in GitHub Actions, and none of them builds
-it: the released binary is one static file per platform. **Reusable workflows**
-(`dVoo/reqmd/.github/workflows/check.yml`, `diff.yml`, `pages.yml`) are the
-low-effort path — the called workflow owns its own checkout, installs the
-release, runs the command and fails with reqmd's own exit code, so the calling
-job needs no steps at all. **Composite actions**
-(`.github/actions/setup` to install the verified binary,
-`.github/actions/pr-report` to maintain a sticky pull-request comment) are for a
-job you already own — a self-hosted runner, a matrix, steps before or after.
-**The plain CLI** works in any other job or CI system: download the asset for
+it: the release ships three static binaries per platform (`reqmd`, `reqmd-code`,
+`reqmd-import`), so installing is a download and a checksum check. **Reusable
+workflows** (`dVoo/reqmd/.github/workflows/check.yml`, `diff.yml`,
+`pages.yml`) are the low-effort path — the called workflow owns its own
+checkout, installs the release, runs the command and fails with reqmd's own
+exit code, so the calling job needs no steps at all. **Composite actions**
+(`.github/actions/setup` to install the three verified binaries,
+`.github/actions/code-proxies` to generate the code-proxy layer during the run
+instead of committing it, `.github/actions/pr-report` to maintain a sticky
+pull-request comment) are for a job you already own — a self-hosted runner, a
+matrix, steps before or after.
+**The plain CLI** works in any other job or CI system: download the assets for
 your platform from the [Releases page](https://github.com/dVoo/reqmd/releases),
-verify it against `SHA256SUMS.txt`, and run `reqmd check --strict`. Always pin a
+verify them against `SHA256SUMS.txt`, and run `reqmd check --strict`. Always pin a
 release tag (`@v0.5-alpha`), never a branch.
 
 ```yaml
@@ -1835,12 +1838,15 @@ ReqMD dogfoods its own format. The `spec/` directory contains a complete
 | Software | `spec/03-software/` | 43 | Component-level design |
 | Tests | `spec/04-tests/` | 23 | Test specifications (mandatory-disposition) |
 
-All 309 hand-authored requirements validate cleanly (each document also
+All 313 hand-authored requirements validate cleanly (each document also
 carries its `## ` headings as section items). The tree also contains
 the generated `spec/03-software/code-proxies/` proxy documents, which
-`reqmd-code` regenerates from the tool's own source — 3,458 generated
-requirements in 25 proxy documents (run `reqmd stats spec/` for the current
-totals):
+`reqmd-code` regenerates from the tool's own source — 3,544 generated
+requirements across 26 packages (run `reqmd stats spec/` for the current
+totals). Generating them in CI is what makes committing them optional:
+[`.github/actions/code-proxies`](.github/actions/code-proxies/) runs
+`reqmd-code` and `reqmd-import` in your own job, before the check that reads
+their output.
 
 ```sh
 $ reqmd check spec/
