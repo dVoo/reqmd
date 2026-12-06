@@ -231,10 +231,6 @@ type serveData struct {
 	semanticCtx  context.Context
 	engine       *search.SemanticEngine
 	engineStatus search.Semantic
-	// engineBase is the text index the engine's current vectors were built from.
-	// The engine's own state says ready for it, so a request compares it against
-	// the published index and answers from text while an edit is not indexed yet.
-	engineBase   *search.TextIndex
 	engineCancel context.CancelFunc
 	engineBroken bool // the model failed for good: a later edit must not retry it
 	// engineLoading is true while a model load is in flight. A load can take
@@ -451,13 +447,6 @@ func (s *serveData) buildSemantic(ctx context.Context) {
 		}
 	}
 	engine.Build(ctx, recs, idx)
-	// A cancelled build keeps the engine's previous snapshot, so only a build
-	// that ran to completion may claim the tree it started from.
-	if ctx.Err() == nil {
-		s.semanticMu.Lock()
-		s.engineBase = idx
-		s.semanticMu.Unlock()
-	}
 }
 
 // beginLoad claims the model load: it re-checks the context and records both the
@@ -548,7 +537,7 @@ func (s *serveData) semanticState(idx *search.TextIndex) (search.Semantic, *sear
 		return s.engineStatus, nil
 	}
 	state := s.engine.State()
-	if state.Status == statusSemanticReady && s.engineBase != idx {
+	if state.Status == statusSemanticReady && s.engine.Base() != idx {
 		// An edit published a tree the vectors do not describe: the engine is
 		// ready for its old index only, so answer from the new one and say so.
 		return search.Semantic{Enabled: true, Status: statusSemanticIndexing, Model: s.semantic.Model}, nil
@@ -562,7 +551,6 @@ func (s *serveData) closeSemantic() {
 	cancel, engine := s.engineCancel, s.engine
 	s.engineCancel = nil
 	s.engine = nil
-	s.engineBase = nil
 	s.semanticMu.Unlock()
 	if cancel != nil {
 		cancel()

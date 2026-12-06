@@ -321,6 +321,48 @@ func TestSemanticVectorStoreSizes(t *testing.T) {
 	}
 }
 
+// TestSemanticBasePublishedWithState pins the pair a serve request reads: the
+// base an engine reports is the index its vectors were built from, published
+// under the same lock as the state. serve used to track the base beside Build,
+// where two overlapping builds could assign it out of order and leave an engine
+// reporting ready for an index that was no longer published.
+func TestSemanticBasePublishedWithState(t *testing.T) {
+	recs := testRecords(10)
+	first := NewTextIndex(recs)
+	e := NewSemanticEngine(SemanticConfig{Embedder: newFakeEmbedder(128), Model: "fake"})
+	e.Build(context.Background(), recs, first)
+	if got := e.Base(); got != first {
+		t.Fatalf("Base() = %p, want the built index %p", got, first)
+	}
+	if got := e.State(); got.Status != semanticReady || got.Indexed != len(recs) {
+		t.Fatalf("after first build: %+v", got)
+	}
+
+	// A cancelled build keeps the previous snapshot, base included: vectors in
+	// flight describe a tree the engine never published.
+	edited := append([]Record(nil), recs...)
+	edited[0].Body += " edit"
+	editedIdx := NewTextIndex(edited)
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	e.Build(cancelled, edited, editedIdx)
+	if e.Base() != first {
+		t.Error("a cancelled build moved the base")
+	}
+	if got := e.State(); got.Status != semanticReady || got.Indexed != len(recs) {
+		t.Errorf("a cancelled build changed the state: %+v", got)
+	}
+
+	// A completed build moves state and base together.
+	e.Build(context.Background(), edited, editedIdx)
+	if got := e.Base(); got != editedIdx {
+		t.Errorf("Base() = %p, want the index the vectors were built from %p", got, editedIdx)
+	}
+	if got := e.State(); got.Status != semanticReady {
+		t.Errorf("after second build: %+v", got)
+	}
+}
+
 func TestSemanticIncrementalCache(t *testing.T) {
 	emb := newFakeEmbedder(128)
 	recs := testRecords(50)

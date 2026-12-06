@@ -121,6 +121,16 @@ func (e *SemanticEngine) State() Semantic {
 	return e.state
 }
 
+// Base returns the text index the engine's vectors describe, published together
+// with the state it reports. A caller that holds a newer index compares the two
+// pointers to learn whether the vectors are stale; reading it from the engine
+// rather than tracking it beside Build is what makes the pair unbreakable.
+func (e *SemanticEngine) Base() *TextIndex {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.snap.base
+}
+
 // Build rebuilds the vector index over recs and swaps it in. It never returns an
 // error and never panics: an oversized tree, a tight memory limit, a cancelled
 // context or a failing embedder all degrade to a documented state with the
