@@ -302,7 +302,10 @@ func TestActions(t *testing.T) {
 		// The release publishes both halves of every asset name: the target
 		// triple and one binary per tool. A rename of either breaks every
 		// caller's install, and setup composes them as <tool>-<triple><ext>.
-		"setup": {wants: []string{"linux-amd64", "windows-amd64", "darwin-arm64", "reqmd-code", "reqmd-import"}},
+		// The digest comparison must normalise the hasher's line format: git-bash
+		// prefixes an escaped digest with a backslash and macOS shasum has no
+		// --ignore-missing, so a field-1 extraction fails on a correct binary.
+		"setup": {wants: []string{"linux-amd64", "windows-amd64", "darwin-arm64", "reqmd-code", "reqmd-import", "[0-9a-fA-F]{64}"}},
 		// The generator is a building block: it must install its own tools, name
 		// the renderer's destination flag and never wire itself into a workflow.
 		"code-proxies": {wants: []string{"reqmd-code", "reqmd-import", "-o"}},
@@ -449,6 +452,52 @@ func TestPRReportRendersProseDiff(t *testing.T) {
 			t.Errorf("an added row must not render a description section:\n%s", core)
 		}
 	})
+}
+
+// TestActionScriptsAreValidBash parses every composite action's `run:` script
+// with `bash -n`. A shipped action is a YAML wrapper around shell programs, and
+// a stray quote inside a quoted jq program - an apostrophe in a comment is
+// enough - closes the string and breaks the step at runtime while YAML, the jq
+// program and the Go tests all still pass. Shell syntax is the one layer no
+// other guard sees.
+func TestActionScriptsAreValidBash(t *testing.T) {
+	root := repoRoot(t)
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash is not available")
+	}
+	files, err := filepath.Glob(filepath.Join(root, ".github", "actions", "*", "action.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) == 0 {
+		t.Skip("no .github/actions/*/action.yml yet")
+	}
+	for _, path := range files {
+		path := path
+		name := filepath.Base(filepath.Dir(path))
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := load(t, root, path)
+			steps := value(value(f.root, "runs"), "steps")
+			if steps == nil || steps.Kind != yaml.SequenceNode {
+				return
+			}
+			for i, step := range steps.Content {
+				script := text(step, "run")
+				if strings.TrimSpace(script) == "" {
+					continue
+				}
+				file := filepath.Join(t.TempDir(), "step-"+strconv.Itoa(i)+".sh")
+				if err := os.WriteFile(file, []byte(script), 0o600); err != nil {
+					t.Fatalf("%s: writing step %d: %v", f.rel, i, err)
+				}
+				out, err := exec.Command(bash, "-n", file).CombinedOutput()
+				want(t, err == nil, "%s: step %d (%s) is not valid bash: %s",
+					f.rel, i, text(step, "name"), strings.TrimSpace(string(out)))
+			}
+		})
+	}
 }
 
 // TestReleaseShipsInstalledBinaries closes the gap between the install action and

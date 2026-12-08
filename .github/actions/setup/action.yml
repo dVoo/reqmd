@@ -202,20 +202,35 @@ runs:
 
             # SHA256SUMS.txt covers every release binary, so pull out the one
             # line for this asset instead of asking the hasher to check a file
-            # list it cannot see: macOS shasum has no --ignore-missing. Strip a
-            # CR and any '*' binary-mode marker.
+            # list it cannot see: macOS shasum has no --ignore-missing. Every
+            # digest is reduced to bare lowercase hex, because the hashers do
+            # not agree on the line format: a CRLF line, a '*' binary-mode
+            # marker after the digest, and - on git-bash - a leading backslash
+            # that marks an escaped file name all appear in the wild. A field-1
+            # extraction compared '\<hex>' with '<hex>' and failed the Windows
+            # smoke test on a binary whose bytes were in fact correct.
             expected=$(tr -d '\r' < "${WORK_DIR}/SHA256SUMS.txt" \
-              | awk -v f="$ASSET" '{ name = $2; sub(/^\*/, "", name); if (name == f) { print $1; exit } }')
+              | awk -v f="$ASSET" '{ name = $2; sub(/^\*/, "", name); if (name == f) { print $1; exit } }' \
+              | sed 's/^\\//' \
+              | tr 'A-Z' 'a-z')
             if [ -z "$expected" ]; then
               echo "::error::setup: SHA256SUMS.txt for ${VERSION} has no entry for ${ASSET}; refusing to install an unverified binary." >&2
               exit 1
             fi
 
+            # Take the first 64-hex token rather than the first field: the same
+            # line-format differences apply to the digest this runner computes.
             if command -v sha256sum >/dev/null 2>&1; then
-              actual=$(sha256sum "${WORK_DIR}/${ASSET}" | awk '{print $1}')
+              hasher=(sha256sum)
             else
               # macOS only has shasum.
-              actual=$(shasum -a 256 "${WORK_DIR}/${ASSET}" | awk '{print $1}')
+              hasher=(shasum -a 256)
+            fi
+            actual=$("${hasher[@]}" "${WORK_DIR}/${ASSET}" \
+              | grep -oE '[0-9a-fA-F]{64}' | head -n 1 | tr 'A-Z' 'a-z' || true)
+            if [ -z "$actual" ]; then
+              echo "::error::setup: ${hasher[*]} produced no SHA-256 digest for ${ASSET}; refusing to install unverified bytes." >&2
+              exit 1
             fi
             if [ "$actual" != "$expected" ]; then
               echo "::error::setup: checksum mismatch for ${ASSET} (${VERSION}): expected ${expected}, got ${actual}; aborting." >&2

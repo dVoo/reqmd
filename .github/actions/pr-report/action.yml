@@ -717,7 +717,7 @@ runs:
                [($d.documents // [])[] | (.requirements // [])[] | select(.category != "unchanged")]
              else [] end) as $req_changes
           # Requirements whose prose moved. The check is on the category, not
-          # on the renderer's current habit: only a modified requirement may
+          # on what the renderer does today: only a modified requirement may
           # carry prose, but a hand-fed or future report must not be able to pass
           # an added/removed row off as a description change.
           | ([$req_changes[]
@@ -839,7 +839,7 @@ runs:
              # a newline inside a "line" would end the fence early, and an
              # unbounded line would eat the comment budget. The fence is longer
              # than any backtick run it wraps, so prose cannot close it. The
-             # renderer's own cap already dropped lines and counted them in
+             # renderer cap already dropped lines and counted them in
              # omitted; this tighter cap counts what it drops too, so a shortened
              # block never reads as the whole diff.
              def diff_block($td):
