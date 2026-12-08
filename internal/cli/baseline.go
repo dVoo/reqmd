@@ -45,7 +45,8 @@ func newBaselineDiffCmd() *cobra.Command {
 
 Extracts the spec tree at each ref from the repository at <root>, parses all
 requirements, and produces a semantic diff showing added, removed, and
-modified requirements with attribute-level detail. <refB> defaults to HEAD.
+modified requirements with attribute-level detail and a line diff of a changed
+body or rationale. <refB> defaults to HEAD.
 
 With --filter, both snapshots are scoped to matching requirements before
 diffing.`,

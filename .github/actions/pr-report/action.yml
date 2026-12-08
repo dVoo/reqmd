@@ -18,7 +18,11 @@
 #   hidden markers), and inserts a zero-width space after `@` (blocking bot
 #   mentions); inline code spans collapse CR/LF, escape `|` inside table cells,
 #   and wrap in a backtick fence strictly longer than any internal backtick run
-#   (space-padded when starting or ending with a backtick or space).
+#   (space-padded when starting or ending with a backtick or space). Description
+#   diff blocks keep `<`/`>` literal (they are rendered inside a fenced code
+#   block) but still collapse CR/LF, cap each line, and use a fence longer than
+#   any backtick run they contain, so prose can neither close the fence nor
+#   start a new Markdown block.
 # - Fork pull requests carry a read-only job token. This action detects forks
 #   (`head.repo.id != base.repo.id`), skips the REST API with a warning
 #   annotation, and still writes the full report to `GITHUB_STEP_SUMMARY`.
@@ -712,6 +716,13 @@ runs:
           | (if $d != null then
                [($d.documents // [])[] | (.requirements // [])[] | select(.category != "unchanged")]
              else [] end) as $req_changes
+          # Requirements whose prose moved. The check is on the category, not
+          # on the renderer's current habit: only a modified requirement may
+          # carry prose, but a hand-fed or future report must not be able to pass
+          # an added/removed row off as a description change.
+          | ([$req_changes[]
+              | select(.category == "modified"
+                       and (.bodyDiff != null or .rationaleDiff != null))]) as $desc_changes
           | (if $d != null then
                [
                  (($d.schemas // [])[] as $sc |
@@ -755,19 +766,31 @@ runs:
                         else "" end)
                  end;
 
+             # "body (+3/-1)": which prose moved and by how much, so a modified
+             # row never looks detail-less just because its attributes match.
+             def prose_label($name; $td):
+               "\($name | code_cell) (+\($td.added // 0)/-\($td.removed // 0))";
+
              def fmt_req_row:
                (if .category == "added" then "+ added"
                 elif .category == "removed" then "- removed"
                 else "~ modified"
                 end) as $cat
-               | (if .category == "modified" and ((.attrChanges // []) | length) > 0 then
-                    (.attrChanges
-                     | map("\(.key | code_cell): \(.oldVal | val_str | trunc(120) | code_cell) → \(.newVal | val_str | trunc(120) | code_cell)")
-                     | join("<br>"))
-                  elif (.title // "") != "" then
-                    (.title | trunc(120) | prose_cell)
-                  else
-                    "—"
+               | ([(if .category == "modified" and ((.attrChanges // []) | length) > 0 then
+                     (.attrChanges
+                      | map("\(.key | code_cell): \(.oldVal | val_str | trunc(120) | code_cell) → \(.newVal | val_str | trunc(120) | code_cell)")
+                      | join("<br>"))
+                   else empty end),
+                   (if .category == "modified" and .bodyDiff != null then
+                      prose_label("body"; .bodyDiff)
+                    else empty end),
+                   (if .category == "modified" and .rationaleDiff != null then
+                      prose_label("rationale"; .rationaleDiff)
+                    else empty end)
+                  ] | join("<br>")) as $parts
+               | (if $parts != "" then $parts
+                  elif (.title // "") != "" then (.title | trunc(120) | prose_cell)
+                  else "—"
                   end) as $details
                | "| \($cat) | \(.id | code_cell) | \((.docPath // "") | code_cell) | \($details) |";
 
@@ -811,28 +834,80 @@ runs:
                       else "" end)
                  end;
 
+             # One fenced diff block. The lines are renderer output, but they
+             # still pass through the same CR/LF collapse as every other value:
+             # a newline inside a "line" would end the fence early, and an
+             # unbounded line would eat the comment budget. The fence is longer
+             # than any backtick run it wraps, so prose cannot close it. The
+             # renderer's own cap already dropped lines and counted them in
+             # omitted; this tighter cap counts what it drops too, so a shortened
+             # block never reads as the whole diff.
+             def diff_block($td):
+               ($td.lines // []) as $lines
+               | ($lines | map(collapse_ws | .[0:500]) | .[0:25]) as $ls
+               | ([$ls[] | scan("`+") | length] | max // 0) as $runs
+               | ("`" * ([3, ($runs + 1)] | max)) as $fence
+               | ($td.omitted // 0) + (($lines | length) - ($ls | length)) as $more
+               | "\($fence)\n\($ls | join("\n"))"
+                 + (if $more > 0 then "\n... (\($more) more lines omitted)" else "" end)
+                 + "\n\($fence)";
+
+             def fmt_desc:
+               "**\(.id | code_span)** (\((.docPath // "") | code_span))"
+               + (if .bodyDiff != null then
+                    "\n\n_Body:_\n\n\(diff_block(.bodyDiff))"
+                  else "" end)
+               + (if .rationaleDiff != null then
+                    "\n\n_Rationale:_\n\n\(diff_block(.rationaleDiff))"
+                  else "" end);
+
+             # Description (prose) changes: the requirement table only says
+             # "body (+3/-1)", the line diffs themselves live here.
+             def sec_desc($e):
+               ($desc_changes | length) as $n
+               | if $n == 0 then ""
+                 else
+                   ($desc_changes[0:$e] | map(fmt_desc) | join("\n\n")) as $shown
+                   | "#### Description changes (\($n))\n\n\($shown)"
+                     + (if $n > $e then
+                          fold([$n - $e, $e] | min; $n - $e; "description changes";
+                               ($desc_changes[$e:($e * 2)] | map(fmt_desc) | join("\n\n")))
+                        else "" end)
+                 end;
+
              def join_parts($parts): ($parts | map(select(. != "")) | join("\n\n"));
 
-             def assemble($f; $r; $s; $dp):
-               join_parts([$header, $f, $r, $s, $dp]) as $core
+             def assemble($f; $r; $ds; $s; $dp):
+               join_parts([$header, $f, $r, $ds, $s, $dp]) as $core
                | {core: $core, body: "\($core)\n\n\($footer)"};
 
              def omit($what): "_\($what) omitted to fit the 60,000-character comment budget._";
 
-             def build($e): assemble(sec_findings($e); sec_req_changes($e); sec_schemas($e); sec_dups($e));
+             def widths:
+               [$max_entries, 25, 10, 5, 1][] | select(. <= $max_entries or . == 1);
 
-             # Try the requested width first, then narrower ones, and only drop
-             # a section when even one row per section cannot fit. Never drop
-             # the header, the verdict or the footer.
+             def build($e; $with_desc):
+               assemble(sec_findings($e); sec_req_changes($e);
+                        (if $with_desc then sec_desc($e)
+                         elif ($desc_changes | length) > 0 then omit("Description changes")
+                         else "" end);
+                        sec_schemas($e); sec_dups($e));
+
+             def fits($with_desc):
+               first(widths | . as $e | build($e; $with_desc)
+                     | select((.body | length) <= $budget));
+
+             # Try the requested width first, then narrower ones. Descriptions
+             # are the longest section by far, so the first thing to go is the
+             # whole description section; other sections only disappear when
+             # even one row per section cannot fit. Never drop the header, the
+             # verdict or the footer.
              def fitted:
-               first(
-                 ([$max_entries, 25, 10, 5, 1][]
-                  | . as $e
-                  | select($e <= $max_entries or $e == 1)
-                  | build($e)
-                  | select((.body | length) <= $budget)))
+               fits(true)
+               // fits(false)
                // assemble(omit("Findings"); omit("Requirement changes");
-                           omit("Schema changes"); omit("Duplicates"));
+                           omit("Description changes"); omit("Schema changes");
+                           omit("Duplicates"));
 
              fitted
             ) as $final

@@ -61,6 +61,8 @@ func FormatDiff(result *diff.Result) string {
 						fmt.Fprintf(&b, "      %s%s: %s → %s%s\n", colorYellow, ch.Key, oldStr, newStr, colorReset)
 					}
 				}
+				writeProseDiff(&b, "body", req.BodyDiff)
+				writeProseDiff(&b, "rationale", req.RationaleDiff)
 			}
 			// Unchanged: skip (not printed)
 		}
@@ -108,6 +110,41 @@ func FormatDiff(result *diff.Result) string {
 	fmt.Fprintf(&b, "%d unchanged\n", result.Unchanged)
 
 	return b.String()
+}
+
+// proseIndent is the indent of a prose diff line: two levels deeper than the
+// requirement line, so the lines read as part of the requirement block.
+const proseIndent = "        "
+
+// writeProseDiff renders one prose line diff under its label. Lines carry their
+// unified-diff marker in column one and are coloured by it; the truncation
+// footer names how many lines did not fit.
+func writeProseDiff(b *strings.Builder, label string, d *diff.TextDiff) {
+	if d == nil {
+		return
+	}
+	fmt.Fprintf(b, "      %s:\n", label)
+	for _, line := range d.Lines {
+		switch {
+		case strings.HasPrefix(line, "@@"):
+			fmt.Fprintf(b, "%s%s%s%s\n", proseIndent, colorCyan, line, colorReset)
+		case strings.HasPrefix(line, "+"):
+			fmt.Fprintf(b, "%s%s%s%s\n", proseIndent, colorGreen, line, colorReset)
+		case strings.HasPrefix(line, "-"):
+			fmt.Fprintf(b, "%s%s%s%s\n", proseIndent, colorRed, line, colorReset)
+		default:
+			// A blank context line carries nothing but its marker; print an empty
+			// line rather than an indent followed by trailing whitespace.
+			if strings.TrimSpace(line) == "" {
+				fmt.Fprintln(b)
+				continue
+			}
+			fmt.Fprintf(b, "%s%s\n", proseIndent, line)
+		}
+	}
+	if d.Omitted > 0 {
+		fmt.Fprintf(b, "%s%s... (%d more lines omitted)%s\n", proseIndent, colorCyan, d.Omitted, colorReset)
+	}
 }
 
 // shortHash returns the first 7 characters of a SHA, or the full SHA if shorter.

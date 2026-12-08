@@ -1002,7 +1002,10 @@ produces a semantic diff:
   (yellow `~`) with attribute-level detail. A changed heading title is a
   **modified requirement** with an attribute change keyed `title`, and an
   array-element change is keyed by path (`variant[1]: "Sport" (new)`), not by
-  a bare index.
+  a bare index. A rewritten body or rationale is a modification too, reported
+  as a unified line diff under a `body:` / `rationale:` label — `-` lines in
+  red, `+` lines in green, two unchanged context lines plain, and a
+  `@@ -a,b +c,d @@` header only for a hunk that elides lines.
 - **Schemas**: the compiled property projection of each document's schema —
   properties added or removed and, per property, a change to its `type`, its
   `enum`, its `required` flag or its array `items`. A property that appears or
@@ -1024,7 +1027,73 @@ A requirement ID declared twice in one document is reported as a `duplicates`
 entry (and on stderr) instead of vanishing: the diff keeps the first
 declaration, the identity the graph uses.
 
+### Body and rationale diffs
+
+Prose is content, not metadata, so a body or rationale that changed makes a
+requirement **modified** even when every attribute is identical. Both texts are
+normalized before comparing — CRLF and lone CR become LF, trailing spaces and
+tabs are dropped from each line, and leading/trailing blank lines are trimmed —
+so an editor that only reformatted the file reports nothing, while blank lines
+and indentation *inside* the prose are content and survive. A text that differs
+after normalization is rendered as a unified diff: `-old` in red, `+new` in
+green, two context lines around each change, and a `@@ -a,b +c,d @@` header only
+when the hunk elides lines. Hunks merge when at most four unchanged lines
+separate them, and a text that is empty on one side diffs from/to zero lines.
+
+The rendering is capped at 40 lines, keeping both the head and the tail so a
+whole-paragraph rewrite still shows the new text, with the dropped lines named
+as `... (N more lines omitted)`; `added` and `removed` always count the full
+diff, not the part that fits. Alignment is stdlib-only: the common prefix and
+suffix lines are trimmed first (cheap, and they come back as context where a
+hunk needs them), an int32 LCS table aligns the differing middle, and a table
+larger than 400,000 cells degrades to every old line removed followed by every
+new line added — a whole-paragraph edit reads the same either way, and the
+report never allocates a matrix that size.
+
+An added, removed or unchanged requirement never carries a prose diff, and a
+nil diff is what keeps a tree whose prose did not move byte-identical to the
+report it printed before prose diffs existed.
+
 Use `--json` for a structured report suitable for CI or release-note generation.
+Each modified requirement carries `bodyDiff` and/or `rationaleDiff` objects —
+`{"lines": [...], "added": N, "removed": N, "omitted": N}` — where `lines`
+holds the unified-diff lines (`-`, `+`, a leading space for context, `@@` for a
+hunk header), `added`/`removed` cover the whole diff, and `omitted` appears only
+when the rendered lines were capped. Both fields are absent when the text did
+not change.
+
+```json
+{
+  "documents": [
+    {
+      "path": "02-system",
+      "requirements": [
+        {
+          "id": "SYS-FMT-001",
+          "category": "modified",
+          "docPath": "02-system",
+          "attrChanges": [{"key": "priority", "oldVal": "High", "newVal": "Critical"}],
+          "bodyDiff": {
+            "lines": [
+              " The system shall format the storage",
+              "+A second pass shall verify the partition table.",
+              " and report the result."
+            ],
+            "added": 1,
+            "removed": 0
+          },
+          "rationaleDiff": {
+            "lines": ["-Fast boot matters.", "+Fast boot matters more than throughput."],
+            "added": 1,
+            "removed": 1
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
 Errors exit non-zero — a missing tag or a failed `git archive` exits 1, while a
 snapshot that cannot be parsed prints its `PARSE ERROR` rows and exits 2, like
 any other tree-reading command — but a *successful* diff exits `0`: the changes
@@ -1045,6 +1114,14 @@ Example output (illustrative):
   ~ IVI-FUN-001  (modified)
       asil: "QM" → "B"
       trace: [SYS-001] → [SYS-001, SAFE-003]
+      body:
+         The system shall display the home screen within 5 seconds
+        -after ignition on.
+        +after the ignition is switched on, provided the head unit is
+        +operational.
+      rationale:
+        -Fast startup improves perceived quality.
+        +Fast startup improves perceived quality and first-use trust.
 
 --- Schema Changes ---
 ivi-requirements/
@@ -1778,6 +1855,18 @@ Inputs, outputs, the `--strict` gate, fork pull-request permissions, the
 semantic diff between two refs and publishing the HTML export to GitHub Pages
 are documented on [reqmd.dev/ci](https://reqmd.dev/ci/); the workflow and action
 sources live under [`.github/`](.github/) in this repository.
+
+The `pr-report` comment carries the same prose diffs the CLI prints, as Markdown
+rather than colour: a modified requirement's table row names which prose moved
+and by how much (`body` (+3/-1) / `rationale` (+0/-2)), and a
+**Description changes** section below the table renders the lines in a fenced
+diff block whose fence is longer than any backtick run it wraps. Newlines inside
+a rendered line are collapsed to a space, each line is capped at 500 characters
+and the block at 25 lines (the dropped count is named), and the whole comment
+stays inside GitHub's 60,000-character limit by narrowing the per-section row
+budget — the description section is the first thing dropped when even one row
+per section cannot fit. A prose-only pull request counts as *changed*, so
+`comment-mode: on-change` still publishes it.
 
 ---
 

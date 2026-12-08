@@ -5,8 +5,10 @@
 package ci
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -330,6 +332,123 @@ func TestActions(t *testing.T) {
 			want(t, !contract.marker || hasMarker(f.raw), "%s: no hidden <!-- reqmd... --> sticky-comment marker", f.rel)
 		})
 	}
+}
+
+// TestPRReportRendersProseDiff runs the pr-report jq program against prose-only
+// diffs. Nothing else exercises the renderer, so a jq typo, a broken dynamic
+// fence or a regression in has_changes would only surface in a consumer's
+// workflow.
+func TestPRReportRendersProseDiff(t *testing.T) {
+	jq, err := exec.LookPath("jq")
+	if err != nil {
+		t.Skip("jq not installed")
+	}
+	root := repoRoot(t)
+	action := load(t, root, filepath.Join(root, ".github", "actions", "pr-report", "action.yml"))
+
+	// The program is the text between the jq invocation and its redirect. It is
+	// read rather than duplicated so the test always runs the shipped program.
+	const open = `jq "${jq_args[@]}" '`
+	start := strings.Index(action.raw, open)
+	if start < 0 {
+		t.Fatalf("%s: no jq program start", action.rel)
+	}
+	rest := action.raw[start+len(open):]
+	end := strings.Index(rest, `' > "$rendered_json"`)
+	if end < 0 {
+		t.Fatalf("%s: no jq program end", action.rel)
+	}
+	program := filepath.Join(t.TempDir(), "render.jq")
+	if err := os.WriteFile(program, []byte(rest[:end]), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	render := func(t *testing.T, diffJSON string) (core string, hasChanges bool) {
+		t.Helper()
+		diffPath := filepath.Join(t.TempDir(), "diff.json")
+		if err := os.WriteFile(diffPath, []byte(diffJSON), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(jq, "-n",
+			"--argjson", "exit_code", "0",
+			"--argjson", "max_entries", "20",
+			"--arg", "strict_input", "false",
+			"--arg", "spec_dir", ".",
+			"--arg", "dir_code", "code",
+			"--arg", "check_err_prose", "",
+			"--arg", "diff_note_prose", "",
+			"--arg", "footer", "footer",
+			"--argjson", "check", "[null]",
+			"--slurpfile", "diff", diffPath,
+			"-f", program)
+		var stderr strings.Builder
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("jq: %v\n%s", err, stderr.String())
+		}
+		var got struct {
+			Core       string `json:"core"`
+			HasChanges bool   `json:"has_changes"`
+		}
+		if err := json.Unmarshal(out, &got); err != nil {
+			t.Fatalf("jq rendered invalid JSON: %v\n%s", err, out)
+		}
+		return got.Core, got.HasChanges
+	}
+
+	triple := strings.Repeat("`", 3)
+
+	t.Run("body fence widens and has_changes is true", func(t *testing.T) {
+		core, hasChanges := render(t, `{
+  "tag1": "v1", "tag2": "v2", "added": 0, "removed": 0, "modified": 1, "unchanged": 0,
+  "documents": [{"path": "sw", "added": 0, "removed": 0, "modified": 1, "unchanged": 0,
+    "requirements": [{"id": "SW-001", "category": "modified", "docPath": "sw",
+      "bodyDiff": {"lines": ["-old `+triple+` fence", "+new"], "added": 1, "removed": 1}}]}]
+}`)
+		if !hasChanges {
+			t.Error("has_changes = false for a prose-only diff, want true")
+		}
+		for _, want := range []string{
+			"#### Description changes (1)",
+			"`body` (+1/-1)",
+			"````\n-old ``` fence\n+new\n````",
+		} {
+			if !strings.Contains(core, want) {
+				t.Errorf("report does not contain %q:\n%s", want, core)
+			}
+		}
+	})
+
+	t.Run("omitted lines are named", func(t *testing.T) {
+		core, _ := render(t, `{
+  "tag1": "v1", "tag2": "v2", "added": 0, "removed": 0, "modified": 1, "unchanged": 0,
+  "documents": [{"path": "sw", "added": 0, "removed": 0, "modified": 1, "unchanged": 0,
+    "requirements": [{"id": "SW-001", "category": "modified", "docPath": "sw",
+      "rationaleDiff": {"lines": ["-a", "+b"], "added": 5, "removed": 2, "omitted": 3}}]}]
+}`)
+		for _, want := range []string{
+			"_Rationale:_",
+			"`rationale` (+5/-2)",
+			"```\n-a\n+b\n... (3 more lines omitted)\n```",
+		} {
+			if !strings.Contains(core, want) {
+				t.Errorf("report does not contain %q:\n%s", want, core)
+			}
+		}
+	})
+
+	t.Run("added row carrying prose is not a description change", func(t *testing.T) {
+		core, _ := render(t, `{
+  "tag1": "v1", "tag2": "v2", "added": 1, "removed": 0, "modified": 0, "unchanged": 0,
+  "documents": [{"path": "sw", "added": 1, "removed": 0, "modified": 0, "unchanged": 0,
+    "requirements": [{"id": "SW-001", "category": "added", "docPath": "sw",
+      "bodyDiff": {"lines": ["+new"], "added": 1, "removed": 0}}]}]
+}`)
+		if strings.Contains(core, "#### Description changes") {
+			t.Errorf("an added row must not render a description section:\n%s", core)
+		}
+	})
 }
 
 // TestReleaseShipsInstalledBinaries closes the gap between the install action and

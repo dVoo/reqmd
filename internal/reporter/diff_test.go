@@ -214,3 +214,203 @@ func TestFormatDiff_FilterHeader(t *testing.T) {
 		t.Errorf("JSON =\n%s\nwant the active filter", gotJSON)
 	}
 }
+
+// proseReq is a modified requirement whose only changes are the prose diffs
+// handed in, the shape a body-only or rationale-only rewrite produces.
+func proseReq(body, rationale *diff.TextDiff) *diff.Result {
+	return &diff.Result{
+		Tag1: "v1",
+		Tag2: "v2",
+		Documents: []diff.DocDiff{{
+			Path: "sw",
+			Reqs: []diff.ReqDiff{{
+				ID:            "SW-001",
+				Category:      diff.Modified,
+				DocPath:       "sw",
+				BodyDiff:      body,
+				RationaleDiff: rationale,
+			}},
+			Modified: 1,
+		}},
+		Modified: 1,
+	}
+}
+
+// TestFormatDiff_ProseDiffShapes pins the block a prose rewrite prints under the
+// `~` line: the label, then the diff lines eight spaces in, so they read as part
+// of the requirement. A requirement with only a body change prints no rationale
+// block, and the reverse.
+func TestFormatDiff_ProseDiffShapes(t *testing.T) {
+	body := &diff.TextDiff{
+		Lines: []string{
+			"@@ -1,2 +1,3 @@",
+			" The parser shall accept input.",
+			"-It shall be fast.",
+			"+It shall be fast enough.",
+			"+It shall report errors.",
+		},
+		Added:   2,
+		Removed: 1,
+	}
+	rationale := &diff.TextDiff{
+		Lines:   []string{"-Obsolete reason.", "+Because the standard requires it."},
+		Added:   1,
+		Removed: 1,
+	}
+
+	for _, tc := range []struct {
+		name       string
+		body, rat  *diff.TextDiff
+		want       string
+		notInThere []string
+	}{
+		{
+			name: "body only",
+			body: body,
+			want: `  ~ SW-001  (modified)
+      body:
+        @@ -1,2 +1,3 @@
+         The parser shall accept input.
+        -It shall be fast.
+        +It shall be fast enough.
+        +It shall report errors.
+`,
+			notInThere: []string{"rationale"},
+		},
+		{
+			name: "rationale only",
+			rat:  rationale,
+			want: `  ~ SW-001  (modified)
+      rationale:
+        -Obsolete reason.
+        +Because the standard requires it.
+`,
+			notInThere: []string{"      body:"},
+		},
+		{
+			name: "combined",
+			body: body,
+			rat:  rationale,
+			want: `  ~ SW-001  (modified)
+      body:
+        @@ -1,2 +1,3 @@
+         The parser shall accept input.
+        -It shall be fast.
+        +It shall be fast enough.
+        +It shall report errors.
+      rationale:
+        -Obsolete reason.
+        +Because the standard requires it.
+`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := plain(FormatDiff(proseReq(tc.body, tc.rat)))
+			if !strings.Contains(got, tc.want) {
+				t.Errorf("report =\n%s\nwant it to contain\n%s", got, tc.want)
+			}
+			for _, nope := range tc.notInThere {
+				if strings.Contains(got, nope) {
+					t.Errorf("report should not contain %q:\n%s", nope, got)
+				}
+			}
+		})
+	}
+}
+
+// TestFormatDiff_ProseDiffColours pins the colour of each diff line by its
+// marker — removed red, added green, hunk header cyan — and that a removed line
+// is not half-coloured: the indent stays outside the escape.
+func TestFormatDiff_ProseDiffColours(t *testing.T) {
+	got := FormatDiff(proseReq(&diff.TextDiff{
+		Lines: []string{
+			"@@ -1,2 +1,2 @@",
+			" context",
+			"-gone",
+			"+here",
+		},
+		Added:   1,
+		Removed: 1,
+		Omitted: 3,
+	}, nil))
+
+	for _, want := range []string{
+		"        " + colorCyan + "@@ -1,2 +1,2 @@" + colorReset + "\n",
+		"        " + colorRed + "-gone" + colorReset + "\n",
+		"        " + colorGreen + "+here" + colorReset + "\n",
+		"        " + colorCyan + "... (3 more lines omitted)" + colorReset + "\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("report =\n%q\nwant it to contain\n%q", got, want)
+		}
+	}
+	if want := "         context\n"; !strings.Contains(got, want) {
+		t.Errorf("a context line keeps its marker and stays uncoloured, got:\n%q", got)
+	}
+}
+
+// TestFormatDiff_ProseDiffOmittedFooter pins that the truncation footer is
+// printed only when lines were dropped: a full diff says nothing about a cap.
+func TestFormatDiff_ProseDiffOmittedFooter(t *testing.T) {
+	without := plain(FormatDiff(proseReq(&diff.TextDiff{
+		Lines:   []string{"-gone", "+here"},
+		Added:   1,
+		Removed: 1,
+	}, nil)))
+	if strings.Contains(without, "omitted") {
+		t.Errorf("a diff that fits must not mention a cap:\n%s", without)
+	}
+}
+
+// TestFormatDiff_BlankContextLineIsEmpty pins that an empty context line prints
+// as an empty line rather than an indent followed by a marker space, so the
+// report never carries trailing whitespace.
+func TestFormatDiff_BlankContextLineIsEmpty(t *testing.T) {
+	got := plain(FormatDiff(proseReq(&diff.TextDiff{
+		Lines:   []string{" a", " ", "-x", "+y"},
+		Added:   1,
+		Removed: 1,
+	}, nil)))
+	for _, line := range strings.Split(got, "\n") {
+		if strings.TrimRight(line, " \t") != line {
+			t.Errorf("report line %q has trailing whitespace:\n%s", line, got)
+		}
+	}
+	if !strings.Contains(got, "         a\n\n        -x\n") {
+		t.Errorf("blank context line is not an empty line:\n%q", got)
+	}
+}
+
+// TestFormatDiff_ModifiedWithoutDiffsPrintsHeadingOnly pins that a modified
+// requirement carrying no diff at all still prints only its heading.
+func TestFormatDiff_ModifiedWithoutDiffsPrintsHeadingOnly(t *testing.T) {
+	got := plain(FormatDiff(proseReq(nil, nil)))
+	want := "--- sw/ ---\n  ~ SW-001  (modified)\n\nSummary: 1 modified, 0 unchanged\n"
+	if !strings.Contains(got, want) {
+		t.Errorf("report =\n%q\nwant it to contain\n%q", got, want)
+	}
+}
+
+// TestFormatDiff_UnchangedPrintsNothing pins that an Unchanged requirement
+// contributes neither a heading nor a diff line.
+func TestFormatDiff_UnchangedPrintsNothing(t *testing.T) {
+	result := &diff.Result{
+		Tag1: "v1",
+		Tag2: "v2",
+		Documents: []diff.DocDiff{{
+			Path: "sw",
+			Reqs: []diff.ReqDiff{{
+				ID:       "SW-001",
+				Category: diff.Unchanged,
+				DocPath:  "sw",
+			}},
+			Unchanged: 1,
+		}},
+		Unchanged: 1,
+	}
+
+	want := "=== Baseline Diff: v1 → v2 ===\n\n--- sw/ ---\n\nSummary: 1 unchanged\n"
+	if got := plain(FormatDiff(result)); got != want {
+		t.Errorf("report =\n%q\nwant\n%q", got, want)
+	}
+}

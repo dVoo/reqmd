@@ -460,7 +460,17 @@ status reflects the spec, never the commenter.
   ID, and message. INFO rows are omitted.
 - **Requirement changes**: a table of added, removed, and modified requirements;
   modified rows list the attribute deltas (`variant[1]: "Base" -> "Premium"`,
-  `title`, and so on). Unchanged requirements are never listed.
+  `title`, and so on), and a prose rewrite is named by the field that moved and
+  its line counts — `body` (+3/-1), `rationale` (+0/-2) — instead of falling back
+  to the title. Unchanged requirements are never listed.
+- **Description changes**: one block per requirement whose body or rationale
+  moved, headed by **`ID`** (`docPath`), then _Body:_ / _Rationale:_ and the line
+  diff in a fenced block. The renderer's own cap applies first (40 rendered
+  lines, both ends kept, the rest counted as omitted); the block then shows at
+  most 25 lines of 500 characters each and names what it dropped, so a shortened
+  diff never reads as the whole one. Every line is collapsed to a single line
+  before it is fenced, and the fence is one backtick longer than the longest run
+  the diff contains, so prose can never close its own block.
 - **Schema changes** and **duplicate requirement IDs**, when present.
 - A footer with the reqmd version, directory, filter, short commit, and a link
   to the workflow run, plus a hidden marker.
@@ -468,7 +478,11 @@ status reflects the spec, never the commenter.
 The same body is always written to the job step summary, so the report survives
 even when commenting is impossible. Comments are capped at 60,000 characters:
 `max-entries` bounds the rows per section and the renderer narrows that width
-itself before it drops a section.
+itself before it drops a section. The description section is dropped first — its
+blocks are the longest by far — and the other sections only disappear when even
+one row of each cannot fit, so a huge diff still shows rows. A prose-only pull
+request is a change: the report counts modified requirements, so
+`comment-mode: on-change` publishes it.
 
 ### Comment modes and the sticky update
 

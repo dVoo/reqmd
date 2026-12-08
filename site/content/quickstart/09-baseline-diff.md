@@ -10,7 +10,7 @@ Compare requirement baselines between two git tags — no checkout needed.
 
 `reqmd baseline diff <root> <refA> [<refB>]` extracts the repository at `<root>` (usually `.`) at each ref — `<refB>` defaults to `HEAD` — via `git archive | tar`, parses both versions through the standard pipeline, and produces a semantic diff:
 
-- **Requirements**: added (`+`), removed (`-`), modified (`~`) with attribute-level detail. A requirement that moved to another section is a modification as well: it is reported as a `parent:` delta, because the section it sits under is part of what the requirement says. Unchanged requirements are not listed.
+- **Requirements**: added (`+`), removed (`-`), modified (`~`) with attribute-level detail. A requirement that moved to another section is a modification as well: it is reported as a `parent:` delta, because the section it sits under is part of what the requirement says. A rewritten body or rationale is a modification too — see [Body and rationale diffs](#body-and-rationale-diffs) below. Unchanged requirements are not listed.
 - **Schemas**: the compiled property projection — a property added or removed, and per property a change to its `type`, `enum`, `required` flag or array `items`. A property that appears or vanishes is reported leaf by leaf, and a `type` or `enum` list is compared as a set, so a reorder is not a change.
 - **Submodules**: added/removed/updated submodule pins, when the tree has submodules (read with `git ls-tree` at each tag)
 
@@ -35,6 +35,10 @@ Example output (illustrative — there is no tag pair with a usable diff in the 
   ~ SYS-FMT-001  (modified)
       priority: "High" → "Critical"
       trace: [STK-GOAL-001] → [STK-GOAL-001, SAFE-003]
+      body:
+         The system shall format the storage on first boot
+        -and report the result.
+        +and report the result to the diagnostics log.
   ~ SYS-FMT-002  (modified)
       parent: "Traceability" → "Format"
 
@@ -53,13 +57,44 @@ One block per document directory (`--- <dir>/ ---`), one line per changed requir
 
 With `--filter`, the expression is compiled **once** over both snapshots' schemas, so filtering on an attribute that only the newer ref declares works; `--relaxed-filter` warns a single time when no snapshot declares it.
 
+## Body and rationale diffs
+
+Prose is content: a requirement whose body or rationale was rewritten is `modified` even when every attribute is identical. Both texts are normalized before comparing — CRLF and lone CR become LF, trailing spaces and tabs are dropped from each line, and leading/trailing blank lines are trimmed — so a change that only reformats the file (a different editor, a re-saved CRLF copy) reports nothing, while blank lines and indentation *inside* the prose are content and do show up.
+
+The changed text is printed under a `body:` or `rationale:` label as a unified diff:
+
+- `-` lines are removed (red), `+` lines are added (green), unchanged context lines are plain — two context lines around each change.
+- A `@@ -a,b +c,d @@` header appears only for a hunk that elides lines, so a short diff that starts at line 1 has no header at all.
+- Two changes separated by four or fewer unchanged lines share one hunk; a bigger gap starts a new one.
+- The rendering keeps at most 40 lines, both the start and the end, and names the rest as `... (N more lines omitted)`. The `added`/`removed` counts always cover the whole diff, not the part that fits, so a large rewrite is not under-counted.
+- A text that is empty on one side diffs from/to zero lines, so clearing a rationale is reported as a removal.
+
+An added, removed or unchanged requirement carries no prose diff — which is also what keeps a report for a tree whose prose did not move identical to one without prose diffs.
+
 ## JSON output for CI
 
 ```sh
 reqmd baseline diff . v1.0.0 v1.1.0 --json
 ```
 
-Produces a structured report suitable for release-note generation or CI gating.
+Produces a structured report suitable for release-note generation or CI gating. Each modified requirement carries `bodyDiff` and/or `rationaleDiff`, and both are absent when that text did not change:
+
+```json
+{
+  "id": "SYS-FMT-001",
+  "category": "modified",
+  "docPath": "02-system",
+  "attrChanges": [{"key": "priority", "oldVal": "High", "newVal": "Critical"}],
+  "bodyDiff": {
+    "lines": ["@@ -12,2 +12,2 @@", " The system shall format the storage", "-and report the result.", "+and report the result to the log."],
+    "added": 1,
+    "removed": 1,
+    "omitted": 12
+  }
+}
+```
+
+`lines` holds the rendered diff (`-`, `+`, a leading space for context, `@@` for a hunk header), `added` and `removed` count the full diff, and `omitted` appears only when the rendered lines were capped. A stable report is what lets a release-note generator or a review comment diff the diff: the shape does not depend on how much of the prose changed.
 
 ## Submodule changes
 

@@ -41,12 +41,14 @@ func (a AttrChange) MarshalJSON() ([]byte, error) {
 
 // ReqDiff is the diff result for a single requirement.
 type ReqDiff struct {
-	ID          string       `json:"id"`
-	Category    Category     `json:"category"`
-	Title       string       `json:"title,omitempty"`
-	DocPath     string       `json:"docPath"`
-	SectionPath string       `json:"sectionPath,omitempty"`
-	AttrChanges []AttrChange `json:"attrChanges,omitempty"`
+	ID            string       `json:"id"`
+	Category      Category     `json:"category"`
+	Title         string       `json:"title,omitempty"`
+	DocPath       string       `json:"docPath"`
+	SectionPath   string       `json:"sectionPath,omitempty"`
+	AttrChanges   []AttrChange `json:"attrChanges,omitempty"`
+	BodyDiff      *TextDiff    `json:"bodyDiff,omitempty"`
+	RationaleDiff *TextDiff    `json:"rationaleDiff,omitempty"`
 }
 
 // DocDiff is the diff result for a single document directory.
@@ -196,9 +198,23 @@ func Diff(docs1, docs2 []model.Document, schemas1, schemas2 map[string]map[strin
 				if oldPath, newPath := sect1[id], sect2[id]; oldPath != newPath {
 					changes = append(changes, AttrChange{Key: "parent", OldVal: oldPath, NewVal: newPath})
 				}
-				if len(changes) > 0 {
+				// Prose is content, not metadata: a body or rationale rewrite is a
+				// reviewable change even with every attribute identical, and is
+				// reported as a line diff rather than as an attribute. Byte-equal
+				// prose is the common case, and equal bytes are always equal after
+				// normalization, so skip the normalization passes entirely.
+				var bodyDiff, rationaleDiff *TextDiff
+				if r1.Body != r2.Body {
+					bodyDiff = diffText(r1.Body, r2.Body)
+				}
+				if r1.Rationale != r2.Rationale {
+					rationaleDiff = diffText(r1.Rationale, r2.Rationale)
+				}
+				if len(changes) > 0 || bodyDiff != nil || rationaleDiff != nil {
 					rd.Category = Modified
 					rd.AttrChanges = changes
+					rd.BodyDiff = bodyDiff
+					rd.RationaleDiff = rationaleDiff
 					dd.Modified++
 					result.Modified++
 				} else {

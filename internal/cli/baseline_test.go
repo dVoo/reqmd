@@ -1,12 +1,15 @@
 package cli
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/dVoo/reqmd/internal/diff"
 	"github.com/dVoo/reqmd/internal/reporter"
 )
 
@@ -718,5 +721,167 @@ func TestBaselineDiff_ParseErrorNamesNoTempPath(t *testing.T) {
 	}
 	if !strings.Contains(out, "sw/schema.yaml") {
 		t.Fatalf("the parse error does not name the document schema:\n%s", out)
+	}
+}
+
+// mdProseReq renders a requirement whose prose follows the attribute fence: a
+// body paragraph and, when non-empty, a *Rationale: line.
+func mdProseReq(id, title, attrs, body, rationale string) string {
+	s := mdReq(id, title, attrs)
+	if body != "" {
+		s += body + "\n\n"
+	}
+	if rationale != "" {
+		s += "*Rationale: " + rationale + "\n\n"
+	}
+	return s
+}
+
+// writeProseRepo commits one document whose single requirement carries the given
+// body and rationale, then commits the second version of the same prose and tags
+// both. attrs stays identical across the tags: every change below is prose.
+func writeProseRepo(t *testing.T, body1, rationale1, body2, rationale2 string) (string, func(args ...string)) {
+	t.Helper()
+	repo := t.TempDir()
+	git := gitHelper(t, repo)
+	git("init", "-q")
+	git("config", "user.email", "test@example.com")
+	git("config", "user.name", "Test")
+
+	writeFile(t, repo, "sw/schema.yaml", variantSchema)
+	writeFile(t, repo, "sw/sw.md", "# Software\n\n"+mdProseReq("SW-001", "Parser", "status: approved\n", body1, rationale1))
+	git("add", "-A")
+	git("commit", "-qm", "v1")
+	git("tag", "v1")
+
+	writeFile(t, repo, "sw/sw.md", "# Software\n\n"+mdProseReq("SW-001", "Parser", "status: approved\n", body2, rationale2))
+	git("add", "-A")
+	git("commit", "-qm", "v2")
+	git("tag", "v2")
+	return repo, git
+}
+
+// TestBaselineDiff_BodyChange pins that a body rewrite is a reviewable change
+// even with every attribute identical: the requirement is modified, only the body
+// block is rendered, and its lines carry the unified-diff markers.
+func TestBaselineDiff_BodyChange(t *testing.T) {
+	repo, _ := writeProseRepo(t,
+		"The parser shall accept a spec tree.\nIt shall be fast.",
+		"Speed matters.",
+		"The parser shall accept a spec tree.\nIt shall be fast enough.",
+		"Speed matters.")
+
+	out, err := runCmd(t, newBaselineDiffCmd(), repo, "v1", "v2")
+	if err != nil {
+		t.Fatalf("baseline diff failed: %v\n%s", err, out)
+	}
+	text := stripANSI(out)
+	for _, want := range []string{
+		"~ SW-001  (modified)",
+		"      body:\n",
+		"        -It shall be fast.\n",
+		"        +It shall be fast enough.\n",
+		"  The parser shall accept a spec tree.\n", // context line keeps its marker
+		"Summary: 1 modified, 0 unchanged",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("report =\n%s\nwant it to contain %q", text, want)
+		}
+	}
+	if strings.Contains(text, "rationale:") {
+		t.Fatalf("an unchanged rationale must print no block:\n%s", text)
+	}
+}
+
+// TestBaselineDiff_RationaleChange is the same contract for the *Rationale: line
+// alone: the body diff stays silent and the rationale block is rendered.
+func TestBaselineDiff_RationaleChange(t *testing.T) {
+	repo, _ := writeProseRepo(t,
+		"The parser shall accept a spec tree.",
+		"Speed matters.",
+		"The parser shall accept a spec tree.",
+		"The standard requires it.")
+
+	out, err := runCmd(t, newBaselineDiffCmd(), repo, "v1", "v2")
+	if err != nil {
+		t.Fatalf("baseline diff failed: %v\n%s", err, out)
+	}
+	text := stripANSI(out)
+	for _, want := range []string{
+		"~ SW-001  (modified)",
+		"      rationale:\n",
+		"        -Speed matters.\n",
+		"        +The standard requires it.\n",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("report =\n%s\nwant it to contain %q", text, want)
+		}
+	}
+	if strings.Contains(text, "      body:") {
+		t.Fatalf("an unchanged body must print no block:\n%s", text)
+	}
+}
+
+// TestBaselineDiff_ProseFormattingNoiseIsUnchanged: an editor rewrite that only
+// flips line endings and adds trailing spaces changes no line of prose, so the
+// requirement is unchanged and nothing is printed for it.
+func TestBaselineDiff_ProseFormattingNoiseIsUnchanged(t *testing.T) {
+	body1 := "The parser shall accept a spec tree.\n\nIt shall be fast."
+	noisy := strings.ReplaceAll(body1, "\n", " \r\n") // CRLF + trailing space per line
+	repo, _ := writeProseRepo(t, body1, "Speed matters.", noisy, "Speed matters.")
+
+	out, err := runCmd(t, newBaselineDiffCmd(), repo, "v1", "v2")
+	if err != nil {
+		t.Fatalf("baseline diff failed: %v\n%s", err, out)
+	}
+	text := stripANSI(out)
+	if strings.Contains(text, "(modified)") || strings.Contains(text, "body:") {
+		t.Fatalf("line-ending and trailing-space noise reported as a change:\n%s", text)
+	}
+	if !strings.Contains(text, "Summary: 1 unchanged") {
+		t.Fatalf("report =\n%s\nwant the requirement counted unchanged", text)
+	}
+}
+
+// TestBaselineDiff_JSONProseDiff pins the machine-readable side: --json carries
+// bodyDiff and rationaleDiff with their counts, and omits the field for prose that
+// did not change (a body-only change carries no rationaleDiff key at all).
+func TestBaselineDiff_JSONProseDiff(t *testing.T) {
+	repo, _ := writeProseRepo(t,
+		"The parser shall accept a spec tree.\nIt shall be fast.",
+		"Speed matters.",
+		"The parser shall accept a spec tree.\nIt shall be fast enough.",
+		"The standard requires it.")
+
+	out, err := runCmd(t, newBaselineDiffCmd(), repo, "v1", "v2", "--json")
+	if err != nil {
+		t.Fatalf("baseline diff --json failed: %v\n%s", err, out)
+	}
+	var result diff.Result
+	if err := json.Unmarshal([]byte(out), &result); err != nil {
+		t.Fatalf("unmarshaling %q: %v", out, err)
+	}
+	if len(result.Documents) != 1 || len(result.Documents[0].Reqs) != 1 {
+		t.Fatalf("result = %+v, want one document with one requirement", result)
+	}
+	req := result.Documents[0].Reqs[0]
+	if req.Category != diff.Modified {
+		t.Fatalf("category = %q, want %q", req.Category, diff.Modified)
+	}
+	if req.BodyDiff == nil {
+		t.Fatalf("bodyDiff = nil, want the body change:\n%s", out)
+	}
+	if req.BodyDiff.Added != 1 || req.BodyDiff.Removed != 1 || req.BodyDiff.Omitted != 0 {
+		t.Errorf("bodyDiff counts = +%d/-%d/%d omitted, want +1/-1/0",
+			req.BodyDiff.Added, req.BodyDiff.Removed, req.BodyDiff.Omitted)
+	}
+	if !slices.Contains(req.BodyDiff.Lines, "-It shall be fast.") {
+		t.Errorf("bodyDiff lines = %q, want the removed line", req.BodyDiff.Lines)
+	}
+	if req.RationaleDiff == nil {
+		t.Fatalf("rationaleDiff = nil, want the rationale change:\n%s", out)
+	}
+	if want := "+The standard requires it."; !slices.Contains(req.RationaleDiff.Lines, want) {
+		t.Errorf("rationaleDiff lines = %q, want %q", req.RationaleDiff.Lines, want)
 	}
 }
