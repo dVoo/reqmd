@@ -84,6 +84,8 @@ Produces a structured report suitable for release-note generation or CI gating. 
   "id": "SYS-FMT-001",
   "category": "modified",
   "docPath": "02-system",
+  "source": "02-system/features.md",
+  "line": 17,
   "attrChanges": [{"key": "priority", "oldVal": "High", "newVal": "Critical"}],
   "bodyDiff": {
     "lines": ["@@ -12,2 +12,2 @@", " The system shall format the storage", "-and report the result.", "+and report the result to the log."],

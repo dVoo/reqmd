@@ -59,7 +59,7 @@ func Build(docs []model.DocFacts, parseErrors []ParseError, filterExpr string, f
 			}
 			for _, ve := range file.ValErrors {
 				if filter.InSet(filterSet, ve.ReqID) {
-					r.ValErrors = append(r.ValErrors, ValidationError{File: ve.File, ReqID: ve.ReqID, Message: ve.Message})
+					r.ValErrors = append(r.ValErrors, ValidationError{File: ve.File, Line: ve.Line, ReqID: ve.ReqID, Message: ve.Message})
 				}
 			}
 		}

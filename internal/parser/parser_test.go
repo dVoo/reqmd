@@ -821,11 +821,12 @@ func bigDoc(t *testing.T, roots int) []byte {
 }
 
 // nodeSummary renders a tree into a comparable string so the chunked result can
-// be compared with the serial one without walking structs field by field.
+// be compared with the serial one without walking structs field by field. Line
+// is part of it: a chunk that restarted its numbering at 1 would fail here.
 func nodeSummary(nodes []*model.Node, depth int) string {
 	var b strings.Builder
 	for _, n := range nodes {
-		fmt.Fprintf(&b, "%*s%s|%s|%s|L%d\n", depth*2, "", n.Kind.String(), n.ID, n.Title, n.Level)
+		fmt.Fprintf(&b, "%*s%s|%s|%s|L%d|line=%d\n", depth*2, "", n.Kind.String(), n.ID, n.Title, n.Level, n.Line)
 		b.WriteString(nodeSummary(n.Children, depth+1))
 	}
 	return b.String()
@@ -844,7 +845,7 @@ func TestParseMD_ChunkedMatchesSerial(t *testing.T) {
 			t.Fatalf("%s: parseMD (chunked): %v", name, err)
 		}
 		// The serial reference: one parse of the whole file, assembled the same way.
-		flat, serialTitle, _, err := parseMDChunk(src, "big.md", ParseOptions{AllowChunking: true})
+		flat, serialTitle, _, err := parseMDChunk(src, "big.md", ParseOptions{AllowChunking: true}, 0)
 		if err != nil {
 			t.Fatalf("%s: parseMDChunk (serial reference): %v", name, err)
 		}
@@ -1301,5 +1302,108 @@ func TestParseMD_H1AsSection(t *testing.T) {
 	}
 	if len(nodes[0].Children) != 1 || nodes[0].Children[0].ID != "REQ-001" || nodes[0].Children[0].ParentID != "" {
 		t.Errorf("children = %v, want REQ-001 nested with no requirement parent", nodes[0].Children)
+	}
+}
+
+// TestNodeLineMatchesHeadingSource pins Node.Line to the physical line of the
+// requirement's heading — the line a `#L<n>` anchor needs — on both parse paths:
+// the goldmark block parser, and the byte scanner `reqmd check` streams through.
+func TestNodeLineMatchesHeadingSource(t *testing.T) {
+	const src = `# Widget Spec
+
+Intro prose that occupies line 3.
+
+## REQ-001: First
+` + "```reqmd\nstatus: approved\n```\n\n" + `Body of the first requirement,
+wrapped over two lines.
+
+### REQ-002: Nested child
+` + "```reqmd\nstatus: approved\n```\n\n" + `REQ-003: Setext requirement
+underlined on the next line
+---
+` + "```reqmd\nstatus: approved\n```\n\n" + "## REQ-004: Last\n```reqmd\nstatus: approved\n```\n"
+
+	// The expected line of each ID, read off the source exactly as
+	// `grep -n '^## <ID>'` reads it: the first line that declares the ID.
+	want := map[string]int{}
+	for i, line := range strings.Split(src, "\n") {
+		// Strip ATX markers of any level, then the ID is the text before the
+		// colon. The setext heading in the fixture arrives without a marker.
+		text := strings.TrimSpace(line)
+		if strings.HasPrefix(text, "#") {
+			text = strings.TrimSpace(strings.TrimLeft(text, "#"))
+		}
+		id, _, found := strings.Cut(text, ":")
+		if !found || !strings.HasPrefix(id, "REQ-") || strings.Contains(id, " ") {
+			continue
+		}
+		if _, seen := want[id]; !seen {
+			want[id] = i + 1
+		}
+	}
+	if len(want) != 4 {
+		t.Fatalf("fixture declares %v, want the 4 requirements", want)
+	}
+
+	for _, tc := range []struct {
+		name string
+		opts ParseOptions
+	}{
+		{"goldmark", ParseOptions{}},
+		{"scanner", ParseOptions{DropBodies: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			nodes, _, _, err := ParseSrc([]byte(src), "w.md", tc.opts)
+			if err != nil {
+				t.Fatalf("ParseSrc: %v", err)
+			}
+			reqs := model.CollectRequirements(nodes)
+			if len(reqs) != 4 {
+				t.Fatalf("requirements = %d, want 4", len(reqs))
+			}
+			for _, r := range reqs {
+				if r.Line != want[r.ID] {
+					t.Errorf("%s: line = %d, want %d", r.ID, r.Line, want[r.ID])
+				}
+				if got := headingLineOf(t, src, r.Line); got != r.ID {
+					t.Errorf("%s: line %d points at %q", r.ID, r.Line, got)
+				}
+			}
+		})
+	}
+}
+
+// headingLineOf returns the requirement ID the given 1-based source line holds,
+// so a test can prove a reported line is where the heading really is.
+func headingLineOf(t *testing.T, src string, line int) string {
+	t.Helper()
+	lines := strings.Split(src, "\n")
+	if line < 1 || line > len(lines) {
+		t.Fatalf("line %d is outside the %d-line source", line, len(lines))
+	}
+	// Any ATX level, and the setext heading that carries no marker at all.
+	text := strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(lines[line-1]), "#"))
+	id, _, _ := strings.Cut(text, ":")
+	return id
+}
+
+// TestNodeLineEmptyHeadingIsZero keeps the two parse paths agreeing about a
+// heading that declares no text: the block parser keeps no source position for
+// it, so neither reports a line rather than inventing one.
+func TestNodeLineEmptyHeadingIsZero(t *testing.T) {
+	for _, src := range []string{"## \n\n```reqmd\nstatus: approved\n```\n", "## ###\n\n```reqmd\nstatus: approved\n```\n"} {
+		for _, opts := range []ParseOptions{{}, {DropBodies: true}} {
+			nodes, _, _, err := ParseSrc([]byte(src), "e.md", opts)
+			if err != nil {
+				t.Fatalf("%+v: %v", opts, err)
+			}
+			reqs := model.CollectRequirements(nodes)
+			if len(reqs) != 1 {
+				t.Fatalf("requirements = %d, want 1", len(reqs))
+			}
+			if reqs[0].Line != 0 {
+				t.Errorf("%+v: line = %d, want 0 for %q", opts, reqs[0].Line, src)
+			}
+		}
 	}
 }

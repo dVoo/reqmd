@@ -51,8 +51,13 @@ type Node struct {
 	Source       string
 	Suppressions []string
 	Children     []*Node
-	Kind         Kind
-	Level        int
+	// Line is the 1-based line of the heading in Source: the line a `#L<n>`
+	// anchor needs. It is 0 when the node has no heading text to locate (a
+	// headingless prose node, or a heading that declares nothing), so a report
+	// never points a reader at a guessed line.
+	Line  int
+	Kind  Kind
+	Level int
 }
 
 // ApplyAttrs installs a requirement's decoded reqmd block: the map becomes

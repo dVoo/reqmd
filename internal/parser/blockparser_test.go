@@ -23,8 +23,8 @@ func nodeStream(nodes []*model.Node, depth int) string {
 		if err != nil {
 			attrs = []byte(fmt.Sprintf("unmarshalable: %v", err))
 		}
-		fmt.Fprintf(&b, "%*s%d|L%d|id=%q|title=%q|parent=%q|src=%q|sup=%v|attrs=%s\n",
-			depth*2, "", n.Kind, n.Level, n.ID, n.Title, n.ParentID, n.Source, n.Suppressions, attrs)
+		fmt.Fprintf(&b, "%*s%d|L%d|line=%d|id=%q|title=%q|parent=%q|src=%q|sup=%v|attrs=%s\n",
+			depth*2, "", n.Kind, n.Level, n.Line, n.ID, n.Title, n.ParentID, n.Source, n.Suppressions, attrs)
 		b.WriteString(nodeStream(n.Children, depth+1))
 	}
 	return b.String()

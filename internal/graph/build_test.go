@@ -481,3 +481,44 @@ func TestNew_LargeVersionAndPinAreNotTruncated(t *testing.T) {
 		t.Errorf("DN-PREDATED delta = %+v, want predated old_pin 3000000000 new_pin 5", *predated)
 	}
 }
+
+// TestDuplicateIDFindingKeepsItsOwnLine pins the line of a duplicate-ID finding
+// to the dropped declaration. The post-pass that stamps a requirement-scoped
+// finding with its heading line must not touch this one: the ID resolves to the
+// FIRST definition, which lives in a different file, so stamping it would anchor
+// the finding at an unrelated line.
+func TestDuplicateIDFindingKeepsItsOwnLine(t *testing.T) {
+	doc := func(dir, file string, line int) model.Document {
+		return model.Document{
+			Path:   "/spec/" + dir,
+			XReqmd: &model.XReqmd{DocumentID: dir, Level: "demo", IDPrefix: "DUP-"},
+			Nodes: []*model.Node{{
+				Kind:   model.KindRequirement,
+				ID:     "DUP-001",
+				Source: file,
+				Line:   line,
+				Attrs:  map[string]any{},
+			}},
+		}
+	}
+	g, err := graph.New([]model.Document{
+		doc("a", "a/a.md", 5),
+		doc("b", "b/b.md", 12),
+	}, nil)
+	if err != nil {
+		t.Fatalf("graph.New: %v", err)
+	}
+	var found []graph.CheckResult
+	for _, r := range g.CheckResults() {
+		if r.Code == graph.CodeDuplicateID {
+			found = append(found, r)
+		}
+	}
+	if len(found) != 1 {
+		t.Fatalf("duplicate-id findings = %d, want 1", len(found))
+	}
+	if found[0].File != "b/b.md" || found[0].Line != 12 {
+		t.Errorf("finding at %s:%d, want b/b.md:12 (the dropped declaration)",
+			found[0].File, found[0].Line)
+	}
+}

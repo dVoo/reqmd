@@ -454,10 +454,25 @@ status reflects the spec, never the commenter.
 
 - A verdict heading (`passed`, `failed`, or `failed (parse error)`) with the
   counts, including the `(strict)` marker when strictness decided the outcome.
-- A counts line: total, valid, invalid, parse errors, warnings.
-- The change line: `+added ~modified -removed unchanged` between the two refs.
-- **Findings**: every ERROR first, then WARNINGs, each with its code, requirement
-  ID, and message. INFO rows are omitted.
+- A status alert under the heading — red `[!CAUTION]` for a failed check, amber
+  `[!WARNING]` for a pass with warnings, and nothing at all on a clean pass —
+  carrying the counts line: total, valid, invalid, and only the non-zero parse
+  error, warning and verdict tallies (`verdicts: 12 pass · 1 fail`, present only
+  when `--results` produced verdict rows). Zero counters are never printed, and
+  the heading stays above the alert so an email or plain-text renderer still
+  shows the verdict.
+- The change line: `+added ~modified -removed unchanged` between the two refs,
+  with the same zero suppression, and `no requirement changes (N unchanged)`
+  only when nothing at all changed.
+- **Findings**: grouped by level and check code, every ERROR before the
+  WARNINGs, the message hoisted to the group header when all of its items share
+  it and repeated per item when they differ. Each item links to the requirement's
+  heading (`…/blob/<sha>/<file>#L<n>`, the head commit for an added or modified
+  requirement and the base commit for a removed one) and falls back to a code
+  span when the report carries no file. INFO rows are omitted, except the verdict
+  tally above. `max-entries` bounds finding *items* across the groups. A group of
+  outdated `version-pin` findings adds a one-line next step — `reqmd repin <dir>`
+  — and never suggests it for a predated pin, which `repin` refuses to rewrite.
 - **Requirement changes**: a table of added, removed, and modified requirements;
   modified rows list the attribute deltas (`variant[1]: "Base" -> "Premium"`,
   `title`, and so on), and a prose rewrite is named by the field that moved and
@@ -471,7 +486,14 @@ status reflects the spec, never the commenter.
   diff never reads as the whole one. Every line is collapsed to a single line
   before it is fenced, and the fence is one backtick longer than the longest run
   the diff contains, so prose can never close its own block.
-- **Schema changes** and **duplicate requirement IDs**, when present.
+- **Schema changes**: one bullet per distinct change, deduplicated across the
+  documents a shared base schema fans out to. An array value (`enum`, `type`)
+  reports its set delta (`added "tbd"`) instead of a truncated pair, a change
+  over more than one document says so (`(4 docs)`) and folds the paths into a
+  `<details>` block past three, and a `via <origin>` note appears when the JSON
+  names the schema file that declares the property. Values are code spans, so a
+  schema value can never become a live mention.
+- **Duplicate requirement IDs**, when present.
 - A footer with the reqmd version, directory, filter, short commit, and a link
   to the workflow run, plus a hidden marker.
 

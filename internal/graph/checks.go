@@ -78,6 +78,21 @@ func (g *Graph) CheckResults() []CheckResult {
 		sortCheckResults(slot)
 		results = append(results, slot...)
 	}
+	// One pass, after the concurrent groups have joined: a finding that names a
+	// requirement points at its heading, so a comment or an editor can deep-link
+	// to the line the problem is on. Findings that belong to no requirement keep
+	// line 0.
+	for i := range results {
+		// A finding that already names its line keeps it: a duplicate-ID finding
+		// belongs to the dropped declaration, whose line is in another file than
+		// the requirement the ID resolves to.
+		if results[i].ReqID == "" || results[i].Line != 0 {
+			continue
+		}
+		if slot, ok := g.lookup(results[i].ReqID); ok {
+			results[i].Line = int(g.nodes[slot].line)
+		}
+	}
 	return results
 }
 

@@ -23,6 +23,9 @@ type FactFinding struct {
 	File    string
 	ReqID   string
 	Message string
+	// Line is the 1-based line of the failing requirement's heading, 0 when the
+	// parser could not locate it. It lets a finding deep-link into the file.
+	Line int
 }
 
 // FileFacts is one file's streamed Pass-1 output. It holds no attribute maps
@@ -69,12 +72,15 @@ type ReqFact struct {
 	// expectation (nil when it declares none, empty for the explicit
 	// `[]` opt-out); HasRequiresTraceFrom separates those two cases from
 	// "absent", where the document default applies.
-	RequiresTraceFrom    []string
-	Suppressions         []string
-	TraceRefs            []TraceRefFact
-	Level                int
-	Kind                 Kind
-	Version              int
+	RequiresTraceFrom []string
+	Suppressions      []string
+	TraceRefs         []TraceRefFact
+	Level             int
+	Kind              Kind
+	Version           int
+	// Line is the 1-based line of the requirement's heading in File, 0 when the
+	// parser could not locate it.
+	Line                 int
 	HasRequiresTraceFrom bool
 	HasDispositionReason bool
 	IsResult             bool
@@ -126,6 +132,7 @@ func FactFromNode(req *Node, xr *XReqmd, opts FactOptions) ReqFact {
 		ID:                req.ID,
 		ParentID:          req.ParentID,
 		File:              req.Source,
+		Line:              req.Line,
 		Level:             req.Level,
 		Kind:              req.Kind,
 		Status:            AttrString(req.Attrs, AttrStatus),

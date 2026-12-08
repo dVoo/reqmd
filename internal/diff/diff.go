@@ -41,11 +41,19 @@ func (a AttrChange) MarshalJSON() ([]byte, error) {
 
 // ReqDiff is the diff result for a single requirement.
 type ReqDiff struct {
-	ID            string       `json:"id"`
-	Category      Category     `json:"category"`
-	Title         string       `json:"title,omitempty"`
-	DocPath       string       `json:"docPath"`
-	SectionPath   string       `json:"sectionPath,omitempty"`
+	ID          string   `json:"id"`
+	Category    Category `json:"category"`
+	Title       string   `json:"title,omitempty"`
+	DocPath     string   `json:"docPath"`
+	SectionPath string   `json:"sectionPath,omitempty"`
+	// Source is the requirement's .md file, relative to the compared spec tree
+	// (e.g. 03-software/firmware.md). A removed requirement names the file it was
+	// removed from; an added or modified one names the file it is in now.
+	Source string `json:"source,omitempty"`
+	// Line is the 1-based line of the requirement's heading in Source, from the
+	// same snapshot as Source. Zero means the parser could not locate it, and
+	// the field is then omitted rather than pointing at line 0.
+	Line          int          `json:"line,omitempty"`
 	AttrChanges   []AttrChange `json:"attrChanges,omitempty"`
 	BodyDiff      *TextDiff    `json:"bodyDiff,omitempty"`
 	RationaleDiff *TextDiff    `json:"rationaleDiff,omitempty"`
@@ -173,6 +181,8 @@ func Diff(docs1, docs2 []model.Document, schemas1, schemas2 map[string]map[strin
 			case ok1 && !ok2:
 				rd.Category = Removed
 				rd.Title = r1.Title
+				rd.Source = r1.Source
+				rd.Line = r1.Line
 				dd.Removed++
 				result.Removed++
 
@@ -180,6 +190,8 @@ func Diff(docs1, docs2 []model.Document, schemas1, schemas2 map[string]map[strin
 				rd.Category = Added
 				rd.Title = r2.Title
 				rd.SectionPath = sect2[id]
+				rd.Source = r2.Source
+				rd.Line = r2.Line
 				dd.Added++
 				result.Added++
 
@@ -191,6 +203,9 @@ func Diff(docs1, docs2 []model.Document, schemas1, schemas2 map[string]map[strin
 				// section path is reported as "parent".
 				rd.Title = r2.Title
 				rd.SectionPath = sect2[id]
+				// The newer snapshot describes where the requirement is now.
+				rd.Source = r2.Source
+				rd.Line = r2.Line
 				changes := diffAttrs(differ, r1.Attrs, r2.Attrs)
 				if r1.Title != r2.Title {
 					changes = append(changes, AttrChange{Key: "title", OldVal: r1.Title, NewVal: r2.Title})

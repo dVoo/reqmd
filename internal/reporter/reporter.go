@@ -20,6 +20,9 @@ type ValidationError struct {
 	File    string
 	ReqID   string
 	Message string
+	// Line is the 1-based line of the failing requirement's heading in File, 0
+	// when the parser could not locate it.
+	Line int
 }
 
 // ParseError describes a structural problem (file unreadable, bad YAML, etc.).
@@ -623,8 +626,12 @@ type jsonChk struct {
 	Code      string `json:"code,omitempty"`
 	Direction string `json:"direction,omitempty"`
 	Outcome   string `json:"outcome,omitempty"`
-	Source    string `json:"source,omitempty"`
-	Message   string `json:"message"`
+	// Source is the requirement's .md file and Line its 1-based heading line, so
+	// a finding can deep-link into the file. Line is omitted when unknown: no
+	// consumer should ever see "line": 0.
+	Source  string `json:"source,omitempty"`
+	Line    int    `json:"line,omitempty"`
+	Message string `json:"message"`
 }
 
 type jsonParseErr struct {
@@ -741,7 +748,16 @@ func (r *Report) jsonSection(dh DocHeader) jsonDocSection {
 
 		// Schema validation errors
 		for _, ve := range r.valErrorsByReq[reqID] {
-			checks = append(checks, jsonChk{Level: graph.LevelError, Message: ve.Message})
+			// Attribute-validation failures carry a code like every graph
+			// finding: consumers group findings by [level, code] and render the
+			// code as the group label, so an empty code reads as a null heading.
+			checks = append(checks, jsonChk{
+				Level:   graph.LevelError,
+				Code:    "schema",
+				Source:  ve.File,
+				Line:    ve.Line,
+				Message: ve.Message,
+			})
 		}
 		// Trace graph results
 		for _, gc := range r.graphChecksByReq[reqID] {
@@ -751,6 +767,7 @@ func (r *Report) jsonSection(dh DocHeader) jsonDocSection {
 				Direction: gc.Direction,
 				Outcome:   gc.Outcome,
 				Source:    gc.File,
+				Line:      gc.Line,
 				Message:   gc.Message,
 			})
 		}
@@ -801,6 +818,7 @@ func jsonChecks(findings []graph.CheckResult, withID bool) []jsonChk {
 			Direction: gc.Direction,
 			Outcome:   gc.Outcome,
 			Source:    gc.File,
+			Line:      gc.Line,
 			Message:   gc.Message,
 		}
 		if withID {

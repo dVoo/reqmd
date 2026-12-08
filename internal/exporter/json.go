@@ -258,6 +258,7 @@ type jsonFinding struct {
 	Direction string `json:"direction"`
 	Outcome   string `json:"outcome"`
 	File      string `json:"file"`
+	Line      int    `json:"line,omitempty"`
 	Message   string `json:"message"`
 }
 
@@ -275,6 +276,7 @@ func (j *JSON) ExportFindings(w io.Writer, g *graph.Graph) error {
 			Direction: r.Direction,
 			Outcome:   r.Outcome,
 			File:      r.File,
+			Line:      r.Line,
 			Message:   r.Message,
 		}
 		if err := enc.Encode(&row); err != nil {

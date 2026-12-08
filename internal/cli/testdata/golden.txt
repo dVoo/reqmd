@@ -83,6 +83,7 @@ exit 0
               "level": "WARNING",
               "code": "missing-coverage",
               "source": "testdata/golden/spec/sw/sw.md",
+              "line": 28,
               "message": "no upstream trace: no approved requirement from \"tests\" traces to this item"
             }
           ],
@@ -95,12 +96,14 @@ exit 0
               "level": "WARNING",
               "code": "broken-ref",
               "source": "testdata/golden/spec/sw/sw.md",
+              "line": 39,
               "message": "broken reference: target \"SYS-999\" not found in \"sys\""
             },
             {
               "level": "WARNING",
               "code": "missing-coverage",
               "source": "testdata/golden/spec/sw/sw.md",
+              "line": 39,
               "message": "no upstream trace: no approved requirement from \"tests\" traces to this item"
             }
           ],
@@ -580,10 +583,10 @@ req,TC-002,Grammar round trip,"[""Premium""]","[""sw/SW-002""]",,,,,approved,Rou
 
 === export-json ===
 exit 0
---- findings.ndjson (637 bytes)
-{"level":"WARNING","req_id":"SW-004","code":"broken-ref","direction":"","outcome":"","file":"testdata/golden/spec/sw/sw.md","message":"broken reference: target \"SYS-999\" not found in \"sys\""}
-{"level":"WARNING","req_id":"SW-003","code":"missing-coverage","direction":"","outcome":"","file":"testdata/golden/spec/sw/sw.md","message":"no upstream trace: no approved requirement from \"tests\" traces to this item"}
-{"level":"WARNING","req_id":"SW-004","code":"missing-coverage","direction":"","outcome":"","file":"testdata/golden/spec/sw/sw.md","message":"no upstream trace: no approved requirement from \"tests\" traces to this item"}
+--- findings.ndjson (667 bytes)
+{"level":"WARNING","req_id":"SW-004","code":"broken-ref","direction":"","outcome":"","file":"testdata/golden/spec/sw/sw.md","line":39,"message":"broken reference: target \"SYS-999\" not found in \"sys\""}
+{"level":"WARNING","req_id":"SW-003","code":"missing-coverage","direction":"","outcome":"","file":"testdata/golden/spec/sw/sw.md","line":28,"message":"no upstream trace: no approved requirement from \"tests\" traces to this item"}
+{"level":"WARNING","req_id":"SW-004","code":"missing-coverage","direction":"","outcome":"","file":"testdata/golden/spec/sw/sw.md","line":39,"message":"no upstream trace: no approved requirement from \"tests\" traces to this item"}
 --- requirements.ndjson (3810 bytes)
 {"attrs":{"variant":["Base","Premium"]},"id":"SW-001","title":"Tokenizer","doc_path":"testdata/golden/spec/sw","doc_title":"Software Requirements","level":"software","section_path":"Parser","ordinal":1,"status":"approved","disposition":"","disposition_reason":"","verify":"Test","parent_id":"","source":"testdata/golden/spec/sw/sw.md","trace":["sys/SYS-001~2"],"requires_trace_from":null,"suppressions":null,"version":"1"}
 {"attrs":{"variant":["Premium"]},"id":"SW-002","title":"Grammar","doc_path":"testdata/golden/spec/sw","doc_title":"Software Requirements","level":"software","section_path":"Parser","ordinal":2,"status":"approved","disposition":"","disposition_reason":"","verify":"Test","parent_id":"","source":"testdata/golden/spec/sw/sw.md","trace":["sys/SYS-003~1"],"requires_trace_from":null,"suppressions":null,"version":null}

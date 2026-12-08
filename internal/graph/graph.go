@@ -70,7 +70,10 @@ type CheckResult struct {
 	Outcome   string // verification verdict (pass|fail|skipped|inconclusive); only set for CodeVerdict
 	ReqID     string
 	File      string
-	Message   string
+	// Line is the 1-based line of the requirement's heading in File, 0 when
+	// the finding belongs to no requirement or its line is unknown.
+	Line    int
+	Message string
 }
 
 // docMeta is the per-document projection every graph keeps, so a node can name
@@ -137,7 +140,10 @@ type CachedNode struct {
 	dispID    uint16
 	verifyID  uint16
 	outcomeID uint16
-	flags     uint32
+	// line is the 1-based heading line, 0 when the parser could not locate it.
+	// It fits the record's tail padding, so 48 bytes stay 48 bytes.
+	line  uint32
+	flags uint32
 }
 
 // Graph wraps a dense node slice with the indexes the Pass 2 checks need. It

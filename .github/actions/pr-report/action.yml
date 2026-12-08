@@ -112,7 +112,8 @@ inputs:
     default: always
   max-entries:
     description: >-
-      Maximum entries shown inline per section; the overflow folds into a
+      Maximum entries shown inline per section (for the findings section: the
+      number of findings, not of grouping headers); the overflow folds into a
       `<details>` block that shows at most the same number again. The renderer
       narrows this width on its own when a section would exceed the 60,000
       character comment budget, so a huge diff still shows rows.
@@ -396,6 +397,9 @@ runs:
         INPUT_COMMENT_MODE: ${{ inputs.comment-mode }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
         PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PR_BASE_REPO: ${{ github.event.pull_request.base.repo.full_name }}
         HEAD_REPO_ID: ${{ github.event.pull_request.head.repo.id }}
         BASE_REPO_ID: ${{ github.event.pull_request.base.repo.id }}
       run: |
@@ -562,6 +566,33 @@ runs:
         done
         footer=$(printf -- '---\n<sub>%s</sub>\n%s' "$footer_line" "$marker")
 
+        # Blob bases for the requirement links. A fork PR must point at the
+        # fork head commit for added/modified requirements and at the base
+        # commit for removed ones (the file no longer exists on HEAD). A
+        # deleted fork reports an empty slug, so both stay empty and the
+        # renderer falls back to code spans instead of dead links.
+        blob_server="${GITHUB_SERVER_URL:-https://github.com}"
+        blob_server="${blob_server%/}"
+        if [ -z "${PR_NUMBER:-}" ]; then
+          head_link_repo="${GITHUB_REPOSITORY:-}"
+          head_link_sha="${GITHUB_SHA:-}"
+          base_link_repo="${GITHUB_REPOSITORY:-}"
+          base_link_sha="${GITHUB_SHA:-}"
+        else
+          head_link_repo="${PR_HEAD_REPO:-}"
+          head_link_sha="${PR_HEAD_SHA:-${GITHUB_SHA:-}}"
+          base_link_repo="${PR_BASE_REPO:-}"
+          base_link_sha="${PR_BASE_SHA:-${GITHUB_SHA:-}}"
+        fi
+        head_blob=""
+        if [ -n "$head_link_repo" ] && [ -n "$head_link_sha" ]; then
+          head_blob="${blob_server}/${head_link_repo}/blob/${head_link_sha}"
+        fi
+        base_blob=""
+        if [ -n "$base_link_repo" ] && [ -n "$base_link_sha" ]; then
+          base_blob="${blob_server}/${base_link_repo}/blob/${base_link_sha}"
+        fi
+
         # Build the full report in jq using --slurpfile so large JSON reports
         # never hit OS ARG_MAX limits. All JSON values are sanitized with the
         # exact same rules as the shell helpers above.
@@ -571,10 +602,13 @@ runs:
           --argjson max_entries "$max_entries"
           --arg strict_input "${INPUT_STRICT:-false}"
           --arg spec_dir "$spec_dir"
+          --arg workspace "${GITHUB_WORKSPACE:-}"
           --arg dir_code "$dir_code"
           --arg check_err_prose "$check_err_prose"
           --arg diff_note_prose "$diff_note_prose"
           --arg footer "$footer"
+          --arg head_blob "$head_blob"
+          --arg base_blob "$base_blob"
         )
         if [ "$check_ok" = "true" ]; then
           jq_args+=(--slurpfile check "$CHECK_JSON")
@@ -636,14 +670,89 @@ runs:
             tostring
             | if test("^[0-9a-fA-F]{40}$") then .[0:7] else . end;
 
+          # Only ERROR and WARNING rows are rendered, so the icon has two states.
           def level_icon:
-            if . == "ERROR" then "❌"
-            elif . == "WARNING" then "⚠️"
-            else "ℹ️"
-            end;
+            if . == "WARNING" then "⚠️" else "❌" end;
 
           def plural($n; $one; $many):
             if $n == 1 then "1 \($one)" else "\($n) \($many)" end;
+
+          # Quote a block as GFM alert body lines, keeping empty lines bare.
+          def quote:
+            split("\n") | map(if . == "" then ">" else "> \(.)" end) | join("\n");
+
+          # Join non-empty blocks with a blank line between them.
+          def joined($blocks):
+            $blocks | map(select(. != "")) | join("\n\n");
+
+          # Tree-relative prefix for `dir`. A diff source is spec-relative
+          # ("03-software/firmware.md") while a check finding already carries
+          # the dir ("requirements/03-software/firmware.md"), so the prefix is
+          # added only once.
+          # The tree prefix a reported source needs to become repository-relative.
+          # `reqmd check <dir>` keeps the dir in its source paths while
+          # `baseline diff` reports them relative to the compared tree, so the
+          # prefix is prepended once (see path_in_tree). An absolute dir is a
+          # runner path: map it back through the workspace, and when it lies
+          # outside the checkout leave it empty, because a prefix that names no
+          # path in the repository would only produce a dead link.
+          def dir_prefix:
+            ($spec_dir // "")
+            | sub("^\\./"; "")
+            | sub("/+$"; "")
+            | (if startswith("/") then
+                 ($ARGS.named.workspace // "") as $ws
+                 | if $ws != "" and startswith($ws + "/") then
+                     .[($ws | length) + 1:]
+                   else "" end
+               else . end)
+            | if . == "" or . == "." then "" else . end;
+
+          def path_in_tree($p):
+            ($p // "") as $path
+            | (dir_prefix) as $d
+            | if ($path | startswith("/")) then ""
+              elif $path == "" or $d == "" or ($path | startswith($d + "/")) then $path
+              else "\($d)/\($path)"
+              end;
+
+          # Absolute URL for one file, or "" when the repository slug is
+          # unknown (a deleted fork) so the caller falls back to a code span.
+          # `line` is the requirement heading, used as the anchor. A
+          # repo-relative or owner/repo-relative path does not resolve in a
+          # pull-request comment, so the base carries server, repo and commit.
+          def blob_url($base; $source; $line):
+            ($base // "") as $b
+            | path_in_tree($source) as $s
+            | if $b == "" or $s == "" then ""
+              else
+                ($s | gsub("%"; "%25") | gsub(" "; "%20") | gsub("\\|"; "%7C")
+                       | gsub("#"; "%23") | gsub("\\("; "%28")
+                       | gsub("\\)"; "%29") | gsub("\\?"; "%3F")) as $p
+                | if ($line // 0) > 0 then "\($b)/\($p)#L\($line)" else "\($b)/\($p)" end
+              end;
+
+          def ref($links; $base; $text; $source; $line):
+            (if $links then blob_url($base; $source; $line) else "" end) as $u
+            | if $u == "" then ($text | code_span)
+              else "[\($text | code_span)](\($u))"
+              end;
+
+          def ref_cell($links; $base; $text; $source; $line):
+            (if $links then blob_url($base; $source; $line) else "" end) as $u
+            | if $u == "" then ($text | code_cell)
+              else "[\($text | code_cell)](\($u))"
+              end;
+
+          # Canonical verdict order; the counts line shows the first three
+          # outcomes that actually occur.
+          def outcome_rank:
+            if . == "pass" then 0
+            elif . == "fail" then 1
+            elif . == "inconclusive" then 2
+            elif . == "skipped" then 3
+            else 4
+            end;
 
           ($check[0]) as $c
           | ($diff[0]) as $d
@@ -651,26 +760,31 @@ runs:
           # Collect all non-passing findings from check.json:
           # parse_errors (.file), document_findings (.source, no .id),
           # results (.id or .source), and per-requirement checks (omit INFO).
+          # `source`/`line` place a finding in the tree (may be absent);
+          # `direction` drives the version-pin next-step hint.
           | (if $c != null then
               [
                 (($c.parse_errors // [])[]
-                  | {level: "ERROR", code: "parse-error", id: (.file // ""), message: (.message // "")}),
+                  | {level: "ERROR", code: "parse-error", id: (.file // ""), source: (.file // ""), line: 0, direction: "", message: (.message // "")}),
                 (($c.document_findings // [])[]
                   | select((.level // "") != "INFO")
-                  | {level: (.level // "ERROR"), code: (.code // ""), id: (.source // ""), message: (.message // "")}),
+                  | {level: (.level // "ERROR"), code: (.code // ""), id: (.source // ""), source: (.source // ""), line: (.line // 0), direction: (.direction // ""), message: (.message // "")}),
                 (($c.results // [])[]
                   | select((.level // "") != "INFO")
-                  | {level: (.level // "ERROR"), code: (.code // ""), id: (if (.id // "") != "" then .id else (.source // "") end), message: (.message // "")}),
+                  | {level: (.level // "ERROR"), code: (.code // ""), id: (if (.id // "") != "" then .id else (.source // "") end), source: (.source // ""), line: (.line // 0), direction: (.direction // ""), message: (.message // "")}),
                 (($c.documents // [])[]
                   | (.requirements // [])[] as $r
                   | ($r.checks // [])[]
                   | select((.level // "") != "INFO")
-                  | {level: (.level // "ERROR"), code: (if (.code // "") != "" then .code else "schema" end), id: ($r.id // ""), message: (.message // "")})
+                  | {level: (.level // "ERROR"), code: (if (.code // "") != "" then .code else "schema" end), id: ($r.id // ""), source: (.source // ""), line: (.line // 0), direction: (.direction // ""), message: (.message // "")})
               ]
              else [] end) as $all_findings
           # Show ERROR findings before WARNING findings so critical failures
-          # always appear above the max-entries fold.
+          # always appear above the max-entries fold. Grouping sorts by
+          # (level, code), which keeps that order.
           | ([$all_findings[] | select(.level == "ERROR")] + [$all_findings[] | select(.level != "ERROR")]) as $findings
+          | ([$findings | group_by([.level, .code])[]
+              | {level: .[0].level, code: (.[0].code // ""), items: .}]) as $finding_groups
 
           | ([$findings[] | select(.level == "ERROR")] | length) as $err_count
           # One source for the count and the list, so the heading can never
@@ -679,36 +793,122 @@ runs:
           | ([$findings[] | select(.level == "WARNING")] | length) as $warn_count
           | (if $c != null then (($c.summary.strict // false) or ($strict_input == "true")) else ($strict_input == "true") end) as $is_strict
 
+          # Verdict tally from the per-measure INFO rows `check --json` emits
+          # when verification results are attached (code "verdict"). Absent
+          # for a tree without results, in which case the tally stays empty.
+          | (if $c != null then
+               [ ($c.documents // [])[]
+                 | (.requirements // [])[]
+                 | (.checks // [])[]
+                 | select((.code // "") == "verdict")
+                 | (.outcome // "")
+                 | select(. != "") ]
+               | group_by(.)
+               | map({outcome: .[0], n: length})
+               | sort_by(.outcome | outcome_rank)
+               | .[0:3]
+               | map("\(.n) \(.outcome | prose)")
+             else [] end) as $tally
+
           # Verdict comes strictly from the captured process exit code.
           | (if $spec_dir != "." then " (\($dir_code))" else "" end) as $dir_label
           | (if $c != null then
-               " — \(plural($err_count; "error"; "errors")), \(plural($warn_count; "warning"; "warnings"))\(if $exit_code != 0 and $is_strict and $err_count == 0 and $warn_count > 0 then " (strict)" else "" end)"
+               ([ (if $err_count > 0 then plural($err_count; "error"; "errors") else empty end),
+                  (if $warn_count > 0 then plural($warn_count; "warning"; "warnings") else empty end),
+                  (if $exit_code != 0 and $is_strict and $err_count == 0 and $warn_count > 0 then "(strict)" else empty end) ]
+                | join(", ")) as $label
+               | if $label == "" then "" else " — \($label)" end
              else "" end) as $counts_label
-          | (if $exit_code == 0 then
+          # An unrenderable check report ($c == null) never earns a pass glyph,
+          # whatever the exit code says: the counts below it are unavailable, so
+          # a green heading would claim a verdict nothing verified.
+          | (if $exit_code == 0 and $c != null then
                "### ✅ reqmd check passed\($dir_label)\($counts_label)"
+             elif $c == null then
+               "### ⚠️ reqmd check report unreadable\($dir_label)"
              elif $exit_code == 2 then
                "### ❌ reqmd check failed (parse error)\($dir_label)\($counts_label)"
              else
                "### ❌ reqmd check failed\($dir_label)\($counts_label)"
              end) as $heading
 
+          # Counts: a zero parse-error or warning count is noise, so it is
+          # omitted rather than printed (zeros are called out only where they
+          # are the message: valid/invalid, unchanged).
           | (if $c != null then
                ($c.summary // {}) as $s
-               | "**Checks:** \($s.total // 0) total · \($s.valid // 0) valid · \($s.invalid // 0) invalid · \($s.parse_errors // 0) parse errors · \($s.warnings // 0) warnings\(if $is_strict then " · strict" else "" end)"
+               | ["\($s.total // 0) total",
+                  "\($s.valid // 0) valid",
+                  "\($s.invalid // 0) invalid"]
+                 + (if ($s.parse_errors // 0) > 0 then [plural($s.parse_errors; "parse error"; "parse errors")] else [] end)
+                 + (if ($s.warnings // 0) > 0 then [plural($s.warnings; "warning"; "warnings")] else [] end)
+                 + (if ($tally | length) > 0 then ["verdicts: \($tally | join(" · "))"] else [] end)
+                 + (if $is_strict then ["strict"] else [] end)
+               | "**Checks:** \(join(" · "))"
              else
                "**Checks:** report could not be rendered (exit \($exit_code))."
-               + (if $check_err_prose != "" then "\n\n> \($check_err_prose)" else "" end)
+               + (if $check_err_prose != "" then "\n\n\($check_err_prose)" else "" end)
              end) as $checks_line
 
+          | # Nothing at all changed (requirements, schema keys, schema
+            # properties, submodules, duplicates) is the only case that names
+            # the unchanged count.
+            (if $d != null then
+               (($d.added // 0) + ($d.modified // 0) + ($d.removed // 0)
+                + ([($d.schemas // [])[]
+                    | ((.changes // []) | length) + ((.added // []) | length) + ((.removed // []) | length)]
+                   | add // 0)
+                + (($d.submodules // []) | length)
+                + (($d.duplicates // []) | length)) == 0
+             else true end) as $nothing_changed
           | (if $d != null then
-               "**Changes** (\($d.tag1 | short_ref | code_span) → \($d.tag2 | short_ref | code_span)): **+\($d.added // 0)** added · **~\($d.modified // 0)** modified · **-\($d.removed // 0)** removed · \($d.unchanged // 0) unchanged"
+               (($d.added // 0) + ($d.modified // 0) + ($d.removed // 0)) as $moved
+               | "**Changes** (\($d.tag1 | short_ref | code_span) → \($d.tag2 | short_ref | code_span)): "
+                 + (if $moved == 0 then
+                      "no requirement changes"
+                      + (if $nothing_changed and ($d.unchanged // 0) > 0 then " (\($d.unchanged) unchanged)" else "" end)
+                    else
+                      [ (if ($d.added // 0) > 0 then "**+\($d.added)** added" else empty end),
+                        (if ($d.modified // 0) > 0 then "**~\($d.modified)** modified" else empty end),
+                        (if ($d.removed // 0) > 0 then "**-\($d.removed)** removed" else empty end) ]
+                      | join(" · ")
+                    end)
              elif $diff_note_prose != "" then
                "**Changes:** \($diff_note_prose)"
              else
                ""
              end) as $changes_line
 
-          | ([$heading, $checks_line, (if $changes_line != "" then $changes_line else empty end)] | join("\n\n")) as $header
+          # Repin hint: only version pins that are behind upstream. A predated
+          # pin is deliberate, and `reqmd repin` leaves those alone.
+          | ([ $finding_groups[]
+               | select((.code // "") == "version-pin")
+               | .items[]
+               | select((.direction // "") == "outdated") ]
+             | length) as $outdated_pins
+          | (if $outdated_pins == 0 then ""
+             else
+               "> [!NOTE]\n> **Next step:** Run \("reqmd repin \($spec_dir)" | code_span) to update \(plural($outdated_pins; "outdated version pin"; "outdated version pins")). (It never rewrites predated pins.)"
+             end) as $next_note
+
+          # A failing check gets CAUTION, a passing check with warnings
+          # WARNING, a clean pass no alert at all (a TIP alert would paint
+          # GitHub hardcoded "Tip" title). The heading above keeps the
+          # verdict readable in renderers without alert support.
+          | (if $exit_code != 0 then "CAUTION"
+             elif $warn_count > 0 then "WARNING"
+             else ""
+             end) as $alert_kind
+          | (if $alert_kind == ""
+             then joined([$checks_line, $changes_line])
+             else
+               "> [!\($alert_kind)]\n"
+               + ([$checks_line, $changes_line]
+                  | map(select(. != "") | quote)
+                  | join("\n"))
+             end) as $alert
+
+          | joined([$heading, $alert, $next_note]) as $header
 
           # Collected change sets, so the section builders only render: changed
           # requirements (never the unchanged ones), the flattened schema and
@@ -723,19 +923,36 @@ runs:
           | ([$req_changes[]
               | select(.category == "modified"
                        and (.bodyDiff != null or .rationaleDiff != null))]) as $desc_changes
+
+          # Distinct schema property changes. The same base.yaml edit fans out
+          # to every document that includes it, so identical
+          # (path, oldVal, newVal) triples collapse into one row that names how
+          # many documents it reached.
+          | (if $d != null then
+               [ ($d.schemas // [])[] as $sc
+                 | ($sc.changes // [])[]
+                 | {doc: ($sc.path // ""), path: (.path // ""), old: .oldVal, new: .newVal, origin: (.origin // "")} ]
+               | group_by([.path, (.old | tojson), (.new | tojson)])
+               | map({
+                   path: .[0].path,
+                   old: .[0].old,
+                   new: .[0].new,
+                   origin: ([.[].origin | select(. != "")] | first // ""),
+                   docs: ([.[].doc] | unique)
+                 })
+             else [] end) as $schema_changes
           | (if $d != null then
                [
                  (($d.schemas // [])[] as $sc |
                    ((($sc.added // [])[] | "- \($sc.path | code_span): added key \(code_span)"),
-                    (($sc.removed // [])[] | "- \($sc.path | code_span): removed key \(code_span)"),
-                    (($sc.changes // [])[] | "- \($sc.path | code_span) \(.path | code_span): \(.oldVal | val_str | trunc(120) | code_span) → \(.newVal | val_str | trunc(120) | code_span)"))),
+                    (($sc.removed // [])[] | "- \($sc.path | code_span): removed key \(code_span)"))),
                  (($d.submodules // [])[] |
                    "- submodule \(.path | code_span) (\(.status | prose))"
                    + (if (.oldSha // "") != "" or (.newSha // "") != "" then
                         ": \(if (.oldSha // "") != "" then (.oldSha | short_ref | code_span) else "`none`" end) → \(if (.newSha // "") != "" then (.newSha | short_ref | code_span) else "`none`" end)"
                       else "" end))
                ]
-             else [] end) as $schema_items
+             else [] end) as $schema_extra_items
           | (if $d != null then ($d.duplicates // []) else [] end) as $dups
 
           # Sections are builders over a per-section row budget `$e`, not fixed
@@ -744,25 +961,86 @@ runs:
           # diff must still show rows. Folded overflow is capped at the same
           # width, so one section never renders more than 2 x $e rows.
           | 60000 as $budget
-          | (def fmt_finding:
-               "- \(.level | level_icon)"
-               + (if (.code // "") != "" then " \(.code | code_span)" else "" end)
-               + (if (.id // "") != "" then " \(.id | code_span)" else "" end)
-               + " — \(.message | prose)";
-
-             def fold($more_shown; $remaining; $label; $body):
+          | (def fold($more_shown; $remaining; $label; $body):
                "\n\n<details>\n<summary>Show \($more_shown) of the remaining \($remaining) \($label)</summary>\n\n\($body)\n</details>";
 
-             # Findings (omitted when empty)
-             def sec_findings($e):
-               ($findings | length) as $n
-               | if $n == 0 then ""
+             # `added "tbd"` / `removed "draft"` for array values (enum, type);
+             # `old → new` otherwise. A truncated [...] hides what moved.
+             def set_delta($old; $new):
+               if ($old | type) == "array" and ($new | type) == "array" then
+                 (($new - $old) | map(tojson | code_span)) as $add
+                 | (($old - $new) | map(tojson | code_span)) as $rem
+                 | [ (if ($add | length) > 0 then "added \($add | join(", "))" else empty end),
+                     (if ($rem | length) > 0 then "removed \($rem | join(", "))" else empty end) ]
+                 | join(", ")
+               else
+                 "\($old | val_str | trunc(120) | code_span) → \($new | val_str | trunc(120) | code_span)"
+               end;
+
+             def fmt_schema_change:
+               (.docs | length) as $nd
+               | "- \((.docs[0] // "") | code_span) \(.path | code_span): \(set_delta(.old; .new))"
+                 + (if $nd > 1 then " (\($nd) docs)" else "" end)
+                 + (if .origin != "" then " via \(.origin | code_span)" else "" end)
+                 + (if $nd > 3 then
+                      "\n  <details>\n  <summary>Documents</summary>\n\n"
+                      + (.docs | map("  - \(code_span)") | join("\n"))
+                      + "\n\n  </details>"
+                    else "" end);
+
+             def fmt_finding_item($links; $hoist):
+               (if (.id // "") != "" then (.id | tostring) else (.source // "") end) as $t
+               | "  - \(ref($links; $head_blob; (if $t == "" then "finding" else $t end); (.source // ""); (.line // 0)))"
+                 + (if $hoist or (.message // "") == "" then "" else " — \(.message | trunc(300) | prose)" end);
+
+             # One row per (level, code): the message is hoisted when every
+             # finding in the group shares it, otherwise each row carries its
+             # own. The requirements themselves become the sub-list.
+             def fmt_group($links):
+               (.code // "") as $code
+               | (.items | length) as $n
+               | ([.items[].message] | unique) as $msgs
+               | (($msgs | length) == 1) as $hoist
+               | "- \(.level | level_icon)"
+                 + (if $code != ""
+                    then " **\($code | code_span)\(if $n > 1 then " (\($n))" else "" end)**"
+                    elif $n > 1 then " **(\($n))**"
+                    else ""
+                    end)
+                 + (if $hoist then " — \($msgs[0] | trunc(300) | prose)" else "" end)
+                 + "\n\(.items | map(fmt_finding_item($links; $hoist)) | join("\n"))";
+
+             def group_items($gs): ($gs | map(.items | length) | add) // 0;
+
+             # `max-entries` bounds finding ITEMS across groups, not groups: a
+             # tree with 900 findings must fold rows, not swallow the whole
+             # section behind one header. A group is split when the budget
+             # runs out inside it.
+             def split_groups($gs; $e):
+               reduce $gs[] as $g ({used: 0, shown: [], rest: []};
+                 if .used >= $e then .rest += [$g]
                  else
-                   ($findings[0:$e] | map(fmt_finding) | join("\n")) as $shown
+                   ([$e - .used, ($g.items | length)] | min) as $take
+                   | .used += $take
+                   | .shown += [$g + {items: $g.items[0:$take]}]
+                   | if ($g.items | length) > $take
+                     then .rest += [$g + {items: $g.items[$take:]}]
+                     else .
+                     end
+                 end);
+
+             # Findings (omitted when empty)
+             def sec_findings($e; $links):
+               ($findings | length) as $n
+               | if ($finding_groups | length) == 0 then ""
+                 else
+                   split_groups($finding_groups; $e) as $first
+                   | ($first.shown | map(fmt_group($links)) | join("\n\n")) as $shown
                    | "#### Findings (\($n))\n\n\($shown)"
-                     + (if $n > $e then
-                          fold([$n - $e, $e] | min; $n - $e; "findings";
-                               ($findings[$e:($e * 2)] | map(fmt_finding) | join("\n")))
+                     + (if ($first.rest | length) > 0 then
+                          split_groups($first.rest; $e) as $second
+                          | fold(group_items($second.shown); group_items($first.rest); "findings";
+                                 ($second.shown | map(fmt_group($links)) | join("\n\n")))
                         else "" end)
                  end;
 
@@ -771,11 +1049,17 @@ runs:
              def prose_label($name; $td):
                "\($name | code_cell) (+\($td.added // 0)/-\($td.removed // 0))";
 
-             def fmt_req_row:
+             # Requirement cell: the ID links to the requirement heading in the
+             # file it lives in (`source` + `line`), then the title. A removed
+             # requirement links to the base commit, because the file is gone
+             # on HEAD. The File column keeps the plain path for scanning.
+             def fmt_req_row($links):
                (if .category == "added" then "+ added"
                 elif .category == "removed" then "- removed"
                 else "~ modified"
                 end) as $cat
+               | (if .category == "removed" then $base_blob else $head_blob end) as $base
+               | (.source // "") as $src
                | ([(if .category == "modified" and ((.attrChanges // []) | length) > 0 then
                      (.attrChanges
                       | map("\(.key | code_cell): \(.oldVal | val_str | trunc(120) | code_cell) → \(.newVal | val_str | trunc(120) | code_cell)")
@@ -788,35 +1072,50 @@ runs:
                       prose_label("rationale"; .rationaleDiff)
                     else empty end)
                   ] | join("<br>")) as $parts
-               | (if $parts != "" then $parts
-                  elif (.title // "") != "" then (.title | trunc(120) | prose_cell)
-                  else "—"
-                  end) as $details
-               | "| \($cat) | \(.id | code_cell) | \((.docPath // "") | code_cell) | \($details) |";
+               | (if $parts != "" then $parts else "—" end) as $details
+               | ([ ref_cell($links; $base; (.id // ""); $src; (.line // 0)),
+                    (if (.title // "") != "" then (.title | trunc(120) | prose_cell) else empty end) ]
+                  | join(" ")) as $req_cell
+               | "| \($cat) | \($req_cell) | \((if $src != "" then $src else (.docPath // "") end) | code_cell) | \($details) |";
+
+             def req_table($rows; $links):
+               "| Change | Requirement | File | Details |\n| --- | --- | --- | --- |\n"
+               + ($rows | map(fmt_req_row($links)) | join("\n"));
+
+             # One table per document, but only when the diff spans more than
+             # one document: a single-document PR needs no second header.
+             def req_body($rows; $links):
+               ([$rows[].docPath] | unique) as $docs
+               | if ($docs | length) > 1 then
+                   ($rows | group_by(.docPath)
+                    | map("**\(.[0].docPath | code_span)**\n\n\(req_table(.; $links))")
+                    | join("\n\n"))
+                 else req_table($rows; $links)
+                 end;
 
              # Requirement changes (unchanged requirements are never listed)
-             def sec_req_changes($e):
-               "| Change | ID | Document | Details |\n| --- | --- | --- | --- |" as $tbl_hdr
-               | ($req_changes | length) as $n
+             def sec_req_changes($e; $links):
+               ($req_changes | length) as $n
                | if $n == 0 then ""
                  else
-                   ($req_changes[0:$e] | map(fmt_req_row) | join("\n")) as $shown
-                   | "#### Requirement changes (\($n))\n\n\($tbl_hdr)\n\($shown)"
+                   (req_body($req_changes[0:$e]; $links)) as $shown
+                   | "#### Requirement changes (\($n))\n\n\($shown)"
                      + (if $n > $e then
                           fold([$n - $e, $e] | min; $n - $e; "requirement changes";
-                               "\($tbl_hdr)\n\($req_changes[$e:($e * 2)] | map(fmt_req_row) | join("\n"))")
+                               req_body($req_changes[$e:($e * 2)]; $links))
                         else "" end)
                  end;
 
              # Schema changes (and submodule changes, if any)
              def sec_schemas($e):
-               ($schema_items | length) as $n
+               (($schema_changes | map(fmt_schema_change)) + $schema_extra_items) as $items
+               | ($items | length) as $n
                | if $n == 0 then ""
                  else
-                   "#### Schema changes (\($n))\n\n\($schema_items[0:$e] | join("\n"))"
+                   "#### Schema changes (\($n))\n\n\($items[0:$e] | join("\n"))"
                    + (if $n > $e then
                         fold([$n - $e, $e] | min; $n - $e; "schema changes";
-                             ($schema_items[$e:($e * 2)] | join("\n")))
+                             ($items[$e:($e * 2)] | join("\n")))
                       else "" end)
                  end;
 
@@ -838,8 +1137,9 @@ runs:
              # still pass through the same CR/LF collapse as every other value:
              # a newline inside a "line" would end the fence early, and an
              # unbounded line would eat the comment budget. The fence is longer
-             # than any backtick run it wraps, so prose cannot close it. The
-             # renderer cap already dropped lines and counted them in
+             # than any backtick run it wraps, so prose cannot close it, and it
+             # carries the `diff` info string so GitHub colours the +/- lines.
+             # The renderer cap already dropped lines and counted them in
              # omitted; this tighter cap counts what it drops too, so a shortened
              # block never reads as the whole diff.
              def diff_block($td):
@@ -848,7 +1148,7 @@ runs:
                | ([$ls[] | scan("`+") | length] | max // 0) as $runs
                | ("`" * ([3, ($runs + 1)] | max)) as $fence
                | ($td.omitted // 0) + (($lines | length) - ($ls | length)) as $more
-               | "\($fence)\n\($ls | join("\n"))"
+               | "\($fence)diff\n\($ls | join("\n"))"
                  + (if $more > 0 then "\n... (\($more) more lines omitted)" else "" end)
                  + "\n\($fence)";
 
@@ -875,10 +1175,8 @@ runs:
                         else "" end)
                  end;
 
-             def join_parts($parts): ($parts | map(select(. != "")) | join("\n\n"));
-
-             def assemble($f; $r; $ds; $s; $dp):
-               join_parts([$header, $f, $r, $ds, $s, $dp]) as $core
+             def assemble($links; $f; $r; $ds; $s; $dp):
+               joined([$header, $f, $r, $ds, $s, $dp]) as $core
                | {core: $core, body: "\($core)\n\n\($footer)"};
 
              def omit($what): "_\($what) omitted to fit the 60,000-character comment budget._";
@@ -886,28 +1184,35 @@ runs:
              def widths:
                [$max_entries, 25, 10, 5, 1][] | select(. <= $max_entries or . == 1);
 
-             def build($e; $with_desc):
-               assemble(sec_findings($e); sec_req_changes($e);
+             def build($e; $with_desc; $links):
+               assemble($links; sec_findings($e; $links); sec_req_changes($e; $links);
                         (if $with_desc then sec_desc($e)
                          elif ($desc_changes | length) > 0 then omit("Description changes")
                          else "" end);
                         sec_schemas($e); sec_dups($e));
 
-             def fits($with_desc):
-               first(widths | . as $e | build($e; $with_desc)
+             def fits($with_desc; $links):
+               first(widths | . as $e | build($e; $with_desc; $links)
                      | select((.body | length) <= $budget));
 
              # Try the requested width first, then narrower ones. Descriptions
              # are the longest section by far, so the first thing to go is the
-             # whole description section; other sections only disappear when
-             # even one row per section cannot fit. Never drop the header, the
-             # verdict or the footer.
+             # whole description section; when even one row per section will
+             # not fit, the links go next (full blob URLs are wide) and only
+             # then the sections. Never drop the header, the verdict, the
+             # next-step note or the footer.
              def fitted:
-               fits(true)
-               // fits(false)
-               // assemble(omit("Findings"); omit("Requirement changes");
-                           omit("Description changes"); omit("Schema changes");
-                           omit("Duplicates"));
+               fits(true; true)
+               // fits(false; true)
+               // fits(true; false)
+               // fits(false; false)
+               // assemble(false;
+                           (if ($findings | length) > 0 then omit("Findings") else "" end);
+                           (if ($req_changes | length) > 0 then omit("Requirement changes") else "" end);
+                           (if ($desc_changes | length) > 0 then omit("Description changes") else "" end);
+                           (if (($schema_changes | length) + ($schema_extra_items | length)) > 0
+                            then omit("Schema changes") else "" end);
+                           (if ($dups | length) > 0 then omit("Duplicates") else "" end));
 
              fitted
             ) as $final
@@ -924,7 +1229,7 @@ runs:
               removed: (if $d != null then ($d.removed // 0) else 0 end),
               modified: (if $d != null then ($d.modified // 0) else 0 end),
               unchanged: (if $d != null then ($d.unchanged // 0) else 0 end),
-              has_changes: ((($req_changes | length) + ($schema_items | length) + ($dups | length)) > 0)
+              has_changes: ((($req_changes | length) + ($schema_changes | length) + ($schema_extra_items | length) + ($dups | length)) > 0)
             }
         ' > "$rendered_json"
 
@@ -1054,11 +1359,17 @@ runs:
             found_id=$(printf '%s' "$match_json" | jq -r '.id // empty')
             # Strip the footer (everything from our canonical footer separator
             # onward) so `on-change` compares verdict + diff + findings without
-            # tripping on the commit SHA or workflow run URL.
+            # tripping on the commit SHA or workflow run URL. Split on the LAST
+            # separator, not the first: a diff line inside a fence can contain
+            # that byte sequence, and stripping at the first one would truncate
+            # the core so every later run looks changed.
             printf '%s' "$match_json" | jq -r '
               (.body // "")
               | gsub("\r\n"; "\n")
-              | split("\n\n---\n<sub>reqmd ")[0]
+              | gsub("/blob/[0-9a-f]{40}/"; "/blob/<sha>/")
+              | (split("\n\n---\n<sub>reqmd ")) as $p
+              | if ($p | length) > 1 then ($p[0:($p | length) - 1] | join("\n\n---\n<sub>reqmd "))
+                else ($p[0] // "") end
             ' > "$existing_core_file"
             break
           fi
@@ -1118,7 +1429,16 @@ runs:
               # Update whenever the rendered body without the footer differs
               # from the previous sticky comment (which also updates stale
               # comments when failures are fixed or changes are reverted).
-              if [ ! -f "$EXISTING_CORE_FILE" ] || ! cmp -s "$CORE_FILE" "$EXISTING_CORE_FILE"; then
+              # Every blob link embeds the head commit SHA, so normalise it on
+              # both sides before comparing: otherwise a push that changed
+              # nothing else rewrites the comment on every run. A line anchor
+              # that moved with the code still counts as a change, and the
+              # footer (the marker grep) is not part of this comparison.
+              sha_normalise() {
+                sed -E 's#/blob/[0-9a-f]{40}/#/blob/COMMIT/#g' "$1"
+              }
+              if [ ! -f "$EXISTING_CORE_FILE" ] \
+                || ! cmp -s <(sha_normalise "$CORE_FILE") <(sha_normalise "$EXISTING_CORE_FILE"); then
                 should_post="true"
               fi
             else

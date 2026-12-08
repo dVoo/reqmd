@@ -1005,7 +1005,11 @@ produces a semantic diff:
   a bare index. A rewritten body or rationale is a modification too, reported
   as a unified line diff under a `body:` / `rationale:` label — `-` lines in
   red, `+` lines in green, two unchanged context lines plain, and a
-  `@@ -a,b +c,d @@` header only for a hunk that elides lines.
+  `@@ -a,b +c,d @@` header only for a hunk that elides lines. Every changed
+  requirement also carries `source` (its `.md` file, relative to the compared
+  tree) and `line` (the 1-based line of its heading, so a consumer can link
+  straight to it): the newer snapshot's file for an added or modified
+  requirement, the older one's for a removed requirement.
 - **Schemas**: the compiled property projection of each document's schema —
   properties added or removed and, per property, a change to its `type`, its
   `enum`, its `required` flag or its array `items`. A property that appears or
@@ -1072,6 +1076,8 @@ not change.
           "id": "SYS-FMT-001",
           "category": "modified",
           "docPath": "02-system",
+          "source": "02-system/features.md",
+          "line": 17,
           "attrChanges": [{"key": "priority", "oldVal": "High", "newVal": "Critical"}],
           "bodyDiff": {
             "lines": [
@@ -1257,6 +1263,7 @@ runs these checks:
 | **ID prefix collision** | `id-prefix` | ERROR | Two directories declare the same `id-prefix` | **Yes** |
 | **Duplicate ID** | `duplicate-id` | ERROR | Same requirement ID defined in two different documents | **Yes** |
 | **Duplicate document-id** | `duplicate-document-id` | ERROR | Two documents declare the same `x-reqmd.document-id`, which would misroute every `doc-id/ID` reference | **Yes** |
+| **Attribute validation** | `schema` | ERROR | A `reqmd` block does not validate against the directory's schema (a missing required attribute, a value outside an `enum`, an undeclared attribute). Carries `source` and `line` like a graph finding; `--ignore schema` does not silence it, because it is a validation failure rather than a graph check | **Yes** |
 | **Dangling upstream source** | `dangling-upstream` | WARNING | An `x-reqmd.upstream.sources` entry resolves to no discovered document (usually a typo; it silently changes boundary inference). Reported per **document**, in its own section — not per requirement | No |
 | **Version pin outdated** | `version-pin` | ERROR | `trace: [UP-001~2]` but `UP-001` is at `version: 3` — upstream bumped, downstream needs re-verify. Drop it with `--ignore version-pin` | **Yes** |
 | **Version pin predated** | `version-pin` | ERROR | `trace: [UP-001~5]` but `UP-001` is at `version: 2` — downstream claims a version that doesn't exist | **Yes** |
@@ -1833,6 +1840,17 @@ exit code, so the calling job needs no steps at all. **Composite actions**
 instead of committing it, `.github/actions/pr-report` to maintain a sticky
 pull-request comment) are for a job you already own — a self-hosted runner, a
 matrix, steps before or after.
+The pull-request report is one sticky comment per `dir` + `filter` pair, and it is
+built to be read from the top: a verdict heading, then a status alert (`[!CAUTION]`
+for a failed check, `[!WARNING]` for a pass carrying warnings, nothing for a clean
+pass) holding the counts, with zero counters omitted; then findings grouped by
+check code, each item linked to the requirement's heading line; then a requirement
+table grouped per changed document; then a description-changes section whose prose
+diffs are rendered in a ```diff fence, so GitHub paints the removals red and the
+additions green. Schema changes appear once per distinct change rather than once per
+document that inherits a shared base, with an array delta reported as a set
+(`added "tbd"`) instead of a truncated before/after pair.
+
 **The plain CLI** works in any other job or CI system: download the assets for
 your platform from the [Releases page](https://github.com/dVoo/reqmd/releases),
 verify them against `SHA256SUMS.txt`, and run `reqmd check --strict`. Always pin a

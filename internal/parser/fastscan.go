@@ -140,6 +140,12 @@ type scanner struct {
 	// and what keeps a 4-space-indented line a paragraph continuation.
 	para      bool
 	paraStart int
+	// paraLine is the 1-based line paraStart sits on: a setext heading is located
+	// at its paragraph's first line, not at the underline that makes it one.
+	paraLine int
+	// lineNo is the 1-based line currently being scanned. It advances once per
+	// line, so a node's line number costs nothing to record.
+	lineNo int
 
 	// listFloor is the content column of the innermost open list item (0 when no
 	// list is open). Anything indented at or beyond it belongs to an item and is
@@ -302,6 +308,9 @@ func scanFrontmatterYAML(value []byte) (map[string]any, bool) {
 
 // blocks scans every line after the frontmatter.
 func (s *scanner) blocks() bool {
+	// The frontmatter was consumed before the walk begins, so the first content
+	// line's number is the lines it spans plus one.
+	s.lineNo = 1 + bytes.Count(s.src[:s.pos], []byte{'\n'})
 	for s.pos < len(s.src) {
 		start := s.pos
 		raw := lineAt(s.src, start)
@@ -312,6 +321,7 @@ func (s *scanner) blocks() bool {
 			return true
 		}
 		s.pos = start + len(raw)
+		s.lineNo++
 	}
 	return s.finish()
 }
@@ -573,10 +583,18 @@ func (s *scanner) topLevel(start int, text, raw []byte) bool {
 		if s.paragraphTransformable(start) {
 			return false
 		}
-		return s.heading(setextLevel, s.paragraphLines(start), start+len(raw), true)
+		// A setext heading sits on the paragraph it underlines, not on the bar.
+		return s.heading(setextLevel, s.paragraphLines(start), start+len(raw), s.paraLine, true)
 	}
 	if level, content, ok := atxHeading(p); ok {
-		return s.heading(level, [][]byte{content}, start+len(raw), false)
+		// An ATX heading that states nothing (`##`, `## `, `## ###`) keeps no
+		// source segment in the block parser, so it has no line to point at
+		// either: report 0 rather than the line of the heading marker.
+		line := 0
+		if content != nil {
+			line = s.lineNo
+		}
+		return s.heading(level, [][]byte{content}, start+len(raw), line, false)
 	}
 	if f, _, ok := openFence(raw, indented); ok {
 		s.para = false
@@ -666,6 +684,7 @@ func (s *scanner) topLevel(start int, text, raw []byte) bool {
 		// level-0 node is due even though no block has opened one yet.
 		s.flushPending()
 		s.paraStart = start
+		s.paraLine = s.lineNo
 		s.pending = !s.openNode
 		s.pendingEmpty = !hasContent
 	}
@@ -708,9 +727,10 @@ func (s *scanner) ensureNode() {
 
 // heading records a heading node. lines holds the heading's text lines, already
 // left- and right-trimmed the way the block parser's source segments are; end is
-// the byte offset just past the heading, where its reqmd block would start;
+// the byte offset just past the heading, where its reqmd block would start; line
+// is the 1-based file line the heading starts on (0 when it declares no text);
 // setext says the underline turned a paragraph into this heading.
-func (s *scanner) heading(level int, lines [][]byte, end int, setext bool) bool {
+func (s *scanner) heading(level int, lines [][]byte, end, line int, setext bool) bool {
 	title, ok := headingTitle(lines, setext)
 	if !ok {
 		return false
@@ -750,7 +770,7 @@ func (s *scanner) heading(level int, lines [][]byte, end int, setext bool) bool 
 
 	s.seenHeading = true
 	s.openNode = true
-	n := &model.Node{Kind: model.KindSection, Level: level, Title: title}
+	n := &model.Node{Kind: model.KindSection, Level: level, Title: title, Line: line}
 	if hasAttr {
 		n.Kind = model.KindRequirement
 		n.ID, n.Title = splitHeadingID(title)

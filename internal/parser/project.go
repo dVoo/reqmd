@@ -74,6 +74,7 @@ func ProjectFile(path string, src []byte, p FileProjection) (Projection, error) 
 			if verr := p.Compiled.Validate(req.Attrs); verr != nil {
 				facts.ValErrors = append(facts.ValErrors, model.FactFinding{
 					File:    req.Source,
+					Line:    req.Line,
 					ReqID:   req.ID,
 					Message: verr.Error(),
 				})

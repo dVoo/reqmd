@@ -585,7 +585,7 @@ func parseMDFile(src []byte, sourcePath string, opts ParseOptions) ([]*model.Nod
 	// skip the root-split pre-scan entirely. The serial path produces the same
 	// tree (assembleTree on one flat stream).
 	if len(src) < parseParallelThreshold || !opts.AllowChunking {
-		nodes, title, fm, err := parseMDChunk(src, sourcePath, opts)
+		nodes, title, fm, err := parseMDChunk(src, sourcePath, opts, 0)
 		if err != nil {
 			return nil, "", fm, err
 		}
@@ -597,7 +597,7 @@ func parseMDFile(src []byte, sourcePath string, opts ParseOptions) ([]*model.Nod
 	// No splits or a single root → parse the whole file serially.
 	nRoots := len(splits)
 	if nRoots <= 1 {
-		nodes, title, fm, err := parseMDChunk(src, sourcePath, opts)
+		nodes, title, fm, err := parseMDChunk(src, sourcePath, opts, 0)
 		if err != nil {
 			return nil, "", fm, err
 		}
@@ -640,9 +640,12 @@ func parseMDFile(src []byte, sourcePath string, opts ParseOptions) ([]*model.Nod
 			byteEnd = splits[rootEnd]
 		}
 		chunk := src[byteStart:byteEnd]
+		// A chunk's node lines must count the whole file, not restart at 1.
+		// One count per chunk, never per heading.
+		lineBase := bytes.Count(src[:byteStart], []byte{'\n'})
 		idx := c
 		wg.Go(func() {
-			nodes, chunkTitle, chunkMeta, err := parseMDChunk(chunk, sourcePath, opts)
+			nodes, chunkTitle, chunkMeta, err := parseMDChunk(chunk, sourcePath, opts, lineBase)
 			results[idx] = chunkResult{nodes: nodes, err: err, meta: chunkMeta}
 			// Frontmatter can only live in chunk 0: it is the file preamble.
 			if idx == 0 {
@@ -671,8 +674,9 @@ func parseMDFile(src []byte, sourcePath string, opts ParseOptions) ([]*model.Nod
 // level-1 document title becomes a node; prose and other blocks attach to the
 // most recently opened node's Body. Nodes are NOT assembled into a tree here —
 // callers must assemble the concatenated streams so nesting across chunk
-// boundaries is preserved.
-func parseMDChunk(src []byte, sourcePath string, opts ParseOptions) ([]*model.Node, string, map[string]any, error) {
+// boundaries is preserved. lineBase is the number of lines the chunk starts into
+// the file, so the node lines it reports are file lines.
+func parseMDChunk(src []byte, sourcePath string, opts ParseOptions, lineBase int) ([]*model.Node, string, map[string]any, error) {
 	p := mdParser
 	if opts.DropBodies {
 		p = blockParser
@@ -693,6 +697,7 @@ func parseMDChunk(src []byte, sourcePath string, opts ParseOptions) ([]*model.No
 	var seenHeading bool
 	var title string
 	var bodyBuf strings.Builder
+	lines := lineCounter{src: src, line: lineBase}
 	// ensureOpenNode creates a headingless info node (level 0) when prose
 	// or other blocks appear before the first heading, so nothing is dropped.
 	ensureOpenNode := func() {
@@ -762,6 +767,7 @@ func parseMDChunk(src []byte, sourcePath string, opts ParseOptions) ([]*model.No
 				Kind:   kind,
 				Level:  level,
 				Source: sourcePath,
+				Line:   headingLine(&lines, v),
 			}
 			if hasAdjacentAttr {
 				cur.ID, cur.Title = splitHeadingID(heading)
@@ -789,9 +795,11 @@ func parseMDChunk(src []byte, sourcePath string, opts ParseOptions) ([]*model.No
 				startLine := func() int {
 					segs := v.Value.Segments()
 					if len(segs) == 0 {
-						return 1
+						// A file over the chunk threshold parses a slice, so the
+						// first line of a block is only line 1 of that slice.
+						return lineBase + 1
 					}
-					return 1 + bytes.Count(src[:segs[0].Start], []byte{'\n'})
+					return lineBase + 1 + bytes.Count(src[:segs[0].Start], []byte{'\n'})
 				}
 				if err := applyAttrYAML(cur, v.Value.Bytes(src), startLine); err != nil {
 					return nil, "", frontmatter, fmt.Errorf("%s: %w", sourcePath, err)
@@ -903,6 +911,35 @@ func assembleTree(nodes []*model.Node) []*model.Node {
 		}
 	}
 	return roots
+}
+
+// lineCounter converts the forward-moving byte offsets goldmark reports into
+// 1-based file lines. Headings arrive in source order, so each call scans only
+// the bytes since the previous one: one pass over the chunk, never one scan per
+// heading.
+type lineCounter struct {
+	src  []byte
+	off  int
+	line int // newlines consumed before off, already including the chunk base
+}
+
+// at returns the 1-based line of byte offset off, clamped to the source.
+func (c *lineCounter) at(off int) int {
+	off = min(max(off, c.off), len(c.src))
+	c.line += bytes.Count(c.src[c.off:off], []byte{'\n'})
+	c.off = off
+	return c.line + 1
+}
+
+// headingLine returns a heading's 1-based line in the file. A heading that
+// declares no text keeps no source segment in the AST, so it reports 0: a signed
+// anchor is better absent than pointed at a guessed line.
+func headingLine(lines *lineCounter, h *ast.Heading) int {
+	segs := h.Source()
+	if len(segs) == 0 {
+		return 0
+	}
+	return lines.at(segs[0].Start)
 }
 
 // popByLevel removes stack entries whose level is >= target, mirroring

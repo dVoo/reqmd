@@ -387,8 +387,11 @@ func BenchmarkScanVsBlockParser(b *testing.B) {
 	b.Run("blockparser", func(b *testing.B) {
 		b.SetBytes(int64(len(src)))
 		b.ReportAllocs()
+		// parseMDChunk directly, not ParseSrc: ParseSrc tries the scanner first
+		// and the scanner claims this document, so both arms would measure the
+		// same code and the comparison would report a 1:1 ratio forever.
 		for b.Loop() {
-			if _, _, _, err := ParseSrc(src, "bench.md", ParseOptions{DropBodies: true}); err != nil {
+			if _, _, _, err := parseMDChunk(src, "bench.md", ParseOptions{DropBodies: true}, 0); err != nil {
 				b.Fatal(err)
 			}
 		}

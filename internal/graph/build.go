@@ -228,10 +228,14 @@ func (b *buildState) add(f *model.ReqFact) bool {
 
 	if slot, exists := g.ids.lookup(f.ID); exists {
 		g.duplicateIDs = append(g.duplicateIDs, CheckResult{
-			Level:   LevelError,
-			Code:    CodeDuplicateID,
-			ReqID:   f.ID,
-			File:    f.File,
+			Level: LevelError,
+			Code:  CodeDuplicateID,
+			ReqID: f.ID,
+			File:  f.File,
+			// The dropped declaration's own line: the post-pass must not stamp
+			// this finding with the first definition's line, which sits in a
+			// different file.
+			Line:    f.Line,
 			Message: fmt.Sprintf("duplicate requirement ID: already defined in %s", g.fileOf(slot)),
 		})
 		return false
@@ -247,6 +251,7 @@ func (b *buildState) add(f *model.ReqFact) bool {
 		dispID:      g.strs.intern(f.Disposition),
 		verifyID:    g.strs.intern(f.Verify),
 		outcomeID:   g.strs.intern(f.Outcome),
+		line:        uint32(f.Line),
 		version:     int64(f.Version),
 	}
 	if !g.hasModel() {

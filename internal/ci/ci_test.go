@@ -337,11 +337,46 @@ func TestActions(t *testing.T) {
 	}
 }
 
-// TestPRReportRendersProseDiff runs the pr-report jq program against prose-only
-// diffs. Nothing else exercises the renderer, so a jq typo, a broken dynamic
-// fence or a regression in has_changes would only surface in a consumer's
-// workflow.
-func TestPRReportRendersProseDiff(t *testing.T) {
+// prReportHarness extracts the shipped jq renderer from the composite action
+// and runs it the way the action step does: the reports arrive through
+// --slurpfile (never OS ARG_MAX) and every other value is a --arg. The program
+// is read out of the action rather than duplicated, so a jq typo, a broken
+// fence or a dead link fails here instead of in a consumer's workflow.
+type prReportHarness struct {
+	jq      string
+	program string
+}
+
+// Blob bases the harness passes unless a case overrides them.
+const (
+	headBlobBase = "https://github.com/dVoo/demo/blob/headsha0000"
+	baseBlobBase = "https://github.com/dVoo/demo/blob/basesha0000"
+)
+
+// reportInput is one renderer invocation. An empty Check or Diff means "no
+// report for this step" (the action passes [null] then).
+type reportInput struct {
+	Check      string
+	Diff       string
+	ExitCode   int
+	MaxEntries int
+	// SpecDir is the checked-out spec directory passed as spec_dir; empty
+	// means ".", the repository root.
+	SpecDir  string
+	HeadBlob string
+	BaseBlob string
+	// NoRepo reproduces a deleted fork: no repository slug, so no links.
+	NoRepo bool
+}
+
+type renderedReport struct {
+	Core       string `json:"core"`
+	Body       string `json:"body"`
+	HasChanges bool   `json:"has_changes"`
+}
+
+func newPRReportHarness(t *testing.T) *prReportHarness {
+	t.Helper()
 	jq, err := exec.LookPath("jq")
 	if err != nil {
 		t.Skip("jq not installed")
@@ -349,8 +384,7 @@ func TestPRReportRendersProseDiff(t *testing.T) {
 	root := repoRoot(t)
 	action := load(t, root, filepath.Join(root, ".github", "actions", "pr-report", "action.yml"))
 
-	// The program is the text between the jq invocation and its redirect. It is
-	// read rather than duplicated so the test always runs the shipped program.
+	// The program is the text between the jq invocation and its redirect.
 	const open = `jq "${jq_args[@]}" '`
 	start := strings.Index(action.raw, open)
 	if start < 0 {
@@ -365,75 +399,289 @@ func TestPRReportRendersProseDiff(t *testing.T) {
 	if err := os.WriteFile(program, []byte(rest[:end]), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	return &prReportHarness{jq: jq, program: program}
+}
 
-	render := func(t *testing.T, diffJSON string) (core string, hasChanges bool) {
-		t.Helper()
-		diffPath := filepath.Join(t.TempDir(), "diff.json")
-		if err := os.WriteFile(diffPath, []byte(diffJSON), 0o600); err != nil {
+func (h *prReportHarness) render(t *testing.T, in reportInput) renderedReport {
+	t.Helper()
+	maxEntries := in.MaxEntries
+	if maxEntries == 0 {
+		maxEntries = 20
+	}
+	specDir := in.SpecDir
+	if specDir == "" {
+		specDir = "."
+	}
+	headBlob, baseBlob := in.HeadBlob, in.BaseBlob
+	if headBlob == "" {
+		headBlob = headBlobBase
+	}
+	if baseBlob == "" {
+		baseBlob = baseBlobBase
+	}
+	if in.NoRepo {
+		headBlob, baseBlob = "", ""
+	}
+	args := []string{
+		"-n",
+		"--argjson", "exit_code", strconv.Itoa(in.ExitCode),
+		"--argjson", "max_entries", strconv.Itoa(maxEntries),
+		"--arg", "strict_input", "false",
+		"--arg", "spec_dir", specDir,
+		"--arg", "dir_code", "code",
+		"--arg", "check_err_prose", "",
+		"--arg", "diff_note_prose", "",
+		"--arg", "footer", "footer",
+		"--arg", "head_blob", headBlob,
+		"--arg", "base_blob", baseBlob,
+	}
+	for _, report := range []struct{ name, body string }{{"check", in.Check}, {"diff", in.Diff}} {
+		if report.body == "" {
+			args = append(args, "--argjson", report.name, "[null]")
+			continue
+		}
+		path := filepath.Join(t.TempDir(), report.name+".json")
+		if err := os.WriteFile(path, []byte(report.body), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		cmd := exec.Command(jq, "-n",
-			"--argjson", "exit_code", "0",
-			"--argjson", "max_entries", "20",
-			"--arg", "strict_input", "false",
-			"--arg", "spec_dir", ".",
-			"--arg", "dir_code", "code",
-			"--arg", "check_err_prose", "",
-			"--arg", "diff_note_prose", "",
-			"--arg", "footer", "footer",
-			"--argjson", "check", "[null]",
-			"--slurpfile", "diff", diffPath,
-			"-f", program)
-		var stderr strings.Builder
-		cmd.Stderr = &stderr
-		out, err := cmd.Output()
-		if err != nil {
-			t.Fatalf("jq: %v\n%s", err, stderr.String())
-		}
-		var got struct {
-			Core       string `json:"core"`
-			HasChanges bool   `json:"has_changes"`
-		}
-		if err := json.Unmarshal(out, &got); err != nil {
-			t.Fatalf("jq rendered invalid JSON: %v\n%s", err, out)
-		}
-		return got.Core, got.HasChanges
+		args = append(args, "--slurpfile", report.name, path)
 	}
+	args = append(args, "-f", h.program)
 
+	var stderr strings.Builder
+	cmd := exec.Command(h.jq, args...)
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("jq: %v\n%s", err, stderr.String())
+	}
+	var got renderedReport
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("jq rendered invalid JSON: %v\n%s", err, out)
+	}
+	return got
+}
+
+// Fixtures shared by the renderer cases: a clean tree, a warnings-only tree
+// with grouped version pins, and a failing tree whose schema edit fans out
+// across documents.
+const (
+	checkCleanJSON = `{
+  "documents": [{"path": "requirements", "schema_title": "Software",
+    "requirements": [{"id": "SW-001", "valid": true}], "req_count": 1}],
+  "parse_errors": [],
+  "summary": {"total": 29, "valid": 29, "invalid": 0, "parse_errors": 0, "warnings": 0},
+  "version": 1, "exit_code": 0
+}`
+
+	diffCleanJSON = `{
+  "tag1": "1f0e3e2aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "tag2": "HEAD",
+  "documents": [{"path": "03-software", "added": 0, "removed": 0, "modified": 0, "unchanged": 29}],
+  "added": 0, "removed": 0, "modified": 0, "unchanged": 29
+}`
+
+	checkWarnJSON = `{
+  "documents": [{"path": "requirements", "schema_title": "Test", "req_count": 3,
+    "requirements": [
+      {"id": "TST-001", "valid": true, "checks": [{"level": "WARNING", "code": "version-pin",
+        "direction": "outdated", "source": "03-test/req.md", "line": 12,
+        "message": "outdated version pin: upstream SW-001 is at v4, this requirement still pins ~3"}]},
+      {"id": "TST-006", "valid": true, "checks": [{"level": "WARNING", "code": "version-pin",
+        "direction": "outdated", "source": "03-test/req.md", "line": 40,
+        "message": "outdated version pin: upstream SW-001 is at v4, this requirement still pins ~3"}]},
+      {"id": "SW-001", "valid": true, "checks": [{"level": "INFO", "code": "verdict",
+        "outcome": "pass", "source": "tests/sw.md", "message": "verified: pass"}]}
+    ]}],
+  "parse_errors": [],
+  "summary": {"total": 46, "valid": 46, "invalid": 0, "parse_errors": 0, "warnings": 2},
+  "version": 1, "exit_code": 0
+}`
+
+	diffWarnJSON = `{
+  "tag1": "1f0e3e2aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "tag2": "HEAD",
+  "documents": [{"path": "03-software", "added": 0, "removed": 0, "modified": 1, "unchanged": 28,
+    "requirements": [{"id": "SW-001", "category": "modified", "title": "Software requirement",
+      "docPath": "03-software", "source": "03-software/req.md", "line": 7,
+      "attrChanges": [{"key": "version", "oldVal": 3, "newVal": 4}],
+      "bodyDiff": {"lines": ["@@ -2,2 +2,4 @@", " a", "-b", "+c", "+d"], "added": 2, "removed": 1}}]}],
+  "added": 0, "removed": 0, "modified": 1, "unchanged": 28
+}`
+
+	checkFailJSON = `{
+  "documents": [{"path": "requirements", "schema_title": "Test", "req_count": 2,
+    "requirements": [
+      {"id": "TST-001", "valid": false, "checks": [{"level": "ERROR", "code": "version-pin",
+        "direction": "predated", "source": "03-test/req.md", "line": 12,
+        "message": "outdated version pin: upstream SW-001 is at v4, this requirement still pins ~3"}]},
+      {"id": "TST-006", "valid": false, "checks": [{"level": "ERROR", "code": "version-pin",
+        "direction": "outdated", "source": "03-test/req.md", "line": 40,
+        "message": "outdated version pin: upstream SW-001 is at v4, this requirement still pins ~3"}]}
+    ]}],
+  "parse_errors": [],
+  "summary": {"total": 46, "valid": 44, "invalid": 2, "parse_errors": 0, "warnings": 0, "strict": true},
+  "version": 1, "exit_code": 1
+}`
+
+	diffFailJSON = `{
+  "tag1": "1f0e3e2aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "tag2": "HEAD",
+  "documents": [
+    {"path": "01-stakeholder", "added": 1, "removed": 0, "modified": 0, "unchanged": 2,
+      "requirements": [{"id": "STK-001", "category": "added", "title": "Stakeholder need",
+        "docPath": "01-stakeholder", "source": "01-stakeholder/req.md", "line": 5}]},
+    {"path": "03-software", "added": 0, "removed": 1, "modified": 1, "unchanged": 26,
+      "requirements": [
+        {"id": "SW-001", "category": "modified", "title": "Software requirement",
+          "docPath": "03-software", "source": "03-software/req.md", "line": 7,
+          "attrChanges": [{"key": "version", "oldVal": 3, "newVal": 4}],
+          "bodyDiff": {"lines": ["@@ -2,2 +2,4 @@", " a", "-b", "+c", "+d"], "added": 2, "removed": 1}},
+        {"id": "SW-009", "category": "removed", "title": "Old thing",
+          "docPath": "03-software", "source": "03-software/old.md", "line": 3}]}
+  ],
+  "schemas": [
+    {"path": "01-stakeholder", "changes": [{"path": "properties.verify.enum",
+      "oldVal": ["pass", "fail", "skipped"], "newVal": ["pass", "fail", "skipped", "tbd"],
+      "origin": "schemas/base.yaml"}]},
+    {"path": "02-system", "changes": [{"path": "properties.verify.enum",
+      "oldVal": ["pass", "fail", "skipped"], "newVal": ["pass", "fail", "skipped", "tbd"],
+      "origin": "schemas/base.yaml"}]},
+    {"path": "03-software", "changes": [{"path": "properties.verify.enum",
+      "oldVal": ["pass", "fail", "skipped"], "newVal": ["pass", "fail", "skipped", "tbd"],
+      "origin": "schemas/base.yaml"}]},
+    {"path": "04-test", "changes": [
+      {"path": "properties.verify.enum", "oldVal": ["pass", "fail", "skipped"],
+        "newVal": ["pass", "fail", "skipped", "tbd"], "origin": "schemas/base.yaml"},
+      {"path": "properties.status.type", "oldVal": ["draft", "active"], "newVal": ["active"]}]}
+  ],
+  "added": 1, "removed": 1, "modified": 1, "unchanged": 28
+}`
+)
+
+// TestPRReportRendersProseDiff runs the pr-report jq program against prose-only
+// diffs. Nothing else exercises the renderer, so a jq typo, a broken dynamic
+// fence or a regression in has_changes would only surface in a consumer's
+// workflow.
+func TestPRReportRendersProseDiff(t *testing.T) {
+	h := newPRReportHarness(t)
 	triple := strings.Repeat("`", 3)
 
-	t.Run("body fence widens and has_changes is true", func(t *testing.T) {
-		core, hasChanges := render(t, `{
+	t.Run("body fence widens, carries the diff language and has_changes is true", func(t *testing.T) {
+		got := h.render(t, reportInput{Check: checkCleanJSON, Diff: `{
   "tag1": "v1", "tag2": "v2", "added": 0, "removed": 0, "modified": 1, "unchanged": 0,
   "documents": [{"path": "sw", "added": 0, "removed": 0, "modified": 1, "unchanged": 0,
     "requirements": [{"id": "SW-001", "category": "modified", "docPath": "sw",
-      "bodyDiff": {"lines": ["-old `+triple+` fence", "+new"], "added": 1, "removed": 1}}]}]
-}`)
-		if !hasChanges {
+      "bodyDiff": {"lines": ["-old ` + triple + ` fence", "+new"], "added": 1, "removed": 1}}]}]
+}`})
+		if !got.HasChanges {
 			t.Error("has_changes = false for a prose-only diff, want true")
 		}
 		for _, want := range []string{
 			"#### Description changes (1)",
 			"`body` (+1/-1)",
-			"````\n-old ``` fence\n+new\n````",
+			"````diff\n-old ``` fence\n+new\n````",
 		} {
-			if !strings.Contains(core, want) {
-				t.Errorf("report does not contain %q:\n%s", want, core)
+			if !strings.Contains(got.Core, want) {
+				t.Errorf("report does not contain %q:\n%s", want, got.Core)
 			}
 		}
 	})
 
 	t.Run("omitted lines are named", func(t *testing.T) {
-		core, _ := render(t, `{
+		got := h.render(t, reportInput{Check: checkCleanJSON, Diff: `{
   "tag1": "v1", "tag2": "v2", "added": 0, "removed": 0, "modified": 1, "unchanged": 0,
   "documents": [{"path": "sw", "added": 0, "removed": 0, "modified": 1, "unchanged": 0,
     "requirements": [{"id": "SW-001", "category": "modified", "docPath": "sw",
       "rationaleDiff": {"lines": ["-a", "+b"], "added": 5, "removed": 2, "omitted": 3}}]}]
-}`)
+}`})
 		for _, want := range []string{
 			"_Rationale:_",
 			"`rationale` (+5/-2)",
-			"```\n-a\n+b\n... (3 more lines omitted)\n```",
+			"```diff\n-a\n+b\n... (3 more lines omitted)\n```",
+		} {
+			if !strings.Contains(got.Core, want) {
+				t.Errorf("report does not contain %q:\n%s", want, got.Core)
+			}
+		}
+	})
+
+	t.Run("added row carrying prose is not a description change", func(t *testing.T) {
+		got := h.render(t, reportInput{Check: checkCleanJSON, Diff: `{
+  "tag1": "v1", "tag2": "v2", "added": 1, "removed": 0, "modified": 0, "unchanged": 0,
+  "documents": [{"path": "sw", "added": 1, "removed": 0, "modified": 0, "unchanged": 0,
+    "requirements": [{"id": "SW-001", "category": "added", "docPath": "sw",
+      "bodyDiff": {"lines": ["+new"], "added": 1, "removed": 0}}]}]
+}`})
+		if strings.Contains(got.Core, "#### Description changes") {
+			t.Errorf("an added row must not render a description section:\n%s", got.Core)
+		}
+	})
+}
+
+// TestPRReportVerdictAlerts pins the banner: CAUTION when the check failed,
+// WARNING when it passed with warnings, nothing at all on a clean pass, and no
+// zero counters anywhere in the counts line.
+func TestPRReportVerdictAlerts(t *testing.T) {
+	h := newPRReportHarness(t)
+
+	t.Run("clean pass has no alert and keeps the unchanged counter", func(t *testing.T) {
+		core := h.render(t, reportInput{Check: checkCleanJSON, Diff: diffCleanJSON}).Core
+		want(t, strings.Contains(core, "### ✅ reqmd check passed"), "clean pass lost its heading:\n%s", core)
+		want(t, !strings.Contains(core, "> [!"), "a clean pass must not paint an alert (a TIP alert titles itself Tip):\n%s", core)
+		want(t, strings.Contains(core, "no requirement changes (29 unchanged)"), "clean pass must name the unchanged count:\n%s", core)
+		for _, zero := range []string{"0 parse errors", "0 warnings", "+0", "-0"} {
+			want(t, !strings.Contains(core, zero), "clean pass still prints %q:\n%s", zero, core)
+		}
+	})
+
+	t.Run("a real change drops the unchanged counter", func(t *testing.T) {
+		core := h.render(t, reportInput{Check: checkCleanJSON, Diff: diffWarnJSON}).Core
+		want(t, strings.Contains(core, "**~1** modified"), "modified count missing:\n%s", core)
+		want(t, !strings.Contains(core, "unchanged"), "a changed diff must not print the unchanged counter:\n%s", core)
+	})
+
+	t.Run("a schema-only change drops the unchanged counter too", func(t *testing.T) {
+		core := h.render(t, reportInput{Check: checkCleanJSON, Diff: `{
+  "tag1": "v1", "tag2": "v2", "added": 0, "removed": 0, "modified": 0, "unchanged": 3,
+  "documents": [{"path": "sw", "added": 0, "removed": 0, "modified": 0, "unchanged": 3}],
+  "schemas": [{"path": "sw", "added": ["owner"], "removed": ["legacy"]}],
+  "added": 0, "removed": 0, "modified": 0, "unchanged": 3
+}`}).Core
+		want(t, strings.Contains(core, "no requirement changes\n"), "schema-only diff lost its changes line:\n%s", core)
+		want(t, !strings.Contains(core, "unchanged"), "unchanged count printed although the schema changed:\n%s", core)
+	})
+
+	t.Run("warnings only paint a WARNING alert", func(t *testing.T) {
+		core := h.render(t, reportInput{Check: checkWarnJSON, Diff: diffWarnJSON}).Core
+		want(t, strings.Contains(core, "> [!WARNING]\n> **Checks:**"), "warnings-only pass lost its alert:\n%s", core)
+		want(t, strings.Contains(core, "2 warnings"), "warnings count missing:\n%s", core)
+		want(t, !strings.Contains(core, "[!CAUTION]"), "a passing check must not paint CAUTION:\n%s", core)
+		want(t, !strings.Contains(core, "0 parse errors"), "zero parse errors printed:\n%s", core)
+		// The verdict rows `check --json` emits with results attached.
+		want(t, strings.Contains(core, "· verdicts: 1 pass"), "verdict tally missing:\n%s", core)
+	})
+
+	t.Run("a failing check paints a CAUTION alert and no green tick", func(t *testing.T) {
+		core := h.render(t, reportInput{Check: checkFailJSON, Diff: diffFailJSON, ExitCode: 1}).Core
+		want(t, strings.Contains(core, "> [!CAUTION]\n> **Checks:**"), "failing check lost its alert:\n%s", core)
+		want(t, strings.Contains(core, "### ❌ reqmd check failed"), "failing check lost its heading:\n%s", core)
+		want(t, !strings.Contains(core, "✅"), "a failing report must not contain a green tick:\n%s", core)
+		want(t, !strings.Contains(core, "[!WARNING]"), "a failing report must not paint WARNING:\n%s", core)
+	})
+}
+
+// TestPRReportGroupsFindings pins one row per (level, code) with the affected
+// requirements indented below it, and the repin next step for outdated pins
+// only.
+func TestPRReportGroupsFindings(t *testing.T) {
+	h := newPRReportHarness(t)
+
+	t.Run("shared message is hoisted with the requirements below", func(t *testing.T) {
+		core := h.render(t, reportInput{Check: checkWarnJSON, Diff: diffWarnJSON}).Core
+		for _, want := range []string{
+			"#### Findings (2)",
+			"- ⚠️ **`version-pin` (2)** — outdated version pin: upstream SW-001 is at v4, this requirement still pins ~3",
+			"  - [`TST-001`](" + headBlobBase + "/03-test/req.md#L12)",
+			"  - [`TST-006`](" + headBlobBase + "/03-test/req.md#L40)",
+			"> [!NOTE]\n> **Next step:** Run `reqmd repin .` to update 2 outdated version pins. (It never rewrites predated pins.)",
 		} {
 			if !strings.Contains(core, want) {
 				t.Errorf("report does not contain %q:\n%s", want, core)
@@ -441,17 +689,243 @@ func TestPRReportRendersProseDiff(t *testing.T) {
 		}
 	})
 
-	t.Run("added row carrying prose is not a description change", func(t *testing.T) {
-		core, _ := render(t, `{
-  "tag1": "v1", "tag2": "v2", "added": 1, "removed": 0, "modified": 0, "unchanged": 0,
-  "documents": [{"path": "sw", "added": 1, "removed": 0, "modified": 0, "unchanged": 0,
-    "requirements": [{"id": "SW-001", "category": "added", "docPath": "sw",
-      "bodyDiff": {"lines": ["+new"], "added": 1, "removed": 0}}]}]
-}`)
-		if strings.Contains(core, "#### Description changes") {
-			t.Errorf("an added row must not render a description section:\n%s", core)
+	t.Run("different messages fall back to per-item rows", func(t *testing.T) {
+		core := h.render(t, reportInput{Diff: diffCleanJSON, Check: `{
+  "documents": [{"path": "requirements", "schema_title": "Test", "req_count": 2,
+    "requirements": [
+      {"id": "BR-001", "valid": false, "checks": [{"level": "ERROR", "code": "broken-ref", "message": "ref to SW-404 does not resolve"}]},
+      {"id": "BR-002", "valid": false, "checks": [{"level": "ERROR", "code": "broken-ref", "message": "ref to SW-405 does not resolve"}]}
+    ]}],
+  "summary": {"total": 2, "valid": 0, "invalid": 2, "parse_errors": 0, "warnings": 0},
+  "version": 1, "exit_code": 1
+}`}).Core
+		want(t, strings.Contains(core, "- ❌ **`broken-ref` (2)**\n"),
+			"a group with differing messages must not hoist one of them:\n%s", core)
+		want(t, strings.Contains(core, "  - `BR-001` — ref to SW-404 does not resolve"), "per-item message missing:\n%s", core)
+		want(t, strings.Contains(core, "  - `BR-002` — ref to SW-405 does not resolve"), "per-item message missing:\n%s", core)
+	})
+
+	t.Run("predated pins get no repin next step", func(t *testing.T) {
+		core := h.render(t, reportInput{Diff: diffCleanJSON, Check: `{
+  "documents": [{"path": "requirements", "schema_title": "Test", "req_count": 1,
+    "requirements": [{"id": "TST-001", "valid": false, "checks": [{"level": "ERROR", "code": "version-pin",
+      "direction": "predated", "message": "outdated version pin: upstream SW-001 is at v4, this requirement still pins ~3"}]}]}],
+  "summary": {"total": 1, "valid": 0, "invalid": 1, "parse_errors": 0, "warnings": 0},
+  "version": 1, "exit_code": 1
+}`}).Core
+		want(t, !strings.Contains(core, "reqmd repin"), "a predated pin must not invite a repin:\n%s", core)
+	})
+}
+
+// TestPRReportTallyOrder pins the verdict segment: non-zero outcomes only, in
+// canonical order, at most three, before the strict marker.
+func TestPRReportTallyOrder(t *testing.T) {
+	h := newPRReportHarness(t)
+	core := h.render(t, reportInput{Diff: diffCleanJSON, Check: `{
+  "documents": [{"path": "requirements", "schema_title": "Test", "req_count": 5,
+    "requirements": [
+      {"id": "SW-001", "valid": true, "checks": [{"level": "INFO", "code": "verdict", "outcome": "pass"}]},
+      {"id": "SW-002", "valid": true, "checks": [{"level": "INFO", "code": "verdict", "outcome": "pass"}]},
+      {"id": "SW-003", "valid": false, "checks": [{"level": "INFO", "code": "verdict", "outcome": "fail"}]},
+      {"id": "SW-004", "valid": true, "checks": [{"level": "INFO", "code": "verdict", "outcome": "inconclusive"}]},
+      {"id": "SW-005", "valid": true, "checks": [{"level": "INFO", "code": "verdict", "outcome": "skipped"}]}
+    ]}],
+  "summary": {"total": 5, "valid": 4, "invalid": 1, "parse_errors": 0, "warnings": 0, "strict": true},
+  "version": 1, "exit_code": 1
+}`}).Core
+	want(t, strings.Contains(core, "· verdicts: 2 pass · 1 fail · 1 inconclusive · strict"),
+		"verdict tally is not canonical, capped or ordered before strict:\n%s", core)
+	want(t, !strings.Contains(core, "1 skipped"), "a fourth outcome must not be printed:\n%s", core)
+}
+
+// TestPRReportCapsFindingItems pins max-entries as a finding-item budget rather
+// than a group budget: the fold counts findings, so a huge tree still shows
+// rows instead of one header.
+func TestPRReportCapsFindingItems(t *testing.T) {
+	h := newPRReportHarness(t)
+	core := h.render(t, reportInput{MaxEntries: 2, Diff: diffCleanJSON, Check: `{
+  "documents": [{"path": "requirements", "schema_title": "Test", "req_count": 4,
+    "requirements": [
+      {"id": "SW-001", "valid": false, "checks": [{"level": "ERROR", "code": "broken-ref", "message": "a"}]},
+      {"id": "SW-002", "valid": false, "checks": [{"level": "ERROR", "code": "broken-ref", "message": "b"}]},
+      {"id": "SW-003", "valid": false, "checks": [{"level": "ERROR", "code": "untraced", "message": "c"}]},
+      {"id": "SW-004", "valid": false, "checks": [{"level": "ERROR", "code": "untraced", "message": "d"}]}
+    ]}],
+  "summary": {"total": 4, "valid": 0, "invalid": 4, "parse_errors": 0, "warnings": 0},
+  "version": 1, "exit_code": 1
+}`}).Core
+	// Two items fit inline: one from each group. The rest folds, and the fold
+	// is labelled with finding counts.
+	for _, want := range []string{
+		"#### Findings (4)",
+		"- ❌ **`broken-ref` (2)**",
+		"- ❌ **`untraced` (2)**",
+		"<summary>Show 2 of the remaining 2 findings</summary>",
+	} {
+		if !strings.Contains(core, want) {
+			t.Errorf("report does not contain %q:\n%s", want, core)
+		}
+	}
+}
+
+// TestPRReportPrefixesDirForLinks pins the path prefix: a diff source is
+// spec-relative while a check finding already carries the dir, so the prefix is
+// added exactly once.
+func TestPRReportPrefixesDirForLinks(t *testing.T) {
+	h := newPRReportHarness(t)
+	core := h.render(t, reportInput{SpecDir: "requirements", Check: `{
+  "documents": [{"path": "requirements", "schema_title": "Test", "req_count": 1,
+    "requirements": [{"id": "TST-001", "valid": true, "checks": [{"level": "WARNING", "code": "version-pin",
+      "direction": "outdated", "source": "requirements/03-test/req.md", "line": 12, "message": "outdated version pin"}]}]}],
+  "summary": {"total": 1, "valid": 1, "invalid": 0, "parse_errors": 0, "warnings": 1},
+  "version": 1, "exit_code": 0
+}`, Diff: diffWarnJSON}).Core
+	for _, want := range []string{
+		// Already carries the dir: no second prefix.
+		"[`TST-001`](" + headBlobBase + "/requirements/03-test/req.md#L12)",
+		// Spec-relative: prefixed once.
+		"[`SW-001`](" + headBlobBase + "/requirements/03-software/req.md#L7)",
+	} {
+		if !strings.Contains(core, want) {
+			t.Errorf("report does not contain %q:\n%s", want, core)
+		}
+	}
+	want(t, !strings.Contains(core, "requirements/requirements/"), "the dir prefix was applied twice:\n%s", core)
+}
+
+// TestPRReportDedupesSchemaChanges pins one bullet per distinct (path, oldVal,
+// newVal) with a set delta instead of a truncated pair of arrays.
+func TestPRReportDedupesSchemaChanges(t *testing.T) {
+	h := newPRReportHarness(t)
+	core := h.render(t, reportInput{Check: checkFailJSON, Diff: diffFailJSON, ExitCode: 1}).Core
+
+	for _, want := range []string{
+		"#### Schema changes (2)",
+		// Set-delta values are code spans, so a spec value can never inject a
+		// mention or markdown: the rendered form is ``"tbd"``, not "tbd".
+		"- `01-stakeholder` `properties.verify.enum`: added `\"tbd\"` (4 docs) via `schemas/base.yaml`",
+		"- `04-test` `properties.status.type`: removed `\"draft\"`",
+		"<summary>Documents</summary>",
+		"  - `04-test`",
+	} {
+		if !strings.Contains(core, want) {
+			t.Errorf("report does not contain %q:\n%s", want, core)
+		}
+	}
+	want(t, !strings.Contains(core, "[...]"), "schema change still collapses to a truncated array:\n%s", core)
+	want(t, strings.Count(core, "properties.verify.enum") == 1,
+		"the same schema edit rendered %d times, want once:\n%s", strings.Count(core, "properties.verify.enum"), core)
+}
+
+// TestPRReportLinksAndBudget pins the fork-correct blob links (head for
+// added/modified, base for removed, an anchor at the requirement heading) and
+// the links-off budget tier that strips them again.
+func TestPRReportLinksAndBudget(t *testing.T) {
+	h := newPRReportHarness(t)
+
+	t.Run("anchored, file-only and code-span rows", func(t *testing.T) {
+		core := h.render(t, reportInput{Check: checkCleanJSON, Diff: `{
+  "tag1": "v1", "tag2": "v2", "added": 0, "removed": 0, "modified": 3, "unchanged": 0,
+  "documents": [{"path": "sw", "added": 0, "removed": 0, "modified": 3, "unchanged": 0,
+    "requirements": [
+      {"id": "SW-001", "category": "modified", "docPath": "sw", "source": "sw/req.md", "line": 9},
+      {"id": "SW-002", "category": "modified", "docPath": "sw", "source": "sw/req.md"},
+      {"id": "SW-003", "category": "modified", "docPath": "sw"}]}],
+  "added": 0, "removed": 0, "modified": 3, "unchanged": 0
+}`}).Core
+		for _, want := range []string{
+			// source + line: anchored at the requirement heading.
+			"[`SW-001`](" + headBlobBase + "/sw/req.md#L9)",
+			// source only: the file, no anchor.
+			"[`SW-002`](" + headBlobBase + "/sw/req.md) ",
+			// neither: a code span, and the document path as the file.
+			"| ~ modified | `SW-003` | `sw` |",
+		} {
+			if !strings.Contains(core, want) {
+				t.Errorf("report does not contain %q:\n%s", want, core)
+			}
 		}
 	})
+
+	t.Run("removed requirements link to the base commit", func(t *testing.T) {
+		core := h.render(t, reportInput{Check: checkCleanJSON, Diff: diffFailJSON}).Core
+		want(t, strings.Contains(core, "[`SW-009`]("+baseBlobBase+"/03-software/old.md#L3)"),
+			"a removed requirement must link to the base commit:\n%s", core)
+		want(t, strings.Contains(core, "[`STK-001`]("+headBlobBase+"/01-stakeholder/req.md#L5)"),
+			"an added requirement must link to the head commit:\n%s", core)
+	})
+
+	t.Run("no repository slug means no links", func(t *testing.T) {
+		core := h.render(t, reportInput{Check: checkWarnJSON, Diff: diffWarnJSON, NoRepo: true}).Core
+		want(t, !strings.Contains(core, "]("), "a deleted fork (no repo slug) must not emit a dead link:\n%s", core)
+		want(t, strings.Contains(core, "  - `TST-001`"), "the finding must degrade to a code span:\n%s", core)
+	})
+
+	t.Run("wide blob URLs are dropped before sections are", func(t *testing.T) {
+		// A 30,000-character blob base puts two linked rows over the 60,000
+		// character budget; the links-off tier has to win before the rows do.
+		rows := make([]string, 40)
+		for i := range rows {
+			rows[i] = fmt.Sprintf(`{"id": "SW-%03d", "category": "modified", "title": "%s", "docPath": "03-software", "source": "03-software/req%03d.md", "line": %d}`,
+				i, strings.Repeat("T", 80), i, i+1)
+		}
+		diff := fmt.Sprintf(`{
+  "tag1": "v1", "tag2": "v2", "added": 0, "removed": 0, "modified": 40, "unchanged": 0,
+  "documents": [{"path": "03-software", "added": 0, "removed": 0, "modified": 40, "unchanged": 0,
+    "requirements": [%s]}],
+  "added": 0, "removed": 0, "modified": 40, "unchanged": 0
+}`, strings.Join(rows, ",\n"))
+		got := h.render(t, reportInput{Check: checkCleanJSON, Diff: diff,
+			HeadBlob: "https://github.com/dVoo/demo/blob/" + strings.Repeat("a", 30000)})
+		want(t, len(got.Body) <= 60000, "report is %d characters, over the 60,000 budget", len(got.Body))
+		want(t, strings.Contains(got.Core, "#### Requirement changes (40)"),
+			"the requirement section was dropped instead of its links:\n%s", got.Core)
+		want(t, !strings.Contains(got.Core, "#L"), "the links-off tier left an anchor behind:\n%s", got.Core)
+		want(t, !strings.Contains(got.Core, "]("), "the links-off tier left a link behind:\n%s", got.Core)
+		want(t, strings.Contains(got.Core, "`SW-039`"), "rows vanished with the links:\n%s", got.Core)
+	})
+}
+
+// TestPRReportSampleComments prints the three comment shapes a reviewer has to
+// judge: a clean pass, a warnings-only pass and a failure.
+func TestPRReportSampleComments(t *testing.T) {
+	h := newPRReportHarness(t)
+	for _, tc := range []struct {
+		name     string
+		check    string
+		diff     string
+		exitCode int
+	}{
+		{"pass", checkCleanJSON, diffCleanJSON, 0},
+		{"warn", checkWarnJSON, diffWarnJSON, 0},
+		{"fail", checkFailJSON, diffFailJSON, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Logf("\n----- %s -----\n%s", tc.name, h.render(t, reportInput{Check: tc.check, Diff: tc.diff, ExitCode: tc.exitCode}).Core)
+		})
+	}
+}
+
+// TestPRReportOnChangeNormalisesHeadSHA guards the sticky comment's on-change
+// comparison: every blob link embeds the head commit SHA, so the cores are
+// compared with that SHA normalised (and the line anchor left alone).
+func TestPRReportOnChangeNormalisesHeadSHA(t *testing.T) {
+	root := repoRoot(t)
+	action := load(t, root, filepath.Join(root, ".github", "actions", "pr-report", "action.yml"))
+	expr := regexp.MustCompile(`sed -E '(s#[^']+#g)'`).FindStringSubmatch(action.raw)
+	if expr == nil {
+		t.Fatalf("%s: no sed expression normalising the blob SHA", action.rel)
+	}
+	sha := strings.Repeat("a", 40)
+	in := "see " + headBlobBase[:strings.LastIndex(headBlobBase, "/")] + "/" + sha + "/03-software/req.md#L7\n"
+	cmd := exec.Command("sed", "-E", expr[1])
+	cmd.Stdin = strings.NewReader(in)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("sed -E %q: %v", expr[1], err)
+	}
+	want(t, strings.Contains(string(out), "/blob/COMMIT/03-software/req.md#L7"),
+		"the head SHA is not normalised, so an unrelated push rewrites the comment: %q", string(out))
 }
 
 // TestActionScriptsAreValidBash parses every composite action's `run:` script
