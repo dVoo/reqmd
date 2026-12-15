@@ -110,7 +110,7 @@ version in `pyproject.toml` is the single source of truth.
 ```sh
 # 1. bump the version in pyproject.toml (PyPI never allows a reuse)
 # 2. land it on main, then tag with the py-v prefix (NOT the bare v prefix):
-jj tag set py-v0.4.0 && jj git push --tag py-v0.4.0
+jj tag set py-v0.5.0 && jj git push --tag py-v0.5.0
 ```
 
 The `py-v*` tag triggers `.github/workflows/publish-python.yml`, which runs the
