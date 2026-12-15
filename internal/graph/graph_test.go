@@ -617,7 +617,7 @@ func TestNew_NeedsCoverageUnknownTarget(t *testing.T) {
 	cr := g.CheckResults()
 	var unknown int
 	for _, r := range cr {
-		if r.Message == "unknown coverage source: \"nonexistent\"" {
+		if r.Message == "unknown coverage source \"nonexistent\"" {
 			unknown++
 		}
 	}
@@ -919,7 +919,7 @@ func TestXReqmdDefault_UnknownTokenWarns(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	w := filterByMessage(g.CheckResults(), `unknown coverage source: "nonexistent"`)
+	w := filterByMessage(g.CheckResults(), `unknown coverage source "nonexistent"`)
 	if len(w) != 1 {
 		t.Errorf("unknown-coverage warnings = %d, want 1; results: %v", len(w), g.CheckResults())
 	}

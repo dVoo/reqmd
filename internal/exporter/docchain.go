@@ -20,6 +20,9 @@ type RenderContext struct {
 	paths      []string
 	tokenIndex *model.TokenIndex
 	traces     map[tracePair]int
+	// filtered marks a --filter view: planned (declared, zero-trace) edges are
+	// not part of the chain at all, so tier BFS and rendering agree.
+	filtered bool
 }
 
 type tracePair struct{ src, dst int }
@@ -60,6 +63,16 @@ func NewRenderContext(docs []model.Document, root string) (*RenderContext, error
 	return rctx, nil
 }
 
+// SetFiltered scopes the chain to a --filter view. Planned cards (an explicit
+// document-id upstream target with no real traces) describe documents outside
+// the filter's real evidence, so a filtered chain omits them from the tiers and
+// from the BFS that builds them. serve never filters, so it never calls this.
+func (r *RenderContext) SetFiltered(filtered bool) {
+	if r != nil {
+		r.filtered = filtered
+	}
+}
+
 // LoadTraceGraph overwrites the real cross-document trace pair counts with the
 // graph's resolved trace edges. It lets serve (whose documents carry no content
 // tree) and filtered exports show the same trace counts the graph checks see.
@@ -90,7 +103,7 @@ func (r *RenderContext) LoadTraceGraph(g graph.QueryGraph) {
 				continue
 			}
 			for _, edge := range g.Outbound(slot) {
-				if edge.Parent || g.Synthetic(edge.Node) {
+				if edge.Parent || g.Synthetic(edge.Node) || !g.InFilter(edge.Node) {
 					continue
 				}
 				dstGraph := g.DocIndex(edge.Node)
@@ -98,7 +111,7 @@ func (r *RenderContext) LoadTraceGraph(g graph.QueryGraph) {
 					continue
 				}
 				dst := graphToDoc[dstGraph]
-				if dst < 0 || dst == src {
+				if dst < 0 || dst == src || r.docs[dst].Synthetic {
 					continue
 				}
 				traces[tracePair{src: src, dst: dst}]++
@@ -255,11 +268,18 @@ func (r *RenderContext) relations(src int, upstream bool) []chainRel {
 			} else {
 				rel.violation = !r.matchesUpstream(other, src)
 			}
-		}
-		rel.planned = rel.count == 0 && rel.declared && rel.explicit
-		if rel.count > 0 || rel.planned {
 			out = append(out, rel)
+			continue
 		}
+		// Zero real traces: a document-id token is planned (still part of the
+		// unfiltered chain), a type token is omitted entirely. A filtered view
+		// drops planned edges before BFS, so tiers never route through a card
+		// the filtered page refuses to render.
+		if !rel.declared || !rel.explicit || r.filtered {
+			continue
+		}
+		rel.planned = true
+		out = append(out, rel)
 	}
 	return out
 }
@@ -275,9 +295,9 @@ type ChainCard struct {
 	// TraceCount is the number of real cross-document trace pairs along the
 	// relation that placed this card in the chain.
 	TraceCount int
-	// Violation marks real traces that violate the source document's upstream
+	// Violating marks real traces that violate the source document's upstream
 	// declaration.
-	Violation bool
+	Violating bool
 	// Planned marks an explicit document-id upstream target with zero real
 	// traces: shown muted, and hidden while a filter is active.
 	Planned bool
@@ -433,7 +453,7 @@ func (r *RenderContext) chainCard(rel chainRel) ChainCard {
 		IsCurrent:  false,
 		IsExternal: doc.XReqmd != nil && doc.XReqmd.External,
 		TraceCount: rel.count,
-		Violation:  rel.violation,
+		Violating:  rel.violation,
 		Planned:    rel.planned,
 	}
 }

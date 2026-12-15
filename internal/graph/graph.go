@@ -106,6 +106,10 @@ const (
 	// in place (repin skips them). RESULT: pseudo-requirements are synthetic;
 	// future synthesized test-case nodes will be too.
 	flagSynthetic
+	// flagSection marks a section node that reached the graph through facts.
+	// The content-tree build only projects requirements; facts may still carry
+	// a section, and checks that must not blame a section skip it.
+	flagSection
 	flagMandatoryDisposition
 	// flagHasDispositionReason records a disposition reason with non-blank
 	// content, which is what the disposition check asks for. The reason text is
@@ -155,18 +159,21 @@ type Graph struct {
 	ignoreStatusDirs map[string]bool
 	docByID          map[string]uint32   // document-id → docMeta index
 	docByType        map[string][]uint32 // type → docMeta indices
-	ids              idIndex             // requirement ID arena + slot index
-	sevCache         map[string]severity
-	evidenceCache    map[string]evidenceResult
-	cachedLeafDirs   map[string]bool
-	cachedRootDirs   map[string]bool
-	query            *queryState      // dense per-node query state, filled on first query
-	docs             []model.Document // the parsed documents; nil in a facts build
-	reqsFlat         []*model.Node    // slot-aligned with nodes; nil in a facts build
-	nodes            []CachedNode
-	edges            edgeCSR // outbound and inbound adjacency
-	docMeta          []docMeta
-	disjointAttrs    []string
+	// upstreamAllowed is the per-document set of document indices matched by the
+	// document's x-reqmd.upstream tokens. Empty when upstream is omitted or [].
+	upstreamAllowed [][]uint32
+	ids             idIndex // requirement ID arena + slot index
+	sevCache        map[string]severity
+	evidenceCache   map[string]evidenceResult
+	cachedLeafDirs  map[string]bool
+	cachedRootDirs  map[string]bool
+	query           *queryState      // dense per-node query state, filled on first query
+	docs            []model.Document // the parsed documents; nil in a facts build
+	reqsFlat        []*model.Node    // slot-aligned with nodes; nil in a facts build
+	nodes           []CachedNode
+	edges           edgeCSR // outbound and inbound adjacency
+	docMeta         []docMeta
+	disjointAttrs   []string
 	// Interned strings and per-node collections. Each table is slot- or
 	// id-indexed and owned by the graph, so the node record stays pointer-free.
 	strs         interner[uint16]      // status, disposition, verify, outcome

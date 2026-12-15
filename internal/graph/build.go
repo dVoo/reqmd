@@ -16,12 +16,14 @@ package graph
 
 import (
 	"fmt"
-	"github.com/dVoo/reqmd/internal/model"
 	"math"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
+
+	"github.com/dVoo/reqmd/internal/model"
 )
 
 // reqmd:trace SW-GRA-001
@@ -262,6 +264,9 @@ func (b *buildState) add(f *model.ReqFact) bool {
 	}
 	if f.External {
 		n.flags |= flagExternal
+	}
+	if f.Kind == model.KindSection {
+		n.flags |= flagSection
 	}
 	if f.IsResult {
 		n.flags |= flagIsResult
@@ -555,21 +560,44 @@ func (g *Graph) indexDocuments() {
 	}
 
 	// Third pass: an upstream token that resolves to no declared document-id or
-	// type is almost always a typo. It stays a WARNING so partially-present
-	// trees keep working; unresolved tokens still prevent a root boundary.
+	// type is almost always a typo, so the finding carries a fuzzy hint when a
+	// close declaration exists. It stays a WARNING so partially-present trees
+	// keep working; unresolved tokens still prevent a root boundary.
 	for i := range g.docMeta {
 		meta := &g.docMeta[i]
 		for _, token := range meta.upstream {
-			if len(g.resolveToken(token)) > 0 {
+			if _, _, ok := g.resolveDocToken(token); ok {
 				continue
 			}
 			g.docErrors = append(g.docErrors, CheckResult{
 				Level:   LevelWarning,
 				Code:    CodeUnknownUpstream,
 				File:    filepath.Join(meta.dir, "schema.yaml"),
-				Message: fmt.Sprintf("unknown upstream token %q: no document declares that document-id or type", token),
+				Message: fmt.Sprintf("unknown upstream token %q%s", token, g.suggestDocTokenHint(token)),
 			})
 		}
+	}
+
+	// Fourth pass: precompute each document's allowed upstream document set.
+	// Declared tokens resolve through the same document-id/type resolver the
+	// coverage check uses; omitted or empty upstream yields an empty set (the
+	// strict top boundary). Unknown tokens contribute no target, so they never
+	// suppress undeclared-upstream.
+	g.upstreamAllowed = make([][]uint32, len(g.docMeta))
+	for i := range g.docMeta {
+		var allowed []uint32
+		for _, token := range g.docMeta[i].upstream {
+			docs, _, ok := g.resolveDocToken(token)
+			if !ok {
+				continue
+			}
+			for _, idx := range docs {
+				if !slices.Contains(allowed, idx) {
+					allowed = append(allowed, idx)
+				}
+			}
+		}
+		g.upstreamAllowed[i] = allowed
 	}
 }
 
@@ -616,26 +644,4 @@ func (g *Graph) boundaryDocs() []model.Document {
 		docs[i] = model.Document{Path: meta.dir, XReqmd: xr}
 	}
 	return docs
-}
-
-// resolveToken resolves one document-id/type token to the documents it names.
-// A declared document-id wins over a type of the same name (the schema rejects
-// that collision, but the resolver stays deterministic on a broken tree).
-func (g *Graph) resolveToken(token string) []uint32 {
-	if idx, ok := g.docByID[token]; ok {
-		return []uint32{idx}
-	}
-	if docs, ok := g.docByType[token]; ok {
-		// Return the map's slice directly. Callers only read it (len/range),
-		// and the map is not mutated after build.
-		return docs
-	}
-	return nil
-}
-
-// resolveCoverageSource resolves a coverage-expectation token (a document-id or
-// a type name) to the set of documents that satisfy it. Returns nil/empty when
-// nothing matches.
-func (g *Graph) resolveCoverageSource(from string) []uint32 {
-	return g.resolveToken(from)
 }

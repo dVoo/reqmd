@@ -235,7 +235,7 @@ func TestBuildChainGraphTypeTokenZeroTracesOmitted(t *testing.T) {
 	if card.TraceCount != 1 {
 		t.Errorf("card TraceCount = %d, want 1", card.TraceCount)
 	}
-	if card.Planned || card.Violation {
+	if card.Planned || card.Violating {
 		t.Errorf("card = %+v, want neither planned nor violation", card)
 	}
 }
@@ -269,8 +269,8 @@ func TestBuildChainGraphRealTraceViolation(t *testing.T) {
 	if card.TraceCount != 2 {
 		t.Errorf("card TraceCount = %d, want 2", card.TraceCount)
 	}
-	if !card.Violation {
-		t.Error("card should be marked Violation when the trace is not covered by upstream tokens")
+	if !card.Violating {
+		t.Error("card should be marked Violating when the trace is not covered by upstream tokens")
 	}
 }
 

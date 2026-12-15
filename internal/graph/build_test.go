@@ -215,7 +215,7 @@ func TestBuild_Messages(t *testing.T) {
 
 	want := []graph.CheckResult{
 		{Level: graph.LevelWarning, Code: graph.CodeUnknownUpstream, ReqID: "",
-			File: "/spec/down/schema.yaml", Message: `unknown upstream token "nowhere-token": no document declares that document-id or type`},
+			File: "/spec/down/schema.yaml", Message: `unknown upstream token "nowhere-token"`},
 		{Level: graph.LevelError, Code: graph.CodeDuplicateID, ReqID: "UP-001",
 			File: "/spec/up/up.md", Message: "duplicate requirement ID: already defined in /spec/up/up.md"},
 		{Level: graph.LevelWarning, Code: graph.CodeBrokenRef, ReqID: "DN-001",

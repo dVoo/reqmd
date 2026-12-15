@@ -368,6 +368,7 @@ var traceCheckCodes = map[string]bool{
 	graph.CodeBrokenRef:             true,
 	graph.CodeMissingParent:         true,
 	graph.CodeCircular:              true,
+	graph.CodeUndeclaredUpstream:    true,
 	graph.CodeUnknownCoverageSource: true,
 	graph.CodeMissingCoverage:       true,
 	graph.CodeUntraced:              true,

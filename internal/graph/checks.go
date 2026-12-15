@@ -339,7 +339,7 @@ func (g *Graph) checkRequiresTraceFromCoverage() []CheckResult {
 			switch miss.Kind {
 			case CoverageMissUnknown:
 				res.Code = CodeUnknownCoverageSource
-				res.Message = fmt.Sprintf("unknown coverage source: %q", miss.From)
+				res.Message = fmt.Sprintf("unknown coverage source %q%s", miss.From, g.suggestDocTokenHint(miss.From))
 			case CoverageMissUntraced:
 				res.Code = CodeUntraced
 				res.Message = "untraced: no downstream reference"
@@ -366,18 +366,14 @@ func (g *Graph) checkRequiresTraceFromCoverage() []CheckResult {
 	return results
 }
 
-// matchesUpstream reports whether dstDoc is matched by at least one upstream
-// token of srcDoc. A document-id token matches exactly; a type token matches
-// every document declaring that type. Omitted/empty upstream matches nothing.
+// matchesUpstream reports whether dstDoc is in srcDoc's precomputed allowed
+// upstream set. A document-id token matches exactly; a type token matches every
+// document declaring that type. Omitted/empty upstream matches nothing.
 func (g *Graph) matchesUpstream(srcDoc, dstDoc uint32) bool {
-	for _, token := range g.docMeta[srcDoc].upstream {
-		for _, idx := range g.resolveToken(token) {
-			if idx == dstDoc {
-				return true
-			}
-		}
+	if int(srcDoc) >= len(g.upstreamAllowed) {
+		return false
 	}
-	return false
+	return slices.Contains(g.upstreamAllowed[srcDoc], dstDoc)
 }
 
 // checkUndeclaredUpstream enforces the outbound upstream declaration: every
@@ -392,11 +388,12 @@ func (g *Graph) checkUndeclaredUpstream() []CheckResult {
 		if g.suppressed(s, CodeUndeclaredUpstream) {
 			return
 		}
-		if g.hasFlag(s, flagSynthetic) || g.hasFlag(s, flagIsResult) {
+		if g.hasFlag(s, flagSynthetic) || g.hasFlag(s, flagIsResult) || g.hasFlag(s, flagSection) {
 			return
 		}
 		srcDoc := g.nodes[s].docIdx
-		if g.docMeta[srcDoc].synthetic {
+		srcMeta := &g.docMeta[srcDoc]
+		if srcMeta.synthetic {
 			return
 		}
 		targets, meta := g.edges.outs(s)
@@ -404,7 +401,7 @@ func (g *Graph) checkUndeclaredUpstream() []CheckResult {
 			if !meta[i].isTrace() {
 				continue
 			}
-			if g.hasFlag(dst, flagSynthetic) || g.hasFlag(dst, flagIsResult) {
+			if g.hasFlag(dst, flagSynthetic) || g.hasFlag(dst, flagIsResult) || g.hasFlag(dst, flagSection) {
 				continue
 			}
 			dstDoc := g.nodes[dst].docIdx
@@ -414,12 +411,28 @@ func (g *Graph) checkUndeclaredUpstream() []CheckResult {
 			if g.matchesUpstream(srcDoc, dstDoc) {
 				continue
 			}
+			dstMeta := &g.docMeta[dstDoc]
+			targetID := g.ids.str(dst)
+			if len(srcMeta.upstream) == 0 {
+				srcID := srcMeta.documentID
+				if srcID == "" {
+					srcID = srcMeta.dir
+				}
+				results = append(results, CheckResult{
+					Level:   LevelError,
+					Code:    CodeUndeclaredUpstream,
+					ReqID:   reqID,
+					File:    file,
+					Message: fmt.Sprintf("traces to %s (document-id %q, type %q), but document %q declares no upstream targets (top boundary)", targetID, dstMeta.documentID, dstMeta.typeName, srcID),
+				})
+				continue
+			}
 			results = append(results, CheckResult{
 				Level:   LevelError,
 				Code:    CodeUndeclaredUpstream,
 				ReqID:   reqID,
 				File:    file,
-				Message: fmt.Sprintf("undeclared upstream: trace to %s (%s) is not covered by this document's upstream tokens", g.ids.str(dst), g.docMeta[dstDoc].dir),
+				Message: fmt.Sprintf("traces to %s (document-id %q, type %q), which is not permitted by upstream: [%s]", targetID, dstMeta.documentID, dstMeta.typeName, strings.Join(srcMeta.upstream, ", ")),
 			})
 		}
 	})

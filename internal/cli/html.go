@@ -55,6 +55,7 @@ func runExportHTML(root string, res *spec.Result, outputDir string, filtered boo
 		return fmt.Errorf("building render context: %w", err)
 	}
 	rctx.LoadTraceGraph(res.Graph)
+	rctx.SetFiltered(filtered)
 	if outputDir != "" {
 		if err := os.MkdirAll(outputDir, outputDirPerm); err != nil {
 			return fmt.Errorf("creating output directory: %w", err)

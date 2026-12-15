@@ -322,27 +322,16 @@ func (g *Graph) docTitle(docIdx int) string {
 	return ""
 }
 
-// buildUpstream resolves every document's `x-reqmd.upstream` tokens onto
-// document indices, once, in declaration order. Duplicate resolved targets are
-// kept once, and unresolved tokens are omitted (they are reported separately as
-// unknown-upstream findings).
+// buildUpstream exposes the precomputed per-document upstream targets in CSR
+// form, in declaration order. Unresolved tokens contribute no target (they are
+// reported separately as unknown-upstream findings).
 func (g *Graph) buildUpstream(q *queryState) {
 	targets := make([]uint32, 0, len(g.docMeta))
 	offsets := make([]uint32, len(g.docMeta)+1)
 	for i := range g.docMeta {
 		offsets[i] = uint32(len(targets))
-		var added map[uint32]bool
-		for _, token := range g.docMeta[i].upstream {
-			for _, idx := range g.resolveToken(token) {
-				if added == nil {
-					added = make(map[uint32]bool)
-				}
-				if added[idx] {
-					continue
-				}
-				added[idx] = true
-				targets = append(targets, idx)
-			}
+		if i < len(g.upstreamAllowed) {
+			targets = append(targets, g.upstreamAllowed[i]...)
 		}
 	}
 	offsets[len(g.docMeta)] = uint32(len(targets))

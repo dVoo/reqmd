@@ -631,7 +631,7 @@ func renderChainCard(b *bufio.Writer, card ChainCard) {
 	if card.Planned {
 		classes = append(classes, "chain-card--planned")
 	}
-	if card.Violation {
+	if card.Violating {
 		classes = append(classes, "chain-card--violation")
 	}
 	display := card.Title
@@ -649,9 +649,9 @@ func renderChainCard(b *bufio.Writer, card ChainCard) {
 		fmt.Fprintf(&state, `<span class="chain-card-trace-count">%d %s</span>`, card.TraceCount, plural(card.TraceCount, "trace"))
 	}
 	if card.Planned {
-		state.WriteString(`<span class="chain-card-state">planned</span>`)
+		state.WriteString(`<span class="chain-card-state">0 traces · planned</span>`)
 	}
-	if card.Violation {
+	if card.Violating {
 		state.WriteString(`<span class="chain-card-state chain-card-state--violation">upstream violation</span>`)
 	}
 	stateHTML := state.String()
@@ -660,7 +660,7 @@ func renderChainCard(b *bufio.Writer, card ChainCard) {
 	if card.Planned {
 		dataAttrs += ` data-planned="true"`
 	}
-	if card.Violation {
+	if card.Violating {
 		dataAttrs += ` data-violation="true"`
 	}
 
