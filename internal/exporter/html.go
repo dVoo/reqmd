@@ -701,6 +701,22 @@ func renderChainSeparator(b *bufio.Writer) {
 		"    </div>\n")
 }
 
+// chainCardDataAttrs writes the relation data attributes used by the client
+// and tests. The current doc is not a relation, so it carries none.
+func chainCardDataAttrs(card ChainCard) string {
+	if card.IsCurrent {
+		return ""
+	}
+	attrs := fmt.Sprintf(` data-traces="%d"`, card.TraceCount)
+	if card.Planned {
+		attrs += ` data-planned="true"`
+	}
+	if card.Violating {
+		attrs += ` data-violation="true"`
+	}
+	return attrs
+}
+
 // renderChainCard writes one <a> (or <span> for the current doc) card.
 func renderChainCard(b *bufio.Writer, card ChainCard) {
 	classes := []string{"chain-card"}
@@ -738,13 +754,7 @@ func renderChainCard(b *bufio.Writer, card ChainCard) {
 	}
 	stateHTML := state.String()
 
-	dataAttrs := fmt.Sprintf(` data-traces="%d"`, card.TraceCount)
-	if card.Planned {
-		dataAttrs += ` data-planned="true"`
-	}
-	if card.Violating {
-		dataAttrs += ` data-violation="true"`
-	}
+	dataAttrs := chainCardDataAttrs(card)
 
 	if card.IsCurrent || card.Path == "" {
 		_, _ = b.WriteString("      <span class=\"")

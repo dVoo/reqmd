@@ -12,7 +12,7 @@ Export the spec tree from [Step 2](/quickstart/02-trace-your-spec/) to CSV, HTML
 reqmd export csv 02-trace-your-spec/ -o csv-out/
 ```
 
-Produces one CSV per document directory (`stakeholder-requirements.csv`, `system-requirements.csv`, etc.) with a leading `Type` column followed by ID, Title, all schema attributes, Body, Rationale. Rows are emitted in document order for every node — requirements **and** sections (headings without `reqmd` blocks, plus leading prose) — so the CSV mirrors the source document, not just its requirement subset.
+Produces one CSV per document directory (`stakeholder-requirements.csv`, `system-requirements.csv`, etc.) with a leading `Kind` column followed by ID, Title, all schema attributes, Body, Rationale. Rows are emitted in document order for every node — requirements **and** sections (headings without `reqmd` blocks, plus leading prose) — so the CSV mirrors the source document, not just its requirement subset.
 
 ## HTML export
 
@@ -40,7 +40,7 @@ document. Each page has:
 - Collapsible folder sections and plain prose blocks for headings without `reqmd` blocks (exactly as authored)
 - Sidebar TOC with the same folder nesting
 - Upstream/downstream trace links between files
-- Document chain section (V-model navigation)
+- Document chain section (V-model navigation): hybrid cards show real cross-document trace pairs with counts, explicit document-id upstream targets with zero real traces as muted/planned cards (hidden when `--filter` is active), omit type tokens with zero real traces, and highlight traces that violate `upstream` as violations
 - A sticky search-and-filter toolbar: attribute menus are built from every attribute present on a requirement, including attributes declared in no `schema.yaml` (those also appear in the card grid marked `· undeclared`)
 
 Open `html-out/index.html` in a browser for the project home, then any document page to see trace links.

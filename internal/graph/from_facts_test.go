@@ -14,8 +14,8 @@ import (
 // writeFactCorpus lays out a tree that produces every graph-build finding a
 // streamed Pass 1 could lose: a duplicate requirement ID, a broken qualified
 // ref, a broken bare ref, a missing parent, a cycle, a version pin, a document
-// default coverage expectation, a duplicate document-id, a dangling upstream
-// source and a disjoint-attribute conflict.
+// default coverage expectation, a duplicate document-id, an unknown upstream
+// token and a disjoint-attribute conflict.
 func writeFactCorpus(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()

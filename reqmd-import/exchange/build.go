@@ -231,6 +231,19 @@ func (v *validator) checkDocument(d *Document, di *docIndex) []File {
 		}
 	}
 
+	// Validate the document's x-reqmd token lists before rendering; the
+	// standard schema and the CLI --upstream tokens are combined here exactly
+	// as renderSchema combines them.
+	var xrUpstream []string
+	if d.XReqmd != nil {
+		xrUpstream = d.XReqmd.Upstream
+		if d.XReqmd.RequiresTraceFrom != nil {
+			v.checkTokenList(d, "x-reqmd.requires-trace-from", *d.XReqmd.RequiresTraceFrom)
+		}
+	}
+	combinedUpstream := append(append([]string(nil), xrUpstream...), v.opts.Upstream...)
+	v.checkTokenList(d, "x-reqmd.upstream", combinedUpstream)
+
 	st := &docState{seen: make(map[string]string, len(d.Items)), upstream: v.opts.Upstream}
 	writeDocumentHead(&st.md, d.Title, d.Body)
 	v.checkItems(d, di, st, d.Items, nil, 0)
@@ -589,16 +602,7 @@ func renderSchema(d *Document, st *docState) (string, error) {
 		}
 	}
 	if upstream != nil {
-		tokens := make([]string, 0, len(upstream))
-		seen := make(map[string]struct{}, len(upstream))
-		for _, token := range upstream {
-			if _, dup := seen[token]; dup {
-				continue
-			}
-			seen[token] = struct{}{}
-			tokens = append(tokens, token)
-		}
-		x["upstream"] = tokens
+		x["upstream"] = append([]string{}, upstream...)
 	}
 	if len(st.additions) > 0 {
 		seen := make(map[string]struct{}, len(builtinStatuses))

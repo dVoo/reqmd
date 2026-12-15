@@ -583,7 +583,7 @@ func validateTokenList(tokens []string, field, schemaPath string) ([]string, err
 
 // collectUpstream reads x-reqmd.upstream: a flat list of document-id or type
 // tokens. An empty list is allowed and means the same strict top boundary as an
-// omitted upstream. A map/object shape (the removed path-based upstream.sources)
+// omitted upstream. A map/object shape (the removed path-based upstream map)
 // fails with the explicit path-removal message.
 func collectUpstream(normMap map[string]any, schemaPath string) ([]string, error) {
 	xr, ok := normMap["x-reqmd"].(map[string]any)

@@ -467,3 +467,32 @@ func TestMeasureVerdicts_EvidenceCarriesDescription(t *testing.T) {
 		t.Errorf("evidence case = %q, want BOOT-TIME", nv.Evidence[0].Case)
 	}
 }
+
+// Horizontal item-ref links are not trace edges, so a peer's failing result
+// must not leak into a measure's verdict roll-up.
+func TestVerdictRollupIgnoresItemRefs(t *testing.T) {
+	measure := measureDoc(measureReq(model.StatusApproved))
+	peer := itemRefDocs("peer", "peer-requirements", "/docs/peer", "PEER-001", map[string]any{
+		"depends-on": "TST-001",
+	})
+	results := resultDoc(resultReq("PEER-001", "fail"))
+	g, err := graph.New([]model.Document{measure, peer, results}, nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	got := g.CheckResults()
+	if failing := checkResultsWithCode(got, graph.CodeFailingVerdict); len(failing) != 0 {
+		t.Errorf("item-ref leaked a failing result into verdict roll-up: %+v", failing)
+	}
+	missing := checkResultsWithCode(got, graph.CodeMissingVerdict)
+	if len(missing) != 1 || missing[0].ReqID != "TST-001" {
+		t.Errorf("missing-verdict = %+v, want only TST-001", missing)
+	}
+	peerSlot, ok := g.LookupID("PEER-001")
+	if !ok {
+		t.Fatal("peer requirement missing from graph")
+	}
+	if out := g.OutboundItemRefs(peerSlot); len(out) != 1 || out[0].TargetID != "TST-001" {
+		t.Errorf("OutboundItemRefs = %+v, want the horizontal link", out)
+	}
+}

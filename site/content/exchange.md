@@ -43,11 +43,14 @@ The built-in producer is [reqmd-code](/import/reqmd-code/); the renderer is
 into your producer's tests and validate a bundle before you ever run the
 renderer.
 
-**The v1 wire shape is frozen.** Field names, nesting, and value types will not
-change within v1 — a producer written today keeps working. Additive, optional
-fields may still appear (a consumer must ignore keys it does not know); any
-change that would break a v1 reader moves the `$schema` URL to a new version
-instead.
+**The v1 shape is the current contract, not a compatibility promise.** This
+revision breaks the earlier draft in place: the document's `level` field is now
+`type`, and `upstream` changed from a `{ sources[] }` object to a flat list of
+document-id or type tokens. Bundles written against the earlier keys must be
+updated (unknown `x-reqmd` keys are rejected). The published schema, examples,
+and producer/renderer tests are updated together with the contract; additive,
+optional fields may still appear (a consumer must ignore keys it does not
+know).
 
 ```sh
 reqmd-code ./src                     | reqmd-import -o spec/code  # a built-in producer
@@ -91,7 +94,7 @@ loudly instead of silently dropping data.
 | `x-reqmd` | object | no | Renderer configuration (see §7). Omit it entirely if you are not reqmd-aware. |
 
 A document with no `items` produces only a `schema.yaml` — that is a legitimate
-way to declare a tree level or a shared id-prefix.
+way to declare a document `type` or a shared `id-prefix`.
 
 ## 4. Item
 
@@ -205,10 +208,10 @@ fields never needs to look at it.
 | Field | Meaning |
 | --- | --- |
 | `id-prefix` | Prepended to every requirement key to form the reqmd ID. Without it, the ID is the bare key. |
-| `level` | The V-model layer this document belongs to. |
-| `document-id` | The document's identity inside the reqmd tree; also the qualifier reqmd uses in cross-document trace refs. |
-| `upstream` | `{ sources[] }` — where upstream requirements are expected from. |
-| `requires-trace-from` | Document default for the coverage expectation applied to every requirement. |
+| `type` | The document's type token (`^[a-z0-9_-]+$`). A type token in `upstream`/`requires-trace-from` matches every document declaring it; must be globally disjoint from declared `document-id` values. |
+| `document-id` | The document's exact identity inside the reqmd tree; also the qualifier reqmd uses in cross-document trace refs and an exact upstream/coverage selector. Only explicitly declared values participate. |
+| `upstream` | Flat list of `document-id` or `type` tokens naming allowed cross-document trace targets. Omitted or `[]` is a strict top boundary; invalid/path-like/duplicate tokens and a map/object shape are rejected by the renderer and schema compiler; unknown tokens warn `unknown-upstream` with a fuzzy hint. |
+| `requires-trace-from` | Document default for the coverage expectation applied to every requirement (same document-id or type token vocabulary; multiple tokens ANDed, documents sharing a type ORed). |
 | `external` | Marks the document as a mirror of content authored elsewhere. |
 | `imported-from` | Import origin this document belongs to. The renderer defaults it from the output directory's base name when omitted; reqmd groups imported documents by it in the HTML overview. |
 | `dir` | Output directory relative to the output root (default: the document `key`). It may not escape the root. |
@@ -217,11 +220,26 @@ fields never needs to look at it.
 A document whose requirements are rendered with an `id-prefix` must not share
 that prefix with another document, and two documents must not share a
 `document-id`: reqmd keys the tree by both, so a collision makes IDs duplicate
-and cross-document refs ambiguous. The renderer rejects either one.
+and cross-document refs ambiguous. The renderer rejects either one. Declared
+`document-id` and `type` values must also be globally disjoint; the renderer
+rejects a collision with `document-id %q collides with document type %q
+(document-id and type namespaces must be disjoint)` — the same condition reqmd
+check reports as ERROR `doc-token-collision`.
 
 When `document-id` differs from `key`, `key` stays the bundle-internal
 qualifier and `document-id` is what appears in emitted trace references. A
-document with neither emits dir-qualified references.
+document with no declared `document-id` emits bare (unqualified) IDs for
+cross-document links — a directory path is never used as a qualifier — and
+relies on bundle-wide rendered-ID uniqueness.
+
+`reqmd-import` accepts a repeatable `--upstream <token>` flag that appends a
+document-id or type token to every rendered document's `x-reqmd.upstream`.
+`reqmd-code` accepts the same flag and applies tokens to package documents only
+(the umbrella root stays a strict top boundary), automatically adding the
+`imported-requirements` type token to a package's `upstream` when it emits a
+cross-package symbol or test trace (a link containing `/`); its root and package
+documents declare explicit distinct `document-id`s (`imported-root`, package
+name) distinct from the shared `type: imported-requirements`.
 
 ## 8. `status`
 
@@ -268,6 +286,10 @@ never normalizes, reorders or drops anything.
   grammar (§5)
 - two documents share an `id-prefix` or a `document-id`, or two requirements
   anywhere in the bundle resolve to the same ID
+- an invalid `x-reqmd.type` or `x-reqmd.document-id` token, or path-like or
+  duplicate tokens in `x-reqmd.upstream` or `x-reqmd.requires-trace-from`
+- a declared `document-id` equal to a declared document `type`
+  (`document-id %q collides with document type %q (document-id and type namespaces must be disjoint)`)
 - a `body` contains a heading (ATX or setext, outside a fenced block)
 - nesting exceeds the decode depth limit (32)
 - an item nestles deeper than six heading levels (`######`); flatten in the producer
@@ -288,7 +310,7 @@ never normalizes, reorders or drops anything.
         "priority": { "type": "string", "enum": ["High", "Low"] }
       },
       "required": ["priority"],
-      "x-reqmd": { "id-prefix": "DOORS-", "level": "stakeholder-requirements", "external": true },
+      "x-reqmd": { "id-prefix": "DOORS-", "type": "stakeholder-requirements", "document-id": "brakes", "external": true },
       "items": [
         {
           "kind": "section",
@@ -331,7 +353,7 @@ to the external `SYS-BRAKE-001` and to sibling `DOORS-42`.
     {
       "key": "parser",
       "title": "Package: parser",
-      "x-reqmd": { "id-prefix": "IMP-parser-", "level": "software-requirements" },
+      "x-reqmd": { "id-prefix": "IMP-parser-", "type": "software-requirements", "document-id": "parser" },
       "items": [
         {
           "kind": "requirement",

@@ -20,6 +20,10 @@ my-project/
   requirements.md   # example file with two sample requirements
 ```
 
+The generated `schema.yaml` declares a document `type` (`requirements`) and an
+explicit `document-id` derived from the directory name and distinct from the
+type — declared document-id and type values must be disjoint.
+
 ## The requirement format
 
 A requirement is just a Markdown document — a heading, a YAML `reqmd` block, and free-form prose. Open `my-project/requirements.md` to see the format the scaffold generated:
@@ -118,14 +122,14 @@ section and both requirements:
 
 ```text
 === my-project ===
-Type       | ID                       | owner        | trace        | disposition  | disposition-reason | requires-trace-from | version      | status       |
+Kind       | ID                       | owner        | trace        | disposition  | disposition-reason | requires-trace-from | version      | status       |
 -------------------------------------------------------------------------------------------------------------------------------------------------
 section    |                          |              |              |              |              |              |              |              |
 req        | REQ-001                  | Team Alpha   |              |              |              |              |              | draft        |
 req        | REQ-002                  | Team Beta    | ["REQ-001"]  |              |              |              |              | draft        |
 ```
 
-The leading `Type` column marks every node: `req` for requirements, `section`
+The leading `Kind` column marks every node: `req` for requirements, `section`
 for everything else (any heading without an attribute block, plus the
 headingless prose before the first heading). The level-1 `# Requirements`
 heading is the document title, so it never appears as a node — the `section`

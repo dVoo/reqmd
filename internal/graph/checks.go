@@ -104,7 +104,7 @@ func (g *Graph) CheckResults() []CheckResult {
 // requirement is only the filtered view's business when that requirement is in
 // it — the reporter counts every finding it is handed, so an unscoped one would
 // make the summary and the exit code report a problem no line of the report
-// shows. Document-level findings (duplicate document-id, dangling upstream)
+// shows. Document-level findings (duplicate document-id, token collision, unknown upstream)
 // belong to no requirement and stay ungated.
 func (g *Graph) graphBuildFindings() []CheckResult {
 	results := make([]CheckResult, 0, len(g.docErrors)+len(g.duplicateIDs)+len(g.dangling))
@@ -388,7 +388,7 @@ func (g *Graph) checkUndeclaredUpstream() []CheckResult {
 		if g.suppressed(s, CodeUndeclaredUpstream) {
 			return
 		}
-		if g.hasFlag(s, flagSynthetic) || g.hasFlag(s, flagIsResult) || g.hasFlag(s, flagSection) {
+		if g.Synthetic(s) || g.hasFlag(s, flagSection) {
 			return
 		}
 		srcDoc := g.nodes[s].docIdx
@@ -401,7 +401,7 @@ func (g *Graph) checkUndeclaredUpstream() []CheckResult {
 			if !meta[i].isTrace() {
 				continue
 			}
-			if g.hasFlag(dst, flagSynthetic) || g.hasFlag(dst, flagIsResult) || g.hasFlag(dst, flagSection) {
+			if g.Synthetic(dst) || g.hasFlag(dst, flagSection) {
 				continue
 			}
 			dstDoc := g.nodes[dst].docIdx

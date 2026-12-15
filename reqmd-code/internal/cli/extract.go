@@ -62,7 +62,13 @@ the command line itself was wrong.
 Examples:
   reqmd-code ./internal
   reqmd-code --lang go --heuristic-traces ./pkg -o imported.json
-  reqmd-code --id-prefix MY- ./src | reqmd-import -o spec/mine`,
+  reqmd-code --id-prefix MY- ./src | reqmd-import -o spec/mine
+  reqmd-code --upstream system-requirements --id-prefix MY- ./src | reqmd-import -o spec/mine
+
+--upstream tokens are applied to every package document but never to the
+umbrella root, which stays a strict top boundary. A package that emits a
+cross-package symbol or test trace automatically gets the imported-requirements
+type token in its upstream.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runExtract(cmd, args, f)

@@ -23,7 +23,7 @@ code. Use it when the gate is the whole job.
 ```yaml
 jobs:
   check:
-    uses: dVoo/reqmd/.github/workflows/check.yml@v0.5-alpha
+    uses: dVoo/reqmd/.github/workflows/check.yml@v0.6-alpha
     with:
       dir: spec
       strict: true
@@ -40,7 +40,7 @@ steps:
     with:
       fetch-depth: 0
       persist-credentials: false
-  - uses: dVoo/reqmd/.github/actions/pr-report@v0.5-alpha
+  - uses: dVoo/reqmd/.github/actions/pr-report@v0.6-alpha
     with:
       dir: spec
       results: ci-artifacts/tests.ctrf.json
@@ -52,7 +52,7 @@ surface does not cover (`reqmd ls`, `reqmd stats`, `reqmd export csv`,
 `reqmd` yourself. The [cheat sheet](/cheat-sheet/) is the flag reference.
 
 ```yaml
-  - uses: dVoo/reqmd/.github/actions/setup@v0.5-alpha
+  - uses: dVoo/reqmd/.github/actions/setup@v0.6-alpha
   - run: reqmd export csv spec -o out/
 ```
 
@@ -78,7 +78,7 @@ three.
 
 | Input | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `version` | string | `''` | Release tag to install, e.g. `v0.5-alpha`. Empty falls back to the ref you pinned the action to. |
+| `version` | string | `''` | Release tag to install, e.g. `v0.6-alpha`. Empty falls back to the ref you pinned the action to. |
 | `repo` | string | `dVoo/reqmd` | `owner/repo` hosting the release assets. Point it at your fork only if the fork publishes the same asset names and checksums. |
 
 | Output | Meaning |
@@ -88,12 +88,12 @@ three.
 
 ```yaml
 - id: reqmd
-  uses: dVoo/reqmd/.github/actions/setup@v0.5-alpha
+  uses: dVoo/reqmd/.github/actions/setup@v0.6-alpha
   with:
     # Redundant while the action is pinned by tag, required when it is pinned by
     # SHA or branch (or reached through a local ./ path): then no tag can be
     # inferred and the action refuses to guess.
-    version: v0.5-alpha
+    version: v0.6-alpha
 
 - run: reqmd check spec/ --strict
 
@@ -119,7 +119,7 @@ The action can only infer a release tag when you reference it by tag: a local
 `./.github/actions/setup` call has no ref at all, and a commit pin has no tag.
 So the two rules are:
 
-- Pin by tag (`@v0.5-alpha`) when you want the install version to follow the
+- Pin by tag (`@v0.6-alpha`) when you want the install version to follow the
   pin. That is the shortest path and it keeps the workflow honest about what it
   tested against.
 - Pin by commit SHA when you want the strongest supply-chain pin, and then pass
@@ -147,7 +147,7 @@ combination the action fails and prints the fallback:
 - uses: actions/setup-go@v5
   with:
     go-version-file: go.mod
-- run: go install github.com/dVoo/reqmd/cmd/reqmd@v0.5-alpha
+- run: go install github.com/dVoo/reqmd/cmd/reqmd@v0.6-alpha
 ```
 
 Building from source also works when you want a commit that has no tagged
@@ -199,7 +199,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: dVoo/reqmd/.github/actions/code-proxies@v0.5-alpha
+      - uses: dVoo/reqmd/.github/actions/code-proxies@v0.6-alpha
         with:
           out: spec/03-software/code-proxies
 
@@ -265,7 +265,7 @@ permissions:
 
 jobs:
   check:
-    uses: dVoo/reqmd/.github/workflows/check.yml@v0.5-alpha
+    uses: dVoo/reqmd/.github/workflows/check.yml@v0.6-alpha
     with:
       dir: spec
       strict: true
@@ -333,12 +333,12 @@ permissions:
 
 jobs:
   diff:
-    uses: dVoo/reqmd/.github/workflows/diff.yml@v0.5-alpha
+    uses: dVoo/reqmd/.github/workflows/diff.yml@v0.6-alpha
     with:
       dir: .
       # Left out on purpose: the default is the pull request base commit. On a
       # push trigger there is no such commit, so the same call needs
-      # `base-ref: v0.4-alpha` (the previous release) and fails with a clear
+      # `base-ref: v0.5-alpha` (the previous release) and fails with a clear
       # message without it.
       filter: '"Premium" in variant'
       upload-json: true
@@ -384,7 +384,7 @@ permissions:
 
 jobs:
   pages:
-    uses: dVoo/reqmd/.github/workflows/pages.yml@v0.5-alpha
+    uses: dVoo/reqmd/.github/workflows/pages.yml@v0.6-alpha
     # The caller grants everything the called workflow's jobs declare; a callee
     # can never use more than this.
     permissions:
@@ -585,7 +585,7 @@ jobs:
         run: ./scripts/test.sh --ctrf ci-artifacts/tests.ctrf.json
 
       - name: Check, diff, comment
-        uses: dVoo/reqmd/.github/actions/pr-report@v0.5-alpha
+        uses: dVoo/reqmd/.github/actions/pr-report@v0.6-alpha
         with:
           dir: spec
           strict: true
@@ -633,7 +633,7 @@ jobs:
           - name: base
             tree: spec/base
             filter: '"Base" in variant'
-    uses: dVoo/reqmd/.github/workflows/check.yml@v0.5-alpha
+    uses: dVoo/reqmd/.github/workflows/check.yml@v0.6-alpha
     with:
       dir: ${{ matrix.tree }}
       filter: ${{ matrix.filter }}
@@ -675,7 +675,7 @@ jobs:
           fetch-tags: true
           persist-credentials: false
 
-      - uses: dVoo/reqmd/.github/actions/setup@v0.5-alpha
+      - uses: dVoo/reqmd/.github/actions/setup@v0.6-alpha
 
       - name: Diff, export, keep both
         env:
@@ -732,7 +732,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: dVoo/reqmd/.github/actions/setup@v0.5-alpha
+      - uses: dVoo/reqmd/.github/actions/setup@v0.6-alpha
       # `|| true`: the artifact must upload even when the check failed; the
       # report carries its own exit_code for the consumer.
       - run: reqmd check spec --json > report.json || true
@@ -830,7 +830,7 @@ instead of a startup failure. A caller that combines `check.yml`/`diff.yml` with
 
 | Pin | `version:` | Notes |
 | --- | --- | --- |
-| Tag, e.g. `@v0.5-alpha` | optional | The reusable workflow reads the tag from `job.workflow_ref`; the action reads it from `github.action_ref`. |
+| Tag, e.g. `@v0.6-alpha` | optional | The reusable workflow reads the tag from `job.workflow_ref`; the action reads it from `github.action_ref`. |
 | Commit SHA | required | A SHA is not a tag, so both fail fast with a message rather than guessing. |
 | Branch (`@main`) | unsupported | Not a release; the release check rejects it. |
 
@@ -842,7 +842,7 @@ reusable workflows are therefore not usable as published: call the composite
 actions from your own job instead ([setup](#the-setup-action), then `reqmd
 check`, then [pr-report](#the-pr-report-action) for the comment), or vendor a
 workflow and replace its `$/` reference with
-`dVoo/reqmd/.github/actions/setup@v0.5-alpha`.
+`dVoo/reqmd/.github/actions/setup@v0.6-alpha`.
 
 ### Fetch depth
 

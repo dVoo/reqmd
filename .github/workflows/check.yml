@@ -6,7 +6,7 @@
 #
 #   jobs:
 #     check:
-#       uses: dVoo/reqmd/.github/workflows/check.yml@v0.5-alpha
+#       uses: dVoo/reqmd/.github/workflows/check.yml@v0.6-alpha
 #       with:
 #         dir: spec/
 #         strict: true
@@ -32,7 +32,7 @@ on:
     inputs:
       version:
         description: >-
-          reqmd release tag to install (e.g. v0.5-alpha). Leave empty to derive
+          reqmd release tag to install (e.g. v0.6-alpha). Leave empty to derive
           it from the caller's tag; required when this workflow is referenced
           by a branch or commit SHA, because no tag can be inferred then.
         type: string

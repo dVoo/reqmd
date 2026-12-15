@@ -34,7 +34,7 @@ description: >-
 inputs:
   version:
     description: >-
-      Release tag to install (e.g. v0.4-alpha). Reusable workflows must pass the
+      Release tag to install (e.g. v0.6-alpha). Reusable workflows must pass the
       tag they were called with; when empty the action falls back to
       github.action_ref, which only resolves to a tag if the caller pinned this
       action to a tag.
@@ -76,7 +76,7 @@ runs:
 
         # Explicit input wins; the action's own ref is only a fallback for
         # callers that pinned it to a tag. Strip a qualified ref so both
-        # `v0.4-alpha` and `refs/tags/v0.4-alpha` resolve to a tag.
+        # `v0.6-alpha` and `refs/tags/v0.6-alpha` resolve to a tag.
         VERSION="${INPUT_VERSION:-$ACTION_REF}"
         VERSION="${VERSION#refs/tags/}"
 
@@ -85,11 +85,11 @@ runs:
           exit 1
         fi
 
-        # Release tags look like v0.4-alpha / v0.3-alpha, so anything after a
+        # Release tags look like v0.6-alpha / v0.3-alpha, so anything after a
         # leading v is accepted. A commit SHA or a branch name means the caller
         # pinned this action somewhere that does not identify a release.
         if [[ ! "$VERSION" =~ ^v.+ ]]; then
-          echo "::error::setup: '${VERSION}' is not a release tag (expected something like v0.4-alpha). Reusable workflows must resolve the tag from job.workflow_ref and pass it as 'version:'; callers pinned to a commit SHA or a branch must pass 'version: vX.Y' explicitly." >&2
+          echo "::error::setup: '${VERSION}' is not a release tag (expected something like v0.6-alpha). Reusable workflows must resolve the tag from job.workflow_ref and pass it as 'version:'; callers pinned to a commit SHA or a branch must pass 'version: vX.Y' explicitly." >&2
           exit 1
         fi
 

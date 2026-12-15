@@ -1,6 +1,7 @@
 package exporter
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -47,6 +48,9 @@ func TestRenderChainCardHybridStates(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("rendered chain missing %q", want)
 		}
+	}
+	if strings.Contains(out, `aria-current="page" data-traces`) {
+		t.Error("current chain card must not carry a relation data-traces attribute")
 	}
 }
 
@@ -134,5 +138,53 @@ func TestLoadTraceGraphFilteredCounts(t *testing.T) {
 	card := chain.Upstream[0].Cards[0]
 	if card.Title != "Mid" || card.TraceCount != 1 || card.Planned || card.Violating {
 		t.Errorf("Mid card = %+v, want real trace count 1 and no violation", card)
+	}
+}
+
+// TestDocTracesParityWithGraphOnDuplicateIDs pins the document-attribute
+// fallback against LoadTraceGraph on duplicate IDs and mixed qualified/bare
+// refs: the first declaration owns an ID tree-wide, and a qualified ref
+// resolves only when the prefix names that owner's document-id.
+func TestDocTracesParityWithGraphOnDuplicateIDs(t *testing.T) {
+	docs := []model.Document{
+		{
+			Path:   "/docs/a",
+			Title:  "A",
+			XReqmd: &model.XReqmd{DocumentID: "a", Type: "type-a"},
+			Nodes:  []*model.Node{reqNode("DUP-001"), reqNode("A-001")},
+		},
+		{
+			Path:   "/docs/b",
+			Title:  "B",
+			XReqmd: &model.XReqmd{DocumentID: "b", Type: "type-b", Upstream: []string{"a", "b"}},
+			Nodes:  []*model.Node{reqNode("DUP-001"), reqNode("B-001")},
+		},
+		{
+			Path:   "/docs/c",
+			Title:  "C",
+			XReqmd: &model.XReqmd{DocumentID: "c", Type: "type-c", Upstream: []string{"a", "b"}},
+			Nodes:  []*model.Node{reqNode("C-001", "DUP-001", "b/DUP-001", "b/B-001")},
+		},
+	}
+	g, err := graph.New(docs, nil)
+	if err != nil {
+		t.Fatalf("graph.New: %v", err)
+	}
+	fallback, err := NewRenderContext(docs, "/docs")
+	if err != nil {
+		t.Fatalf("NewRenderContext: %v", err)
+	}
+	fallback.ensureTraces()
+	loaded, err := NewRenderContext(docs, "/docs")
+	if err != nil {
+		t.Fatalf("NewRenderContext: %v", err)
+	}
+	loaded.LoadTraceGraph(g)
+	want := map[tracePair]int{{src: 2, dst: 0}: 1, {src: 2, dst: 1}: 1}
+	if !reflect.DeepEqual(fallback.traces, loaded.traces) {
+		t.Errorf("fallback traces = %+v, graph traces = %+v", fallback.traces, loaded.traces)
+	}
+	if !reflect.DeepEqual(loaded.traces, want) {
+		t.Errorf("graph traces = %+v, want %+v", loaded.traces, want)
 	}
 }

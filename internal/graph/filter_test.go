@@ -391,7 +391,7 @@ func containsImpl(s, substr string) bool {
 // --filter view contributes neither: the reporter counts every finding it is
 // handed, and a counted-but-unrendered finding makes `check` exit 1 on a
 // report that shows no problem at all. Document-level findings (duplicate
-// document-id, dangling upstream) belong to no requirement and stay ungated.
+// document-id, token collision, unknown upstream) belong to no requirement and stay ungated.
 func TestFilter_GatesBuildFindings(t *testing.T) {
 	docs := []model.Document{
 		docWithXReqmd("/spec/sys", &model.XReqmd{Type: "system", DocumentID: "sys",

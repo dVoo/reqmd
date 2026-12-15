@@ -196,9 +196,9 @@ func Run(opt Options) (*exchange.Bundle, Report, error) {
 	}
 	sort.Strings(pkgNames)
 
-	// The standard document template: schema header, attr properties, level
-	// and upstream. Every document in the bundle shares it; only the output
-	// location, title and ID prefix differ per package.
+	// The standard document template: schema header, attr properties, document
+	// type and flat upstream tokens. Every document in the bundle shares it; only
+	// the output location, title, document-id and ID prefix differ per package.
 	base, err := schema.Document()
 	if err != nil {
 		return nil, rep, &EnvError{Err: fmt.Errorf("load standard schema: %w", err)}

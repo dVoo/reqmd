@@ -93,7 +93,10 @@ func walkItemRefObject(sch *jsonschema.Schema, prefix []string, visited map[*jso
 		walkItemRefObject(sub, segments, visited, found)
 	}
 
-	walkItemRefObject(sch.Items2020, prefix, visited, found)
+	// Do not descend into Items2020: an array of objects' nested properties
+	// are not projected by model.itemRefValues, so advertising them here would
+	// silently skip resolution. Array-of-strings item-refs are captured at the
+	// property level by itemRefKinds.
 	walkItemRefObject(sch.Ref, prefix, visited, found)
 	for _, branches := range [][]*jsonschema.Schema{sch.AllOf, sch.AnyOf, sch.OneOf} {
 		for _, sub := range branches {

@@ -20,6 +20,9 @@ type RenderContext struct {
 	paths      []string
 	tokenIndex *model.TokenIndex
 	traces     map[tracePair]int
+	// tracesLoaded records whether traces came from LoadTraceGraph or from the
+	// lazy document-attribute fallback; production callers load the graph.
+	tracesLoaded bool
 	// filtered marks a --filter view: planned (declared, zero-trace) edges are
 	// not part of the chain at all, so tier BFS and rendering agree.
 	filtered bool
@@ -39,8 +42,9 @@ type chainRel struct {
 // NewRenderContext precomputes the cross-document chain data. Page names come
 // from OutputPaths, so the chain and the written files always agree about
 // collision-triggered disambiguation. Upstream relations resolve through the
-// document-id/type token index; real cross-document trace pairs are read from
-// the documents' requirement attributes when the content tree is present.
+// document-id/type token index; real cross-document trace pairs come from
+// LoadTraceGraph in production, with a lazy document-attribute fallback for
+// model-only callers.
 func NewRenderContext(docs []model.Document, root string) (*RenderContext, error) {
 	outPaths := OutputPaths(docs)
 	rctx := &RenderContext{
@@ -59,7 +63,6 @@ func NewRenderContext(docs []model.Document, root string) (*RenderContext, error
 		rctx.dirNames[i] = filepath.Base(doc.Path)
 		rctx.paths[i] = outPaths[doc.Path]
 	}
-	rctx.traces = rctx.computeDocTraces()
 	return rctx, nil
 }
 
@@ -73,9 +76,9 @@ func (r *RenderContext) SetFiltered(filtered bool) {
 	}
 }
 
-// LoadTraceGraph overwrites the real cross-document trace pair counts with the
-// graph's resolved trace edges. It lets serve (whose documents carry no content
-// tree) and filtered exports show the same trace counts the graph checks see.
+// LoadTraceGraph replaces the document-attribute fallback with the graph's
+// resolved trace edges. It lets serve (whose documents carry no content tree)
+// and filtered exports show the same trace counts the graph checks see.
 func (r *RenderContext) LoadTraceGraph(g graph.QueryGraph) {
 	if r == nil || g == nil {
 		return
@@ -119,17 +122,31 @@ func (r *RenderContext) LoadTraceGraph(g graph.QueryGraph) {
 		}
 	}
 	r.traces = traces
+	r.tracesLoaded = true
+}
+
+// ensureTraces computes the document-attribute fallback lazily for callers
+// that never call LoadTraceGraph (for example model-only tests). Production
+// export and serve load the graph first, so this fallback pass never runs
+// there.
+func (r *RenderContext) ensureTraces() {
+	if r.tracesLoaded {
+		return
+	}
+	r.traces = r.computeDocTraces()
+	r.tracesLoaded = true
 }
 
 // computeDocTraces counts real cross-document trace pairs directly from the
 // parsed documents: for every requirement's trace attribute, resolve the target
 // requirement and increment the (source document, target document) pair when
-// the two differ.
+// the two differ. Duplicate IDs and qualified refs follow the graph's rules:
+// the first surviving declaration owns the ID tree-wide, and a qualified ref
+// resolves only when that owner is the document its prefix names.
 func (r *RenderContext) computeDocTraces() map[tracePair]int {
 	traces := make(map[tracePair]int)
 	byDocID := make(map[string]int)
-	byReqID := make(map[string]int)
-	reqIDs := make([]map[string]bool, len(r.docs))
+	owner := make(map[string]int)
 	for i := range r.docs {
 		doc := &r.docs[i]
 		if doc.Synthetic {
@@ -140,11 +157,9 @@ func (r *RenderContext) computeDocTraces() map[tracePair]int {
 				byDocID[doc.XReqmd.DocumentID] = i
 			}
 		}
-		reqIDs[i] = make(map[string]bool)
 		for _, req := range doc.Requirements() {
-			reqIDs[i][req.ID] = true
-			if _, exists := byReqID[req.ID]; !exists {
-				byReqID[req.ID] = i
+			if _, exists := owner[req.ID]; !exists {
+				owner[req.ID] = i
 			}
 		}
 	}
@@ -158,10 +173,10 @@ func (r *RenderContext) computeDocTraces() map[tracePair]int {
 				bare, _, _ := model.StripPin(ref)
 				target := -1
 				if prefix, id, found := strings.Cut(bare, "/"); found {
-					if di, ok := byDocID[prefix]; ok && reqIDs[di][id] {
+					if di, ok := byDocID[prefix]; ok && owner[id] == di {
 						target = di
 					}
-				} else if di, ok := byReqID[bare]; ok {
+				} else if di, ok := owner[bare]; ok {
 					target = di
 				}
 				if target >= 0 && target != i {
@@ -198,6 +213,7 @@ func (r *RenderContext) matchesUpstream(src, dst int) bool {
 // upstream=false returns docs downstream of dst (whose upstream tokens point at
 // dst, or that trace to dst).
 func (r *RenderContext) relations(src int, upstream bool) []chainRel {
+	r.ensureTraces()
 	byOther := make(map[int]*chainRel)
 	var order []int
 	add := func(other int, declared, explicit bool) *chainRel {

@@ -185,9 +185,10 @@ func TestBuild_LinksResolve(t *testing.T) {
 	}
 }
 
-// TestBuild_CrossDocumentLinkFallsBackToDir covers a target document without a
-// document-id: reqmd resolves "<dir>/<id>", so the ref must use the dir.
-func TestBuild_CrossDocumentLinkFallsBackToDir(t *testing.T) {
+// TestBuild_CrossDocumentLinkWithoutDocumentIDUsesBareID covers a target
+// document without a declared document-id: the emitted ref stays bare (never
+// directory-qualified), relying on the renderer's bundle-wide ID uniqueness.
+func TestBuild_CrossDocumentLinkWithoutDocumentIDUsesBareID(t *testing.T) {
 	got := render(t, bundle(
 		Document{
 			Key:    "up-doc",
@@ -210,8 +211,8 @@ func TestBuild_CrossDocumentLinkFallsBackToDir(t *testing.T) {
 	))
 
 	trace := attrList(t, heading(t, got["down/requirements.md"], "Down"), "trace")
-	if len(trace) != 1 || trace[0] != "up-dir/UP-1" {
-		t.Errorf("trace = %v, want [up-dir/UP-1] (dir fallback when the target has no document-id)", trace)
+	if len(trace) != 1 || trace[0] != "UP-1" {
+		t.Errorf("trace = %v, want [UP-1] (bare ID when the target has no document-id)", trace)
 	}
 }
 
@@ -706,6 +707,27 @@ func TestBuild_ValidationRules(t *testing.T) {
 				Document{Key: "b", Title: "B", XReqmd: &XReqmd{DocumentID: "same"}, Items: []Item{{Kind: KindRequirement, Key: "2", Title: "R"}}},
 			),
 			contains: "document-id \"same\" is also used by",
+		},
+		{
+			name: "path-like upstream token",
+			bundle: bundle(Document{
+				Key: "d", Title: "D", XReqmd: &XReqmd{Type: "doc-type", Upstream: []string{"../bad"}},
+			}),
+			contains: "path-based links are not supported",
+		},
+		{
+			name: "duplicate upstream token",
+			bundle: bundle(Document{
+				Key: "d", Title: "D", XReqmd: &XReqmd{Type: "doc-type", Upstream: []string{"dup", "dup"}},
+			}),
+			contains: "duplicate token \"dup\"",
+		},
+		{
+			name: "document-id collides with declared type",
+			bundle: bundle(Document{
+				Key: "d", Title: "D", XReqmd: &XReqmd{DocumentID: "same", Type: "same"},
+			}),
+			contains: "document-id \"same\" collides with document type \"same\"",
 		},
 		{
 			name: "duplicate derived id",

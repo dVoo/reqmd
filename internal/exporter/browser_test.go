@@ -394,7 +394,7 @@ type compactRecord struct {
 	Title    string   `json:"t"`
 	DocID    string   `json:"d"`
 	DocTitle string   `json:"dt"`
-	Level    string   `json:"l,omitempty"`
+	Type     string   `json:"ty,omitempty"`
 	Status   string   `json:"s,omitempty"`
 	Verdict  string   `json:"v,omitempty"`
 	AttrTags []string `json:"a,omitempty"`
@@ -1938,12 +1938,12 @@ window.addEventListener('load', function () {
 // strict one; the hrefs are the ones the export layout produces.
 func compactTestRecords() []compactRecord {
 	return []compactRecord{
-		{ID: "SW-001", Title: "Ledger reconciliation", DocID: "software", DocTitle: "System Requirements", Level: "software", Status: "approved", Verdict: "pass", Href: "02-software/software-requirements.html#SW-001"},
-		{ID: "SW-002", Title: "Safety goal", DocID: "software", DocTitle: "System Requirements", Level: "software", Status: "draft", Verdict: "none", AttrTags: []string{"safety.asil=D"}, Href: "02-software/software-requirements.html#SW-002"},
-		{ID: "SW-003", Title: "Ledgr alpha", DocID: "software", DocTitle: "System Requirements", Level: "software", Status: "approved", Verdict: "pass", Href: "02-software/software-requirements.html#SW-003"},
-		{ID: "SYS-001", Title: "Covered item", DocID: "system", DocTitle: "System Fixture", Level: "system", Status: "approved", Verdict: "fail", Href: "01-system/system-requirements.html#SYS-001"},
-		{ID: "X-SW-001", Title: "Proxy copy", DocID: "software", DocTitle: "System Requirements", Level: "software", Status: "approved", Verdict: "pass", Href: "02-software/software-requirements.html#X-SW-001"},
-		{ID: "ZZ-7", Title: "Sw guide", DocID: "system", DocTitle: "System Fixture", Level: "system", Status: "approved", Verdict: "none", Href: "01-system/system-requirements.html#ZZ-7"},
+		{ID: "SW-001", Title: "Ledger reconciliation", DocID: "software", DocTitle: "System Requirements", Type: "software-requirements", Status: "approved", Verdict: "pass", Href: "02-software/software-requirements.html#SW-001"},
+		{ID: "SW-002", Title: "Safety goal", DocID: "software", DocTitle: "System Requirements", Type: "software-requirements", Status: "draft", Verdict: "none", AttrTags: []string{"safety.asil=D"}, Href: "02-software/software-requirements.html#SW-002"},
+		{ID: "SW-003", Title: "Ledgr alpha", DocID: "software", DocTitle: "System Requirements", Type: "software-requirements", Status: "approved", Verdict: "pass", Href: "02-software/software-requirements.html#SW-003"},
+		{ID: "SYS-001", Title: "Covered item", DocID: "system", DocTitle: "System Fixture", Type: "system-requirements", Status: "approved", Verdict: "fail", Href: "01-system/system-requirements.html#SYS-001"},
+		{ID: "X-SW-001", Title: "Proxy copy", DocID: "software", DocTitle: "System Requirements", Type: "software-requirements", Status: "approved", Verdict: "pass", Href: "02-software/software-requirements.html#X-SW-001"},
+		{ID: "ZZ-7", Title: "Sw guide", DocID: "system", DocTitle: "System Fixture", Type: "system-requirements", Status: "approved", Verdict: "none", Href: "01-system/system-requirements.html#ZZ-7"},
 	}
 }
 
@@ -2186,7 +2186,7 @@ window.addEventListener('load', function () {
 func TestHTMLExportBrowserPaletteHrefGuard(t *testing.T) {
 	chrome := findChrome(t)
 	pagePath := crossDocExportIndex(t, []compactRecord{
-		{ID: "BAD-1", Title: "Crafted record", DocID: "system", DocTitle: "System Fixture", Level: "system",
+		{ID: "BAD-1", Title: "Crafted record", DocID: "system", DocTitle: "System Fixture", Type: "system-requirements",
 			Status: "approved", Href: "javascript:alert(1)"},
 	})
 	indexPath := filepath.Clean(filepath.Join(filepath.Dir(pagePath), "..", "index.html"))

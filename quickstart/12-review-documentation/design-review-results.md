@@ -7,6 +7,7 @@ x-reqmd.outcome: pass
 x-reqmd.verifier: "A. Reviewer"
 x-reqmd.evidence: minutes/2026-07-15-boot-review.md
 x-reqmd.verified-at: "2026-07-15"
+reqmd-suppress: [broken-ref]
 trace: [TEST-002]
 ```
 The design review confirmed the boot sequence covers all required initialization steps including display driver init, UI shell launch, and error-handling fallback.

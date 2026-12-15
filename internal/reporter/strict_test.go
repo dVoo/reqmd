@@ -66,7 +66,7 @@ func TestFormatJSONTo_StrictFlag(t *testing.T) {
 }
 
 // TestFormatTo_DocumentFindings checks document-scoped findings (a duplicate
-// document-id or a dangling upstream source has no owning requirement) are
+// document-id or an unknown upstream token has no owning requirement) are
 // rendered instead of being silently dropped.
 func TestFormatTo_DocumentFindings(t *testing.T) {
 	r := &Report{}

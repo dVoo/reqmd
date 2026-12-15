@@ -2,7 +2,6 @@ package graph
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 )
 
@@ -58,16 +57,8 @@ func (g *Graph) resolveCoverageSource(from string) []uint32 {
 // keys are scanned document-id keys first, then type keys, each sorted, so a
 // tie breaks deterministically.
 func (g *Graph) suggestDocToken(token string) (string, TokenKind, bool) {
-	ids := make([]string, 0, len(g.docByID))
-	for k := range g.docByID {
-		ids = append(ids, k)
-	}
-	sort.Strings(ids)
-	types := make([]string, 0, len(g.docByType))
-	for k := range g.docByType {
-		types = append(types, k)
-	}
-	sort.Strings(types)
+	ids := g.docIDKeys
+	types := g.docTypeKeys
 
 	// A case-insensitive exact match always wins: the token is almost always a
 	// casing mistake, and distance 0 must outrank every fuzzy candidate.

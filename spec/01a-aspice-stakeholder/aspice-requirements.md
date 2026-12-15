@@ -88,9 +88,9 @@ trace:
 ```
 The tool shall establish bidirectional traceability between requirements at adjacent V-model levels across document boundaries, and validate the integrity of trace chains.
 
-*Rationale:* Multiple ASPICE base practices across SYS, SWE, and HWE require bidirectional traceability between successive refinement levels. reqmd's `trace` attribute supports upstream-only trace declarations, with the graph builder automatically computing bidirectional (inbound/outbound) relationships. Cross-document trace resolution uses absolute path lookups through `x-reqmd.upstream.sources`.
+*Rationale:* Multiple ASPICE base practices across SYS, SWE, and HWE require bidirectional traceability between successive refinement levels. reqmd's `trace` attribute supports upstream-only trace declarations, with the graph builder automatically computing bidirectional (inbound/outbound) relationships. Cross-document trace resolution uses `document-id` and document-`type` tokens declared in `x-reqmd.upstream` and `x-reqmd.requires-trace-from` (no directory paths).
 
-*Already fulfilled by:* `trace` attribute, graph `CachedNode` with Inbound/Outbound, `upstream` document chaining, check results for broken references.
+*Already fulfilled by:* `trace` attribute, graph `CachedNode` with Inbound/Outbound, token-based `upstream` document chaining, check results for broken references and undeclared upstream edges.
 
 ### ASP-SR-005: Trace chain validation
 ```reqmd
@@ -110,7 +110,7 @@ trace:
 ```
 The tool shall verify completeness and integrity of trace chains, detecting broken references, untraced requirements, circular dependencies, and no-downstream linkages.
 
-*Rationale:* ASPICE traceability BPs require consistency checking of trace relationships. reqmd's graph checker performs these trace-chain checks: broken reference (WARNING), circular dependency (ERROR), untraced requirement (WARNING — suppressed for the V-model top and bottom boundaries, `external:true`, and sub-requirements), no-downstream (WARNING — suppressed for the V-model top boundary), declared coverage expectations (WARNING), disposition without reason (WARNING), mandatory disposition (ERROR), ID prefix mismatch (ERROR), ID prefix collision (ERROR), duplicate requirement ID (ERROR), duplicate document-id (ERROR), a dangling upstream source (WARNING, per document), and disjoint-attribute consistency (ERROR, opt-in). Heading nesting is not a trace relationship, so it can neither create nor break one, and no check reports an ambiguous reference or a missing parent: a duplicated ID is the duplicate-ID finding, and a parent comes from the heading hierarchy.
+*Rationale:* ASPICE traceability BPs require consistency checking of trace relationships. reqmd's graph checker performs these trace-chain checks: broken reference (WARNING), circular dependency (ERROR), untraced requirement (WARNING — suppressed for the V-model top and bottom boundaries, `external:true`, and sub-requirements), no-downstream (WARNING — suppressed for the V-model top boundary), declared coverage expectations (WARNING), disposition without reason (WARNING), mandatory disposition (ERROR), ID prefix mismatch (ERROR), ID prefix collision (ERROR), duplicate requirement ID (ERROR), duplicate document-id (ERROR), a document-id/type token collision (ERROR, `doc-token-collision`), an unknown upstream token (WARNING, `unknown-upstream`, with a fuzzy did-you-mean hint), a cross-document trace outside the declared upstream tokens (ERROR, `undeclared-upstream`), an unknown coverage source (WARNING, `unknown-coverage-source`, with a fuzzy did-you-mean hint), and disjoint-attribute consistency (ERROR, opt-in). Heading nesting is not a trace relationship, so it can neither create nor break one, and no check reports an ambiguous reference or a missing parent: a duplicated ID is the duplicate-ID finding, and a parent comes from the heading hierarchy.
 
 *Already fulfilled by:* Graph Pass 2 (`CheckResults` with its concurrent check groups), `checkRequiresTraceFromCoverage()`, `checkCircular()`, `graphBuildFindings()`, etc.
 

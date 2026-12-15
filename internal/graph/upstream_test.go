@@ -223,6 +223,27 @@ func TestUndeclaredUpstream_SkipsSyntheticResultAndSectionNodes(t *testing.T) {
 	}
 }
 
+// TestUndeclaredUpstream_SkipsCaseKeyedTCNodeInAuthoredDocument pins that an
+// authored TC: node (absent Synthetic/IsResult flags) is still skipped by
+// outbound upstream enforcement, matching Graph.Synthetic.
+func TestUndeclaredUpstream_SkipsCaseKeyedTCNodeInAuthoredDocument(t *testing.T) {
+	docs := []model.Document{
+		docWithXReqmd("/docs/sys", &model.XReqmd{DocumentID: "sys-doc", Type: "sys-type"},
+			req("SYS-001", "/docs/sys/sys.md", map[string]any{}),
+		),
+		docWithXReqmd("/docs/other", &model.XReqmd{DocumentID: "other", Type: "other-type"},
+			req("TC:BOOT", "/docs/other/other.md", map[string]any{"trace": []any{"SYS-001"}}),
+		),
+	}
+	g, err := graph.New(docs, nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if got := findingsWithCode(g, graph.CodeUndeclaredUpstream); len(got) != 0 {
+		t.Errorf("authored TC: node findings = %+v, want none", got)
+	}
+}
+
 // TestUndeclaredUpstream_TokenTargets pins that a type token covers every
 // document of that type while a document-id token covers exactly one document.
 func TestUndeclaredUpstream_TokenTargets(t *testing.T) {

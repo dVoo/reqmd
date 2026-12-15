@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 
@@ -568,6 +569,22 @@ func (b *buildState) wireSlot(slot uint32, id string, file uint32, refs []model.
 	return edges, stagedItems, findings
 }
 
+// cacheDocTokenKeys stores the sorted declaration keys once so fuzzy
+// suggestions do not reallocate and re-sort the candidate lists for every
+// unresolved token.
+func (g *Graph) cacheDocTokenKeys() {
+	g.docIDKeys = g.docIDKeys[:0]
+	for id := range g.docByID {
+		g.docIDKeys = append(g.docIDKeys, id)
+	}
+	sort.Strings(g.docIDKeys)
+	g.docTypeKeys = g.docTypeKeys[:0]
+	for typ := range g.docByType {
+		g.docTypeKeys = append(g.docTypeKeys, typ)
+	}
+	sort.Strings(g.docTypeKeys)
+}
+
 // indexDocuments (re)builds every document-level index and the document-level
 // findings: a duplicate document-id, a document-id colliding with a document
 // type, and an upstream token that resolves to no discovered document.
@@ -605,6 +622,8 @@ func (g *Graph) indexDocuments() {
 			g.ignoreStatusDirs[dir] = true
 		}
 	}
+
+	g.cacheDocTokenKeys()
 
 	// Second pass: the document-id and type namespaces must be strictly
 	// disjoint globally. A collision would make a token mean two different

@@ -12,7 +12,13 @@ under the symbol. Symbols are grouped into one `## <path>` section per source
 file, and methods nest under their parent type via `children`.
 
 It is the built-in producer for the pipeline described on the
-[Code & import](/import/) page; `reqmd-import` renders its bundle.
+[Code & import](/import/) page; `reqmd-import` renders its bundle. Each
+generated document declares `type: imported-requirements` and an explicit
+distinct `document-id` (the requirement-less root `imported-root`, each package
+its package name); a package that emits a cross-package symbol or test trace
+(link containing `/`) automatically gets `imported-requirements` in its
+`upstream`, while `--upstream <token>` (repeatable) applies extra tokens to every
+package document — never the root, which stays a strict top boundary.
 
 ```sh
 go build -o reqmd-code ./reqmd-code/cmd/reqmd-code
@@ -167,6 +173,7 @@ functions can link.
 | `-o <file>` | Write the bundle to a file instead of stdout. The output is always one JSON document; `-` means stdout. |
 | `--lang <name>` | Restrict extraction to one language (`go`, `python`, `rust`, `c`, `cpp`). |
 | `--id-prefix <prefix>` | Prefix of every generated requirement ID: the effective ID is `<prefix><package>-<key>` (default `IMP-`). |
+| `--upstream <token>` | Append a document-id or type token to every package document's `x-reqmd.upstream` (repeatable; the root stays strict top). |
 | `--heuristic-traces` | Also mine bare requirement IDs from prose into `x-reqmd.heuristic-trace`; these are untrusted and do not satisfy coverage. |
 | `--link-tests` | Link unit tests to the symbols their names refer to (see above). Explicit `reqmd:trace` wins. |
 

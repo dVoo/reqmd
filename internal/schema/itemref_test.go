@@ -99,3 +99,37 @@ properties:
 		t.Error("invalid inherited item ref accepted")
 	}
 }
+
+// TestExtractItemRefFields_ArrayOfObjectsNotProjected pins that item-ref fields
+// nested inside an array of objects are not registered: model.itemRefValues
+// projects scalar, string-array and nested-map paths only, so advertising an
+// array-of-objects field would promise a check that never runs.
+func TestExtractItemRefFields_ArrayOfObjectsNotProjected(t *testing.T) {
+	raw := map[string]any{
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type":    "object",
+		"properties": map[string]any{
+			"entries": map[string]any{
+				"type": "array",
+				"items": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"depends-on": map[string]any{"type": "string", "format": ItemRefFormat},
+					},
+				},
+			},
+			"related": map[string]any{
+				"type":  "array",
+				"items": map[string]any{"type": "string", "format": ItemRefFormat},
+			},
+		},
+	}
+	c, err := Compile(raw, t.TempDir(), nil)
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	want := []model.ItemRefField{{Segments: []string{"related"}, Path: "related", Array: true}}
+	if !reflect.DeepEqual(c.ItemRefFields, want) {
+		t.Errorf("ItemRefFields = %+v, want %+v (array-of-objects nested field must not be registered)", c.ItemRefFields, want)
+	}
+}

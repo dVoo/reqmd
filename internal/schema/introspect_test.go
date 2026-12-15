@@ -222,7 +222,7 @@ properties:
   mode:
     type: string
     default: inherited
-  level:
+  grade:
     type: string
 `,
 		"schema.yaml": `$schema: https://json-schema.org/draft/2020-12/schema
@@ -230,7 +230,7 @@ type: object
 properties:
   mode:
     default: authored
-  level:
+  grade:
     const: high
 allOf:
   - $ref: ./base.yaml
@@ -241,8 +241,8 @@ allOf:
 	if got := props["mode"].Default; got != "authored" {
 		t.Errorf("mode.Default = %v, want the outer declaration's value", got)
 	}
-	if want := []any{"high"}; !slices.Equal(props["level"].Enum, want) {
-		t.Errorf("level.Enum = %v, want %v from const", props["level"].Enum, want)
+	if want := []any{"high"}; !slices.Equal(props["grade"].Enum, want) {
+		t.Errorf("grade.Enum = %v, want %v from const", props["grade"].Enum, want)
 	}
 }
 

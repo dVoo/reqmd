@@ -24,14 +24,6 @@ results (trimmed here to one document's entries):
       "requirements": [
         {
           "id": "SYS-001",
-          "checks": [
-            {
-              "level": "WARNING",
-              "code": "missing-coverage",
-              "source": "02-trace-your-spec/system/features.md",
-              "message": "no upstream trace: no approved requirement from \"software\" traces to this item (1 draft downstreams ignored)"
-            }
-          ],
           "valid": true
         }
       ],
@@ -44,7 +36,7 @@ results (trimmed here to one document's entries):
     "valid": 5,
     "invalid": 0,
     "parse_errors": 0,
-    "warnings": 1
+    "warnings": 0
   },
   "version": 1,
   "exit_code": 0
@@ -75,7 +67,7 @@ jobs:
   requirements:
     # Pin a release tag, never a branch: a reusable workflow is fetched at the
     # ref you name, so @main would change under you.
-    uses: dVoo/reqmd/.github/workflows/check.yml@v0.5-alpha
+    uses: dVoo/reqmd/.github/workflows/check.yml@v0.6-alpha
     with:
       dir: requirements/      # tree to validate
       strict: true            # any WARNING fails the gate
@@ -89,7 +81,7 @@ with reqmd's own exit code (0 ok, 1 validation error, 2 parse error), so the job
 is red exactly when your tree is. Other inputs: `filter`, `relaxed-filter`,
 `ignore` (repeatable codes, comma- or whitespace-separated), `results` and
 `schema-dir` (repeatable paths, newline- or comma-separated so spaces survive),
-and `artifact-name`. Pass `version: v0.5-alpha` explicitly when you call the
+and `artifact-name`. Pass `version: v0.6-alpha` explicitly when you call the
 workflow by branch or commit SHA: no release tag can be inferred from a branch
 ref. The outputs (`exit-code`, `total`, `valid`, `invalid`, `warnings`,
 `parse-errors`) are written before the job fails, so a consuming job needs
@@ -97,11 +89,11 @@ ref. The outputs (`exit-code`, `total`, `valid`, `invalid`, `warnings`,
 
 If you already own the job — a self-hosted runner, a matrix, steps before or
 after — use the composite actions for the parts you are missing instead:
-`dVoo/reqmd/.github/actions/setup@v0.5-alpha` downloads, checksum-verifies and
+`dVoo/reqmd/.github/actions/setup@v0.6-alpha` downloads, checksum-verifies and
 puts `reqmd`, `reqmd-code` and `reqmd-import` on `PATH` (it does no checkout),
-`dVoo/reqmd/.github/actions/code-proxies@v0.5-alpha` runs the extractor and the
+`dVoo/reqmd/.github/actions/code-proxies@v0.6-alpha` runs the extractor and the
 renderer so a code layer does not have to be committed at all, and
-`dVoo/reqmd/.github/actions/pr-report@v0.5-alpha` maintains the sticky pull
+`dVoo/reqmd/.github/actions/pr-report@v0.6-alpha` maintains the sticky pull
 request comment.
 
 The semantic diff between two refs (`diff.yml`), the HTML docs deploy

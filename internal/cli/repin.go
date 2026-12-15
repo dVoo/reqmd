@@ -26,8 +26,8 @@ func newRepinCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "repin <root>",
-		Short: "Update version-pin (~N) trace references to the upstream's current version",
-		Long: `Update version-pin (~N) trace references to the upstream's current version.
+		Short: "Update version-pin (~N) references (trace and top-level item-ref) to the upstream's current version",
+		Long: `Update version-pin (~N) trace and top-level item-ref references to the upstream's current version.
 
 For every requirement whose trace ref has a version pin (e.g. UP-001~1)
 and whose upstream's version attribute is higher (e.g. version: 3),
@@ -57,7 +57,11 @@ written, so a predated finding never appears in either.
 
 Pass --promote-unpinned to also propose pins for trace refs that
 have no ~N suffix against a versioned upstream. This converts
-"no claim" into "claimed at current version" and is opt-in.`,
+"no claim" into "claimed at current version" and is opt-in.
+
+Top-level scalar and array format: item-ref attributes are rewritten with the
+same rules; nested-object item-ref fields are not rewritten (a documented
+shortcut).`,
 		Example: `  # Interactive: review, then confirm
   reqmd repin spec/
 

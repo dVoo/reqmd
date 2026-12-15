@@ -15,6 +15,7 @@ query, or a spreadsheet converter.
 go build -o reqmd-import ./reqmd-import/cmd/reqmd-import
 
 reqmd-import bundle.json -o spec/00-doors/          # render
+reqmd-import bundle.json -o spec/00-doors/ --upstream stakeholder-needs  # append an upstream token to every document
 reqmd check spec/00-doors/                          # validate what was rendered
 reqmd-import bundle.json --validate-only            # report violations, write nothing
 reqmd-code ./src | reqmd-import -o out/requirements/
@@ -53,8 +54,8 @@ grouping two requirements:
       "key": "brakes",
       "title": "Brakes Module",
       "properties": {"priority": {"type": "string", "enum": ["High", "Low"]}},
-      "x-reqmd": {"id-prefix": "DOORS-", "level": "stakeholder-requirements",
-                  "external": true, "dir": "brakes"},
+      "x-reqmd": {"id-prefix": "DOORS-", "type": "stakeholder-requirements",
+                  "document-id": "brakes", "external": true, "dir": "brakes"},
       "items": [
         {"kind": "section", "title": "Hydraulics",
          "children": [
@@ -99,7 +100,12 @@ The format deliberately keeps the *source tool's* stable IDs:
 - `properties` / `required` describe the reqmd block's JSON Schema, which the
   renderer writes into the document's `schema.yaml`.
 - `x-reqmd.external: true` marks the document a proxy for content authored
-  elsewhere.
+  elsewhere. `x-reqmd.type` and `x-reqmd.document-id` declare the document type
+  and exact identity (globally disjoint namespaces; `reqmd check` reports a
+  collision as ERROR `doc-token-collision`), and `x-reqmd.upstream` is a flat
+  list of document-id or type tokens (no paths; omitted or `[]` is a strict top
+  boundary). Repeatable `--upstream <token>` appends a token to every rendered
+  document's `upstream`.
 - `x-reqmd.imported-from` names the import origin; the renderer defaults it from
   the output directory's base name, and the HTML overview groups imported
   documents by it. The generated `schema.yaml` also carries the document `title`
@@ -109,8 +115,11 @@ The renderer never normalizes, reorders or drops: anything that would corrupt a
 document — a requirement without a title, a dangling link, a section with
 links, an undeclared attribute, a body with a heading, a `ref` outside reqmd's
 ID grammar, a duplicate ID or `id-prefix`, a line break in a title, a nesting
-deeper than six heading levels — is rejected, and every violation is reported
-in one run with an item path.
+deeper than six heading levels, an invalid/path-like/duplicate `x-reqmd` token
+in `type`, `document-id`, `upstream` or `requires-trace-from`, or a declared
+`document-id` equal to a declared `type` (`document-id %q collides with document
+type %q`) — is rejected before anything is written, and every violation is
+reported in one run with an item path.
 
 ## Writing your own producer
 

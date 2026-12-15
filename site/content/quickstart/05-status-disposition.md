@@ -20,13 +20,13 @@ trace: [STK-001]
 
 A `draft` requirement can be referenced by a `trace` but does **not** satisfy a `requires-trace-from:` expectation. This lets you stage work-in-progress without breaking coverage checks.
 
-Try it: in [Step 2](/quickstart/02-trace-your-spec/), the `SYS-001` requirement shows:
+Try it: in [Step 2](/quickstart/02-trace-your-spec/), `SW-001` is `approved`, so the tree is green. Change `SW-001` to `status: draft` and re-run `reqmd check`: `SYS-001` then shows
 
 ```
 ⚠  SYS-001  no upstream trace: no approved requirement from "software" traces to this item (1 draft downstreams ignored)
 ```
 
-The `(1 draft downstreams ignored)` message means `SW-001` traces to `SYS-001` but `SW-001` is still `draft` — so the coverage chain is incomplete. Setting `SW-001` to `status: approved` clears it.
+The `(1 draft downstreams ignored)` message means `SW-001` traces to `SYS-001` but is still `draft`, so the coverage chain is incomplete. Setting `SW-001` back to `status: approved` clears it. Coverage tokens are document-ids or document types (see [Step 2](/quickstart/02-trace-your-spec/)).
 
 ## Disposition workflow
 

@@ -23,8 +23,7 @@ File   : quickstart/02-trace-your-spec/stakeholder  (1 requirements)
 Schema : system-requirements — System Requirements
 File   : quickstart/02-trace-your-spec/system  (1 requirements)
 =
-  ⚠  SYS-001  attributes valid (see trace checks below)
-  ⚠  SYS-001  no upstream trace: no approved requirement from "software" traces to this item (1 draft downstreams ignored)
+  ✅  SYS-001  all attributes valid
 
 =
 Schema : test-specs — Test Specifications
@@ -33,7 +32,7 @@ File   : quickstart/02-trace-your-spec/tests  (2 requirements)
   ✅  TEST-001  all attributes valid
   ✅  TEST-002  all attributes valid
 
-Summary: 5 total, 5 valid, 0 invalid, 0 parse errors, 1 warnings
+Summary: 5 total, 5 valid, 0 invalid, 0 parse errors
 ```
 
 ---
@@ -46,6 +45,7 @@ Summary: 5 total, 5 valid, 0 invalid, 0 parse errors, 1 warnings
 - [Commands](#commands)
 - [Baseline diff](#baseline-diff)
 - [Trace validation in detail](#trace-validation-in-detail)
+- [Best practices](#best-practices)
 - [FAQ](#faq)
 - [Disposition workflow](#disposition-workflow)
 - [Importing requirements](#importing-requirements)
@@ -145,7 +145,7 @@ The repo ships a worked tutorial with a complete four-level V-model tree. From
 a clone, validate it and watch it live:
 
 ```sh
-reqmd check quickstart/02-trace-your-spec/   # 5 requirements, one trace warning
+reqmd check quickstart/02-trace-your-spec/   # 5 requirements, all valid
 reqmd serve quickstart/02-trace-your-spec/          # live-reloading HTML preview
 reqmd serve quickstart/02-trace-your-spec/ --open    # ...and open it in a browser
 ```
@@ -280,7 +280,9 @@ in YAML, defining which attributes are allowed, required, and their types. Draft
 
 ```yaml
 x-reqmd:
-  level: software-requirements    # V-model layer label
+  type: software-requirements     # document type token (also a selector for upstream/coverage tokens)
+  document-id: ivi                # stable document-id token, globally distinct from every type
+  upstream: [system-requirements] # flat list of document-id or type tokens (no paths)
   id-prefix: IVI-FUN-             # enforce ID prefix
 
 $schema: "https://json-schema.org/draft/2020-12/schema"
@@ -426,7 +428,7 @@ git subtree pull --prefix=.reqmd/schemas/org <template-repo-url> v1.5.0 --squash
 | | Central template (`base.yaml`) | Team leaf (`schema.yaml`) |
 |---|---|---|
 | Owns | the shared attributes and their `required` list | the team's own attributes |
-| `x-reqmd` | **never** — a referenced file is a shared definition | yes: `level`, `document-id`, `id-prefix`, `upstream`, … |
+| `x-reqmd` | **never** — a referenced file is a shared definition | yes: `type`, `document-id`, `upstream`, `id-prefix`, … |
 | `$id` | optional; a canonical `https://` URL is resolved offline through the vendored directory | optional; usually omitted so relative refs resolve against the leaf |
 | Composition | may itself `$ref` a sibling template file; its relative refs resolve inside the vendored subtree | `allOf` with one `$ref` to the template |
 | Object closure | **no** `additionalProperties: false` (it would reject the leaf's own attributes) | `unevaluatedProperties: false` |
@@ -472,7 +474,7 @@ These attributes are reserved by reqmd and injected automatically — you must
 | `trace` | `ref[]` | Cross-document upstream references, e.g. `[SYS-001, SAFE-003]` |
 | `disposition` | `enum` | How intent is addressed: `implemented`, `deferred`, or `rejected` |
 | `disposition-reason` | `string` | Required when disposition ≠ `implemented` |
-| `requires-trace-from` | `string[]` | Coverage expectations — which downstream levels or document-ids are expected to trace to this requirement. Omitted on a requirement → inherits the document's `x-reqmd.requires-trace-from` default when one is set. |
+| `requires-trace-from` | `string[]` | Coverage expectations — which downstream document types or document-ids are expected to trace to this requirement (multiple tokens are ANDed; documents sharing a type are ORed). Omitted on a requirement → inherits the document's `x-reqmd.requires-trace-from` default when one is set. |
 | `version` | `int` | Version number for trace pinning (e.g. `SYS-001~3`) |
 | `status` | `enum` | Approval lifecycle. Default: `approved`. Only `approved` satisfies traceability coverage. |
 
@@ -496,8 +498,9 @@ each requirement:
 
 ```yaml
 x-reqmd:
-  level: system-requirements
+  type: system-requirements
   document-id: system
+  upstream: [stakeholder]
   requires-trace-from: [software-requirements]
 ```
 
@@ -506,10 +509,7 @@ attribute inherits this default. A requirement may override it by declaring the
 attribute (the declared tokens replace the default entirely — no merging), and
 `requires-trace-from: []` opts that single requirement out of downstream
 coverage. An empty document default (`requires-trace-from: []`) opts out every
-requirement in the document — useful for bottom-of-V layers. The default accepts
-the same tokens as the attribute (`document-id`s and `level`s — a `level` token
-matches every document at that layer) and is validated at schema compile time —
-a token may appear only once, so a duplicate is a compile error.
+requirement in the document — useful for bottom-of-V layers. The default accepts the same tokens as the attribute (`document-id`s and document `type`s — a `type` token matches every document declaring that type; multiple tokens are ANDed while documents sharing a type are ORed), and is validated at schema compile time: an unknown token warns later with a fuzzy did-you-mean hint, and path-like or duplicate tokens are compile errors.
 When neither the requirement nor the document declares a default, reqmd falls
 back to generic boundary inference.
 
@@ -597,22 +597,20 @@ standard JSON Schema validators ignore it because of the `x-` prefix.
 
 ```yaml
 x-reqmd:
-  level: software-requirements                 # V-model layer label
-  upstream:                          # parent layer config
-    level: system-requirements
-    sources:
-      - ../sys/
+  type: software-requirements                  # document type token
+  document-id: ivi-software                    # stable document-id, globally distinct from every type
+  upstream: [system-requirements]              # flat document-id/type tokens; omitted or [] = strict top boundary
   mandatory-disposition: false                 # promote missing disposition to ERROR
   external: false                              # proxy for non-reqmd artefacts
   id-prefix: IVI-FUN-                          # enforce ID prefix
-  requires-trace-from: [test-spec-unit]        # default downstream coverage for every requirement
+  requires-trace-from: [test-specs]            # default downstream coverage tokens (doc-id or type)
 ```
 
 | Field | What it does |
 |-------|-------------|
-| `level` | Labels the V-model layer. **Only functional use:** a `requires-trace-from` token may name a `level` (instead of a `document-id`); reqmd resolves it to every directory declaring that level. Not used for HTML chain navigation or boundary inference (those use `upstream.sources`). |
-| `document-id` | Stable identifier for the document. Used to disambiguate `trace: [doc-id/ID]` references and as the `requires-trace-from:` coverage target |
-| `upstream.sources` | Relative paths to upstream document directories. **This** drives HTML document-chain navigation and path-based boundary inference. |
+| `type` | Document type token (`^[a-z0-9_-]+$`). A `type` token matches every document declaring it when used in `upstream` or `requires-trace-from`; it must be globally distinct from every declared `document-id` (a collision is ERROR `doc-token-collision`). |
+| `document-id` | Stable identifier for the document (`^[a-z0-9_-]+$`). Used to disambiguate `trace: [doc-id/ID]` references and as an exact selector in `upstream`/`requires-trace-from` tokens. Only explicitly declared values participate — reqmd never derives one from a folder name — and it must not collide with any declared `type`. |
+| `upstream` | Flat list of `document-id` or `type` tokens naming the documents this document's cross-document traces may target. Omitted or `[]` is a strict top boundary: cross-document traces are rejected as `undeclared-upstream`, while same-document traces are always allowed. An unresolved token warns as `unknown-upstream` (with a fuzzy did-you-mean) and never suppresses `undeclared-upstream`. A map/object shape is rejected with the path-removal message. |
 | `mandatory-disposition` | When `true`, missing `disposition` becomes an **ERROR** |
 | `external` | When `true`, marks as proxy directory; untraced warnings suppressed |
 | `imported-from` | Import origin for the document. Imported documents group by this value in the HTML catalog (one folded group per origin, with a "Hide imported" toggle that also hides imported queue rows). `reqmd-import` defaults it from the output directory's base name when a producer omits it. |
@@ -623,7 +621,31 @@ x-reqmd:
 | `ignore-status` | When `true`, the document opts out of the status lifecycle (see [Opting out](#4b-opting-out-of-the-lifecycle)) |
 
 > [!WARNING]
-> **The `x-reqmd` block is validated strictly.** An unknown key (a typo such as `id_prefix`) or a wrong-typed field is a compile error: the document is a `PARSE ERROR` row, its requirements report as unvalidated, the rest of the tree is still checked, and the run exits 2. It is never silently ignored, because dropping the block would also lose its `document-id`, `level`, `id-prefix`, and `ignore-status` settings.
+> **The `x-reqmd` block is validated strictly.** An unknown key (a typo such as `id_prefix`), the removed `level` key (rejected with a message that it was renamed to `type`), a wrong-typed field, a path-like token, a duplicate token or a map-shaped `upstream` is a compile error: the document is a `PARSE ERROR` row, its requirements report as unvalidated, the rest of the tree is still checked, and the run exits 2. It is never silently ignored, because dropping the block would also lose its `document-id`, `type`, `id-prefix`, and `ignore-status` settings.
+
+### 5a. Horizontal links (`format: item-ref`)
+
+A JSON Schema property declared with `format: item-ref` links two requirements horizontally — for example `depends-on` or `superseded-by` — using the same reference grammar as `trace`: a bare ID, a `document-id/ID` qualifier, and/or a `~N` version pin. The property may be a scalar string, an array of strings, or nested inside object properties (a literal dotted key and a nested YAML map resolve to the same field segments).
+
+```yaml
+properties:
+  depends-on:
+    type: array
+    items:
+      type: string
+      format: item-ref
+  superseded-by:
+    type: string
+    format: item-ref
+```
+
+```yaml
+depends-on:
+  - system-controller/CAN-014~2
+superseded-by: legacy-bus/LBUS-007
+```
+
+Item-ref links are deliberately **not** trace edges: they are excluded from outbound upstream enforcement, `requires-trace-from` coverage, cycle/`circular` checks, `--disjoint-check`, vertical HTML document chains and verdict rollup. An unresolved item-ref value produces `broken-ref` at **ERROR** naming the field; an outdated or predated item-ref pin produces `version-pin` at **WARNING** naming the field. `reqmd repin` rewrites top-level scalar and array item-ref pins; nested-object YAML repin is deferred. In HTML a referenced value renders as a clickable forward link with its pin/stale/broken state, and the target card shows subtle reverse backlinks grouped by field (`Referenced by (depends-on): ...`). Item-ref values remain searchable attribute values.
 
 **Simple rule:**
 - No `external` field or `external: false` → normal authored requirement directory
@@ -637,17 +659,17 @@ files inside it (non-recursive), then recurses into subdirectories.
 ```
 requirements/
 ├── stakeholder/
-│   ├── schema.yaml                # level: stakeholder-needs
+│   ├── schema.yaml                # type: stakeholder-needs
 │   └── needs.md
 ├── sys/requirements/
-│   ├── schema.yaml                # level: system-requirements
+│   ├── schema.yaml                # type: system-requirements
 │   └── system-functions.md
 ├── swe/requirements/
-│   ├── schema.yaml                # level: software-requirements
+│   ├── schema.yaml                # type: software-requirements
 │   ├── startup.md
 │   └── media.md
 ├── tests/swe/unit/
-│   ├── schema.yaml                # level: test-spec-unit
+│   ├── schema.yaml                # type: test-spec-unit
 │   └── ecum-tests.md
 ├── external/
 │   └── autosar-ecum/
@@ -687,7 +709,7 @@ merged with first-file-wins semantics, and are available as document metadata
 (`Document.Meta`). `description` is processed through goldmark, so inline
 Markdown (bold, code, links) works. Metadata never becomes content: it is not a
 requirement, is not counted, traced or filtered, and does not appear in the
-document body. Document *configuration* (levels, upstream traces, id prefixes)
+document body. Document *configuration* (types, upstream tokens, id prefixes)
 stays in `schema.yaml`.
 
 ### 8. Goldmark extensions
@@ -810,17 +832,19 @@ keeps it as a JSON value inside `attrs`.
 loads it through its own page-relative prefix, so ⌘K / Ctrl+K searches every
 requirement in the tree from any page while working offline over `file://`. A
 requirement matches by ID, title, document title and attribute tag, and every
-hit carries its level, status and verdict. The index carries metadata and
-attribute tags only (never prose), is byte-identical for an unchanged tree, and
+hit carries its document type, status and verdict. The index carries metadata and
+attribute tags only (never prose), including item-ref attribute values, is byte-identical for an unchanged tree, and
 never lists a requirement imported from source code
 (`x-reqmd.imported: true`). There is no size threshold: a huge tree exports the
 same searchable project, only with a larger index file.
 
 `reqmd serve` answers the same query from `/api/search` instead, where the
 palette also matches body prose and rationales (the resident index keeps
-stripped, length-capped plaintext). Both modes offer the same filter chips —
-document, status and verdict — and the response reports counts per document,
-level, status and verdict. With `--semantic` the
+stripped, length-capped plaintext). The offline export's chips narrow by
+document, status and verdict while `serve`'s `/api/search` additionally accepts
+and facets a document-type filter (`type`) and reports counts per document,
+type, status and verdict; the offline export reports document, status and
+verdict facets. With `--semantic` the
 preview loads a local embedding model in the background and fuses vector matches
 into the ranking; until the index is ready — or if the model cannot be loaded,
 the tree is above `--semantic-max-reqs`, or the vectors would not fit the memory
@@ -840,7 +864,7 @@ in. An unknown preset fails startup and names the valid ones.
 | `reqmd export csv\|html\|json <root> -o <dir>` | CSV files, standalone HTML, or four flat NDJSON tables. |
 | `reqmd serve <root>` | Live-reloading HTML preview over the resident tree (`--addr`, `--open`, `--debounce`, `--results`, `--semantic`, `--semantic-model`, `--semantic-max-reqs`). |
 | `reqmd baseline diff <root> <refA> [<refB>]` | Semantic diff of the spec tree between two git refs. |
-| `reqmd repin <root> [-y]` | Propose or apply `~N` version-pin updates to the upstream's current version. |
+| `reqmd repin <root> [-y]` | Propose or apply `~N` version-pin updates (trace refs and top-level item-ref fields) to the upstream's current version. |
 | `reqmd skill install` | Write the bundled Agent Skills into an agent skill root (`.agents/skills` by default; `--target`, `--global`, `--dir`). |
 
 Every flag, every exit code, and every `schema.yaml` option: **[cheat sheet](https://reqmd.dev/cheat-sheet/)**.
@@ -888,14 +912,14 @@ Summary: 2 total, 2 valid, 0 invalid, 0 parse errors
 
 ```
 === demo ===
-Type       | ID                       | owner        | trace        | disposition  | disposition-reason | requires-trace-from | version      | status       |
+Kind       | ID                       | owner        | trace        | disposition  | disposition-reason | requires-trace-from | version      | status       |
 -------------------------------------------------------------------------------------------------------------------------------------------------
 section    |                          |              |              |              |              |              |              |              |
 req        | REQ-001                  | Team Alpha   |              |              |              |              |              | draft        |
 req        | REQ-002                  | Team Beta    | ["REQ-001"]  |              |              |              |              | draft        |
 ```
 
-Every node appears in document order with a leading `Type` column —
+Every node appears in document order with a leading `Kind` column —
 `req` for requirements, `section` for headings without `reqmd` blocks
 (folders and leaves alike, shown with their heading text).
 User-defined attributes first, then built-in attributes. Empty cells mean the
@@ -909,7 +933,7 @@ Requirements: 2
 Documents:    1
 
 === demo (2 reqs, 1 item) ===
-  type:
+  kind:
     req                  2
     section              1
   owner:
@@ -922,13 +946,13 @@ Documents:    1
 ### Example: `ls --json` and `stats --json`
 
 Both emit one object with a `documents` array. `ls --json` keeps every node in
-document order in `rows`, discriminated by `type` (`req` or `section`): `attrs`
+document order in `rows`, discriminated by `kind` (`req` or `section`): `attrs`
 is present on requirements only, and `id`/`title` are omitted when empty.
 
 ```json
 { "documents": [ { "path": "02-system", "properties": ["owner", "status", "trace"],
-  "rows": [ { "type": "section" },
-    { "type": "req", "id": "SYS-001", "attrs": { "owner": "Team Alpha", "status": "draft" } } ] } ] }
+  "rows": [ { "kind": "section" },
+    { "kind": "req", "id": "SYS-001", "attrs": { "owner": "Team Alpha", "status": "draft" } } ] } ] }
 ```
 
 `stats --json` swaps `rows` for per-document counts plus an `attribute_stats`
@@ -1211,6 +1235,8 @@ Findings:
 | Upstream `version: 0` / unset | No ground truth to compare | — | — |
 | Upstream `x-reqmd.external: true` | Out of scope | — | — |
 
+A pin on a `format: item-ref` attribute is checked with the same predicate and reported at WARNING naming the field; trace pins remain ERROR.
+
 Suppression per-requirement: `reqmd-suppress: [version-pin]`.
 
 `version` and the authored `~N` pin are plain integers with no 32-bit ceiling:
@@ -1230,7 +1256,9 @@ every delta (predated ones included, since they are not applied) and summarises
 them by kind — `N outdated, N unpinned, N predated` —
 while the prompt and `applied N changes` count only the pins that will be/were
 actually written; predated pins are then listed again as skipped, for manual
-review.
+review. `repin` also rewrites `~N` pins on top-level scalar and array
+`format: item-ref` fields; nested-object item-ref repin is deferred (a
+documented shortcut).
 
 > [!WARNING]
 > **A `predated` pin (pin ahead of the upstream `version`) is always an ERROR and `repin` never rewrites it** — it signals that the upstream needs attention, not the downstream. `--ignore version-pin` drops the finding entirely; `reqmd repin` is the fix for `outdated`.
@@ -1245,16 +1273,18 @@ trace:
 
 A qualified reference (`stakeholder-a/STK-001`) resolves by **document-id only** — never by directory path — so a result does not depend on how the spec root was spelled (`.` vs `spec/` vs an absolute path). Use document-ID-qualified references when integrating independently-authored documents, including git submodules; reqmd reports no separate "ambiguous reference" finding, so a duplicated ID is caught by `duplicate-id` and a reference to it is your signal to qualify it.
 
+Declared `document-id` and document `type` values must be globally disjoint across the loaded tree: a document-id that equals a declared type is an ERROR `doc-token-collision` (`document-id %q collides with document type %q`). `document-id` is empty unless explicitly declared — reqmd never derives it from directory names — and only declared document-ids participate in token resolution.
+
 
 ReqMD builds an **ephemeral graph** of all requirements and their traces, then
 runs these checks:
 
 | Check | Code | Level | Condition | Exit code? |
 |-------|------|-------|-----------|------------|
-| **Broken reference** | `broken-ref` | WARNING | `trace` references an ID not found in any document | No |
+| **Broken reference** | `broken-ref` | WARNING (ERROR for item-ref) | `trace` references an ID not found in any document (WARNING); an unresolved `format: item-ref` value is ERROR naming the attribute field | No (item-ref: **Yes**) |
 | **Circular dependency** | `circular` | ERROR | Cycle detected via DFS along `TRACES` edges | **Yes** |
-| **requires-trace-from coverage** | `missing-coverage` | WARNING | When a requirement declares `requires-trace-from: [..]` (or inherits a `x-reqmd.requires-trace-from` document default), at least one inbound edge must originate from each named `document-id` or `level` | No |
-| **Unknown coverage source** | `unknown-coverage-source` | WARNING | A `requires-trace-from` token names a `document-id` or `level` that resolves to no document | No |
+| **requires-trace-from coverage** | `missing-coverage` | WARNING | When a requirement declares `requires-trace-from: [..]` (or inherits a `x-reqmd.requires-trace-from` document default), at least one inbound edge must originate from each named `document-id` or `type` (multiple tokens are ANDed; documents sharing a type are ORed) | No |
+| **Unknown coverage source** | `unknown-coverage-source` | WARNING | A `requires-trace-from` token names neither a declared `document-id` nor a declared `type`; a fuzzy did-you-mean hint is appended when close | No |
 | **Untraced (generic)** | `untraced` | WARNING | Fallback: no incoming traces, not a top- or bottom-boundary dir, not a sub-req, no `requires-trace-from` and no document default | No |
 | **No upstream reference (generic)** | `no-downstream` | WARNING | Fallback: no outgoing traces, not a top-boundary dir, no `requires-trace-from` and no document default | No |
 | **Disposition without reason** | `disposition-reason` | WARNING | `disposition` is `deferred`/`rejected` but reason is missing | No |
@@ -1263,10 +1293,12 @@ runs these checks:
 | **ID prefix collision** | `id-prefix` | ERROR | Two directories declare the same `id-prefix` | **Yes** |
 | **Duplicate ID** | `duplicate-id` | ERROR | Same requirement ID defined in two different documents | **Yes** |
 | **Duplicate document-id** | `duplicate-document-id` | ERROR | Two documents declare the same `x-reqmd.document-id`, which would misroute every `doc-id/ID` reference | **Yes** |
+| **Document-id/type collision** | `doc-token-collision` | ERROR | A declared `document-id` equals a declared document `type` anywhere in the loaded tree (the document-id and type namespaces must be disjoint) | **Yes** |
 | **Attribute validation** | `schema` | ERROR | A `reqmd` block does not validate against the directory's schema (a missing required attribute, a value outside an `enum`, an undeclared attribute). Carries `source` and `line` like a graph finding; `--ignore schema` does not silence it, because it is a validation failure rather than a graph check | **Yes** |
-| **Dangling upstream source** | `dangling-upstream` | WARNING | An `x-reqmd.upstream.sources` entry resolves to no discovered document (usually a typo; it silently changes boundary inference). Reported per **document**, in its own section — not per requirement | No |
-| **Version pin outdated** | `version-pin` | ERROR | `trace: [UP-001~2]` but `UP-001` is at `version: 3` — upstream bumped, downstream needs re-verify. Drop it with `--ignore version-pin` | **Yes** |
-| **Version pin predated** | `version-pin` | ERROR | `trace: [UP-001~5]` but `UP-001` is at `version: 2` — downstream claims a version that doesn't exist | **Yes** |
+| **Unknown upstream token** | `unknown-upstream` | WARNING | An `x-reqmd.upstream` token resolves to no declared `document-id` or `type`; reported per **document** with a fuzzy did-you-mean hint. Never suppresses `undeclared-upstream` | No |
+| **Undeclared upstream** | `undeclared-upstream` | ERROR | A cross-document trace edge targets a document not matched by any token in the source document's `x-reqmd.upstream`. Same-document traces are always allowed; omitted/empty upstream is strict; section/synthetic/result nodes are skipped; blamed on the source requirement and suppressible | **Yes** |
+| **Version pin outdated** | `version-pin` | ERROR (WARNING for item-ref) | `trace: [UP-001~2]` but `UP-001` is at `version: 3` — upstream bumped, downstream needs re-verify. Drop it with `--ignore version-pin`; an item-ref pin reports at WARNING naming the field | **Yes** |
+| **Version pin predated** | `version-pin` | ERROR (WARNING for item-ref) | `trace: [UP-001~5]` but `UP-001` is at `version: 2` — downstream claims a version that doesn't exist | **Yes** |
 | **Disjoint attribute** | `disjoint-attribute` | ERROR | A `--disjoint-check <attr>` is active and a trace link's source and target have zero overlapping values for that attribute (empty/absent = "applies to all", exempt) | **Yes** |
 | **Missing verdict** | `missing-verdict` | WARNING | An approved verification measure (a requirement with a `verify` attribute) has no verification result tracing to it. Only fires when `--results` is supplied. | No |
 | **Failing verdict** | `failing-verdict` | ERROR | A verification measure's latest result has outcome `fail`. Only fires when `--results` is supplied. | **Yes** |
@@ -1275,13 +1307,16 @@ runs these checks:
 
 Each finding carries its `code` in `check --json` (`findings[].code`) and in `export json`'s `findings.ndjson`, so CI annotations and dashboards key on a stable string instead of matching message text. The exit-code column is the default behaviour; `check --strict` makes every WARNING exit 1 as well. There is no `missing-parent` finding: a requirement's parent comes from the heading nesting, so it always exists — and that parent edge is **structure, not a trace reference**. It creates no circular-trace or disjoint-attribute error and does not satisfy `requires-trace-from` coverage; only authored `trace` entries do.
 
-Boundary inference: Directories with no `upstream.sources` are
-**top-boundary** (generic untraced suppressed). Directories not referenced by
-any other directory's `upstream.sources` are **bottom-boundary**
-(generic untraced and generic no-upstream-reference suppressed). For fine-grained control, declare
+Boundary inference: a document whose `x-reqmd.upstream` is omitted or `[]`
+(or that is `external: true`) is **top-boundary** (generic untraced suppressed;
+its cross-document traces are ERROR `undeclared-upstream` because its upstream
+set is empty). A document that no other distinct document resolves an upstream
+token to is **bottom-boundary** (generic untraced and generic
+no-upstream-reference suppressed). Unresolved tokens do not make a document a
+root. For fine-grained control, declare
 `requires-trace-from: [..]` on a requirement — or once per document via
 `x-reqmd.requires-trace-from` (see [Per-document coverage defaults](#3a-per-document-coverage-defaults))
-— to specify exactly which document-ids or levels must trace to it; use
+— to specify exactly which document-ids or types must trace to it; use
 `requires-trace-from: []` to explicitly opt out of generic boundary coverage.
 
 Per-requirement check suppression uses the `reqmd-suppress` attr, which the
@@ -1293,37 +1328,51 @@ reqmd-suppress:
 ```
 Only **ERROR** level checks affect the exit code by default; WARNING and INFO are
 informational. `check --strict` promotes every WARNING to a failure — that is
-the CI gate, because otherwise a broken reference or a dangling upstream source
-leaves the run green.
+the CI gate, because otherwise a broken reference, an unknown upstream token or
+an unknown coverage source leaves the run green.
 
 Supported suppression names: `broken-ref`, `circular`, `untraced`, `no-downstream`,
-`disposition-reason`, `mandatory-disposition`, `id-prefix`, `version-pin`,
+`undeclared-upstream`, `disposition-reason`, `mandatory-disposition`, `id-prefix`, `version-pin`,
 `requires-trace-from-coverage`, `missing-verdict`, `failing-verdict`,
 `disjoint-attribute`.
 
-`dangling-upstream` is **not** in that list: it is a document-level finding
-about `upstream.sources`, so `reqmd-suppress` on a requirement cannot silence
-it — only `reqmd check --ignore dangling-upstream` does.
+`duplicate-document-id`, `doc-token-collision` and `unknown-upstream` are
+**document-level** findings: they belong to the document, so `reqmd-suppress`
+on a requirement cannot silence them — only `reqmd check --ignore <code>` does.
 
 > The coverage finding reports the JSON code `missing-coverage` but is suppressed
 > as `requires-trace-from-coverage`; the other names match their codes exactly.
+
+## Best practices
+
+Five rules that keep a real multi-team spec tree sound — the [site page](https://reqmd.dev/best-practices/) expands each with examples:
+
+1. **Keep `document-id` and `type` globally disjoint.** Give every independently maintained document a unique `document-id` (never derived from its folder) and a `type` shared by documents that play the same role; a collision is ERROR `doc-token-collision`.
+2. **Use asymmetric multi-subsystem linking with a two-line contract.** A downstream document pins an exact parent via an explicit `document-id` in `upstream` (e.g. `upstream: [system-brake]`), while the upstream document stays decoupled with a type token in `requires-trace-from` (e.g. `requires-trace-from: [software-requirements]`). Remember that multiple tokens in a list are ANDed and multiple documents sharing a type are ORed; use an explicit `document-id` when a specific document is mandatory.
+3. **Separate test levels as the V-model does.** Follow ASPICE 4.0 / ISO 29119-2: unit tests verify software requirements, integration tests verify interfaces/system requirements, and qualification tests verify stakeholder needs — one test specification document per level, with explicit `trace` edges to the measures it verifies.
+4. **Handle derived items explicitly.** A requirement with no upper-level parent shall either name its originating analysis or architecture document in `upstream` or declare `reqmd-suppress: [untraced]` with a mandatory `*Rationale:*` explaining the derivation.
+5. **Keep vertical and horizontal traceability separate.** Vertical fulfillment uses `trace` (enforced upstream, audited for coverage and cycles). Horizontal relationships such as `depends-on` or `superseded-by` use JSON Schema `format: item-ref` — checked for broken references and stale pins, shown in HTML with forward links and reverse backlinks, and never mixed into vertical checks.
 
 ## FAQ
 
 ### How do I trace to a parent document when its path is unknown?
 
-Use a stable `x-reqmd.document-id` and omit `x-reqmd.upstream.sources`. Paths are
-not needed to resolve requirement traces. Give each independently maintained
-document a unique ID:
+Paths are never required. Declare tokens in the parent and child schemas and trace by `document-id` or document `type`:
 
 ```yaml
 # system/schema.yaml
 x-reqmd:
   document-id: system
-  level: system-requirements
-  upstream:
-    level: stakeholder-needs
-    # sources intentionally omitted; the integration repository chooses the path
+  type: system-requirements
+  upstream: [stakeholder-needs]   # type token: any document declaring this type is an allowed parent
+```
+
+```yaml
+# stakeholder/schema.yaml
+x-reqmd:
+  document-id: stakeholder
+  type: stakeholder-needs
+  requires-trace-from: [system]   # exact document-id: this specific document must trace up
 ```
 
 Reference the parent by document ID in Markdown attributes:
@@ -1333,15 +1382,19 @@ trace:
   - stakeholder/STK-001
 ```
 
-Use the same stable IDs in `requires-trace-from`, for example
-`requires-trace-from: [software]`. When the documents are assembled, run
-`reqmd check` from a common root containing all submodules. ReqMD discovers all
-schemas below that root and resolves `document-id/requirement-id` references.
+Use the same tokens in `requires-trace-from`, for example
+`requires-trace-from: [system-requirements]` (a type token matches every document declaring that type; multiple tokens are ANDed while documents sharing a type are ORed). When the documents are assembled, run `reqmd check` from a common root containing all submodules. ReqMD discovers all schemas below that root and resolves `document-id/requirement-id` references.
 
-`upstream.sources` remains optional but is still used for HTML document-chain
-navigation and path-based boundary inference. Add it only where the assembled
-repository has a stable layout. `external: true` is not a path workaround; it
-changes the document's validation and boundary semantics.
+An `upstream` token that matches no declared document-id or type is WARNING
+`unknown-upstream` with a fuzzy did-you-mean hint; a cross-document trace to a
+document not matched by the source document's `upstream` is ERROR
+`undeclared-upstream`. Omitted or empty `upstream` is a strict top boundary, and
+same-document traces are always allowed. The HTML chain cards show real
+cross-document trace pairs with counts, planned explicit document-id upstream
+targets (muted, hidden when `--filter` is active), omit zero-trace type tokens,
+and highlight traces that violate upstream as violations. `external: true` is
+not a path workaround; it changes the document's validation and boundary
+semantics.
 
 See [`quickstart/10-submodule-configuration/`](quickstart/10-submodule-configuration/)
 for a complete three-level example.
@@ -1392,7 +1445,7 @@ flowchart TD
 ```
 
 > [!IMPORTANT]
-> **Producers only emit the bundle — `reqmd-import` is the only writer of Markdown/YAML**, so no importer formats a heading or a reqmd block itself. Every `body` must contain no headings, and the renderer rejects one: a heading in a body would become a node of its own and steal the next item's block. `refs` and resolved `links` must be legal reqmd requirement IDs, and a requirement needs a `title` — the renderer checks the invariants of the tree it is about to write, not only the shape of the JSON. That includes the **rendered** ID: an `x-reqmd.id-prefix` whose value ends up producing `DOORS: 17` is rejected (`contains ": "`, which reqmd reads as the end of the ID) instead of writing an ID that parses as something else. The imported root document declares no `upstream.sources`, so a fresh import raises no `dangling-upstream` warning.
+> **Producers only emit the bundle — `reqmd-import` is the only writer of Markdown/YAML**, so no importer formats a heading or a reqmd block itself. Every `body` must contain no headings, and the renderer rejects one: a heading in a body would become a node of its own and steal the next item's block. `refs` and resolved `links` must be legal reqmd requirement IDs, and a requirement needs a `title` — the renderer checks the invariants of the tree it is about to write, not only the shape of the JSON. That includes the **rendered** ID: an `x-reqmd.id-prefix` whose value ends up producing `DOORS: 17` is rejected (`contains ": "`, which reqmd reads as the end of the ID) instead of writing an ID that parses as something else. The imported root document declares no upstream tokens (reqmd-code's root declares explicit `document-id: imported-root`, distinct from the shared `type: imported-requirements`), so it is a strict top boundary and a fresh import raises no `unknown-upstream` or `undeclared-upstream` finding. Both `reqmd-code` and `reqmd-import` accept a repeatable `--upstream <token>` flag: `reqmd-code` applies the tokens to every package document but never the root and automatically adds the `imported-requirements` type token to a package's `upstream` when it emits a cross-package symbol or test trace; `reqmd-import` appends the tokens to every rendered document.
 
 **Source code.** `reqmd-code` extracts functions, types, and methods from C, C++,
 Go, Python, and Rust via tree-sitter and emits an exchange bundle; `reqmd-import`
@@ -1401,6 +1454,8 @@ resolve down to the code that implements them:
 
 ```sh
 reqmd-code . --id-prefix CODE- --link-tests --heuristic-traces | reqmd-import -o spec/03-software/code-proxies
+# Repeatable --upstream tokens apply to package documents (root stays strict top)
+reqmd-code . --upstream system-requirements | reqmd-import -o spec/03-software/code-proxies
 reqmd check spec/
 ```
 
@@ -1566,7 +1621,8 @@ properties:
   x-reqmd.verified-at: { type: string, format: date-time }
 additionalProperties: false
 x-reqmd:
-  level: verify-results
+  type: verify-results
+  document-id: reviews
 ```
 
 ```markdown
@@ -1650,12 +1706,12 @@ All export formats support `--results`:
 | Format | What `--results` adds |
 |--------|----------------------|
 | **CSV** | Three extra columns: `Verdict` (rolled-up pass/fail/skipped/inconclusive), `Verdict Source` (result file) and `Verdict Cases` (the case keys that contributed, `; `-joined) |
-
-The CSV header is `Type,ID,Title,<properties…>,Body,Rationale[,Verdict…]`. Every
-header is unique: a schema property named like one of those fixed columns
-(`Type`, `Body`, …) is emitted as `attr:Type`, `attr:Body`.
 | **HTML** | Color-coded verdict chips on measure cards — green (pass), red (fail), orange (inconclusive), gray (skipped), plus an explicit **no verdict** chip for eligible measures without a result. The rolled-up evidence list shows the contributing case, outcome, and source file. |
 | **JSON** | `results.ndjson` — one row per measure verdict (rolled-up outcome, contributing cases, source). Only with `--results`; otherwise the file is written empty. |
+
+The CSV header is `Kind,ID,Title,<properties…>,Body,Rationale[,Verdict…]`. Every
+header is unique: a schema property named like one of those fixed columns
+(`Kind`, `Body`, …) is emitted as `attr:Kind`, `attr:Body`.
 
 `export json` is all-or-nothing: a tree with `PARSE ERROR` rows writes **no**
 table and exits 2, so a warehouse loader never ingests a partial snapshot at
@@ -1678,7 +1734,7 @@ reqmd init my-results/ --preset results
 reqmd init my-results/ --preset results --id-prefix REV
 ```
 
-This creates `schema.yaml` (with `level: verify-results`, required `x-reqmd.outcome`/`x-reqmd.verifier`/`x-reqmd.verified-at` attributes) and `results.md` (one example result). See the [Commands](#commands) table for all `init` flags.
+This creates `schema.yaml` (with `type: verify-results` and an explicit `document-id` distinct from the type, required `x-reqmd.outcome`/`x-reqmd.verifier`/`x-reqmd.verified-at` attributes) and `results.md` (one example result). See the [Commands](#commands) table for all `init` flags.
 
 Every built-in preset scaffolds a tree that passes its own `reqmd check`,
 including under `--strict` and with any `--id-prefix`; schema values that
@@ -1697,8 +1753,10 @@ built-in names. A custom preset is a directory containing:
 - `schema.yaml` + any `.md` file (plain files, used **verbatim** — only `*.tmpl`
   is rendered)
 
-Templates support Go `text/template` syntax with four variables:
-`{{ .ID }}`, `{{ .Title }}`, `{{ .Level }}`, `{{ .IDPrefix }}`.
+Templates support Go `text/template` syntax with five variables:
+`{{ .ID }}`, `{{ .Title }}`, `{{ .Type }}`, `{{ .DocumentID }}`, `{{ .IDPrefix }}`.
+The built-in presets set `type` and an explicit `document-id` distinct from it,
+so a scaffolded tree never collides the document-id and type namespaces.
 
 `example.md` is preferred when the preset holds several `.md` files, and a
 preset with no example document at all is an error (`custom preset: no
@@ -1854,7 +1912,7 @@ document that inherits a shared base, with an array delta reported as a set
 **The plain CLI** works in any other job or CI system: download the assets for
 your platform from the [Releases page](https://github.com/dVoo/reqmd/releases),
 verify them against `SHA256SUMS.txt`, and run `reqmd check --strict`. Always pin a
-release tag (`@v0.5-alpha`), never a branch.
+release tag (`@v0.6-alpha`), never a branch.
 
 ```yaml
 # .github/workflows/requirements.yml — in YOUR repository
@@ -1863,7 +1921,7 @@ on: [pull_request]
 
 jobs:
   requirements:
-    uses: dVoo/reqmd/.github/workflows/check.yml@v0.5-alpha
+    uses: dVoo/reqmd/.github/workflows/check.yml@v0.6-alpha
     with:
       dir: requirements/
       strict: true          # any WARNING fails the gate

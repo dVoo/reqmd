@@ -70,7 +70,8 @@ hash-checked against the snapshot) only when one of its pages is requested.
 
 The cross-document search index is built from the tree in both modes. In serve
 the palette and every document page search through /api/search, which always
-exists; ` + "`reqmd export html`" + ` instead writes its own compact search index
+exists; hits, filters and facets cover document, type, status and verdict, and
+item-ref attribute values are searchable; ` + "`reqmd export html`" + ` instead writes its own compact search index
 next to index.html, so an offline export searches the whole tree too.
 
 On a document above 2,000 requirements documents paginate at 1,000 requirements a

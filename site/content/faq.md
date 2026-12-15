@@ -128,28 +128,34 @@ Each submodule is a normal reqmd document directory with its own `schema.yaml`; 
 {{< /details >}}
 
 {{< details summary="How do I avoid hard-coded parent paths in submodule schemas?" card="true" >}}
-Give every independently maintained document a stable `x-reqmd.document-id` and omit `upstream.sources` when the integrating repository chooses the parent path. The ID stays stable even when the submodule is mounted elsewhere.
+Give every independently maintained document a stable `x-reqmd.document-id` and a `x-reqmd.type`, and declare its upstream targets as flat token lists — paths are never part of upstream configuration. The tokens stay stable even when the submodule is mounted elsewhere.
 
-```text
+```yaml
 # system/schema.yaml
 x-reqmd:
+  type: system-requirements
   document-id: system
-  level: system-requirements
-  upstream:
-    level: stakeholder-needs
-    # sources intentionally omitted
+  upstream: [stakeholder-needs]   # type token: any document declaring this type is allowed
+```
+
+```yaml
+# stakeholder/schema.yaml
+x-reqmd:
+  type: stakeholder-needs
+  document-id: stakeholder
+  requires-trace-from: [system]   # exact document-id: this specific document must trace up
 ```
 
 Then reference by document ID in Markdown attributes:
 
-```text
+```yaml
 trace:
   - stakeholder/STK-001
 
-requires-trace-from: [software]
+requires-trace-from: [software-requirements]   # type token: any software-requirements document
 ```
 
-Run `reqmd check --strict` from the assembled root: it discovers every schema below and resolves `document-id/requirement-id` references. A submodule validated alone cannot resolve references outside its checkout — and a `dangling-upstream` warning is how that shows up (see [CI & performance](#ci--performance)). `upstream.sources` remains available for HTML document-chain navigation and path-based boundary inference — add it only when the assembled layout is stable. See the [submodule quickstart](/quickstart/10-submodule-configuration/).
+Run `reqmd check --strict` from the assembled root: it discovers every schema below and resolves `document-id/requirement-id` references. A submodule validated alone cannot resolve references outside its checkout — an `unknown-upstream` warning (fuzzy hint included) or `unknown-coverage-source` is how an unresolved token shows up, while a cross-document trace outside the declared `upstream` tokens is ERROR `undeclared-upstream`. Omitted or empty `upstream` is a strict top boundary, and same-document traces are always allowed. `x-reqmd.upstream` token lists also drive boundary inference and the HTML document-chain cards without any hardcoded relative paths: real trace pairs are shown with counts, explicit document-id upstream targets with zero real traces appear muted/planned (hidden under `--filter`), type tokens with zero real traces are omitted, and traces that violate `upstream` are highlighted as violations. Declared `document-id` and `type` namespaces must be disjoint (`doc-token-collision`). See the [submodule quickstart](/quickstart/10-submodule-configuration/) and [Best practices](/best-practices/).
 {{< /details >}}
 
 {{< details summary="How do I link requirements down to the actual code?" card="true" >}}
@@ -192,28 +198,28 @@ Many regulated teams use both: reqmd for the engineering spec developers read an
 <div class="faq-grid">
 
 {{< details summary="What is the schema.yaml for?" card="true" >}}
-Each document directory has a `schema.yaml` declaring the attributes a requirement there carries — names, types, and which are required. It is standard [JSON Schema 2020-12](https://json-schema.org/draft/2020-12/schema) in YAML, so validation, enums, and type checking come for free. The `x-reqmd` block adds reqmd-specific options: the document's `level`, `document-id`, `id-prefix`, `upstream`, coverage defaults, and check toggles.
+Each document directory has a `schema.yaml` declaring the attributes a requirement there carries — names, types, and which are required. It is standard [JSON Schema 2020-12](https://json-schema.org/draft/2020-12/schema) in YAML, so validation, enums, and type checking come for free. The `x-reqmd` block adds reqmd-specific options: the document's `type`, `document-id`, `id-prefix`, flat `upstream` token list, coverage defaults, and check toggles.
 
-The `x-reqmd` block is validated strictly when the schema compiles: an unknown key (a typo such as `id_prefix`) or a wrong-typed field is a parse error for that document — it appears as a `PARSE ERROR` row, the rest of the tree is still checked, the document's requirements are reported as unvalidated, and the run exits 2. It is never silently dropped, because dropping it would also lose the document-id, level, id-prefix, and status settings in the same block.
+The `x-reqmd` block is validated strictly when the schema compiles: an unknown key (a typo such as `id_prefix`, or the removed `level` key which reports that it was renamed to `type`), a wrong-typed field, a path-like or duplicate token, or a map/object `upstream` is a parse error for that document — it appears as a `PARSE ERROR` row, the rest of the tree is still checked, the document's requirements are reported as unvalidated, and the run exits 2. It is never silently dropped, because dropping it would also lose the document-id, type, id-prefix, and status settings in the same block.
 
 One schema per directory lets each team or V-model layer define its own attributes independently. See the [cheat sheet](/cheat-sheet/) for the full `x-reqmd` reference.
 {{< /details >}}
 
-{{< details summary="What is the `level` directive in `x-reqmd` for?" card="true" >}}
-`x-reqmd.level` labels a document's position in the V-model (`stakeholder-needs`, `system-requirements`, `software-requirements`, `test-specs`). It is free-form — pick names that match your process.
+{{< details summary="What is the `type` directive in `x-reqmd` for?" card="true" >}}
+`x-reqmd.type` names a document's role in the V-model (`stakeholder-needs`, `system-requirements`, `software-requirements`, `test-specs`). It is a token (`^[a-z0-9_-]+$`).
 
-It has **one functional use**: a `requires-trace-from` token can name a `level` instead of a `document-id`. reqmd then resolves it to *every* directory declaring that level, so a stakeholder requirement can write `requires-trace-from: [system-requirements]` and cover all system-requirements documents at once.
+It has **one selector use**: an `upstream` or `requires-trace-from` token can name a document `type` instead of a `document-id`. reqmd then resolves it to *every* document declaring that type, so a system requirement can write `upstream: [stakeholder-needs]` or a stakeholder document `requires-trace-from: [system-requirements]` and cover every document of that type at once. Multiple tokens in one list are ANDed; documents sharing a type are ORed. Use an explicit `document-id` token when one specific document is mandatory.
 
 ```yaml
-# stakeholder/schema.yaml
+# system/schema.yaml
 x-reqmd:
-  level: stakeholder-needs
-# ...
-# goals.md
-requires-trace-from: [system-requirements]   # matches by level, not document-id
+  type: system-requirements
+  document-id: system
+  upstream: [stakeholder-needs]        # matches by type
+  requires-trace-from: [software-requirements]
 ```
 
-Tokens may mix `document-id` and `level`; an unknown token is a warning. `level` is **not** used for HTML document-chain navigation or boundary inference — those use `x-reqmd.upstream.sources` and `x-reqmd.external`. See the [cheat sheet `x-reqmd` options](/cheat-sheet/#x-reqmd-options).
+Tokens may mix `document-id` and `type`, but the two declared namespaces must be globally disjoint (`doc-token-collision`). `document-id` is empty unless explicitly declared — reqmd never derives it from a folder name. An unknown token warns as `unknown-upstream` or `unknown-coverage-source` with a fuzzy did-you-mean hint. Path-based upstream entries (a path map or `../` tokens) were removed; `upstream` is a flat token list. Both token lists drive boundary inference and the hybrid HTML document-chain cards. See the [cheat sheet `x-reqmd` options](/cheat-sheet/#x-reqmd-options) and [Best practices](/best-practices/).
 {{< /details >}}
 
 {{< details summary="Can reqmd import or export Excel, Word, or ReqIF?" card="true" >}}
@@ -391,7 +397,7 @@ Yes. On a connected 100,000-requirement V-model, `reqmd check` takes 1.6 s and 4
 {{< /details >}}
 
 {{< details summary="Do warnings fail the build?" card="true" >}}
-By default, no: only ERROR-level findings exit 1, so broken references, unknown coverage sources, untraced requirements, missing downstream coverage, and dangling `upstream.sources` exit 0. `reqmd check --strict` makes any WARNING fail too, and `--json` records it as `"strict": true` in the summary. Use `--strict` as the CI gate; without it a partially assembled or half-linked tree goes green.
+By default, no: only ERROR-level findings exit 1, so broken references, unknown coverage sources, unknown upstream tokens, untraced requirements and missing downstream coverage exit 0. `reqmd check --strict` makes any WARNING fail too, and `--json` records it as `"strict": true` in the summary. Use `--strict` as the CI gate; without it a partially assembled or half-linked tree goes green.
 {{< /details >}}
 
 {{< details summary="Why can't I check just the directory that changed?" card="true" >}}

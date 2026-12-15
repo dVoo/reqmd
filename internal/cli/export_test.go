@@ -278,7 +278,7 @@ func assertChainCards(t *testing.T, pagePath, own, other, href string) {
 	if got, want := chainCardOpening(page, other), `<a class="chain-card" href="`+href+`" data-traces="1">`; got != want {
 		t.Errorf("card for %q = %q, want %q", other, got, want)
 	}
-	if got, want := chainCardOpening(page, own), `<span class="chain-card chain-card--current" aria-current="page" data-traces="0">`; got != want {
+	if got, want := chainCardOpening(page, own), `<span class="chain-card chain-card--current" aria-current="page">`; got != want {
 		t.Errorf("card for the page's own document %q = %q, want %q", own, got, want)
 	}
 }

@@ -13,7 +13,7 @@ name: reqmd pages
 #
 #   jobs:
 #     docs:
-#       uses: dVoo/reqmd/.github/workflows/pages.yml@v0.4-alpha
+#       uses: dVoo/reqmd/.github/workflows/pages.yml@v0.6-alpha
 #       permissions:
 #         contents: read
 #         pages: write
@@ -49,7 +49,7 @@ on:
   workflow_call:
     inputs:
       version:
-        description: 'reqmd release tag to install (e.g. v0.4-alpha). Defaults to the tag this workflow was called at.'
+        description: 'reqmd release tag to install (e.g. v0.6-alpha). Defaults to the tag this workflow was called at.'
         type: string
         required: false
         default: ''

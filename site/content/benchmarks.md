@@ -119,7 +119,7 @@ Run `reqmd check --strict` on the **assembled tree** — the root that holds eve
 reqmd check --strict requirements/
 ```
 
-`--strict` exits 1 on any WARNING-level finding, not just errors. Without it, broken references, unknown coverage sources, untraced requirements, missing downstream coverage, and dangling `upstream.sources` are warnings and the run exits 0 — a partially assembled or half-linked tree goes green. `--json` adds `"strict": true` to the summary so the report records which mode produced it.
+`--strict` exits 1 on any WARNING-level finding, not just errors. Without it, broken references, unknown coverage sources, unknown upstream tokens, untraced requirements and missing downstream coverage are warnings and the run exits 0 — a partially assembled or half-linked tree goes green. `--json` adds `"strict": true` to the summary so the report records which mode produced it.
 
 Two things that do **not** work as a way to make CI cheaper:
 

@@ -48,6 +48,8 @@ reqmd repin 02-trace-your-spec/ --yes --promote-unpinned
 
 This converts "no claim" into "claimed at current version". It is opt-in because the semantics change: a previously-unpinned ref no longer means "verified against HEAD every time" — it now claims verification against a specific version.
 
+`repin` also rewrites `~N` pins on top-level scalar and array `format: item-ref` attributes (e.g. `depends-on`), reported at WARNING naming the field; nested-object item-ref repin is deferred.
+
 ## Predated findings
 
 Refs whose `~N` is *ahead* of the upstream's `version` (`direction: "predated"`) are surfaced in the change list but **never auto-fixed**. They indicate a data integrity error (a downstream claiming verification against a version that does not yet exist on the upstream) and must be fixed manually — either by bumping the upstream or by correcting the pin.

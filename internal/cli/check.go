@@ -49,6 +49,12 @@ With --ignore, findings carrying that machine-readable check code (e.g.
 version-pin, unbound-result) are dropped before the report and the exit
 code are computed. Repeatable.
 
+Upstream and requires-trace-from tokens name declared document-id or document
+type values (disjoint namespaces; path-like tokens are rejected at schema
+compile time). Unknown tokens warn with a fuzzy did-you-mean hint, a
+cross-document trace outside a document's upstream is ERROR undeclared-upstream,
+and --strict fails the run on any WARNING-level finding.
+
 For a resident session that re-checks on every save, see "reqmd watch".`,
 		Example: `  reqmd check spec/
   reqmd check spec/ --results ./ci-out/ --results ./reviews/

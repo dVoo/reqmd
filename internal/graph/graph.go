@@ -106,9 +106,10 @@ const (
 	// in place (repin skips them). RESULT: pseudo-requirements are synthetic;
 	// future synthesized test-case nodes will be too.
 	flagSynthetic
-	// flagSection marks a section node that reached the graph through facts.
-	// The content-tree build only projects requirements; facts may still carry
-	// a section, and checks that must not blame a section skip it.
+	// flagSection marks a section node in a hand-built facts set. Both
+	// production projections (graph.New and parser.ProjectFile) emit only
+	// requirements, so this is defensive: NewFromFacts is a public input and
+	// checks that must not blame a section skip it.
 	flagSection
 	flagMandatoryDisposition
 	// flagHasDispositionReason records a disposition reason with non-blank
@@ -159,6 +160,8 @@ type Graph struct {
 	ignoreStatusDirs map[string]bool
 	docByID          map[string]uint32   // document-id → docMeta index
 	docByType        map[string][]uint32 // type → docMeta indices
+	docIDKeys        []string            // sorted docByID keys, cached for fuzzy hints
+	docTypeKeys      []string            // sorted docByType keys, cached for fuzzy hints
 	// upstreamAllowed is the per-document set of document indices matched by the
 	// document's x-reqmd.upstream tokens. Empty when upstream is omitted or [].
 	upstreamAllowed [][]uint32

@@ -20,7 +20,7 @@ params:
   github: "https://github.com/dVoo/reqmd"
   defaultTheme: "system"
   sidebar: true
-  version: "0.4.x-alpha"
+  version: "0.6-alpha"
 # --- Languages ---
 defaultContentLanguage: "en"
 disableLanguages: []
@@ -109,6 +109,9 @@ menu:
     - name: "Cheat sheet"
       pageRef: "/cheat-sheet"
       weight: 30
+    - name: "Best practices"
+      pageRef: "/best-practices"
+      weight: 35
     - name: "Code & import"
       pageRef: "/import"
       weight: 40
@@ -130,6 +133,10 @@ menu:
     - name: "Structure"
       pageRef: "/structure"
       weight: 30
+      params: {group: "Learn"}
+    - name: "Best practices"
+      pageRef: "/best-practices"
+      weight: 35
       params: {group: "Learn"}
     - name: "Cheat sheet"
       pageRef: "/cheat-sheet"

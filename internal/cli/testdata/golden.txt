@@ -612,10 +612,10 @@ exit 0
 sha256 15dfd81942d5279a22d4aae45aab45136c91b834cb66147b7cccbcd129cf908c
 --- search-index.js (1764 bytes)
 sha256 dc682f1f9ce3112d97badc7ab14c9286b90ca1888d93a92b97a61d8575348fd8
---- sw-requirements.html (205170 bytes)
-sha256 11740d5f7995c44e9909b43ed5cde5782f7edfec65745b298463d1ac78131944
---- sys-requirements.html (204224 bytes)
-sha256 8571a17d1faa8e0fd36d43314d7c03b7c34e16ce4d56a22e2a7f9c1a8bde561b
---- tests-requirements.html (200324 bytes)
-sha256 39f3ab5330dc14fe639786437716f0e3f75a0c27bb02c8190d35a661a5468acc
+--- sw-requirements.html (205154 bytes)
+sha256 3223456b1c6776d0054a907cd2619e57693ebe8dd046ff254377ab02acb6f2d8
+--- sys-requirements.html (204208 bytes)
+sha256 2a2dd9e75eaee4af0cf48e91cd4126553704ad4930c1aa703d918de0a370a6a4
+--- tests-requirements.html (200308 bytes)
+sha256 293abbc2d91250fbb9c68ca7c7e574ecff261b0a807e75dd6b2fec3096e15718
 

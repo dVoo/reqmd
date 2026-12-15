@@ -856,9 +856,12 @@ func TestCompactScript(t *testing.T) {
 		t.Fatalf("records = %d, want %d", len(compact), len(want))
 	}
 	for i := range want {
-		if compact[i].ID != want[i].ID || compact[i].Href != want[i].Href {
-			t.Errorf("record %d = %+v, want %s", i, compact[i], want[i].ID)
+		if compact[i].ID != want[i].ID || compact[i].Href != want[i].Href || compact[i].Type != want[i].Type {
+			t.Errorf("record %d = %+v, want %s (type %q)", i, compact[i], want[i].ID, want[i].Type)
 		}
+	}
+	if !strings.Contains(payload, `"ty":`) {
+		t.Errorf("compact payload missing the document-type \"ty\" key: %s", payload)
 	}
 
 	// An empty set still emits an array, not null.

@@ -1,6 +1,6 @@
 ---
 name: reqmd-usage
-description: Operate an existing reqmd Markdown requirements tree. Use to validate a spec with reqmd check, interpret exit codes and JSON findings, trace a requirement, repair broken trace refs, fix missing coverage (requires-trace-from), manage draft/approved status and disposition, detect and bulk-update stale version pins with reqmd repin, scope checks with --filter, and roll up CTRF or manual verification results. Triggers include "reqmd check", "validate the spec", "trace", "coverage", "version pin", "repin", "failing-verdict", and wiring reqmd into CI.
+description: Operate an existing reqmd Markdown requirements tree. Use to validate a spec with reqmd check, interpret exit codes and JSON findings, trace a requirement, repair broken trace refs, fix missing coverage (requires-trace-from), resolve unknown-upstream, undeclared-upstream, doc-token-collision and unknown-coverage-source token findings, manage draft/approved status and disposition, detect and bulk-update stale version pins with reqmd repin (including top-level item-ref pins), scope checks with --filter, and roll up CTRF or manual verification results. Triggers include "reqmd check", "validate the spec", "trace", "coverage", "version pin", "repin", "failing-verdict", and wiring reqmd into CI.
 ---
 
 # Using reqmd
@@ -25,9 +25,10 @@ schemas, use the `reqmd-authoring` skill instead.
 2. **Exit codes:** `0` = no ERROR, `1` = ERROR-level validation/trace failure,
    `2` = schema or file parse error. WARNING and INFO never change the exit code.
 3. **Exit 0 does not mean trace-clean.** Broken references, missing coverage,
-   untraced requirements, and `missing-verdict` are WARNING-level. Always inspect them
+   untraced requirements, unknown-upstream tokens, unknown-coverage-source
+   tokens and `missing-verdict` are WARNING-level. Always inspect them
    (grep for `⚠` or use `--json`); do not report "spec is clean" from the exit
-   code alone.
+   code alone — use `--strict` as the CI gate.
 4. **Never change an existing requirement `id`.** IDs are trace targets.
    Deprecate instead: set `disposition: rejected` with a reason.
 5. **`--results` is ephemeral.** Results are loaded per invocation and never
@@ -40,6 +41,7 @@ schemas, use the `reqmd-authoring` skill instead.
 | Need | Command |
 |---|---|
 | Validate whole tree | `reqmd check <root>` |
+| CI gate (any WARNING fails) | `reqmd check --strict <root>` |
 | Machine-readable findings | `reqmd check --json <root>` |
 | Check with V&V results | `reqmd check <root> --results <path> [--results <path>...]` |
 | Drop version-pin findings | `reqmd check <root> --ignore version-pin` |
@@ -53,12 +55,13 @@ schemas, use the `reqmd-authoring` skill instead.
 | Live preview while editing | `reqmd serve <root>` (`--open` to launch a browser) |
 | Export | `reqmd export csv\|html <root> -o <dir>` (`--results` for verdicts) |
 | Warehouse tables | `reqmd export json <root> -o <dir>` (`--results` for verdicts) |
+| Append upstream tokens to imported docs | `reqmd-code ... --upstream <token>` (packages only, never root) / `reqmd-import ... --upstream <token>` (every document); repeatable |
 
 ## Procedure: the everyday loop
 
 1. **Orient.** `reqmd ls <root>` lists every node in document order
-   (`req` / `container` / `info` types) with attributes. `reqmd stats <root>`
-   shows the attribute-value breakdown per document.
+   (`req` / `section` kinds) with attributes. `reqmd stats <root>`
+   shows the attribute-value breakdown per document and a node-kind count.
 2. **Baseline.** `reqmd check <root>` — note existing warnings before you
    change anything, so you only fix what you touched.
 3. **Edit** the requirement's heading or `reqmd` block (see `reqmd-authoring`).
@@ -85,26 +88,45 @@ To add or repair a trace:
      `x-reqmd.document-id`. Prefer this when prefixes may collide, when
      documents move, or when assembling git submodules.
    - `trace: [SYS-001~3]` — pin the upstream version you verified against.
-3. **Edit only the `reqmd` block** of the downstream requirement.
-4. **Re-check.** An unqualified ref that matches IDs in two documents is an
-   ERROR (`ambiguous reference`) — qualify it.
+3. **Check the upstream declaration.** Every cross-document trace edge must
+target a document matched by a token in the source document's `x-reqmd.upstream`
+(`document-id` exact, or `type` group). Omitted or `[]` `upstream` is a strict top
+boundary; same-document traces are always allowed; section, synthetic and
+result nodes are skipped. A violation is ERROR `undeclared-upstream` blamed on the
+source requirement (suppressible with `reqmd-suppress: [undeclared-upstream]`
+or `--ignore undeclared-upstream`). An unresolved upstream token is WARNING
+`unknown-upstream` with a fuzzy did-you-mean hint and never suppresses
+`undeclared-upstream`.
+4. **Edit only the `reqmd` block** of the downstream requirement.
+5. **Re-check.** There is no separate ambiguity finding: an unqualified ref
+resolves, and a clash surfaces as ERROR `duplicate-id` on the declaring
+requirement — qualify the ref as `document-id/ID` to be explicit.
 
-Related checks:
+Related checks and token errors:
 
 | Finding | Level | Fix |
 |---|---|---|
-| `broken reference` | WARNING | Correct the ID, or add the missing upstream requirement. |
-| `ambiguous reference` | ERROR | Qualify as `document-id/ID`. |
+| `broken-ref` (trace) | WARNING | Correct the ID, or add the missing upstream requirement. |
+| `broken-ref` (item-ref) | ERROR | Correct the item-ref value; the message names the attribute field. |
+| `undeclared-upstream` | ERROR | Add the target document-id or type token to the source document's `upstream`, or remove the cross-document trace. |
+| `unknown-upstream` | WARNING | Fix the typo in `x-reqmd.upstream` (fuzzy hint names the closest declared token). |
+| `doc-token-collision` | ERROR | Declared `document-id` equals a declared document `type`; rename one so the namespaces are disjoint. |
+| `unknown-coverage-source` | WARNING | Fix the typo in `requires-trace-from` (fuzzy hint names the closest declared token). |
 | `circular dependency` | ERROR | Break the cycle; the trace graph must be a DAG. |
 | `no upstream reference` (generic) | WARNING | Add `trace:`, or opt out with `requires-trace-from: []`. |
 
 ## Coverage (`requires-trace-from`)
 
 Coverage asks: *does an approved requirement at each expected downstream
-level trace to this one?* Declare expectations on the requirement, or once per
+type/document trace to this one?* Declare expectations on the requirement, or once per
 document via `x-reqmd.requires-trace-from` in `schema.yaml`.
 
-- Tokens are `document-id`s or `level`s.
+- Tokens are `document-id`s or document `type`s. Multiple tokens in a list are
+  ANDed; documents sharing a type are ORed (any approved inbound from one of
+  them satisfies that token). Declared document-id and type values are globally
+  disjoint (collision = ERROR `doc-token-collision`).
+- Every token must resolve to a declared document-id or type; otherwise
+  `unknown-coverage-source` WARNING with a fuzzy did-you-mean hint.
 - **Only `status: approved` providers count.** A `draft` inbound is reported as
   `(N draft downstreams ignored)` and does not close coverage.
 - `requires-trace-from: []` opts a requirement (or an empty document default,
@@ -135,8 +157,8 @@ against. When `UP-001` bumps to `version: 3`, the pin is stale.
 
 | Condition | Level | Action |
 |---|---|---|
-| `pin < upstream.version` (outdated) | ERROR | `reqmd repin <root> --yes`, or `--ignore version-pin` to drop the finding |
-| `pin > upstream.version` (predated) | ERROR | Never auto-fixed — fix the pin or the version by hand |
+| `pin < upstream.version` (outdated) | ERROR (WARNING on item-ref) | `reqmd repin <root> --yes`, or `--ignore version-pin` to drop the finding |
+| `pin > upstream.version` (predated) | ERROR (WARNING on item-ref) | Never auto-fixed — fix the pin or the version by hand |
 | No pin, or upstream `version` unset/`0` | — | No check |
 | Upstream `external: true` | — | Out of scope |
 
@@ -149,7 +171,8 @@ reqmd repin <root> --json          # machine-readable change list
 ```
 
 `repin` rewrites pins to the upstream's current version, touching only `attr`
-blocks. It is idempotent. `--promote-unpinned` additionally pins refs that have
+blocks, including top-level scalar and array `format: item-ref` pins (nested
+item-ref repin is deferred). It is idempotent. `--promote-unpinned` additionally pins refs that have
 no `~N` at all — opt-in, because it converts "no claim" into a claim.
 Per-requirement suppression: `reqmd-suppress: [version-pin]`.
 
@@ -227,12 +250,14 @@ reqmd check --json <root> --results ci-out/ | jq -r '.results[]? | "\(.id): \(.m
 - Add `--results` to either for verdict badges/columns.
 - `reqmd export json <root> -o out/` — four flat NDJSON tables for reporting
   platforms (Databricks, Snowflake, BigQuery): `requirements.ndjson` (one row
-  per content node; built-ins promoted to top-level keys, other attributes in
-  `attrs`), `traces.ndjson` (one row per declared trace ref, with `pin` and
+  per requirement; `type` is the document type token, there is no node-kind
+  column; built-ins promoted to top-level keys, other attributes in `attrs`),
+  `traces.ndjson` (one row per declared trace ref, with `pin` and
   `resolved`), `results.ndjson` (one row per verdict; needs `--results`), and
   `findings.ndjson` (one row per check finding). Output is a pure function of
   tree + results, so repeated exports are byte-identical; a dangling ref appears
-  in `traces` with `resolved:false` and in `findings`.
+  in `traces` with `resolved:false` and in `findings`. CSV and `ls` label node
+  kind as `Kind` (`req`/`section`).
 - `reqmd serve <root>` — watch + live-reload preview; `--open` to launch a
   browser. It always serves the whole tree: the viewer filters in the browser.
 - `reqmd watch <root>` — the same resident re-check loop with no HTTP server and
@@ -243,10 +268,14 @@ reqmd check --json <root> --results ci-out/ | jq -r '.results[]? | "\(.id): \(.m
 ## Suppression
 
 Per-requirement `reqmd-suppress: [<check>]` accepts:
-`broken-ref`, `circular`, `untraced`, `no-downstream`, `disposition-reason`,
-`mandatory-disposition`, `id-prefix`, `version-pin`,
+`broken-ref`, `circular`, `untraced`, `no-downstream`, `undeclared-upstream`,
+`disposition-reason`, `mandatory-disposition`, `id-prefix`, `version-pin`,
 `requires-trace-from-coverage`, `missing-verdict`, `failing-verdict`,
 `disjoint-attribute`.
+
+Document-level findings (`duplicate-document-id`, `doc-token-collision`,
+`unknown-upstream`) cannot be silenced with `reqmd-suppress`; only
+`reqmd check --ignore <code>` drops them.
 
 Suppress sparingly and locally. Prefer fixing the data or declaring an explicit
 `requires-trace-from: []` over silencing a check the whole tree needs.
@@ -258,8 +287,15 @@ Suppress sparingly and locally. Prefer fixing the data or declaring an explicit
 - **Draft upstreams.** A `draft` inbound does not satisfy coverage even though
   the `trace:` is valid.
 - **Predated pins** are data-integrity errors and are never auto-fixed.
-- **Unqualified refs across submodules** are ambiguous; qualify with
-  `document-id/ID`.
+- **Unqualified refs across submodules** can collide; prefer
+  `document-id/ID`. A duplicate ID is reported as `duplicate-id` on the
+  declaring requirement; there is no separate ambiguity finding.
+- **Path-based upstream or the old document layer key** — both were removed. `upstream`
+  is a flat list of document-id/type tokens; document type is `type`.
+- **`document-id` is only what you declare** — reqmd never derives it from the
+  folder name, and it must not collide with any declared `type`.
+- **Item-ref links are horizontal** — they are checked for broken refs and stale
+  pins, never enforced by `upstream`/coverage/cycle/disjoint/verdict checks.
 - **`h1` is the document title**, never a requirement — don't look for it in
   `reqmd ls` requirements or trace to it.
 - **`--filter` scopes coverage too** — not just reporting.

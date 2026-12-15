@@ -51,7 +51,7 @@ written, or the command line itself was wrong.
 
 Examples:
   reqmd-code ./internal | reqmd-import -o spec/03-software/code-proxies
-  reqmd-import doors-foo.json -o spec/00-doors
+  reqmd-import doors-foo.json -o spec/00-doors --upstream stakeholder-needs
   reqmd-import bundle.json --validate-only
   reqmd-import bundle.json -o spec/00-door --status-map "In Review=review"`,
 		// A data error is one batched message; cobra must not repeat it or

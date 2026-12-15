@@ -97,15 +97,13 @@ additionalProperties: false     # reject attributes not in properties
 
 # reqmd-specific extension:
 x-reqmd:
-  level: system-requirements    # V-model level for this document
-  document-id: system           # short identifier for qualified refs
-  id-prefix: SYS-              # prefix for requirement IDs (SYS-001, SYS-002)
-  upstream:                     # valid upstream sources for trace links
-    level: stakeholder-needs
-    sources:
-      - ../01-stakeholder/
-  mandatory-disposition: true  # every requirement needs a disposition
-  external: false               # external reference reqs (imported, not authored)
+  type: system-requirements     # document type token (also an upstream/coverage selector)
+  document-id: system            # stable document-id, globally disjoint from every type
+  id-prefix: SYS-               # prefix for requirement IDs (SYS-001, SYS-002)
+  upstream: [stakeholder-needs]  # flat document-id or type tokens; omitted or [] = strict top
+  requires-trace-from: [software-requirements]  # default downstream coverage tokens
+  mandatory-disposition: true   # every requirement needs a disposition
+  external: false                # external reference reqs (imported, not authored)
   additional-status-values: [review]  # extend [draft, approved] with custom values
   ignore-status: false           # all reqs count as coverage regardless of status
 ```
@@ -120,7 +118,7 @@ any requirement and must not appear in a `schema.yaml` `properties` block:
 | `trace` | Array of upstream IDs. Supports `~N` version pins (e.g. `SYS-001~3`). |
 | `disposition` | `implemented`, `deferred`, or `rejected`. Required when `mandatory-disposition: true`. |
 | `disposition-reason` | Free text required when `disposition` is `deferred` or `rejected`. |
-| `requires-trace-from` | Declares expected downstream coverage. |
+| `requires-trace-from` | Declares expected downstream coverage (document-id or type tokens; multiple tokens ANDed, documents sharing a type ORed). Unknown tokens warn `unknown-coverage-source` with a fuzzy did-you-mean hint. |
 | `version` | Integer version. Used by version-pin staleness checks. |
 | `status` | `draft` or `approved`. Only `approved` counts as coverage. |
 
@@ -131,9 +129,24 @@ setting.
 `reqmd-suppress: [code, ...]` in a `reqmd` block is stripped by the parser before
 schema validation (it is not a schema property) and silences the named checks.
 The complete code list: `broken-ref`, `circular`, `untraced`, `no-downstream`,
-`disposition-reason`, `mandatory-disposition`, `id-prefix`, `version-pin`,
-`requires-trace-from-coverage`, `missing-verdict`, `failing-verdict`,
-`disjoint-attribute`.
+`undeclared-upstream`, `disposition-reason`, `mandatory-disposition`, `id-prefix`,
+`version-pin`, `requires-trace-from-coverage`, `missing-verdict`,
+`failing-verdict`, `disjoint-attribute`. Document-level findings
+(`duplicate-document-id`, `doc-token-collision`, `unknown-upstream`) cannot be
+suppressed per requirement; drop them with `--ignore <code>`. Unknown token
+typo hints name the closest declared document-id or type (Damerau-Levenshtein).
+
+Horizontal links (`depends-on`, `superseded-by`, ...) are JSON Schema
+properties declared with `format: item-ref` (scalar or array; nested object or
+literal dotted-key fields work by segment). Values use the trace reference
+grammar (`ID`, `doc-id/ID`, `ID~N`, `doc-id/ID~N`). Item-refs are not vertical
+trace edges: they are excluded from upstream enforcement, coverage, `circular`,
+`--disjoint-check`, HTML document chains and verdict rollup; only `broken-ref`
+(ERROR naming the field) and `version-pin` (WARNING naming the field) apply.
+HTML renders clickable forward links with pin/stale/broken state and subtle
+reverse backlinks grouped by field (`Referenced by (depends-on): ...`); values
+remain searchable. `reqmd repin` rewrites top-level scalar/array item-ref pins
+(nested-object repin is deferred).
 
 ### Content model — nothing is dropped
 
@@ -225,10 +238,29 @@ The check is the contract. Don't ship an edit that exits non-zero.
 ## Schema
 
 Each document dir has a `schema.yaml`. Key `x-reqmd` fields:
+- `type: system-requirements` — document type token; selects every document of that type in upstream/coverage tokens
+- `document-id: system` — stable exact document identity (never folder-derived)
+- `upstream: [stakeholder-needs]` — flat document-id or type tokens; omitted or `[]` is a strict top boundary (path-based upstream was removed)
 - `id-prefix: SYS-` — prefix for requirement IDs
-- `upstream.sources: [../01-stakeholder/]` — where trace links can point
 - `mandatory-disposition: true` — every requirement needs a disposition
 - `external: true` — imported reference requirements, not authored
+
+Declared `document-id` and `type` values must be globally disjoint
+(`doc-token-collision`). An unknown token warns (`unknown-upstream` or
+`unknown-coverage-source`) with a fuzzy did-you-mean hint; a cross-document
+trace outside `upstream` is ERROR `undeclared-upstream`.
+
+Horizontal links use JSON Schema `format: item-ref` properties (e.g.
+`depends-on`, `superseded-by`), not `trace`. They are excluded from coverage and
+upstream enforcement and checked only for `broken-ref` (ERROR, field named) and
+`version-pin` (WARNING, field named), with HTML forward links and reverse
+backlinks grouped by field.
+
+The importer tools accept repeatable `--upstream <token>` flags:
+`reqmd-code --upstream system-requirements` applies tokens to package documents
+only (the root stays strict top) and auto-adds `imported-requirements` to a
+package that emits cross-package traces; `reqmd-import --upstream <token>`
+appends the token to every rendered document.
 
 Built-in attributes (injected, never declared in `properties`): `trace`,
 `requires-trace-from`, `status`, `disposition`, `disposition-reason`,

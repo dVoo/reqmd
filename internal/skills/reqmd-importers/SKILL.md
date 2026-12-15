@@ -1,6 +1,6 @@
 ---
 name: reqmd-importers
-description: Write a reqmd importer — pull requirements out of DOORS, codeBeamer, a CSV, an API or a database into reqmd by emitting the exchange format (JSON) and letting reqmd-import render it into schema.yaml + Markdown.
+description: Write a reqmd importer — pull requirements out of DOORS, codeBeamer, a CSV, an API or a database into reqmd by emitting the exchange format (JSON) with `x-reqmd.type`, `document-id` and flat `upstream` tokens, and letting reqmd-import render it into schema.yaml + Markdown.
 ---
 
 # Writing a reqmd importer
@@ -36,7 +36,9 @@ by hand (that is the authoring quickstart).
 ### 1. Decide the boundary
 
 One reqmd document per module/tracker/spec, not one per item. Documents are
-cheap; cross-document links need a `document-id`.
+cheap; cross-document links need an explicit `document-id`. Keep declared
+`document-id` values globally disjoint from declared document `type` values —
+a collision is ERROR `doc-token-collision`.
 
 ### 2. Choose the document shape
 
@@ -48,8 +50,9 @@ doc = Document(
     title="Brakes Module",             # required
     x_reqmd=XReqmd(                    # everything reqmd-specific
         id_prefix="DOORS-",
-        level="stakeholder-requirements",
-        document_id="brakes",          # how trace refs qualify this document
+        type="stakeholder-requirements",
+        document_id="brakes",          # exact selector, distinct from every type
+        upstream=["stakeholder-needs"], # flat document-id or type tokens (no paths)
         external=True,                 # a mirror of content authored elsewhere
         dir="brakes",                  # output directory; omit to use the key
     ),
@@ -117,6 +120,15 @@ reqmd check spec/00-doors/                   # validate the rendered tree
 Re-running is a no-op when nothing changed; files without the
 `<!-- reqmd: generated -->` marker are never touched.
 
+Repeatable `--upstream <token>` appends a document-id or type token to every
+rendered document's `x-reqmd.upstream` (the token pattern is
+`^[a-z0-9_-]+$`; path-like tokens are rejected by `reqmd check`). `reqmd-code`
+accepts the same flag, applies tokens to package documents only (the root stays
+a strict top boundary), and automatically adds the `imported-requirements` type
+token to a package's `upstream` when it emits a cross-package symbol or test
+trace. The root document and packages declare explicit distinct `document-id`s
+(e.g. `imported-root`, package name) distinct from their `type`.
+
 ## Format reference
 
 Document:
@@ -128,7 +140,7 @@ Document:
 | `body` | no | Preamble prose under the title |
 | `items` | no | Nested items, in document order |
 | `properties` / `required` | no | Attr-block JSON Schema (requirements only) |
-| `x-reqmd` | no | `id-prefix`, `level`, `document-id`, `upstream`, `requires-trace-from`, `external`, `dir`, `file` |
+| `x-reqmd` | no | `id-prefix`, `type`, `document-id`, flat `upstream` token list, `requires-trace-from`, `external`, `dir`, `file` |
 
 Item:
 
@@ -165,7 +177,9 @@ All are reported together, addressed by item path (`brakes/Hydraulics/17`):
 - a `body` containing a heading, in any item or in the document preamble
 - a title containing a line break; a document `key` containing `/`
 - two documents sharing an `id-prefix` or `document-id`, or two requirements
-  resolving to the same ID
+  resolving to the same ID (a document-id equal to a declared type is caught by
+  `reqmd check` as ERROR `doc-token-collision`); path-like or duplicate upstream
+  tokens are rejected when the rendered schema compiles
 - nesting deeper than six heading levels (flatten in the producer)
 - two documents claiming the same output path; a `dir` escaping the root
 
@@ -183,6 +197,9 @@ Fence a Markdown example in a `body`: a fenced block is skipped by the check.
 - **Sections with fields.** A source heading that carries its own metadata has
   no representation: put the metadata on the requirements beneath it.
 - **Assuming the reqmd ID.** Always `<id-prefix><key>`; never hand-mint one.
+- **Reusing a type as a document-id.** Declared `document-id` and `type` values
+  must be globally disjoint (`doc-token-collision`); only explicitly declared
+  document-ids participate in qualified refs and upstream/coverage tokens.
 
 ## Worked example
 

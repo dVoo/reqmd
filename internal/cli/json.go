@@ -34,7 +34,8 @@ func newJSONCmd() *cobra.Command {
 Four files are written, one JSON object per line:
 
   requirements.ndjson  one row per authored requirement (sections and
-                       synthetic verification-result nodes are not emitted)
+                       synthetic verification-result nodes are not emitted);
+                       'type' is the document type token, not a node kind
   traces.ndjson        one row per declared trace reference of an exported
                        requirement
   results.ndjson       one row per measure verdict; always written, empty

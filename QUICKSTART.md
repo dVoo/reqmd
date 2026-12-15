@@ -66,8 +66,7 @@ File   : quickstart/02-trace-your-spec/stakeholder  (1 requirements)
 Schema : system-requirements — System Requirements
 File   : quickstart/02-trace-your-spec/system  (1 requirements)
 =
-  ⚠  SYS-001  attributes valid (see trace checks below)
-  ⚠  SYS-001  no upstream trace: no approved requirement from "software" traces to this item (1 draft downstreams ignored)
+  ✅  SYS-001  all attributes valid
 
 =
 Schema : test-specs — Test Specifications
@@ -76,14 +75,10 @@ File   : quickstart/02-trace-your-spec/tests  (2 requirements)
   ✅  TEST-001  all attributes valid
   ✅  TEST-002  all attributes valid
 
-Summary: 5 total, 5 valid, 0 invalid, 0 parse errors, 1 warnings
+Summary: 5 total, 5 valid, 0 invalid, 0 parse errors
 ```
 
-The one warning is intentional: `SYS-001` expects downstream coverage from the
-`software` layer, but `SW-001` is still `draft` — a draft requirement does not
-count as an approved coverage provider. Promote it to `approved` to make the
-tree green; [Step 5](quickstart/05-status-disposition/) explains the status
-lifecycle.
+Every schema in the tree declares a document `type` and a `document-id` (globally disjoint namespaces), the two-line contract: `upstream` lists the document-id or type tokens a document's cross-document traces may target (omitted or `[]` is a strict top boundary; same-document traces are always allowed), while `requires-trace-from` declares which downstream tokens must trace back to it (multiple tokens are ANDed; documents sharing a type are ORed). An unknown token warns with a fuzzy did-you-mean hint; a cross-document trace outside `upstream` is ERROR `undeclared-upstream`. A `draft` requirement does not count as a coverage provider — [Step 5](quickstart/05-status-disposition/) explains the status lifecycle.
 
 Trace links work through a `trace` attribute on the requirement:
 
@@ -108,7 +103,9 @@ reqmd check --json quickstart/02-trace-your-spec/                # machine-reada
 ```
 
 `reqmd export html` writes a standalone page per document with a sidebar TOC,
-resolved cross-file trace links, and a document-chain view — no server needed.
+resolved cross-file trace links, and a document-chain view whose hybrid cards
+show real trace pairs with counts, planned explicit document-id upstream targets
+(hidden under `--filter`), and violations — no server needed.
 `reqmd serve` watches the tree and reloads the browser on every edit.
 
 ## Where to go next
@@ -117,6 +114,7 @@ resolved cross-file trace links, and a document-chain view — no server needed.
 |---|---|
 | Walk every feature, step by step | [reqmd.dev/quickstart](https://reqmd.dev/quickstart/) (15 steps) |
 | Look up a flag or built-in attribute | [README.md](README.md) |
+| Follow the five best practices | [Best practices](https://reqmd.dev/best-practices/) |
 | Wire `reqmd check` into CI | [Step 6 — CI integration](quickstart/06-ci-integration/) |
 | Compare two baselines | [Step 9 — Baseline diff](quickstart/09-baseline-diff/) |
 | Load test results and gate on verdicts | [Step 11 — Verification results (CTRF)](quickstart/11-verification-results-ctrf/) |

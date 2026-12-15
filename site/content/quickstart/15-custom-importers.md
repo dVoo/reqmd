@@ -57,7 +57,12 @@ reqmd check spec/
 ```
 
 Each package becomes a document grouped into one section per source file, with
-doc comments rendered as prose sections under their symbol.
+doc comments rendered as prose sections under their symbol. The root document and
+packages declare explicit distinct `document-id`s (`imported-root`, package name)
+distinct from the shared `type: imported-requirements`. Both `reqmd-code` and
+`reqmd-import` accept a repeatable `--upstream <token>` flag: `reqmd-code` applies
+tokens to packages (never the root) and automatically adds the
+`imported-requirements` token to a package that emits cross-package traces.
 
 ## 2. A CSV importer (DOORS / codeBeamer)
 
@@ -73,7 +78,7 @@ go build -o reqmd ./cmd/reqmd
 python python/examples/csv_import.py quickstart/15-custom-importers/brakes.csv \
   -o /tmp/brakes.json \
   --key brakes --dir brakes --id-prefix DOORS- --title "Brakes Module" \
-  --level stakeholder-requirements --external \
+  --type stakeholder-requirements --external \
   --id-column "Absolute Number" --title-column "Object Heading" \
   --body-column "Object Text" --parent-column Parent \
   --trace-column Links --attr priority=Priority \
@@ -124,7 +129,9 @@ doc = Document(
     title="codeBeamer Requirements",
     x_reqmd=XReqmd(
         id_prefix="CB-",
-        level="stakeholder-requirements",
+        type="stakeholder-requirements",
+        document_id="codebeamer",
+        upstream=["stakeholder-needs"],
         external=True,
     ),
     properties={"priority": {"type": "string"}},
@@ -181,8 +188,11 @@ Key rules of the format:
   sections, where it can be nested and navigated.
 - **`properties`** / **`required`** declare the reqmd-block JSON Schema, so the
   generated `schema.yaml` accepts exactly the attributes you emit.
-- **`x-reqmd`** holds everything reqmd-specific (`id-prefix`, `level`,
-  `document-id`, `upstream`, `requires-trace-from`, `external`, `dir`, `file`).
+- **`x-reqmd`** holds everything reqmd-specific (`id-prefix`, `type`,
+  `document-id`, flat `upstream` token list, `requires-trace-from`, `external`,
+  `dir`, `file`). Declared document-id and type values must be disjoint
+  (`doc-token-collision`), and `upstream` is a flat list of document-id or type
+  tokens — never a path or an object shape.
   A producer that is not reqmd-aware omits it, and requirement IDs become the
   bare keys — which only works while nothing traces to them, because a trace ref
   must be a real reqmd ID (`DOORS-17`, not `17`). Set an `id-prefix` as soon as

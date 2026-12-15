@@ -37,7 +37,7 @@ save republishes both attribute errors and trace findings.
 
 The palette (⌘K / Ctrl+K) searches across every document
 through `/api/search`, which returns ranked hits, plain-text snippets, and counts
-per document, level, status, and verdict; on document pages it offers an "All
+per document, type, status, and verdict; on document pages it offers an "All
 docs | This doc" scope.
 
 Semantic search is opt-in because it costs a weights download (tens to hundreds
@@ -89,4 +89,4 @@ Every `reqmd serve` flag in one table: [`reqmd serve` in the cheat sheet](/cheat
 
 ## What's next
 
-Now look at the status lifecycle that makes `SW-001` a draft — go to [Step 5](/quickstart/05-status-disposition/).
+Now look at the status lifecycle — how draft and approved requirements affect coverage — go to [Step 5](/quickstart/05-status-disposition/).

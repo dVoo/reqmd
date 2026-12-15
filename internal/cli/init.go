@@ -57,7 +57,11 @@ Custom presets:
   --preset <dir>   Use a directory containing schema.yaml.tmpl + example.md.tmpl
                    (or schema.yaml + any .md file). Templates support Go template
                    syntax with .ID, .Title, .Type, .DocumentID, and .IDPrefix
-                   variables.`,
+                   variables.
+
+The built-in presets write a document type token and an explicit document-id
+that is distinct from the type token; a custom preset can use the .DocumentID
+template variable to write the same.`,
 		Example: `  reqmd init my-project/
   reqmd init my-project/ --preset aspice
   reqmd init my-project/ --preset aspice --id-prefix REQ

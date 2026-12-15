@@ -49,7 +49,7 @@ inputs:
     default: '.'
   version:
     description: >-
-      reqmd release tag to install (e.g. v0.5-alpha). Leave empty to derive it
+      reqmd release tag to install (e.g. v0.6-alpha). Leave empty to derive it
       from this action's own tag ref; required when referenced by a branch,
       commit SHA, or local './' path.
     required: false
@@ -193,7 +193,7 @@ runs:
           exit 1
         fi
         if [[ ! "$resolved" =~ ^v.+ ]]; then
-          echo "::error::pr-report: '${resolved}' is not a release tag (expected something like v0.5-alpha). Pass 'version: vX.Y' when referencing this action by branch or commit SHA." >&2
+          echo "::error::pr-report: '${resolved}' is not a release tag (expected something like v0.6-alpha). Pass 'version: vX.Y' when referencing this action by branch or commit SHA." >&2
           exit 1
         fi
 

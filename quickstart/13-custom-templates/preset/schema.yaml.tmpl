@@ -4,11 +4,11 @@
 # declared here.
 x-reqmd:
   type: "{{ .Type }}"                # Document type (stakeholder-needs, system, software, ...)
+  document-id: {{ q .DocumentID }}   # Stable document-id distinct from the type
 {{- if .IDPrefix }}
   id-prefix: {{ .IDPrefix }}         # Prefix prepended to all requirement IDs
 {{- end }}
   # Optional x-reqmd fields (uncomment as needed):
-  # document-id: safety-reqs          # Stable document-id distinct from the type
   # upstream: [stakeholder]           # Flat list of upstream document-id or type tokens
   # mandatory-disposition: true      # Require disposition on every requirement
 

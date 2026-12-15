@@ -14,6 +14,8 @@ Load manual verification results (review, inspection, analysis, demonstration) r
   design-review-results.md       # VR-001: design review for TEST-002 (pass)
 ```
 
+This is a **results directory**, not a standalone spec tree: pass it via `--results` together with the Step 2 tree. The fixture carries `reqmd-suppress: [broken-ref]` so a standalone `reqmd check --strict` of the directory also exits 0, while the combined invocation below resolves `TEST-002` for real; a manual result covering only one measure still leaves the other reporting `missing-verdict` until Step 11's CTRF report is also loaded.
+
 ## Manual results format
 
 Manual results are markdown files with `reqmd` blocks, just like requirements â€” but the schema declares result-specific attributes:
@@ -21,7 +23,8 @@ Manual results are markdown files with `reqmd` blocks, just like requirements â€
 ```yaml
 # schema.yaml
 x-reqmd:
-  level: verify-results
+  type: verify-results
+  document-id: reviews
 required: [x-reqmd.outcome, x-reqmd.verifier, x-reqmd.verified-at]
 properties:
   x-reqmd.outcome:
@@ -70,6 +73,8 @@ reqmd init my-reviews/ --preset results --id-prefix VR
 This creates `schema.yaml` + `results.md` with one example result.
 
 ## Run checks with manual results
+
+`12-review-documentation/` is a results source, not a spec root: run it with the Step 2 tree. It resolves `TEST-002`; `TEST-001` reports `missing-verdict` until the CTRF report from Step 11 is also loaded (shown below).
 
 ```sh
 reqmd check 02-trace-your-spec/ --results 12-review-documentation/

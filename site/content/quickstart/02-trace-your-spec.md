@@ -11,16 +11,16 @@ This is the heart of reqmd — and it's the **example that runs through the rest
 ```
 02-trace-your-spec/
   stakeholder/          # Stakeholder needs (top of V)
-    schema.yaml
+    schema.yaml          # type: stakeholder-needs, document-id: stakeholder, requires-trace-from: [system]
     goals.md             # STK-GOAL-001: Fast Boot
   system/               # System requirements
-    schema.yaml          # upstream: ../stakeholder/
+    schema.yaml          # type: system-requirements, document-id: system, upstream: [stakeholder], requires-trace-from: [software, tests]
     features.md          # SYS-001 traces to STK-GOAL-001
   software/             # Software requirements
-    schema.yaml          # upstream: ../system/
+    schema.yaml          # type: software-requirements, document-id: software, upstream: [system], requires-trace-from: [tests]
     components.md        # SW-001 traces to SYS-001
   tests/                 # Test specifications (bottom of V)
-    schema.yaml          # upstream: ../software/
+    schema.yaml          # type: test-specs, document-id: tests, upstream: [software, system], requires-trace-from: []
     boot-test.md         # TEST-001/002 trace to SW-001 and SYS-001
 ```
 
@@ -30,19 +30,20 @@ Later steps keep working on this same tree: exporting it, serving it, pinning it
 
 Each requirement has a `trace` attribute listing its upstream IDs. reqmd validates that every trace target exists.
 
-Downstream coverage expectations are declared **once per document** in the `x-reqmd.requires-trace-from` key of `schema.yaml`, and every requirement in that document that does not declare its own `requires-trace-from` attribute inherits it:
+Downstream coverage expectations are declared **once per document** in the `x-reqmd.requires-trace-from` key of `schema.yaml`, and every requirement in that document that does not declare its own `requires-trace-from` attribute inherits it. Each document also declares the **two-line contract**: an `upstream` token list of allowed cross-document trace targets, and a `requires-trace-from` token list of expected downstream coverage:
 
 ```yaml
 # system/schema.yaml
 x-reqmd:
-  level: system-requirements
+  type: system-requirements
   document-id: system
-  requires-trace-from: [software, tests]   # SYS-001 inherits this
+  upstream: [stakeholder]               # cross-document traces must target this token
+  requires-trace-from: [software, tests]  # SYS-001 inherits this
 ```
 
-A requirement may override the document default by declaring the attribute itself, and `requires-trace-from: []` opts a single requirement out. Here the `tests/` layer sets an empty document default — a bottom-of-V layer expects no further downstream coverage. reqmd checks coverage both ways.
+Declared `document-id` and `type` values must be globally disjoint (`doc-token-collision` otherwise). A requirement may override the coverage default by declaring the attribute itself, and `requires-trace-from: []` opts a single requirement out. Here the `tests/` layer sets an empty document default — a bottom-of-V layer expects no further downstream coverage. reqmd checks coverage both ways, and enforces that every cross-document trace targets a document matched by the source's `upstream` tokens (omitted or `[]` `upstream` is a strict top boundary; same-document traces are always allowed).
 
-> **Hint:** The tokens above (`software`, `tests`) are `document-id`s. A `requires-trace-from` token can also name a `level` (e.g. `software-requirements`) to match every document at that layer — see the [x-reqmd options](/cheat-sheet/#x-reqmd-options) and the [level FAQ](/faq/#what-is-the-level-directive-in-x-reqmd-for).
+> **Hint:** The tokens above (`stakeholder`, `software`, `tests`) are `document-id`s; `upstream`/`requires-trace-from` can also name a document `type` (e.g. `software-requirements`) to match every document declaring that type. Multiple tokens in a list are ANDed, while documents sharing a type are ORed. An unknown token is WARNING `unknown-upstream`/`unknown-coverage-source` with a fuzzy did-you-mean hint — see the [x-reqmd options](/cheat-sheet/#x-reqmd-options) and the [type FAQ](/faq/#what-is-the-type-directive-in-x-reqmd-for).
 
 ## Validate the full tree
 
@@ -53,10 +54,10 @@ reqmd check 02-trace-your-spec/
 Expected output:
 
 ```
-Summary: 5 total, 5 valid, 0 invalid, 0 parse errors, 1 warnings
+Summary: 5 total, 5 valid, 0 invalid, 0 parse errors
 ```
 
-The single warning is `SYS-001`: its only `software`-level inbound (`SW-001`) is still `draft`, and a draft requirement does not close a coverage expectation. Promote `SW-001` to `approved` to make it green — see [Step 5](/quickstart/05-status-disposition/).
+The tree is green: `SW-001` is `approved`, so the `software` and `tests` coverage expectations of `SYS-001` close, and every cross-document trace matches the source document's `upstream` tokens. If you change `SW-001` to `status: draft`, `SYS-001` reports `missing-coverage` with `(1 draft downstreams ignored)` — see [Step 5](/quickstart/05-status-disposition/).
 
 ## List all requirements
 

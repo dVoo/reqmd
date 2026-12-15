@@ -446,3 +446,28 @@ func TestRenderHidesPlannedCardsWhenFiltered(t *testing.T) {
 		t.Error("filtered page should hide planned cards")
 	}
 }
+
+// Horizontal item-ref links are not trace edges, so they must not create
+// vertical document-chain cards in either direction.
+func TestBuildChainGraphIgnoresItemRefs(t *testing.T) {
+	target := makeDoc("/docs/system", "System", &model.XReqmd{DocumentID: "system", Type: "system-requirements"})
+	target.Nodes = []*model.Node{reqNode("SYS-001")}
+	source := makeDoc("/docs/software", "Software", &model.XReqmd{DocumentID: "software", Type: "software-requirements"})
+	source.ItemRefFields = []model.ItemRefField{{Segments: []string{"depends-on"}, Path: "depends-on"}}
+	source.Nodes = []*model.Node{{
+		Kind:  model.KindRequirement,
+		ID:    "SW-001",
+		Title: "SW-001",
+		Attrs: map[string]any{"depends-on": "system/SYS-001"},
+	}}
+	rctx, err := NewRenderContext([]model.Document{target, source}, "/docs")
+	if err != nil {
+		t.Fatalf("NewRenderContext: %v", err)
+	}
+	if g := rctx.BuildChainGraph(source); g.HasContent() {
+		t.Errorf("item-ref created vertical chain cards upstream: %+v", g)
+	}
+	if g := rctx.BuildChainGraph(target); g.HasContent() {
+		t.Errorf("item-ref created vertical chain cards downstream: %+v", g)
+	}
+}

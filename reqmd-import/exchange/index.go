@@ -3,8 +3,25 @@ package exchange
 import (
 	"fmt"
 	"path"
+	"regexp"
 	"strings"
 )
+
+var exchangeTokenPattern = regexp.MustCompile(`^[a-z0-9_-]+$`)
+
+func isPathLikeToken(s string) bool {
+	return strings.ContainsAny(s, `/\`) || strings.Contains(s, "..") || strings.HasPrefix(s, ".")
+}
+
+func checkToken(field, token string) error {
+	if isPathLikeToken(token) {
+		return fmt.Errorf("%s: invalid token %q: path-based links are not supported; use a document-id or document type token", field, token)
+	}
+	if !exchangeTokenPattern.MatchString(token) {
+		return fmt.Errorf("%s: invalid token %q: must be lowercase alphanumeric+hyphen+underscore, matching ^[a-z0-9_-]+$", field, token)
+	}
+	return nil
+}
 
 type itemRef struct {
 	// key is the producer's key. Only a keyed item is indexed, since only a key
@@ -35,8 +52,11 @@ type docIndex struct {
 	prefix string
 	// documentID is x-reqmd.document-id.
 	documentID string
+	// typeName is x-reqmd.type.
+	typeName string
 	// qualifier is what a ref to this document from another one is prefixed
-	// with: its document-id, or the directory its file lands in.
+	// with: its declared document-id, or empty when it declares none (the
+	// rendered ref is then bare, never directory-qualified).
 	qualifier string
 	// refs holds the keyed items, in document order, so a link resolves to
 	// exactly the ref it renders as.
@@ -104,6 +124,9 @@ func (v *validator) indexDocKeys(docs []Document) {
 		if d.XReqmd != nil {
 			di.prefix = d.XReqmd.IDPrefix
 			di.documentID = d.XReqmd.DocumentID
+			di.typeName = d.XReqmd.Type
+			v.checkOptionalToken(d, "x-reqmd.type", di.typeName)
+			v.checkOptionalToken(d, "x-reqmd.document-id", di.documentID)
 		}
 		if d.Key == "" {
 			v.addf("document %d has no key", i)
@@ -156,25 +179,55 @@ func (v *validator) indexOutputPaths(docs []Document) {
 	}
 }
 
+// checkOptionalToken validates an optional document token (type/document-id).
+func (v *validator) checkOptionalToken(d *Document, field, value string) {
+	if value == "" {
+		return
+	}
+	if err := checkToken(field, value); err != nil {
+		v.addf("document %q: %v", docName(d), err)
+	}
+}
+
+// checkTokenList validates one x-reqmd token list and rejects duplicate tokens.
+func (v *validator) checkTokenList(d *Document, field string, tokens []string) {
+	seen := make(map[string]struct{}, len(tokens))
+	for _, token := range tokens {
+		if err := checkToken(field, token); err != nil {
+			v.addf("document %q: %v", docName(d), err)
+			continue
+		}
+		if _, dup := seen[token]; dup {
+			v.addf("document %q: %s: duplicate token %q", docName(d), field, token)
+			continue
+		}
+		seen[token] = struct{}{}
+	}
+}
+
 // indexDocIdentities resolves what qualifies a ref to each document and rejects
 // the identity reqmd resolves refs through tree-wide: two documents may not share
-// an id-prefix or a document-id.
+// an id-prefix or a document-id, and document-id and type namespaces must be
+// disjoint.
 func (v *validator) indexDocIdentities(docs []Document) {
 	byPrefix := make(map[string]int, len(docs))
 	byDocumentID := make(map[string]int, len(docs))
+	byType := make(map[string]int, len(docs))
 	for i := range docs {
 		di := &v.index[i]
-		// reqmd resolves "<document-id>/<id>", falling back to "<dir>/<id>": the
-		// qualifier is the target's document-id when it declares one, else the
-		// directory its file lands in.
+		// reqmd resolves "<document-id>/<id>" by declared document-id only. A
+		// document without one gets a bare (unqualified) ref; the output
+		// directory is never used as a qualifier.
 		di.qualifier = di.documentID
-		if di.qualifier == "" {
-			di.qualifier = di.dir
-		}
 		if !v.known(i) {
 			continue
 		}
 		d := &docs[i]
+		if di.typeName != "" {
+			if _, exists := byType[di.typeName]; !exists {
+				byType[di.typeName] = i
+			}
+		}
 		if di.prefix != "" {
 			if prev, dup := byPrefix[di.prefix]; dup {
 				v.addf("document %q: id-prefix %q is also used by document %q; reqmd rejects a prefix shared by two documents",
@@ -189,6 +242,17 @@ func (v *validator) indexDocIdentities(docs []Document) {
 					docName(d), di.documentID, docName(&docs[prev]))
 			} else {
 				byDocumentID[di.documentID] = i
+			}
+		}
+	}
+	for i := range docs {
+		if !v.known(i) {
+			continue
+		}
+		if id := v.index[i].documentID; id != "" {
+			if typeDoc, clashes := byType[id]; clashes {
+				v.addf("document %q: document-id %q collides with document type %q (document-id and type namespaces must be disjoint)",
+					docName(&docs[i]), id, v.index[typeDoc].typeName)
 			}
 		}
 	}
