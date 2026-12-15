@@ -16,7 +16,7 @@
       <h4>Product</h4>
       <ul class="footer-list">
         {{- range slice "Use cases" "Quickstart" "Cheat sheet" "Compare" "Structure" "Benchmarks" "FAQ" "AI" "About" -}}
-        <li><a href="/{{ . | urlize }}/">{{ . }}</a></li>
+        <li><a href="/{{ . | urlize }}/">{{ if eq . "Structure" }}Organizing your spec{{ else }}{{ . }}{{ end }}</a></li>
         {{- end -}}
       </ul>
     </div>
@@ -33,11 +33,12 @@
       <h4>Legal</h4>
       <ul class="footer-list">
         <li><a href="/about/#license">License (GPL-3.0)</a></li>
+        <li><a href="/imprint/">Imprint</a></li>
         <li><span class="muted">v{{ .Site.Params.version }}</span></li>
       </ul>
     </div>
   </div>
   <div class="container footer-bottom">
-    <span>&copy; {{ now.Year }} reqmd authors. Built with Hugo.</span>
+    <span>&copy; {{ now.Year }} Daniel Vollrath</span>
   </div>
 </footer>

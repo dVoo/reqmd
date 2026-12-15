@@ -16,6 +16,10 @@
 <meta name="author" content="{{ . | htmlEscape }}">
 {{- end -}}
 
+{{- if .Params.noindex -}}
+<meta name="robots" content="noindex, nofollow">
+{{- end -}}
+
 <link rel="canonical" href="{{ .Permalink }}">
 
 {{- $title := cond (eq .Kind "home") .Site.Title (printf "%s — %s" .Title .Site.Title) -}}
