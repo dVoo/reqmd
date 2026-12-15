@@ -52,6 +52,36 @@ type TraceRefFact struct {
 	Pinned    bool
 }
 
+// ItemRefField describes one schema attribute declared with `format: item-ref`:
+// a scalar string or array of strings whose values are requirement references.
+// Segments is the path through nested object properties (a literal dotted
+// property name is one segment); Path joins the segments with dots for display.
+type ItemRefField struct {
+	Segments []string
+	Path     string
+	Array    bool
+}
+
+// ItemRefFact is one horizontal item-ref value of a requirement.
+type ItemRefFact struct {
+	// Field/Path is the dotted attribute path the value was declared under.
+	Field string
+	Path  string
+	// Segments is the field's schema path; a literal dotted property name is
+	// one segment.
+	Segments []string
+	// Raw is the authored reference text, including any `~N` pin.
+	Raw string
+	// SourceRef is the authored reference text, retained when
+	// FactOptions.KeepSourceRefs is set (repin rewrites it).
+	SourceRef string
+	// Ref is the reference with its `~N` pin stripped, the form the graph
+	// resolves to a requirement ID.
+	Ref    string
+	Pin    int
+	Pinned bool
+}
+
 // ReqFact is everything the graph and the report need from one requirement:
 // the attribute values the checks read, no map and no prose.
 type ReqFact struct {
@@ -75,6 +105,7 @@ type ReqFact struct {
 	RequiresTraceFrom []string
 	Suppressions      []string
 	TraceRefs         []TraceRefFact
+	ItemRefs          []ItemRefFact
 	Level             int
 	Kind              Kind
 	Version           int
@@ -96,8 +127,9 @@ type ReqFact struct {
 // declarations the graph projects onto its nodes, plus its files' facts in
 // document order.
 type DocFacts struct {
-	XReqmd *XReqmd
-	Path   string
+	XReqmd        *XReqmd
+	Path          string
+	ItemRefFields []ItemRefField
 	// SchemaTitle is the compiled schema's `$id`/`title` spelling the report
 	// shows as the document title.
 	SchemaTitle string
@@ -122,6 +154,9 @@ type FactOptions struct {
 	// KeepSourceRefs retains every trace ref exactly as authored, which repin
 	// needs to rewrite the source text.
 	KeepSourceRefs bool
+	// ItemRefFields names the schema attributes projected as horizontal item
+	// references. Adding a field here makes FactFromNode extract its values.
+	ItemRefFields []ItemRefField
 }
 
 // FactFromNode projects one parsed requirement onto its fact form. The
@@ -179,11 +214,80 @@ func FactFromNode(req *Node, xr *XReqmd, opts FactOptions) ReqFact {
 			f.TraceRefs = refs
 		}
 	}
+	for _, field := range opts.ItemRefFields {
+		for _, raw := range itemRefValues(req.Attrs, field.Segments) {
+			bare, pin, pinned := StripPin(raw)
+			ref := ItemRefFact{
+				Field:    field.Path,
+				Path:     field.Path,
+				Segments: field.Segments,
+				Raw:      raw,
+				Ref:      bare,
+				Pin:      pin,
+				Pinned:   pinned,
+			}
+			if opts.KeepSourceRefs {
+				ref.SourceRef = raw
+			}
+			f.ItemRefs = append(f.ItemRefs, ref)
+		}
+	}
 	if xr != nil {
 		f.External = xr.External
 		f.MandatoryDisposition = xr.MandatoryDisposition
 	}
 	return f
+}
+
+// itemRefValues reads the item-ref value at segments from a requirement's
+// attribute map. Nested object properties are traversed segment by segment;
+// a literal dotted property key is accepted at any level as a fallback. Scalar
+// strings and arrays of strings both contribute their string values; every
+// other shape is ignored (schema validation reports it).
+func itemRefValues(attrs map[string]any, segments []string) []string {
+	v, ok := lookupAttrPath(attrs, segments)
+	if !ok {
+		return nil
+	}
+	switch val := v.(type) {
+	case string:
+		return []string{val}
+	case []any:
+		var out []string
+		for _, item := range val {
+			if s, ok := item.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	case []string:
+		return val
+	default:
+		return nil
+	}
+}
+
+// lookupAttrPath resolves segments inside a nested attribute map, falling back
+// to a literal dotted key joining the remaining segments at each level.
+func lookupAttrPath(m map[string]any, segments []string) (any, bool) {
+	if len(segments) == 0 {
+		return nil, false
+	}
+	if len(segments) == 1 {
+		v, ok := m[segments[0]]
+		return v, ok
+	}
+	if child, ok := m[segments[0]]; ok {
+		if cm, ok := child.(map[string]any); ok {
+			if v, found := lookupAttrPath(cm, segments[1:]); found {
+				return v, true
+			}
+		}
+	}
+	if v, ok := m[strings.Join(segments, ".")]; ok {
+		return v, true
+	}
+	return nil, false
 }
 
 // DisjointValues projects the values of the named array attributes of a
@@ -208,15 +312,19 @@ func DisjointValues(attrs map[string]any, names []string) map[string][]string {
 // a document that was never parsed from disk joins a fact set — the synthesized
 // verification-results document joining the check pipeline.
 func DocFactsFromDocument(doc Document, opts FactOptions) DocFacts {
+	if len(opts.ItemRefFields) == 0 {
+		opts.ItemRefFields = doc.ItemRefFields
+	}
 	nodes := doc.Requirements()
 	reqs := make([]ReqFact, 0, len(nodes))
 	for _, req := range nodes {
 		reqs = append(reqs, FactFromNode(req, doc.XReqmd, opts))
 	}
 	return DocFacts{
-		Path:      doc.Path,
-		XReqmd:    doc.XReqmd,
-		Files:     []FileFacts{{Meta: DocFileMeta{Title: doc.Title}, Reqs: reqs}},
-		Synthetic: doc.Synthetic,
+		Path:          doc.Path,
+		XReqmd:        doc.XReqmd,
+		ItemRefFields: doc.ItemRefFields,
+		Files:         []FileFacts{{Meta: DocFileMeta{Title: doc.Title}, Reqs: reqs}},
+		Synthetic:     doc.Synthetic,
 	}
 }

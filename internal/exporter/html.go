@@ -308,14 +308,96 @@ const (
 	maxAttrTableCols = 6
 )
 
+// attrRenderCtx carries the horizontal item-ref fields and the resolved link
+// for each (field, raw ref), so attribute rendering can turn item-ref values
+// into clickable requirement links without re-querying the graph.
+type attrRenderCtx struct {
+	fields map[string]bool
+	links  map[string]map[string]traceLink
+}
+
 // formatAttrHTML renders an attribute value as static HTML for the card grid.
 // No JavaScript is involved, so it also prints and works from file://.
 func formatAttrHTML(v any) string {
-	return formatAttrValue(v, 0)
+	return formatAttrValueCtx(v, 0, "", nil)
 }
 
 // formatAttrValue renders one attribute value at nesting depth depth.
 func formatAttrValue(v any, depth int) string {
+	return formatAttrValueCtx(v, depth, "", nil)
+}
+
+func joinAttrPath(path, key string) string {
+	if path == "" {
+		return key
+	}
+	return path + "." + key
+}
+
+// itemRefStringValues extracts a scalar string or a flat string array as the
+// list an item-ref field renders; any other shape reports false.
+func itemRefStringValues(v any) ([]string, bool) {
+	switch val := v.(type) {
+	case string:
+		return []string{val}, true
+	case []string:
+		return val, true
+	case []any:
+		out := make([]string, 0, len(val))
+		for _, item := range val {
+			s, ok := item.(string)
+			if !ok {
+				return nil, false
+			}
+			out = append(out, s)
+		}
+		return out, true
+	default:
+		return nil, false
+	}
+}
+
+func (c *attrRenderCtx) itemRefLink(field, raw string) string {
+	if c != nil {
+		if byRaw := c.links[field]; byRaw != nil {
+			if link, ok := byRaw[raw]; ok {
+				return traceLinkHTML(link, "link--item-ref")
+			}
+		}
+	}
+	return html.EscapeString(raw)
+}
+
+func renderItemRefValuesHTML(values []string, field string, ctx *attrRenderCtx) string {
+	if len(values) == 0 {
+		return "—"
+	}
+	if len(values) == 1 {
+		return ctx.itemRefLink(field, values[0])
+	}
+	var sb strings.Builder
+	sb.WriteString(`<span class="attr__pills attr__pills--item-ref">`)
+	for i, raw := range values {
+		if i > 0 {
+			sb.WriteByte(' ')
+		}
+		sb.WriteString(`<span class="attr__pill attr__pill--item-ref">`)
+		sb.WriteString(ctx.itemRefLink(field, raw))
+		sb.WriteString(`</span>`)
+	}
+	sb.WriteString(`</span>`)
+	return sb.String()
+}
+
+// formatAttrValueCtx renders one attribute value at nesting depth depth. path
+// is the dotted attribute path (for item-ref field recognition) and ctx holds
+// the graph item-ref links.
+func formatAttrValueCtx(v any, depth int, path string, ctx *attrRenderCtx) string {
+	if ctx != nil && path != "" && ctx.fields[path] {
+		if values, ok := itemRefStringValues(v); ok {
+			return renderItemRefValuesHTML(values, path, ctx)
+		}
+	}
 	switch val := v.(type) {
 	case nil:
 		return `<em>null</em>`
@@ -328,7 +410,7 @@ func formatAttrValue(v any, depth int) string {
 		for i, s := range val {
 			items[i] = s
 		}
-		return formatAttrValue(items, depth)
+		return formatAttrValueCtx(items, depth, path, ctx)
 	case []any:
 		if len(val) == 0 {
 			return "—"
@@ -345,14 +427,14 @@ func formatAttrValue(v any, depth int) string {
 			cols := attrColumns(val)
 			switch {
 			case len(cols) == 0:
-				body = attrListHTML(val, depth)
+				body = attrListHTML(val, depth, path, ctx)
 			case len(cols) <= maxAttrTableCols && isFlatObjectSlice(val):
-				body = attrTableHTML(val, depth)
+				body = attrTableHTML(val, depth, path, ctx)
 			default:
-				body = attrItemsHTML(val, depth)
+				body = attrItemsHTML(val, depth, path, ctx)
 			}
 		default:
-			body = attrListHTML(val, depth)
+			body = attrListHTML(val, depth, path, ctx)
 		}
 		if len(val) > maxAttrInlineItems || depth >= maxAttrFoldDepth {
 			return attrFoldHTML(fmt.Sprintf("%d %s", len(val), plural(len(val), "item")), body)
@@ -365,7 +447,7 @@ func formatAttrValue(v any, depth int) string {
 		if depth >= maxAttrDepth {
 			return attrJSONFallbackHTML(v)
 		}
-		body := attrMapHTML(val, depth)
+		body := attrMapHTML(val, depth, path, ctx)
 		if depth >= maxAttrFoldDepth {
 			return attrFoldHTML(fmt.Sprintf("%d %s", len(val), plural(len(val), "field")), body)
 		}
@@ -445,7 +527,7 @@ func attrPillsHTML(items []any) string {
 
 // attrMapHTML renders one object as a nested definition list. Keys stay raw:
 // patternProperties keys (de, en) and CLI filter paths must match literally.
-func attrMapHTML(m map[string]any, depth int) string {
+func attrMapHTML(m map[string]any, depth int, path string, ctx *attrRenderCtx) string {
 	var sb strings.Builder
 	sb.WriteString(`<dl class="attr__map">`)
 	for _, k := range sortedKeys(m) {
@@ -456,7 +538,7 @@ func attrMapHTML(m map[string]any, depth int) string {
 		}
 		// The newline keeps key and value apart in textContent search text.
 		fmt.Fprintf(&sb, "\n<div class=\"%s\"><dt class=\"attr__map-key\">%s</dt><dd class=\"attr__map-val\">%s</dd></div>",
-			class, html.EscapeString(k), formatAttrValue(v, depth+1))
+			class, html.EscapeString(k), formatAttrValueCtx(v, depth+1, joinAttrPath(path, k), ctx))
 	}
 	sb.WriteString(`
 </dl>`)
@@ -466,7 +548,7 @@ func attrMapHTML(m map[string]any, depth int) string {
 // attrTableHTML renders a slice of objects as a table over the union of keys.
 // The wrapper scrolls horizontally on screen and keeps the print rule for a
 // closed <details> from forcing display:block onto the table.
-func attrTableHTML(items []any, depth int) string {
+func attrTableHTML(items []any, depth int, path string, ctx *attrRenderCtx) string {
 	cols := attrColumns(items)
 	var sb strings.Builder
 	sb.WriteString(`<div class="attr__table-wrap"><table class="attr__table"><thead><tr>`)
@@ -483,7 +565,7 @@ func attrTableHTML(items []any, depth int) string {
 				sb.WriteString(`<td class="attr__empty">—</td>`)
 				continue
 			}
-			fmt.Fprintf(&sb, `<td>%s</td>`, formatAttrValue(v, depth+1))
+			fmt.Fprintf(&sb, `<td>%s</td>`, formatAttrValueCtx(v, depth+1, joinAttrPath(path, col), ctx))
 		}
 		sb.WriteString(`</tr>`)
 	}
@@ -512,7 +594,7 @@ func isFlatObjectSlice(items []any) bool {
 // attrItemsHTML renders a slice of objects as stacked blocks: the shape for
 // items too wide or too nested for a table. It keeps the caller's depth, so
 // swapping a table for blocks costs no nesting level and hides nothing.
-func attrItemsHTML(items []any, depth int) string {
+func attrItemsHTML(items []any, depth int, path string, ctx *attrRenderCtx) string {
 	var sb strings.Builder
 	sb.WriteString(`<ol class="attr__items">`)
 	for i, item := range items {
@@ -521,7 +603,7 @@ func attrItemsHTML(items []any, depth int) string {
 		if len(m) == 0 {
 			sb.WriteString(`<span class="attr__empty">—</span>`)
 		} else {
-			sb.WriteString(attrMapHTML(m, depth))
+			sb.WriteString(attrMapHTML(m, depth, path, ctx))
 		}
 		sb.WriteString(`</li>`)
 	}
@@ -530,11 +612,11 @@ func attrItemsHTML(items []any, depth int) string {
 }
 
 // attrListHTML renders a slice of mixed shapes as a bullet list.
-func attrListHTML(items []any, depth int) string {
+func attrListHTML(items []any, depth int, path string, ctx *attrRenderCtx) string {
 	var sb strings.Builder
 	sb.WriteString(`<ul class="attr__list">`)
 	for _, item := range items {
-		fmt.Fprintf(&sb, `<li>%s</li>`, formatAttrValue(item, depth+1))
+		fmt.Fprintf(&sb, `<li>%s</li>`, formatAttrValueCtx(item, depth+1, path, ctx))
 	}
 	sb.WriteString(`</ul>`)
 	return sb.String()

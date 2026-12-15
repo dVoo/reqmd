@@ -727,10 +727,14 @@ func renderCard(b *bufio.Writer, req *model.Node, propOrder []string, g graph.Qu
 		renderedBody = renderMarkdown(req.Body, diagram)
 	}
 
+	href := modelHref(resolveLink)
 	var facts nodeFacts
 	hasState := false
+	var itemRefs *attrRenderCtx
+	var itemRefIn map[string][]traceLink
 	if idx, ok := lookupNode(g, req.ID); ok {
-		facts, hasState = factsAt(g, idx, modelHref(resolveLink), true)
+		facts, hasState = factsAt(g, idx, href, true)
+		itemRefs, itemRefIn = itemRefContext(g, idx, href)
 	}
 
 	class := "req"
@@ -758,13 +762,15 @@ func renderCard(b *bufio.Writer, req *model.Node, propOrder []string, g graph.Qu
 
 	rows := attrRows(req, propOrder)
 	hasTraces := len(facts.Up)+len(facts.Down) > 0
-	if len(rows) > 0 || req.Rationale != "" || len(facts.Ver.Evidence) > 0 || hasTraces {
+	hasItemRefBacklinks := len(itemRefIn) > 0
+	if len(rows) > 0 || req.Rationale != "" || len(facts.Ver.Evidence) > 0 || hasTraces || hasItemRefBacklinks {
 		_, _ = fmt.Fprintf(b, "<details class=\"req__detail\"><summary class=\"req__detail-toggle\">Details%s</summary>\n<div class=\"req__detail-body\">\n",
-			detailMeta(len(rows), hasTraces, len(facts.Ver.Evidence)))
-		renderAttrGrid(b, rows)
+			detailMeta(len(rows), hasTraces || hasItemRefBacklinks, len(facts.Ver.Evidence)))
+		renderAttrGrid(b, rows, itemRefs)
 		renderRationale(b, req, diagram)
 		renderEvidenceList(b, facts.Ver.Evidence, diagram)
 		renderTraceLinks(b, facts.Up, facts.Down)
+		renderItemRefBacklinks(b, itemRefIn)
 		_, _ = b.WriteString("</div>\n</details>\n")
 	}
 
@@ -930,8 +936,9 @@ func attrRows(req *model.Node, propOrder []string) []attrRow {
 	return rows
 }
 
-// renderAttrGrid writes the attribute definition list.
-func renderAttrGrid(b *bufio.Writer, rows []attrRow) {
+// renderAttrGrid writes the attribute definition list. When item-ref fields are
+// present their scalar/array values render as clickable requirement links.
+func renderAttrGrid(b *bufio.Writer, rows []attrRow, itemRefs *attrRenderCtx) {
 	if len(rows) == 0 {
 		return
 	}
@@ -944,8 +951,12 @@ func renderAttrGrid(b *bufio.Writer, rows []attrRow) {
 		if isBlockAttrValue(row.Value) {
 			class += " attrs__row--block"
 		}
+		valueHTML := formatAttrHTML(row.Value)
+		if itemRefs != nil {
+			valueHTML = formatAttrValueCtx(row.Value, 0, row.Name, itemRefs)
+		}
 		_, _ = fmt.Fprintf(b, "<div class=\"%s\" data-attr=\"%s\"><dt>%s</dt><dd>%s</dd></div>\n",
-			class, html.EscapeString(row.Name), html.EscapeString(formatAttrLabel(row.Name)), formatAttrHTML(row.Value))
+			class, html.EscapeString(row.Name), html.EscapeString(formatAttrLabel(row.Name)), valueHTML)
 	}
 	_, _ = b.WriteString("</dl>\n")
 }
@@ -1009,20 +1020,31 @@ func renderTraceColumn(b *bufio.Writer, header string, links []traceLink) {
 
 // renderTraceLink writes one link with its pin/version state.
 func renderTraceLink(b *bufio.Writer, link traceLink) {
+	_, _ = b.WriteString(traceLinkHTML(link, ""))
+	_, _ = b.WriteString("\n")
+}
+
+// traceLinkHTML renders one link as HTML. extraClass adds a context class (for
+// example link--item-ref); the trace-link markup is otherwise identical.
+func traceLinkHTML(link traceLink, extraClass string) string {
+	classes := func(base string) string {
+		if extraClass != "" {
+			return base + " " + extraClass
+		}
+		return base
+	}
 	if !link.Resolved {
-		_, _ = fmt.Fprintf(b, "<span class=\"link link--broken\" title=\"unresolved reference\"><code>%s</code><span class=\"link__title\">unresolved</span></span>\n",
-			html.EscapeString(link.Ref))
-		return
+		return fmt.Sprintf("<span class=\"%s\" title=\"unresolved reference\"><code>%s</code><span class=\"link__title\">unresolved</span></span>",
+			classes("link link--broken"), html.EscapeString(link.Ref))
 	}
 	if link.FilteredOut {
-		_, _ = fmt.Fprintf(b, "<span class=\"link link--filtered\" title=\"excluded by filter\"><code>%s</code><span class=\"link__title\">excluded by filter</span></span>\n",
-			html.EscapeString(link.ID))
-		return
+		return fmt.Sprintf("<span class=\"%s\" title=\"excluded by filter\"><code>%s</code><span class=\"link__title\">excluded by filter</span></span>",
+			classes("link link--filtered"), html.EscapeString(link.ID))
 	}
-	href := html.EscapeString(link.href())
-	_, _ = fmt.Fprintf(b, "<a class=\"link\" href=\"%s\"><code>%s</code>", href, html.EscapeString(link.ID))
+	var b strings.Builder
+	fmt.Fprintf(&b, "<a class=\"%s\" href=\"%s\"><code>%s</code>", classes("link"), html.EscapeString(link.href()), html.EscapeString(link.ID))
 	if link.Title != "" {
-		_, _ = fmt.Fprintf(b, "<span class=\"link__title\">%s</span>", html.EscapeString(link.Title))
+		fmt.Fprintf(&b, "<span class=\"link__title\">%s</span>", html.EscapeString(link.Title))
 	}
 	if link.Pinned {
 		pin := fmt.Sprintf("~%d", link.Pin)
@@ -1036,9 +1058,85 @@ func renderTraceLink(b *bufio.Writer, link traceLink) {
 		case graph.DirPredated:
 			class += " link__pin--predated"
 		}
-		_, _ = fmt.Fprintf(b, "<span class=\"%s\">%s</span>", class, html.EscapeString(pin))
+		fmt.Fprintf(&b, "<span class=\"%s\">%s</span>", class, html.EscapeString(pin))
 	}
-	_, _ = b.WriteString("</a>\n")
+	b.WriteString("</a>")
+	return b.String()
+}
+
+// itemRefContext converts graph item-ref views into the forward link lookup
+// and reverse backlink groups the card renders.
+func itemRefContext(g graph.QueryGraph, idx uint32, href func(string) string) (*attrRenderCtx, map[string][]traceLink) {
+	ctx := &attrRenderCtx{
+		fields: make(map[string]bool),
+		links:  make(map[string]map[string]traceLink),
+	}
+	for _, view := range g.OutboundItemRefs(idx) {
+		ctx.fields[view.Field] = true
+		link := traceLink{
+			Ref:       view.Ref,
+			Direction: view.Direction,
+			Pin:       view.Pin,
+			Version:   view.Version,
+			Pinned:    view.Pinned,
+			Resolved:  view.Resolved,
+		}
+		if view.Resolved {
+			link.ID = view.TargetID
+			link.Title = g.Title(view.Target)
+			link.FilteredOut = !g.InFilter(view.Target)
+			if !link.FilteredOut {
+				link.Href = pageHref(href, link.ID)
+			}
+		}
+		if ctx.links[view.Field] == nil {
+			ctx.links[view.Field] = make(map[string]traceLink)
+		}
+		ctx.links[view.Field][view.Ref] = link
+	}
+	inbound := g.InboundItemRefs(idx)
+	if len(inbound) == 0 {
+		return ctx, nil
+	}
+	groups := make(map[string][]traceLink)
+	for _, view := range inbound {
+		link := traceLink{
+			ID:        view.SourceID,
+			Ref:       view.Ref,
+			Title:     g.Title(view.Source),
+			Direction: view.Direction,
+			Pin:       view.Pin,
+			Version:   view.Version,
+			Pinned:    view.Pinned,
+			Resolved:  true,
+		}
+		link.FilteredOut = !g.InFilter(view.Source)
+		if !link.FilteredOut {
+			link.Href = pageHref(href, link.ID)
+		}
+		groups[view.Field] = append(groups[view.Field], link)
+	}
+	return ctx, groups
+}
+
+// renderItemRefBacklinks writes the reverse horizontal links on a target card,
+// grouped by the attribute field that references it.
+func renderItemRefBacklinks(b *bufio.Writer, groups map[string][]traceLink) {
+	if len(groups) == 0 {
+		return
+	}
+	_, _ = b.WriteString("<div class=\"item-refs-in\">\n")
+	for _, field := range sortedKeys(groups) {
+		_, _ = fmt.Fprintf(b, "<div class=\"item-refs-in__group\"><span class=\"item-refs-in__label\">Referenced by (%s):</span> ", html.EscapeString(field))
+		for i, link := range groups[field] {
+			if i > 0 {
+				_, _ = b.WriteString(" ")
+			}
+			_, _ = b.WriteString(traceLinkHTML(link, "link--item-ref"))
+		}
+		_, _ = b.WriteString("</div>\n")
+	}
+	_, _ = b.WriteString("</div>\n")
 }
 
 // renderPalette writes the command-palette overlay. Overlays are the only

@@ -689,12 +689,17 @@ func (w *Workspace) assemble(entry *DocEntry) {
 			title = fe.Facts.Meta.Title
 		}
 	}
+	var itemRefFields []model.ItemRefField
+	if entry.Compiled != nil {
+		itemRefFields = entry.Compiled.ItemRefFields
+	}
 	entry.Document = model.Document{
-		Path:        entry.Dir,
-		SchemaTitle: entry.Compiled.Title(),
-		Title:       title,
-		XReqmd:      entry.XReqmd,
-		Properties:  entry.Properties,
+		Path:          entry.Dir,
+		SchemaTitle:   entry.Compiled.Title(),
+		Title:         title,
+		XReqmd:        entry.XReqmd,
+		Properties:    entry.Properties,
+		ItemRefFields: itemRefFields,
 	}
 }
 
@@ -1120,11 +1125,16 @@ func (w *Workspace) docFacts() []model.DocFacts {
 				files = append(files, fe.Facts)
 			}
 		}
+		var itemRefFields []model.ItemRefField
+		if entry.Compiled != nil {
+			itemRefFields = entry.Compiled.ItemRefFields
+		}
 		doc := model.DocFacts{
-			Path:        entry.Dir,
-			XReqmd:      entry.XReqmd,
-			SchemaTitle: entry.Compiled.Title(),
-			Files:       files,
+			Path:          entry.Dir,
+			XReqmd:        entry.XReqmd,
+			SchemaTitle:   entry.Compiled.Title(),
+			ItemRefFields: itemRefFields,
+			Files:         files,
 		}
 		if entry.CompileErr != nil {
 			doc.SchemaErr = entry.CompileErr.Error()

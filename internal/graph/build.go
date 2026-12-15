@@ -69,8 +69,10 @@ func New(docs []model.Document, disjointAttrs []string) (*Graph, error) {
 	for i := range docs {
 		doc := &docs[i]
 		b.startDoc(model.Document{Path: doc.Path, XReqmd: doc.XReqmd, Synthetic: doc.Synthetic})
+		docOpts := factOpts
+		docOpts.ItemRefFields = doc.ItemRefFields
 		for _, req := range doc.Requirements() {
-			fact := model.FactFromNode(req, doc.XReqmd, factOpts)
+			fact := model.FactFromNode(req, doc.XReqmd, docOpts)
 			if !b.add(&fact) {
 				continue
 			}
@@ -132,7 +134,13 @@ func factsCarrySourceRefs(facts []model.DocFacts) bool {
 	for i := range facts {
 		for j := range facts[i].Files {
 			for k := range facts[i].Files[j].Reqs {
-				for _, ref := range facts[i].Files[j].Reqs[k].TraceRefs {
+				req := &facts[i].Files[j].Reqs[k]
+				for _, ref := range req.TraceRefs {
+					if ref.SourceRef != "" {
+						return true
+					}
+				}
+				for _, ref := range req.ItemRefs {
 					if ref.SourceRef != "" {
 						return true
 					}
@@ -180,21 +188,24 @@ func newDocMeta(doc model.Document) docMeta {
 // staged edges and the per-document wiring context. None of it outlives
 // finish().
 type buildState struct {
-	g        *Graph
-	fileIDs  map[string]uint32
-	flat     []*model.ReqFact // slot-aligned wiring input; dropped by finish
-	staged   []stagedEdge
-	docIdx   uint32
-	docRTF   uint32 // the document's requires-trace-from default index
-	synthDoc bool
+	g            *Graph
+	fileIDs      map[string]uint32
+	itemFieldIDs map[string]uint32
+	flat         []*model.ReqFact // slot-aligned wiring input; dropped by finish
+	staged       []stagedEdge
+	itemStaged   []stagedItemRef
+	docIdx       uint32
+	docRTF       uint32 // the document's requires-trace-from default index
+	synthDoc     bool
 }
 
 func newBuildState(g *Graph, totalReqs int) *buildState {
 	return &buildState{
-		g:       g,
-		fileIDs: make(map[string]uint32),
-		flat:    make([]*model.ReqFact, 0, totalReqs),
-		staged:  make([]stagedEdge, 0, totalReqs),
+		g:            g,
+		fileIDs:      make(map[string]uint32),
+		itemFieldIDs: make(map[string]uint32),
+		flat:         make([]*model.ReqFact, 0, totalReqs),
+		staged:       make([]stagedEdge, 0, totalReqs),
 	}
 }
 
@@ -306,12 +317,18 @@ func (b *buildState) finish() (*Graph, error) {
 	// resolves through them.
 	g.indexDocuments()
 
-	// Pass 2: resolve trace refs in parallel. Every node exists now, so a
-	// forward reference inside one document (or into a later one) resolves.
+	// Item-ref fields are interned before the parallel wiring pass so workers
+	// only read the field table.
+	b.indexItemRefFields()
+
+	// Pass 2: resolve trace refs and horizontal item refs in parallel. Every
+	// node exists now, so a forward reference inside one document (or into a
+	// later one) resolves.
 	b.wire()
 
 	// Pass 3: the inverse direction, from the finished outbound adjacency.
 	g.edges.build(b.staged, len(g.nodes), g.withRefs)
+	b.assembleItemRefs()
 	b.release()
 	return g, nil
 }
@@ -321,7 +338,8 @@ func (b *buildState) finish() (*Graph, error) {
 func (b *buildState) release() {
 	b.g.strs.release()
 	b.g.titles.release()
-	b.fileIDs, b.flat, b.staged = nil, nil, nil
+	b.fileIDs, b.itemFieldIDs = nil, nil
+	b.flat, b.staged, b.itemStaged = nil, nil, nil
 }
 
 // fileIdx interns one source file, computing its directory once per file.
@@ -398,6 +416,7 @@ func (b *buildState) wire() {
 	}
 	chunk := (n + workers - 1) / workers
 	edges := make([][]stagedEdge, workers)
+	itemRefs := make([][]stagedItemRef, workers)
 	findings := make([][]CheckResult, workers)
 	var wg sync.WaitGroup
 	for w := range workers {
@@ -405,8 +424,9 @@ func (b *buildState) wire() {
 		wg.Go(func() {
 			for i := lo; i < hi; i++ {
 				f := b.flat[i]
-				e, fs := b.wireSlot(uint32(i), f.ID, g.nodes[i].fileIdx, f.TraceRefs, f.ParentID)
+				e, ir, fs := b.wireSlot(uint32(i), f.ID, g.nodes[i].fileIdx, f.TraceRefs, f.ItemRefs, f.ParentID)
 				edges[w] = append(edges[w], e...)
+				itemRefs[w] = append(itemRefs[w], ir...)
 				findings[w] = append(findings[w], fs...)
 			}
 		})
@@ -414,6 +434,7 @@ func (b *buildState) wire() {
 	wg.Wait()
 	for w := range workers {
 		b.staged = append(b.staged, edges[w]...)
+		b.itemStaged = append(b.itemStaged, itemRefs[w]...)
 		g.dangling = append(g.dangling, findings[w]...)
 	}
 }
@@ -427,10 +448,11 @@ func (b *buildState) wire() {
 //   - "doc-id/ID" — the prefix is a document-id; nothing else qualifies a ref.
 //   - "ID" — resolved against the global ID index. Duplicate IDs are dropped at
 //     build (first definition wins), so a bare ID resolves to one requirement.
-func (b *buildState) wireSlot(slot uint32, id string, file uint32, refs []model.TraceRefFact, parent string) ([]stagedEdge, []CheckResult) {
+func (b *buildState) wireSlot(slot uint32, id string, file uint32, refs []model.TraceRefFact, itemRefs []model.ItemRefFact, parent string) ([]stagedEdge, []stagedItemRef, []CheckResult) {
 	g := b.g
 	path := g.files[file]
 	var edges []stagedEdge
+	var stagedItems []stagedItemRef
 	var findings []CheckResult
 
 	for i := range refs {
@@ -482,6 +504,53 @@ func (b *buildState) wireSlot(slot uint32, id string, file uint32, refs []model.
 		edges = append(edges, edge)
 	}
 
+	// Horizontal item-ref values resolve with the same doc-id/ID and bare ID
+	// rules as trace refs, but are staged in the side table, never in edges.
+	for i := range itemRefs {
+		ir := &itemRefs[i]
+		raw := ir.SourceRef
+		if raw == "" {
+			raw = ir.Raw
+		}
+		key := itemRefSegmentsKey(ir.Segments)
+		fieldID, ok := b.itemFieldIDs[key]
+		if !ok && len(ir.Segments) == 0 {
+			path := ir.Field
+			if path == "" {
+				path = ir.Path
+			}
+			if path != "" {
+				fieldID, ok = b.itemFieldIDs[itemRefSegmentsKey([]string{path})]
+			}
+		}
+		if !ok {
+			continue
+		}
+		fieldPath := g.itemRefFieldPath(fieldID)
+		rec := stagedItemRef{src: slot, field: fieldID, raw: raw, pin: int64(ir.Pin)}
+		if ir.Pinned {
+			rec.flags |= itemRefPinned
+		}
+		var dst uint32
+		var found bool
+		if prefix, idPart, qualified := strings.Cut(ir.Ref, "/"); qualified {
+			dst, found = g.lookupPrefix(prefix, idPart)
+			if !found {
+				findings = append(findings, itemRefBrokenFinding(slot, id, path, fieldPath, ir.Ref, true, prefix))
+			}
+		} else {
+			dst, found = g.lookup(ir.Ref)
+			if !found {
+				findings = append(findings, itemRefBrokenFinding(slot, id, path, fieldPath, ir.Ref, false, ""))
+			}
+		}
+		if found {
+			rec.dst = dst
+			rec.flags |= itemRefResolved
+		}
+		stagedItems = append(stagedItems, rec)
+	}
+
 	// Parent-child edge from the heading hierarchy.
 	if parent != "" {
 		if dst, ok := g.lookup(parent); ok {
@@ -496,7 +565,7 @@ func (b *buildState) wireSlot(slot uint32, id string, file uint32, refs []model.
 			})
 		}
 	}
-	return edges, findings
+	return edges, stagedItems, findings
 }
 
 // indexDocuments (re)builds every document-level index and the document-level

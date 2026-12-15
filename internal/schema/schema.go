@@ -66,6 +66,9 @@ type Compiled struct {
 	DepHashes map[string][32]byte
 	// XReqmd is the decoded x-reqmd block, nil when the schema declares none.
 	XReqmd *model.XReqmd
+	// ItemRefFields lists every schema property declared with format: item-ref,
+	// recursively through nested object properties and composed schemas.
+	ItemRefFields []model.ItemRefField
 
 	sch *jsonschema.Schema
 	// fast is the accept-only fast path, nil when the schema is not eligible.
@@ -258,6 +261,7 @@ func Compile(schemaRaw any, schemaPath string, reg *SchemaRegistry) (*Compiled, 
 		title:     schemaTitle(norm),
 	}
 	compiled.Props = extractProperties(sch, authored)
+	compiled.ItemRefFields = extractItemRefFields(sch)
 	storeCompiled(key, compiled)
 	return compiled, nil
 }
@@ -284,6 +288,7 @@ func newCompiler(ld jsonschema.URLLoader) *jsonschema.Compiler {
 	c := jsonschema.NewCompiler()
 	c.DefaultDraft(jsonschema.Draft2020)
 	c.AssertFormat()
+	c.RegisterFormat(&jsonschema.Format{Name: ItemRefFormat, Validate: validateItemRefFormat})
 	if ld != nil {
 		c.UseLoader(ld)
 	}

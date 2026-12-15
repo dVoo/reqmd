@@ -138,14 +138,15 @@ const sectionPathSeparator = " / "
 // of a synthetic document carry no schema, no ID prefix, and no source file
 // that tooling may rewrite (e.g. repin must skip them).
 type Document struct {
-	XReqmd      *XReqmd
-	Meta        map[string]any
-	Path        string
-	Title       string
-	SchemaTitle string
-	Nodes       []*Node
-	Properties  []string
-	Synthetic   bool
+	XReqmd        *XReqmd
+	ItemRefFields []ItemRefField
+	Meta          map[string]any
+	Path          string
+	Title         string
+	SchemaTitle   string
+	Nodes         []*Node
+	Properties    []string
+	Synthetic     bool
 }
 
 // Requirements returns all requirement-kind nodes in document order

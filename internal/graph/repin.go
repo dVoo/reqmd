@@ -16,24 +16,28 @@ package graph
 
 import (
 	"sort"
+
+	"github.com/dVoo/reqmd/internal/model"
 )
 
 // RepinDelta describes a single version-pin change that the repin
 // command proposes or applies. One delta corresponds to one
-// requirement's one trace ref. DeltaKind distinguishes "outdated"
-// (pin < upstream.version) from "unpinned" (no pin against a
-// versioned upstream) when promoteUnpinned is true. Predated
-// findings (pin > upstream.version) are surfaced as DeltaPredated
-// and never auto-fixed by repin.
+// requirement's one trace or item-ref value. DeltaKind distinguishes
+// "outdated" (pin < upstream.version) from "unpinned" (no pin against a
+// versioned upstream) when promoteUnpinned is true. Predated findings
+// (pin > upstream.version) are surfaced as DeltaPredated and never
+// auto-fixed by repin.
 type RepinDelta struct {
-	Kind       string `json:"kind"`        // "outdated" | "unpinned" | "predated"
-	ReqID      string `json:"req_id"`      // downstream requirement ID
-	File       string `json:"file"`        // source file of the downstream requirement
-	TargetID   string `json:"target_id"`   // upstream requirement ID being repinned
-	SourceRef  string `json:"source_ref"`  // full ref as it appears in the source (e.g. "doc-id/ID~3" or "ID")
-	OldPin     int    `json:"old_pin"`     // previous pin (0 for unpinned, also 0 for "~0")
-	NewPin     int    `json:"new_pin"`     // new pin (== upstream.version)
-	NewVersion int    `json:"new_version"` // upstream version this delta repins to
+	Kind       string   `json:"kind"`               // "outdated" | "unpinned" | "predated"
+	Attr       string   `json:"attr,omitempty"`     // attribute holding the ref ("trace" or an item-ref field)
+	Segments   []string `json:"segments,omitempty"` // field schema path; a literal dotted key is top-level YAML
+	ReqID      string   `json:"req_id"`             // downstream requirement ID
+	File       string   `json:"file"`               // source file of the downstream requirement
+	TargetID   string   `json:"target_id"`          // upstream requirement ID being repinned
+	SourceRef  string   `json:"source_ref"`         // full ref as it appears in the source (e.g. "doc-id/ID~3" or "ID")
+	OldPin     int      `json:"old_pin"`            // previous pin (0 for unpinned, also 0 for "~0")
+	NewPin     int      `json:"new_pin"`            // new pin (== upstream.version)
+	NewVersion int      `json:"new_version"`        // upstream version this delta repins to
 }
 
 func (g *Graph) RepinDeltas(promoteUnpinned bool) []RepinDelta {
@@ -54,6 +58,7 @@ func (g *Graph) RepinDeltas(promoteUnpinned bool) []RepinDelta {
 		// rewrite, so it yields one delta; distinct pins on the same target is
 		// each their own delta.
 		seen := make(map[string]struct{}, len(meta))
+		traceSegments := []string{model.AttrTrace}
 		for j := range meta {
 			edge := meta[j]
 			if !edge.isTrace() {
@@ -82,6 +87,8 @@ func (g *Graph) RepinDeltas(promoteUnpinned bool) []RepinDelta {
 				current := int(g.nodes[dst].version)
 				deltas = append(deltas, RepinDelta{
 					Kind:       "unpinned",
+					Attr:       model.AttrTrace,
+					Segments:   traceSegments,
 					ReqID:      reqID,
 					File:       file,
 					TargetID:   targetID,
@@ -102,6 +109,81 @@ func (g *Graph) RepinDeltas(promoteUnpinned bool) []RepinDelta {
 			current := int(g.nodes[dst].version)
 			deltas = append(deltas, RepinDelta{
 				Kind:       direction,
+				Attr:       model.AttrTrace,
+				Segments:   traceSegments,
+				ReqID:      reqID,
+				File:       file,
+				TargetID:   targetID,
+				SourceRef:  originalRef,
+				OldPin:     pin,
+				NewPin:     current,
+				NewVersion: current,
+			})
+		}
+
+		// Horizontal item-ref pins are repinned with the same direction and
+		// suppression rules. Literal dotted keys are top-level YAML and are
+		// rewritten; only an actual nested YAML map is deferred.
+		itemSeen := make(map[string]struct{})
+		lo, hi := g.itemRefOutRange(s)
+		for j := lo; j < hi; j++ {
+			if g.itemRefFlags[j]&itemRefResolved == 0 {
+				continue
+			}
+			fieldIdx := g.itemRefField[j]
+			segments := g.itemRefFieldSegments(fieldIdx)
+			attr := g.itemRefFieldPath(fieldIdx)
+			// shortcut: an actual nested YAML map is not repinned yet;
+			// rewriting an indented YAML map without a YAML-node editor risks
+			// corrupting the block, so skip it while rewriting a top-level
+			// literal dotted key (e.g. "links.peer:").
+			if !g.itemRefIsTopLevelKey(s, segments, attr) {
+				continue
+			}
+			originalRef := g.itemRefRaw[j]
+			key := attr + "\x00" + originalRef
+			if _, dup := itemSeen[key]; dup {
+				continue
+			}
+			itemSeen[key] = struct{}{}
+			dst := g.itemRefDst[j]
+			targetID := g.ids.str(dst)
+			pin, pinned := int(g.itemRefPin[j]), g.itemRefFlags[j]&itemRefPinned != 0
+
+			if !pinned {
+				if !promoteUnpinned || g.itemRefHasPinnedTarget(lo, hi, fieldIdx, dst) {
+					continue
+				}
+				if g.hasFlag(dst, flagExternal) || g.nodes[dst].version == 0 {
+					continue
+				}
+				if g.suppressed(s, CodeVersionPin) {
+					continue
+				}
+				current := int(g.nodes[dst].version)
+				deltas = append(deltas, RepinDelta{
+					Kind:       "unpinned",
+					Attr:       attr,
+					Segments:   segments,
+					ReqID:      reqID,
+					File:       file,
+					TargetID:   targetID,
+					SourceRef:  originalRef,
+					NewPin:     current,
+					NewVersion: current,
+				})
+				continue
+			}
+
+			direction, ok := g.pinStatus(s, targetID, pin, true)
+			if !ok {
+				continue
+			}
+			current := int(g.nodes[dst].version)
+			deltas = append(deltas, RepinDelta{
+				Kind:       direction,
+				Attr:       attr,
+				Segments:   segments,
 				ReqID:      reqID,
 				File:       file,
 				TargetID:   targetID,
@@ -119,7 +201,41 @@ func (g *Graph) RepinDeltas(promoteUnpinned bool) []RepinDelta {
 		if deltas[i].ReqID != deltas[j].ReqID {
 			return deltas[i].ReqID < deltas[j].ReqID
 		}
-		return deltas[i].SourceRef < deltas[j].SourceRef
+		if deltas[i].SourceRef != deltas[j].SourceRef {
+			return deltas[i].SourceRef < deltas[j].SourceRef
+		}
+		return deltas[i].Attr < deltas[j].Attr
 	})
 	return deltas
+}
+
+// itemRefIsTopLevelKey reports whether an item-ref field is authored as a
+// top-level YAML key in the requirement block. A one-segment schema path is
+// always top-level; a multi-segment path is top-level only when the block holds
+// the literal dotted key (e.g. `links.peer: ...`) rather than a nested map.
+// A model build retains the parsed attributes this check reads; a facts build
+// has no attributes, so only single-segment fields qualify there.
+func (g *Graph) itemRefIsTopLevelKey(slot uint32, segments []string, attr string) bool {
+	if len(segments) <= 1 {
+		return true
+	}
+	if !g.hasModel() || int(slot) >= len(g.reqsFlat) {
+		return false
+	}
+	_, ok := g.reqsFlat[slot].Attrs[attr]
+	return ok
+}
+
+// itemRefHasPinnedTarget reports whether the same field already pins dst, so an
+// unpinned repeat is not promoted on top of a pinned claim.
+func (g *Graph) itemRefHasPinnedTarget(lo, hi uint32, fieldIdx, dst uint32) bool {
+	for j := lo; j < hi; j++ {
+		if g.itemRefFlags[j]&itemRefResolved == 0 || g.itemRefFlags[j]&itemRefPinned == 0 {
+			continue
+		}
+		if g.itemRefField[j] == fieldIdx && g.itemRefDst[j] == dst {
+			return true
+		}
+	}
+	return false
 }

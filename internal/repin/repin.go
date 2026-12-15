@@ -201,57 +201,103 @@ func Apply(root string, deltas []graph.RepinDelta) (ApplyReport, error) {
 	return report, nil
 }
 
-// applyToFile rewrites the trace attributes of src so that each delta's
-// SourceRef is replaced with the new ref form. The blocks come from the parser's
-// own fence scanner (parser.AttrBlockRanges), so a block `reqmd check` read as a
-// requirement's attributes is a block repin rewrites — an indented fence, a
-// `~~~` fence or a fence left unclosed at EOF included. A block that suppresses
-// version-pin is left alone: the graph proposes no change there.
+// applyToFile rewrites the trace and top-level item-ref attributes of src so
+// that each delta's SourceRef is replaced with the new ref form. The blocks come
+// from the parser's own fence scanner (parser.AttrBlockRanges), so a block
+// `reqmd check` read as a requirement's attributes is a block repin rewrites —
+// an indented fence, a `~~~` fence or a fence left unclosed at EOF included. A
+// block that suppresses version-pin is left alone: the graph proposes no change
+// there.
 //
 // Returns the (possibly rewritten) bytes and the number of pins actually
 // rewritten: one per delta whose ref was found and replaced, so repeating the
-// same ref string three times in one trace attribute counts once.
+// same ref string three times in one attribute counts once.
 func applyToFile(src []byte, deltas []graph.RepinDelta) ([]byte, int) {
 	ranges := parser.AttrBlockRanges(src)
 	if len(ranges) == 0 {
 		return src, 0
 	}
-	// Build the (oldRef, newRef) pairs up front so the per-block
-	// pass can scan each pair without re-parsing the deltas.
-	pairs := buildPairs(deltas)
-	if len(pairs) == 0 {
+	// Group deltas by the attribute field that holds the ref. An empty Attr
+	// means the historical trace attribute. A literal dotted key such as
+	// "links.peer" is a top-level YAML key and rewrites like any other field;
+	// an actual nested YAML map is not found by keyValueRange below and is
+	// therefore left untouched instead of corrupting the block.
+	// shortcut: nested object YAML maps are deferred until a YAML-node writer
+	// exists; rewriting indented YAML with byte ranges would risk corruption.
+	byAttr := make(map[string][]graph.RepinDelta)
+	for _, d := range deltas {
+		attr := d.Attr
+		if attr == "" {
+			attr = model.AttrTrace
+		}
+		byAttr[attr] = append(byAttr[attr], d)
+	}
+	attrs := make([]string, 0, len(byAttr))
+	pairsByAttr := make(map[string][]refPair, len(byAttr))
+	for attr, ds := range byAttr {
+		pairs := buildPairs(attr, ds)
+		if len(pairs) == 0 {
+			continue
+		}
+		pairsByAttr[attr] = pairs
+		attrs = append(attrs, attr)
+	}
+	if len(attrs) == 0 {
 		return src, 0
 	}
+	sort.Strings(attrs)
 
 	// Process ranges in reverse so byte offsets remain valid as we
 	// mutate the buffer.
 	out := src
-	written := make(map[string]struct{}, len(pairs))
+	written := make(map[string]struct{}, len(deltas))
+	type replacement struct {
+		start, end int
+		value      []byte
+	}
 	for _, r := range slices.Backward(ranges) {
 		block := out[r.Start:r.End]
 		if blockSuppresses(block, graph.CodeVersionPin) {
 			continue
 		}
-		start, end, ok := keyValueRange(block, model.AttrTrace)
-		if !ok {
+		var reps []replacement
+		for _, attr := range attrs {
+			start, end, ok := keyValueRange(block, attr)
+			if !ok {
+				continue
+			}
+			value, keys := applyPairsToValue(block[start:end], pairsByAttr[attr])
+			if len(keys) == 0 {
+				continue
+			}
+			for _, k := range keys {
+				written[k] = struct{}{}
+			}
+			reps = append(reps, replacement{start: start, end: end, value: value})
+		}
+		if len(reps) == 0 {
 			continue
 		}
-		value, keys := applyPairsToValue(block[start:end], pairs)
-		if len(keys) == 0 {
-			continue
+		// Apply replacements from the end of the block so earlier offsets stay
+		// valid when several item-ref fields share one reqmd block.
+		sort.Slice(reps, func(i, j int) bool { return reps[i].start > reps[j].start })
+		newBlock := append([]byte(nil), block...)
+		for _, rep := range reps {
+			next := make([]byte, 0, len(newBlock)-rep.end+rep.start+len(rep.value))
+			next = append(next, newBlock[:rep.start]...)
+			next = append(next, rep.value...)
+			next = append(next, newBlock[rep.end:]...)
+			newBlock = next
 		}
-		for _, k := range keys {
-			written[k] = struct{}{}
-		}
-		newBlock := make([]byte, 0, len(block)-end+start+len(value))
-		newBlock = append(append(append(newBlock, block[:start]...), value...), block[end:]...)
 		out = append(append(append([]byte{}, out[:r.Start]...), newBlock...), out[r.End:]...)
 	}
 
 	applied := 0
-	for _, p := range pairs {
-		if _, ok := written[p.key]; ok {
-			applied++
+	for _, attr := range attrs {
+		for _, p := range pairsByAttr[attr] {
+			if _, ok := written[p.key]; ok {
+				applied++
+			}
 		}
 	}
 	return out, applied
@@ -344,9 +390,10 @@ type refPair struct {
 	key      string
 }
 
-// buildPairs projects a slice of RepinDelta into refPairs, dropping
-// any delta whose old ref already equals the new ref (no-op).
-func buildPairs(deltas []graph.RepinDelta) []refPair {
+// buildPairs projects one attribute's slice of RepinDelta into refPairs,
+// dropping any delta whose old ref already equals the new ref (no-op). The key
+// includes the attribute name so one source ref in two fields is two claims.
+func buildPairs(attr string, deltas []graph.RepinDelta) []refPair {
 	pairs := make([]refPair, 0, len(deltas))
 	for _, d := range deltas {
 		oldRef := d.SourceRef
@@ -354,7 +401,7 @@ func buildPairs(deltas []graph.RepinDelta) []refPair {
 		if oldRef == newRef {
 			continue
 		}
-		pairs = append(pairs, refPair{old: []byte(oldRef), new: []byte(newRef), key: oldRef + "\x00" + newRef})
+		pairs = append(pairs, refPair{old: []byte(oldRef), new: []byte(newRef), key: attr + "\x00" + oldRef + "\x00" + newRef})
 	}
 	return pairs
 }

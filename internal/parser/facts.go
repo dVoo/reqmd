@@ -332,12 +332,17 @@ func StreamFacts(root string, opts FactsOptions) (*Facts, error) {
 				found[ref] = struct{}{}
 			}
 		}
+		var itemRefFields []model.ItemRefField
+		if plans[i].compiled != nil {
+			itemRefFields = plans[i].compiled.ItemRefFields
+		}
 		facts.Docs[i] = model.DocFacts{
-			Path:        plans[i].dir,
-			SchemaTitle: plans[i].compiled.Title(),
-			XReqmd:      plans[i].xr,
-			SchemaErr:   plans[i].schemaErr,
-			Files:       files,
+			Path:          plans[i].dir,
+			SchemaTitle:   plans[i].compiled.Title(),
+			XReqmd:        plans[i].xr,
+			ItemRefFields: itemRefFields,
+			SchemaErr:     plans[i].schemaErr,
+			Files:         files,
 		}
 	}
 	if filterErr != nil {

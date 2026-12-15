@@ -171,9 +171,22 @@ type Graph struct {
 	docs            []model.Document // the parsed documents; nil in a facts build
 	reqsFlat        []*model.Node    // slot-aligned with nodes; nil in a facts build
 	nodes           []CachedNode
-	edges           edgeCSR // outbound and inbound adjacency
+	edges           edgeCSR // outbound and inbound trace adjacency
 	docMeta         []docMeta
 	disjointAttrs   []string
+	// Horizontal item-ref links live in their own side table, never in edges:
+	// parallel slices plus out/in offsets keep them out of every vertical
+	// check and keep the per-node record pointer-free.
+	itemRefFields     []itemRefFieldMeta
+	itemRefSrc        []uint32
+	itemRefDst        []uint32
+	itemRefField      []uint32
+	itemRefPin        []int64
+	itemRefFlags      []uint8
+	itemRefRaw        []string
+	itemRefOutOffsets []uint32
+	itemRefInOffsets  []uint32
+	itemRefInIdx      []uint32
 	// Interned strings and per-node collections. Each table is slot- or
 	// id-indexed and owned by the graph, so the node record stays pointer-free.
 	strs         interner[uint16]      // status, disposition, verify, outcome

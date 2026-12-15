@@ -235,14 +235,19 @@ func Discover(root string, opts ParseOptions) ([]model.Document, error) {
 		nodes, title, frontmatter, fileErrs := mergeFiles(results[i])
 		parseErrors = append(parseErrors, fileErrs...)
 
+		var itemRefFields []model.ItemRefField
+		if plans[i].compiled != nil {
+			itemRefFields = plans[i].compiled.ItemRefFields
+		}
 		docs[i] = model.Document{
-			Path:        plans[i].dir,
-			SchemaTitle: plans[i].compiled.Title(),
-			Title:       title,
-			Nodes:       nodes,
-			XReqmd:      plans[i].xr,
-			Properties:  plans[i].compiled.PropertyNames(),
-			Meta:        frontmatter,
+			Path:          plans[i].dir,
+			SchemaTitle:   plans[i].compiled.Title(),
+			Title:         title,
+			Nodes:         nodes,
+			XReqmd:        plans[i].xr,
+			Properties:    plans[i].compiled.PropertyNames(),
+			ItemRefFields: itemRefFields,
+			Meta:          frontmatter,
 		}
 	}
 	if len(parseErrors) > 0 {

@@ -646,6 +646,50 @@ func (g *Graph) checkVersionPins() []CheckResult {
 				})
 			}
 		}
+
+		// Horizontal item-ref pins are checked with the same predicate and
+		// finding code; their message names the attribute field so the reader
+		// knows which link to repin.
+		lo, hi := g.itemRefOutRange(s)
+		seenItem := make(map[string]struct{}, hi-lo)
+		for j := lo; j < hi; j++ {
+			if g.itemRefFlags[j]&itemRefResolved == 0 || g.itemRefFlags[j]&itemRefPinned == 0 {
+				continue
+			}
+			targetID := g.ids.str(g.itemRefDst[j])
+			pin := int(g.itemRefPin[j])
+			field := g.itemRefFieldPath(g.itemRefField[j])
+			key := fmt.Sprintf("%s\x00%s\x00%d", field, targetID, pin)
+			if _, dup := seenItem[key]; dup {
+				continue
+			}
+			seenItem[key] = struct{}{}
+			direction, ok := g.pinStatus(s, targetID, pin, true)
+			if !ok {
+				continue
+			}
+			current := int(g.nodes[g.itemRefDst[j]].version)
+			switch direction {
+			case DirOutdated:
+				results = append(results, CheckResult{
+					Code:      CodeVersionPin,
+					Direction: DirOutdated,
+					Level:     LevelWarning,
+					ReqID:     reqID,
+					File:      file,
+					Message:   fmt.Sprintf("outdated version pin on attribute %q: upstream %s is at v%d, this requirement still pins ~%d", field, targetID, current, pin),
+				})
+			case DirPredated:
+				results = append(results, CheckResult{
+					Code:      CodeVersionPin,
+					Direction: DirPredated,
+					Level:     LevelWarning,
+					ReqID:     reqID,
+					File:      file,
+					Message:   fmt.Sprintf("predated version pin on attribute %q: upstream %s is at v%d, this requirement pins ~%d", field, targetID, current, pin),
+				})
+			}
+		}
 	})
 	return results
 }

@@ -917,3 +917,19 @@ func TestSearchConcurrent(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestProjectAttrsItemRefValuesSearchable(t *testing.T) {
+	attrs := map[string]any{
+		"depends-on": "power/POWER-001~2",
+		"links":      map[string]any{"peer": []any{"peer/PEER-001", "power/POWER-002"}},
+	}
+	text, tags := projectAttrs(attrs)
+	for _, want := range []string{"depends-on power/POWER-001~2", "links.peer peer/PEER-001", "links.peer power/POWER-002"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("projectAttrs text missing %q: %q", want, text)
+		}
+	}
+	if !strings.Contains(strings.Join(tags, " "), "depends-on=power/POWER-001~2") {
+		t.Errorf("projectAttrs tags missing item-ref value: %v", tags)
+	}
+}

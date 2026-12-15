@@ -1081,3 +1081,9 @@ body[data-view="trace"] .toc__link { cursor: pointer; }
   .attr__item { break-inside: avoid; }
   .attr__link { color: inherit; }
 }
+.link--item-ref { display: inline-flex; padding: 0; gap: 0.3rem; }
+.attrs .link--item-ref { vertical-align: baseline; }
+.attr__pill--item-ref { padding: 0 0.35rem; }
+.item-refs-in { margin-top: 0.6rem; display: flex; flex-direction: column; gap: 0.25rem; }
+.item-refs-in__group { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: baseline; font-size: 0.8125rem; }
+.item-refs-in__label { color: var(--fg-muted); font-size: 0.6875rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; }

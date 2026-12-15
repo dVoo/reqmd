@@ -57,8 +57,12 @@ func ProjectFile(path string, src []byte, p FileProjection) (Projection, error) 
 		Meta: model.DocFileMeta{Title: title},
 		Reqs: make([]model.ReqFact, 0, len(reqs)),
 	}
+	factOpts := p.Fact
+	if p.Compiled != nil {
+		factOpts.ItemRefFields = p.Compiled.ItemRefFields
+	}
 	for _, req := range reqs {
-		fact := model.FactFromNode(req, p.XReqmd, p.Fact)
+		fact := model.FactFromNode(req, p.XReqmd, factOpts)
 		if p.Filter != nil {
 			match, matchErr := p.Filter.Match(req)
 			if matchErr != nil {

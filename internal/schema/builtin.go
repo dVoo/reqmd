@@ -24,6 +24,11 @@ type BuiltinAttr struct {
 	Name       string
 }
 
+// TraceRefPattern is the one reference grammar shared by the built-in `trace`
+// item pattern and the `format: item-ref` validator: an optional document-id
+// prefix, an authored or generated requirement ID, and an optional `~N` pin.
+const TraceRefPattern = `^([a-z0-9_-]+/)?([A-Z][A-Z0-9]*(-[A-Z0-9]+)*-[A-Z]*[0-9]+|[A-Z][A-Z0-9]*(-[A-Za-z0-9_]+){2,}-[0-9a-f]{7})(~[0-9]+)?$`
+
 // builtinDefs is the canonical list of all reqmd built-in attributes.
 //
 // Order defines the display order: trace first (most common), then the
@@ -38,7 +43,7 @@ var builtinDefs = []BuiltinAttr{
 				// Two branches: authored IDs keep the strict uppercase shape (a
 				// typo stays a Pass-1 error), while generated source-proxy IDs
 				// are `<id-prefix><pkg>-<Symbol>-<7hex>` and must be referenceable.
-				"pattern": "^([a-z0-9_-]+/)?([A-Z][A-Z0-9]*(-[A-Z0-9]+)*-[A-Z]*[0-9]+|[A-Z][A-Z0-9]*(-[A-Za-z0-9_]+){2,}-[0-9a-f]{7})(~[0-9]+)?$",
+				"pattern": TraceRefPattern,
 			},
 			"description": "Upstream requirement ID references for traceability",
 		},

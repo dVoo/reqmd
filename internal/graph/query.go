@@ -175,6 +175,8 @@ type QueryGraph interface {
 	TraceLinks(idx uint32) []TraceLink
 	Outbound(idx uint32) []EdgeView
 	Inbound(idx uint32) []EdgeView
+	OutboundItemRefs(idx uint32) []ItemRefView
+	InboundItemRefs(idx uint32) []ItemRefView
 	DocUpstream(docIdx uint32) []uint32
 	HasResults() bool
 	InFilter(idx uint32) bool
