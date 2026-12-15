@@ -3,15 +3,13 @@
 # automatically by the parser; only the custom properties below need to be
 # declared here.
 x-reqmd:
-  level: "{{ .Level }}"              # Requirement level (stakeholder-needs, system, software, ...)
+  type: "{{ .Type }}"                # Document type (stakeholder-needs, system, software, ...)
 {{- if .IDPrefix }}
   id-prefix: {{ .IDPrefix }}         # Prefix prepended to all requirement IDs
 {{- end }}
   # Optional x-reqmd fields (uncomment as needed):
-  # document-id: safety-reqs          # Stable identifier for this document
-  # upstream:
-  #   sources:
-  #     - ../stakeholder/             # Path to upstream document directory
+  # document-id: safety-reqs          # Stable document-id distinct from the type
+  # upstream: [stakeholder]           # Flat list of upstream document-id or type tokens
   # mandatory-disposition: true      # Require disposition on every requirement
 
 $schema: "https://json-schema.org/draft/2020-12/schema"

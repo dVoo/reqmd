@@ -221,7 +221,7 @@ Summary: 6 total, 6 valid, 0 invalid, 0 parse errors
 === ls ===
 exit 0
 === testdata/golden/spec/sw ===
-Type       | ID                       | variant      | verify       | trace        | disposition  | disposition-reason | requires-trace-from | version      | status       | 
+Kind       | ID                       | variant      | verify       | trace        | disposition  | disposition-reason | requires-trace-from | version      | status       | 
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------
 section    | Parser                   |              |              |              |              |              |              |              |              | 
 req        | SW-001: Tokenizer        | ["Base","Premium"] | Test         | ["sys/SYS-001~2"] |              |              |              | 1            | approved     | 
@@ -230,7 +230,7 @@ req        | SW-003: Diagnostics writer | ["Base"]     | Review       | ["sys/SY
 req        | SW-004: Broken reference | ["Base"]     | Test         | ["sys/SYS-999"] |              |              |              |              | approved     | 
 
 === testdata/golden/spec/sys ===
-Type       | ID                       | variant      | asil         | trace        | disposition  | disposition-reason | requires-trace-from | version      | status       | 
+Kind       | ID                       | variant      | asil         | trace        | disposition  | disposition-reason | requires-trace-from | version      | status       | 
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------
 section    |                          |              |              |              |              |              |              |              |              | 
 section    | Platform                 |              |              |              |              |              |              |              |              | 
@@ -239,7 +239,7 @@ req        | SYS-002: Diagnostics port | ["Base"]     | B            |          
 req        | SYS-003: Fault containment | ["Base","Premium"] | D            |              |              |              |              | 1            | approved     | 
 
 === testdata/golden/spec/tests ===
-Type       | ID                       | variant      | trace        | disposition  | disposition-reason | requires-trace-from | version      | status       | 
+Kind       | ID                       | variant      | trace        | disposition  | disposition-reason | requires-trace-from | version      | status       | 
 -------------------------------------------------------------------------------------------------------------------------------------------------
 section    | SW-001 tokenizer         |              |              |              |              |              |              |              | 
 req        | TC-001: Tokenizer unit test | ["Base","Premium"] | ["sw/SW-001"] |              |              |              |              | approved     | 
@@ -265,7 +265,7 @@ exit 0
       ],
       "rows": [
         {
-          "type": "section",
+          "kind": "section",
           "title": "Parser"
         },
         {
@@ -281,7 +281,7 @@ exit 0
             "verify": "Test",
             "version": 1
           },
-          "type": "req",
+          "kind": "req",
           "id": "SW-001",
           "title": "Tokenizer"
         },
@@ -296,7 +296,7 @@ exit 0
             ],
             "verify": "Test"
           },
-          "type": "req",
+          "kind": "req",
           "id": "SW-002",
           "title": "Grammar"
         },
@@ -311,7 +311,7 @@ exit 0
             ],
             "verify": "Review"
           },
-          "type": "req",
+          "kind": "req",
           "id": "SW-003",
           "title": "Diagnostics writer"
         },
@@ -326,7 +326,7 @@ exit 0
             ],
             "verify": "Test"
           },
-          "type": "req",
+          "kind": "req",
           "id": "SW-004",
           "title": "Broken reference"
         }
@@ -346,10 +346,10 @@ exit 0
       ],
       "rows": [
         {
-          "type": "section"
+          "kind": "section"
         },
         {
-          "type": "section",
+          "kind": "section",
           "title": "Platform"
         },
         {
@@ -362,7 +362,7 @@ exit 0
             ],
             "version": 2
           },
-          "type": "req",
+          "kind": "req",
           "id": "SYS-001",
           "title": "Platform services"
         },
@@ -374,7 +374,7 @@ exit 0
               "Base"
             ]
           },
-          "type": "req",
+          "kind": "req",
           "id": "SYS-002",
           "title": "Diagnostics port"
         },
@@ -388,7 +388,7 @@ exit 0
             ],
             "version": 1
           },
-          "type": "req",
+          "kind": "req",
           "id": "SYS-003",
           "title": "Fault containment"
         }
@@ -407,7 +407,7 @@ exit 0
       ],
       "rows": [
         {
-          "type": "section",
+          "kind": "section",
           "title": "SW-001 tokenizer"
         },
         {
@@ -421,12 +421,12 @@ exit 0
               "Premium"
             ]
           },
-          "type": "req",
+          "kind": "req",
           "id": "TC-001",
           "title": "Tokenizer unit test"
         },
         {
-          "type": "section",
+          "kind": "section",
           "title": "SW-002 grammar"
         },
         {
@@ -439,7 +439,7 @@ exit 0
               "Premium"
             ]
           },
-          "type": "req",
+          "kind": "req",
           "id": "TC-002",
           "title": "Grammar round trip"
         }
@@ -451,14 +451,14 @@ exit 0
 === ls-filter ===
 exit 0
 === testdata/golden/spec/sw ===
-Type       | ID                       | variant      | verify       | trace        | disposition  | disposition-reason | requires-trace-from | version      | status       | 
+Kind       | ID                       | variant      | verify       | trace        | disposition  | disposition-reason | requires-trace-from | version      | status       | 
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------
 section    | Parser                   |              |              |              |              |              |              |              |              | 
 req        | SW-001: Tokenizer        | ["Base","Premium"] | Test         | ["sys/SYS-001~2"] |              |              |              | 1            | approved     | 
 req        | SW-002: Grammar          | ["Premium"]  | Test         | ["sys/SYS-003~1"] |              |              |              |              | approved     | 
 
 === testdata/golden/spec/sys ===
-Type       | ID                       | variant      | asil         | trace        | disposition  | disposition-reason | requires-trace-from | version      | status       | 
+Kind       | ID                       | variant      | asil         | trace        | disposition  | disposition-reason | requires-trace-from | version      | status       | 
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------
 section    |                          |              |              |              |              |              |              |              |              | 
 section    | Platform                 |              |              |              |              |              |              |              |              | 
@@ -466,7 +466,7 @@ req        | SYS-001: Platform services | ["Base","Premium"] | C            |   
 req        | SYS-003: Fault containment | ["Base","Premium"] | D            |              |              |              |              | 1            | approved     | 
 
 === testdata/golden/spec/tests ===
-Type       | ID                       | variant      | trace        | disposition  | disposition-reason | requires-trace-from | version      | status       | 
+Kind       | ID                       | variant      | trace        | disposition  | disposition-reason | requires-trace-from | version      | status       | 
 -------------------------------------------------------------------------------------------------------------------------------------------------
 section    | SW-001 tokenizer         |              |              |              |              |              |              |              | 
 req        | TC-001: Tokenizer unit test | ["Base","Premium"] | ["sw/SW-001"] |              |              |              |              | approved     | 
@@ -480,7 +480,7 @@ Requirements: 9
 Documents:    3
 
 === testdata/golden/spec/sw (4 reqs, 1 item) ===
-  type:
+  kind:
     req                  4
     section              1
   verify:
@@ -490,7 +490,7 @@ Documents:    3
     approved             4
 
 === testdata/golden/spec/sys (3 reqs, 2 items) ===
-  type:
+  kind:
     req                  3
     section              2
   asil:
@@ -502,7 +502,7 @@ Documents:    3
     draft                1
 
 === testdata/golden/spec/tests (2 reqs, 2 items) ===
-  type:
+  kind:
     req                  2
     section              2
   status:
@@ -561,21 +561,21 @@ exit 0
 === export-csv ===
 exit 0
 --- sw-requirements.csv (595 bytes)
-Type,ID,Title,variant,verify,trace,disposition,disposition-reason,requires-trace-from,version,status,Body,Rationale
+Kind,ID,Title,variant,verify,trace,disposition,disposition-reason,requires-trace-from,version,status,Body,Rationale
 section,,Parser,,,,,,,,,,
 req,SW-001,Tokenizer,"[""Base"",""Premium""]",Test,"[""sys/SYS-001~2""]",,,,1,approved,Splits input into tokens.,
 req,SW-002,Grammar,"[""Premium""]",Test,"[""sys/SYS-003~1""]",,,,,approved,Parses the token stream.,
 req,SW-003,Diagnostics writer,"[""Base""]",Review,"[""sys/SYS-002""]",,,,,approved,Writes diagnostic messages.,
 req,SW-004,Broken reference,"[""Base""]",Test,"[""sys/SYS-999""]",,,,,approved,References a requirement that does not exist.,
 --- sys-requirements.csv (643 bytes)
-Type,ID,Title,variant,asil,trace,disposition,disposition-reason,requires-trace-from,version,status,Body,Rationale
+Kind,ID,Title,variant,asil,trace,disposition,disposition-reason,requires-trace-from,version,status,Body,Rationale
 section,,,,,,,,,,,Intro prose for the system document.,
 section,,Platform,,,,,,,,,SYS-001 is broad on purpose: it has a section parent.,
 req,SYS-001,Platform services,"[""Base"",""Premium""]",C,,,,,2,approved,The platform hosts every software component.,One boundary to own keeps the interfaces auditable.
 req,SYS-002,Diagnostics port,"[""Base""]",B,,,,,,draft,Diagnostics stay optional while the port is under review.,
 req,SYS-003,Fault containment,"[""Base"",""Premium""]",D,,,,,1,approved,Faults are contained per component.,
 --- tests-requirements.csv (428 bytes)
-Type,ID,Title,variant,trace,disposition,disposition-reason,requires-trace-from,version,status,Body,Rationale
+Kind,ID,Title,variant,trace,disposition,disposition-reason,requires-trace-from,version,status,Body,Rationale
 section,,SW-001 tokenizer,,,,,,,,,
 req,TC-001,Tokenizer unit test,"[""Base"",""Premium""]","[""sw/SW-001""]",,,,,approved,Exercises the tokenizer on the reference grammar.,
 section,,SW-002 grammar,,,,,,,,,
@@ -587,16 +587,16 @@ exit 0
 {"level":"WARNING","req_id":"SW-004","code":"broken-ref","direction":"","outcome":"","file":"testdata/golden/spec/sw/sw.md","line":39,"message":"broken reference: target \"SYS-999\" not found in \"sys\""}
 {"level":"WARNING","req_id":"SW-003","code":"missing-coverage","direction":"","outcome":"","file":"testdata/golden/spec/sw/sw.md","line":28,"message":"no upstream trace: no approved requirement from \"tests\" traces to this item"}
 {"level":"WARNING","req_id":"SW-004","code":"missing-coverage","direction":"","outcome":"","file":"testdata/golden/spec/sw/sw.md","line":39,"message":"no upstream trace: no approved requirement from \"tests\" traces to this item"}
---- requirements.ndjson (3810 bytes)
-{"attrs":{"variant":["Base","Premium"]},"id":"SW-001","title":"Tokenizer","doc_path":"testdata/golden/spec/sw","doc_title":"Software Requirements","level":"software","section_path":"Parser","ordinal":1,"status":"approved","disposition":"","disposition_reason":"","verify":"Test","parent_id":"","source":"testdata/golden/spec/sw/sw.md","trace":["sys/SYS-001~2"],"requires_trace_from":null,"suppressions":null,"version":"1"}
-{"attrs":{"variant":["Premium"]},"id":"SW-002","title":"Grammar","doc_path":"testdata/golden/spec/sw","doc_title":"Software Requirements","level":"software","section_path":"Parser","ordinal":2,"status":"approved","disposition":"","disposition_reason":"","verify":"Test","parent_id":"","source":"testdata/golden/spec/sw/sw.md","trace":["sys/SYS-003~1"],"requires_trace_from":null,"suppressions":null,"version":null}
-{"attrs":{"variant":["Base"]},"id":"SW-003","title":"Diagnostics writer","doc_path":"testdata/golden/spec/sw","doc_title":"Software Requirements","level":"software","section_path":"Parser","ordinal":3,"status":"approved","disposition":"","disposition_reason":"","verify":"Review","parent_id":"","source":"testdata/golden/spec/sw/sw.md","trace":["sys/SYS-002"],"requires_trace_from":null,"suppressions":null,"version":null}
-{"attrs":{"variant":["Base"]},"id":"SW-004","title":"Broken reference","doc_path":"testdata/golden/spec/sw","doc_title":"Software Requirements","level":"software","section_path":"Parser","ordinal":4,"status":"approved","disposition":"","disposition_reason":"","verify":"Test","parent_id":"","source":"testdata/golden/spec/sw/sw.md","trace":["sys/SYS-999"],"requires_trace_from":null,"suppressions":null,"version":null}
-{"attrs":{"asil":"C","variant":["Base","Premium"]},"id":"SYS-001","title":"Platform services","doc_path":"testdata/golden/spec/sys","doc_title":"System Requirements","level":"system","section_path":"Platform","ordinal":1,"status":"approved","disposition":"","disposition_reason":"","verify":"","parent_id":"","source":"testdata/golden/spec/sys/sys.md","trace":null,"requires_trace_from":null,"suppressions":null,"version":"2"}
-{"attrs":{"asil":"B","variant":["Base"]},"id":"SYS-002","title":"Diagnostics port","doc_path":"testdata/golden/spec/sys","doc_title":"System Requirements","level":"system","section_path":"Platform","ordinal":2,"status":"draft","disposition":"","disposition_reason":"","verify":"","parent_id":"","source":"testdata/golden/spec/sys/sys.md","trace":null,"requires_trace_from":null,"suppressions":null,"version":null}
-{"attrs":{"asil":"D","variant":["Base","Premium"]},"id":"SYS-003","title":"Fault containment","doc_path":"testdata/golden/spec/sys","doc_title":"System Requirements","level":"system","section_path":"","ordinal":3,"status":"approved","disposition":"","disposition_reason":"","verify":"","parent_id":"","source":"testdata/golden/spec/sys/sys.md","trace":null,"requires_trace_from":null,"suppressions":null,"version":"1"}
-{"attrs":{"variant":["Base","Premium"]},"id":"TC-001","title":"Tokenizer unit test","doc_path":"testdata/golden/spec/tests","doc_title":"Test Specifications","level":"tests","section_path":"SW-001 tokenizer","ordinal":1,"status":"approved","disposition":"","disposition_reason":"","verify":"","parent_id":"","source":"testdata/golden/spec/tests/tests.md","trace":["sw/SW-001"],"requires_trace_from":null,"suppressions":null,"version":null}
-{"attrs":{"variant":["Premium"]},"id":"TC-002","title":"Grammar round trip","doc_path":"testdata/golden/spec/tests","doc_title":"Test Specifications","level":"tests","section_path":"SW-002 grammar","ordinal":2,"status":"approved","disposition":"","disposition_reason":"","verify":"","parent_id":"","source":"testdata/golden/spec/tests/tests.md","trace":["sw/SW-002"],"requires_trace_from":null,"suppressions":null,"version":null}
+--- requirements.ndjson (3811 bytes)
+{"attrs":{"variant":["Base","Premium"]},"id":"SW-001","title":"Tokenizer","doc_path":"testdata/golden/spec/sw","doc_title":"Software Requirements","type":"software","section_path":"Parser","ordinal":1,"status":"approved","disposition":"","disposition_reason":"","verify":"Test","parent_id":"","source":"testdata/golden/spec/sw/sw.md","trace":["sys/SYS-001~2"],"requires_trace_from":null,"suppressions":null,"version":"1"}
+{"attrs":{"variant":["Premium"]},"id":"SW-002","title":"Grammar","doc_path":"testdata/golden/spec/sw","doc_title":"Software Requirements","type":"software","section_path":"Parser","ordinal":2,"status":"approved","disposition":"","disposition_reason":"","verify":"Test","parent_id":"","source":"testdata/golden/spec/sw/sw.md","trace":["sys/SYS-003~1"],"requires_trace_from":null,"suppressions":null,"version":null}
+{"attrs":{"variant":["Base"]},"id":"SW-003","title":"Diagnostics writer","doc_path":"testdata/golden/spec/sw","doc_title":"Software Requirements","type":"software","section_path":"Parser","ordinal":3,"status":"approved","disposition":"","disposition_reason":"","verify":"Review","parent_id":"","source":"testdata/golden/spec/sw/sw.md","trace":["sys/SYS-002"],"requires_trace_from":null,"suppressions":null,"version":null}
+{"attrs":{"variant":["Base"]},"id":"SW-004","title":"Broken reference","doc_path":"testdata/golden/spec/sw","doc_title":"Software Requirements","type":"software","section_path":"Parser","ordinal":4,"status":"approved","disposition":"","disposition_reason":"","verify":"Test","parent_id":"","source":"testdata/golden/spec/sw/sw.md","trace":["sys/SYS-999"],"requires_trace_from":null,"suppressions":null,"version":null}
+{"attrs":{"asil":"C","variant":["Base","Premium"]},"id":"SYS-001","title":"Platform services","doc_path":"testdata/golden/spec/sys","doc_title":"System Requirements","type":"system","section_path":"Platform","ordinal":1,"status":"approved","disposition":"","disposition_reason":"","verify":"","parent_id":"","source":"testdata/golden/spec/sys/sys.md","trace":null,"requires_trace_from":null,"suppressions":null,"version":"2"}
+{"attrs":{"asil":"B","variant":["Base"]},"id":"SYS-002","title":"Diagnostics port","doc_path":"testdata/golden/spec/sys","doc_title":"System Requirements","type":"system","section_path":"Platform","ordinal":2,"status":"draft","disposition":"","disposition_reason":"","verify":"","parent_id":"","source":"testdata/golden/spec/sys/sys.md","trace":null,"requires_trace_from":null,"suppressions":null,"version":null}
+{"attrs":{"asil":"D","variant":["Base","Premium"]},"id":"SYS-003","title":"Fault containment","doc_path":"testdata/golden/spec/sys","doc_title":"System Requirements","type":"system","section_path":"","ordinal":3,"status":"approved","disposition":"","disposition_reason":"","verify":"","parent_id":"","source":"testdata/golden/spec/sys/sys.md","trace":null,"requires_trace_from":null,"suppressions":null,"version":"1"}
+{"attrs":{"variant":["Base","Premium"]},"id":"TC-001","title":"Tokenizer unit test","doc_path":"testdata/golden/spec/tests","doc_title":"Test Specifications","type":"test-specs","section_path":"SW-001 tokenizer","ordinal":1,"status":"approved","disposition":"","disposition_reason":"","verify":"","parent_id":"","source":"testdata/golden/spec/tests/tests.md","trace":["sw/SW-001"],"requires_trace_from":null,"suppressions":null,"version":null}
+{"attrs":{"variant":["Premium"]},"id":"TC-002","title":"Grammar round trip","doc_path":"testdata/golden/spec/tests","doc_title":"Test Specifications","type":"test-specs","section_path":"SW-002 grammar","ordinal":2,"status":"approved","disposition":"","disposition_reason":"","verify":"","parent_id":"","source":"testdata/golden/spec/tests/tests.md","trace":["sw/SW-002"],"requires_trace_from":null,"suppressions":null,"version":null}
 --- results.ndjson (0 bytes)
 --- traces.ndjson (807 bytes)
 {"from":"SW-001","to":"SYS-001","doc_id":"sys","ref":"sys/SYS-001~2","file":"testdata/golden/spec/sw/sw.md","pin":2,"resolved":true}
@@ -608,14 +608,14 @@ exit 0
 
 === export-html ===
 exit 0
---- index.html (193828 bytes)
-sha256 e94db7e5ce3390be31911716ef9c8c46c6f1ce0f4c2ce70126256a997ed8c25f
---- search-index.js (1745 bytes)
-sha256 0f59492f5eb43ee84364dfd753bd4fcba73cd7502fdc2dbe27f30c885ae31662
---- sw-requirements.html (204039 bytes)
-sha256 aabb159515e12cc1688f2c21a4da75ee740314339c82fe5d93dbae23ea25c089
---- sys-requirements.html (203089 bytes)
-sha256 debf5a56bc5a7d847394d14f7b9706d1451dba85b275fda8d535fff0d28c0546
---- tests-requirements.html (199183 bytes)
-sha256 b53fedad2aea7be0cc71eff20cb6d781701b284f67eb0fa8e971e353c5d34e6c
+--- index.html (194115 bytes)
+sha256 22c2c137cf87e32b5ae0828a7c40c63364803a1fb6f86af832c02cd66ee274ec
+--- search-index.js (1764 bytes)
+sha256 dc682f1f9ce3112d97badc7ab14c9286b90ca1888d93a92b97a61d8575348fd8
+--- sw-requirements.html (204483 bytes)
+sha256 fec5358fd8ba873bb880b238de72c2e415dd9c1c4924c41a8afc8a6f1d50513c
+--- sys-requirements.html (203537 bytes)
+sha256 53b0c3d79dc7f821cff9c68c764bd5b69d6d2884cd36f681009df8e4d9a938c4
+--- tests-requirements.html (199637 bytes)
+sha256 624eb1034795d34514cbb5b431dd8e109142dfa4ec1932c6e0ec0be3af6e6bb0
 

@@ -10,9 +10,7 @@ properties:
       enum: [Base, Premium, Sport]
 additionalProperties: false
 x-reqmd:
-  level: software-requirements
+  type: software-requirements
   document-id: software
   disjoint-check: variant
-  upstream:
-    sources:
-      - ../system/
+  upstream: [system]

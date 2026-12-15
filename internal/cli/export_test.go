@@ -194,7 +194,7 @@ func writeCollidingLeafSpec(t *testing.T) string {
 	root := t.TempDir()
 	writeFile(t, root, "a/sys/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: a-sys\n")
 	writeFile(t, root, "a/sys/sys.md", "# A System\n\n"+mdReq("A-SYS-001", "Platform", "status: approved\nvariant: [Base]\n"))
-	writeFile(t, root, "b/sys/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: b-sys\n  upstream:\n    sources:\n      - ../../a/sys/\n")
+	writeFile(t, root, "b/sys/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: b-sys\n  upstream: [a-sys]\n")
 	writeFile(t, root, "b/sys/sys.md", "# B System\n\n"+mdReq("B-SYS-001", "Client", "status: approved\nvariant: [Base]\ntrace: [a-sys/A-SYS-001]\n"))
 	return root
 }
@@ -275,10 +275,10 @@ func assertChainCards(t *testing.T, pagePath, own, other, href string) {
 		t.Fatalf("reading %s: %v", pagePath, err)
 	}
 	page := string(data)
-	if got, want := chainCardOpening(page, other), `<a class="chain-card" href="`+href+`">`; got != want {
+	if got, want := chainCardOpening(page, other), `<a class="chain-card" href="`+href+`" data-traces="1">`; got != want {
 		t.Errorf("card for %q = %q, want %q", other, got, want)
 	}
-	if got, want := chainCardOpening(page, own), `<span class="chain-card chain-card--current" aria-current="page">`; got != want {
+	if got, want := chainCardOpening(page, own), `<span class="chain-card chain-card--current" aria-current="page" data-traces="0">`; got != want {
 		t.Errorf("card for the page's own document %q = %q, want %q", own, got, want)
 	}
 }
@@ -575,11 +575,11 @@ additionalProperties: false
 func writeSearchIndexSpec(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	writeFile(t, root, "sys/schema.yaml", searchIndexSchema+"x-reqmd:\n  document-id: sys\n  level: system\n")
+	writeFile(t, root, "sys/schema.yaml", searchIndexSchema+"x-reqmd:\n  document-id: sys\n  type: system\n")
 	writeFile(t, root, "sys/sys.md", "# System Requirements\n\n"+
 		mdReq("SYS-001", "Platform temperature </script> probe", "status: approved\nsafety:\n  asil: D\n")+
 		mdReq("SYS-002", "Draft telemetry", "status: draft\n"))
-	writeFile(t, root, "sw/schema.yaml", searchIndexSchema+"x-reqmd:\n  document-id: sw\n  level: software\n  upstream:\n    sources:\n      - ../sys/\n")
+	writeFile(t, root, "sw/schema.yaml", searchIndexSchema+"x-reqmd:\n  document-id: sw\n  type: software\n  upstream: [sys]\n")
 	writeFile(t, root, "sw/sw.md", "# Software Requirements\n\n"+
 		mdReq("SW-001", "Temperature client", "status: approved\ntrace: [sys/SYS-001]\n")+
 		mdReq("SW-002", "Sensor measure", "status: approved\nverify: Test\ntrace: [sys/SYS-001]\n")+
@@ -657,7 +657,7 @@ func TestSearchRecordsSkipProse(t *testing.T) {
 	d := search.Doc{
 		ID:    "sw",
 		Title: "Software",
-		Level: "software",
+		Type:  "software",
 		Href:  func(id string) string { return "sw-requirements.html#" + id },
 		Verdict: func(string) string {
 			return "pass"
@@ -701,7 +701,7 @@ func TestSearchRecordsSkipProse(t *testing.T) {
 		`"t":"Client ` + "`parser`" + `"`,
 		`"d":"sw"`,
 		`"dt":"Software"`,
-		`"l":"software"`,
+		`"ty":"software"`,
 		`"s":"approved"`,
 		`"v":"pass"`,
 		`"a":["variant=Base","variant=Premium"]`,
@@ -754,7 +754,7 @@ func TestExportHTMLSearchIndexDeterminism(t *testing.T) {
 			`"id":"SYS-001"`,
 			`"d":"sys"`,
 			`"dt":"System Requirements"`,
-			`"l":"system"`,
+			`"ty":"system"`,
 			`"s":"approved"`,
 			`"a":["safety.asil=D"]`,
 			`"h":"sys-requirements.html#SYS-001"`,
@@ -863,7 +863,7 @@ func writeURLSyntaxSpec(t *testing.T) string {
 	writeFile(t, root, "sys/sys.md", "# System\n\n"+mdReq("SYS-001", "Platform", "status: approved\nvariant: [Base]\n"))
 	for i, dir := range []string{"a#b", "a?x=1", "a%b", "a&b"} {
 		writeFile(t, root, filepath.Join(dir, "schema.yaml"),
-			variantSchema+fmt.Sprintf("\nx-reqmd:\n  document-id: doc%d\n  upstream:\n    sources:\n      - ../sys/\n", i))
+			variantSchema+fmt.Sprintf("\nx-reqmd:\n  document-id: doc%d\n  upstream: [sys]\n", i))
 		writeFile(t, root, filepath.Join(dir, "doc.md"), "# Doc\n\n"+
 			mdReq(fmt.Sprintf("D%d-001", i), "Traced client", "status: approved\nvariant: [Base]\ntrace: [sys/SYS-001]\n"))
 	}

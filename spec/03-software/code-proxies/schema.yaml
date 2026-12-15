@@ -37,7 +37,8 @@ properties:
 title: Imported proxies
 type: object
 x-reqmd:
+    document-id: imported-root
     id-prefix: CODE-
+    type: imported-requirements
     imported-from: code-proxies
-    level: imported-requirements
     requires-trace-from: []

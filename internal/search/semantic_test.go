@@ -171,7 +171,7 @@ func testRecords(n int) []Record {
 			ID:       fmt.Sprintf("R-%03d", i),
 			DocID:    "doc",
 			DocTitle: "Doc",
-			Level:    "system-requirements",
+			Type:     "system-requirements",
 			Status:   "approved",
 			Verdict:  "pass",
 			Title:    fmt.Sprintf("Requirement %d", i),
@@ -652,19 +652,19 @@ func fusionRecords(dims int, emb *fakeEmbedder) []Record {
 	recs := []Record{
 		{
 			Key: "doc/AA-001", ID: "AA-001", DocID: "doc", DocTitle: "Doc",
-			Level: "system-requirements", Status: "approved", Verdict: "pass",
+			Type: "system-requirements", Status: "approved", Verdict: "pass",
 			Title: "alpha beta", Body: "alpha beta gamma alpha beta",
 			AttrTags: []string{"safety.asil=D"}, Href: "doc.html#AA-001",
 		},
 		{
 			Key: "doc/BB-001", ID: "BB-001", DocID: "doc", DocTitle: "Doc",
-			Level: "system-requirements", Status: "approved", Verdict: "pass",
+			Type: "system-requirements", Status: "approved", Verdict: "pass",
 			Title: "diagnostics", Body: "alpha alpha alpha beta",
 			AttrTags: []string{"safety.asil=D"}, Href: "doc.html#BB-001",
 		},
 		{
 			Key: "doc/CC-001", ID: "CC-001", DocID: "doc", DocTitle: "Doc",
-			Level: "system-requirements", Status: "approved", Verdict: "pass",
+			Type: "system-requirements", Status: "approved", Verdict: "pass",
 			Title: "unrelated", Body: "nothing relevant here",
 			AttrTags: []string{"safety.asil=C"}, Href: "doc.html#CC-001",
 		},
@@ -746,7 +746,7 @@ func TestSemanticHybridTotalMatchesTextPath(t *testing.T) {
 		doc := fmt.Sprintf("doc%d", i%4)
 		recs[i] = Record{
 			Key: fmt.Sprintf("%s/R-%03d", doc, i), ID: fmt.Sprintf("R-%03d", i), DocID: doc, DocTitle: "Doc",
-			Level: "system-requirements", Status: "approved", Verdict: "pass",
+			Type: "system-requirements", Status: "approved", Verdict: "pass",
 			Title: fmt.Sprintf("Requirement %d", i), Body: "topic topic requirement body",
 			Href: fmt.Sprintf("%s.html#R-%03d", doc, i),
 		}
@@ -796,7 +796,7 @@ func TestSemanticHybridTotalNoDoubleCount(t *testing.T) {
 		doc := fmt.Sprintf("doc%02d", i) // one document each, so canonical order is record order
 		recs[i] = Record{
 			Key: doc + "/" + id, ID: id, DocID: doc, DocTitle: "Doc",
-			Level: "system-requirements", Status: "approved", Verdict: "pass",
+			Type: "system-requirements", Status: "approved", Verdict: "pass",
 			Title: "Requirement", Body: "topic topic requirement body",
 			Href: doc + ".html#" + id,
 		}
@@ -880,7 +880,7 @@ func TestSemanticHybridFilters(t *testing.T) {
 	recs := fusionRecords(128, emb)
 	other := Record{
 		Key: "other/DD-001", ID: "DD-001", DocID: "other", DocTitle: "Other",
-		Level: "system-requirements", Status: "draft", Verdict: "fail",
+		Type: "system-requirements", Status: "draft", Verdict: "fail",
 		Title: "alpha beta", Body: "alpha alpha alpha beta alpha beta",
 		AttrTags: []string{"safety.asil=C"}, Href: "other.html#DD-001",
 	}
@@ -929,13 +929,13 @@ func TestSemanticHybridExactIDPinned(t *testing.T) {
 	emb := newFakeEmbedder(128)
 	exact := Record{
 		Key: "doc/SYS-002", ID: "SYS-002", DocID: "doc", DocTitle: "Doc",
-		Level: "system-requirements", Status: "approved", Verdict: "pass",
+		Type: "system-requirements", Status: "approved", Verdict: "pass",
 		Title: "Second system requirement", Body: "nothing to match here",
 		Href: "doc.html#SYS-002",
 	}
 	rival := Record{
 		Key: "doc/BRK-001", ID: "BRK-001", DocID: "doc", DocTitle: "Doc",
-		Level: "system-requirements", Status: "approved", Verdict: "pass",
+		Type: "system-requirements", Status: "approved", Verdict: "pass",
 		Title: "Brake rival", Body: "sys 002 sys 002",
 		Href: "doc.html#BRK-001",
 	}
@@ -1051,7 +1051,7 @@ func TestSemanticDuplicateKeys(t *testing.T) {
 	base := func(id, href, title string) Record {
 		return Record{
 			Key: "doc/DUP-001", ID: id, DocID: "doc", DocTitle: "Doc",
-			Level: "system-requirements", Status: "approved", Verdict: "pass",
+			Type: "system-requirements", Status: "approved", Verdict: "pass",
 			Title: title, Body: "alpha beta", Href: href,
 		}
 	}

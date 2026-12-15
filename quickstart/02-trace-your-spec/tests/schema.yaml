@@ -1,10 +1,8 @@
 x-reqmd:
-  level: test-specs
+  type: test-specs
   document-id: tests
   requires-trace-from: []
-  upstream:
-    sources:
-      - ../software/
+  upstream: [software, system]
 
 $schema: "https://json-schema.org/draft/2020-12/schema"
 $id: "test-specs"

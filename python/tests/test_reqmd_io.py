@@ -22,7 +22,6 @@ from reqmd_io import (  # noqa: E402
     Item,
     Requirement,
     Section,
-    Upstream,
     XReqmd,
     is_trace_ref,
 )
@@ -95,10 +94,10 @@ class DocumentTest(unittest.TestCase):
         doc = Document(
             key="brakes",
             title="Brakes",
-            x_reqmd=XReqmd(id_prefix="DOORS-", level="stakeholder-requirements"),
+            x_reqmd=XReqmd(id_prefix="DOORS-", type="stakeholder-requirements"),
         )
         got = doc.to_dict()
-        self.assertEqual(got["x-reqmd"], {"id-prefix": "DOORS-", "level": "stakeholder-requirements"})
+        self.assertEqual(got["x-reqmd"], {"id-prefix": "DOORS-", "type": "stakeholder-requirements"})
         self.assertNotIn("id-prefix", got)
 
     def test_absent_x_reqmd_is_omitted(self):
@@ -111,9 +110,9 @@ class DocumentTest(unittest.TestCase):
         self.assertEqual(doc.to_dict()["x-reqmd"]["requires-trace-from"], [])
         self.assertNotIn("requires-trace-from", Document(key="d", title="D", x_reqmd=XReqmd()).to_dict().get("x-reqmd", {}))
 
-    def test_upstream_is_a_block(self):
-        doc = Document(key="d", title="D", x_reqmd=XReqmd(upstream=Upstream(sources=["sys"])))
-        self.assertEqual(doc.to_dict()["x-reqmd"]["upstream"], {"sources": ["sys"]})
+    def test_upstream_is_a_flat_token_list(self):
+        doc = Document(key="d", title="D", x_reqmd=XReqmd(upstream=["sys", "system-requirements"]))
+        self.assertEqual(doc.to_dict()["x-reqmd"]["upstream"], ["sys", "system-requirements"])
 
     def test_imported_from_round_trips(self):
         """The document-level import origin survives the wire round-trip, and
@@ -252,8 +251,8 @@ class PublishedSchemaTest(unittest.TestCase):
             if "x-reqmd" in doc:
                 props = self.assert_declared(doc["x-reqmd"], self.defs["xreqmd"], "x-reqmd")
                 if "upstream" in doc["x-reqmd"]:
-                    self.assert_declared(doc["x-reqmd"]["upstream"],
-                                         props["upstream"], "x-reqmd.upstream")
+                    self.assertIn("upstream", props)
+                    self.assertIsInstance(doc["x-reqmd"]["upstream"], list)
             for item in doc.get("items", ()):
                 self.check_item(item)
 
@@ -266,9 +265,9 @@ class PublishedSchemaTest(unittest.TestCase):
             required=["priority"],
             x_reqmd=XReqmd(
                 id_prefix="DOORS-",
-                level="stakeholder-requirements",
-                document_id="SYS",
-                upstream=Upstream(sources=["sys-spec"]),
+                type="stakeholder-requirements",
+                document_id="sys-doc",
+                upstream=["sys-spec"],
                 requires_trace_from=["SYS-001"],
                 external=True,
                 dir="brakes",
@@ -310,7 +309,7 @@ class JsonSchemaConformanceTest(unittest.TestCase):
             body="Module intro.",
             properties={"priority": {"type": "string"}},
             required=["priority"],
-            x_reqmd=XReqmd(id_prefix="DOORS-", level="stakeholder-requirements", dir="brakes"),
+            x_reqmd=XReqmd(id_prefix="DOORS-", type="stakeholder-requirements", dir="brakes"),
         )
         doc.add(Section(title="Hydraulics", body="The hydraulic circuit."))
         doc.add(Requirement(key="17", title="Brake request", fields={"priority": "High"}))

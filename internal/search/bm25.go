@@ -200,7 +200,7 @@ func (x *TextIndex) search(q Query, cap int) (Response, []uint32) {
 			ID:        rec.ID,
 			DocID:     rec.DocID,
 			DocTitle:  rec.DocTitle,
-			Level:     rec.Level,
+			Type:      rec.Type,
 			Status:    rec.Status,
 			Verdict:   rec.Verdict,
 			Title:     rec.Title,
@@ -253,7 +253,7 @@ func (x *TextIndex) scope(q Query) []uint32 {
 		if q.Doc != "" && !strings.EqualFold(rec.DocID, q.Doc) {
 			continue
 		}
-		if q.Level != "" && !strings.EqualFold(rec.Level, q.Level) {
+		if q.Type != "" && !strings.EqualFold(rec.Type, q.Type) {
 			continue
 		}
 		if q.Status != "" && !strings.EqualFold(rec.Status, q.Status) {
@@ -339,7 +339,7 @@ func inverseDocFreq(total, df int) float64 {
 func newFacets() Facets {
 	return Facets{
 		"doc":     map[string]int{},
-		"level":   map[string]int{},
+		"type":    map[string]int{},
 		"status":  map[string]int{},
 		"verdict": map[string]int{},
 	}
@@ -351,7 +351,7 @@ func (x *TextIndex) facets(docs []uint32) Facets {
 	for _, doc := range docs {
 		rec := &x.records[doc]
 		countFacet(out["doc"], rec.DocID)
-		countFacet(out["level"], rec.Level)
+		countFacet(out["type"], rec.Type)
 		countFacet(out["status"], rec.Status)
 		countFacet(out["verdict"], rec.Verdict)
 	}

@@ -41,21 +41,15 @@ func TestFilterAwareCoverage_FilteredOutInboundNoFalseFailure(t *testing.T) {
 	// broken ref (SW-001 exists in the graph, just filtered out).
 
 	docs := []model.Document{
-		docWithXReqmd("/spec/sys", &model.XReqmd{
-			Level:      "system",
-			DocumentID: "sys",
-		},
+		docWithXReqmd("/spec/sys", &model.XReqmd{Type: "system", DocumentID: "sys"},
 			req("SYS-001", "/spec/sys/sys.md", map[string]any{
 				"status":              "approved",
 				"variant":             []any{"Base"},
 				"requires-trace-from": []any{"software"},
 			}),
 		),
-		docWithXReqmd("/spec/sw", &model.XReqmd{
-			Level:      "software",
-			DocumentID: "software",
-			Upstream:   &model.TraceUpstream{Sources: []string{"/spec/sys"}},
-		},
+		docWithXReqmd("/spec/sw", &model.XReqmd{Type: "software", DocumentID: "software",
+			Upstream: []string{"sys"}},
 			req("SW-001", "/spec/sw/sw.md", map[string]any{
 				"status":  "approved",
 				"variant": []any{"Sport"},
@@ -96,21 +90,15 @@ func TestFilterAwareCoverage_FilteredOutInboundNoFalseFailure(t *testing.T) {
 // filtered-in inbound requirement properly satisfies coverage.
 func TestFilterAwareCoverage_FilteredInProviderSatisfies(t *testing.T) {
 	docs := []model.Document{
-		docWithXReqmd("/spec/sys", &model.XReqmd{
-			Level:      "system",
-			DocumentID: "sys",
-		},
+		docWithXReqmd("/spec/sys", &model.XReqmd{Type: "system", DocumentID: "sys"},
 			req("SYS-001", "/spec/sys/sys.md", map[string]any{
 				"status":              "approved",
 				"variant":             []any{"Base"},
 				"requires-trace-from": []any{"software"},
 			}),
 		),
-		docWithXReqmd("/spec/sw", &model.XReqmd{
-			Level:      "software",
-			DocumentID: "software",
-			Upstream:   &model.TraceUpstream{Sources: []string{"/spec/sys"}},
-		},
+		docWithXReqmd("/spec/sw", &model.XReqmd{Type: "software", DocumentID: "software",
+			Upstream: []string{"sys"}},
 			req("SW-001", "/spec/sw/sw.md", map[string]any{
 				"status":  "approved",
 				"variant": []any{"Base"},
@@ -139,21 +127,15 @@ func TestFilterAwareCoverage_FilteredInProviderSatisfies(t *testing.T) {
 // inherited expectation behaves like a per-requirement one under --filter.
 func TestFilterAwareCoverage_DocumentDefault(t *testing.T) {
 	docs := []model.Document{
-		docWithXReqmd("/spec/sys", &model.XReqmd{
-			Level:             "system",
-			DocumentID:        "sys",
-			RequiresTraceFrom: []string{"software"},
-		},
+		docWithXReqmd("/spec/sys", &model.XReqmd{Type: "system", DocumentID: "sys",
+			RequiresTraceFrom: []string{"software"}},
 			req("SYS-001", "/spec/sys/sys.md", map[string]any{
 				"status":  "approved",
 				"variant": []any{"Base"},
 			}),
 		),
-		docWithXReqmd("/spec/sw", &model.XReqmd{
-			Level:      "software",
-			DocumentID: "software",
-			Upstream:   &model.TraceUpstream{Sources: []string{"/spec/sys"}},
-		},
+		docWithXReqmd("/spec/sw", &model.XReqmd{Type: "software", DocumentID: "software",
+			Upstream: []string{"sys"}},
 			req("SW-001", "/spec/sw/sw.md", map[string]any{
 				"status":  "approved",
 				"variant": []any{"Sport"},
@@ -412,22 +394,16 @@ func containsImpl(s, substr string) bool {
 // document-id, dangling upstream) belong to no requirement and stay ungated.
 func TestFilter_GatesBuildFindings(t *testing.T) {
 	docs := []model.Document{
-		docWithXReqmd("/spec/sys", &model.XReqmd{
-			Level:             "system",
-			DocumentID:        "sys",
-			RequiresTraceFrom: []string{},
-		},
+		docWithXReqmd("/spec/sys", &model.XReqmd{Type: "system", DocumentID: "sys",
+			RequiresTraceFrom: []string{}},
 			req("SYS-001", "/spec/sys/sys.md", map[string]any{
 				"status":  "approved",
 				"variant": []any{"Base", "Sport"},
 			}),
 		),
-		docWithXReqmd("/spec/sw", &model.XReqmd{
-			Level:             "software",
-			DocumentID:        "software",
+		docWithXReqmd("/spec/sw", &model.XReqmd{Type: "software", DocumentID: "software",
 			RequiresTraceFrom: []string{},
-			Upstream:          &model.TraceUpstream{Sources: []string{"/spec/sys"}},
-		},
+			Upstream:          []string{"sys"}},
 			// Sport: outside the filter, and carries both build findings.
 			req("SW-001", "/spec/sw/a.md", map[string]any{
 				"status":  "approved",

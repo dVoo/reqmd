@@ -10,7 +10,7 @@ properties:
       enum: [Base, Premium, Sport]
 additionalProperties: false
 x-reqmd:
-  level: system-requirements
+  type: system-requirements
   document-id: system
   disjoint-check: variant
   requires-trace-from: [software-requirements]

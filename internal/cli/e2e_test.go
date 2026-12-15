@@ -131,8 +131,8 @@ func TestE2E_ExchangeBundleToCheckAndExports(t *testing.T) {
 		if row["section_path"] != "Hydraulics" {
 			t.Errorf("%s section_path = %v, want Hydraulics", id, row["section_path"])
 		}
-		if _, has := row["type"]; has {
-			t.Errorf("%s still carries a type column", id)
+		if row["type"] != "stakeholder-requirements" {
+			t.Errorf("%s type = %v, want stakeholder-requirements", id, row["type"])
 		}
 	}
 	if byID["DOORS-17"]["ordinal"] != float64(1) || byID["DOORS-42"]["ordinal"] != float64(2) {
@@ -283,7 +283,7 @@ func TestE2E_CSVImporterToCheckChain(t *testing.T) {
 	cmd := exec.Command(python, "../../python/examples/csv_import.py", csvPath,
 		"-o", bundlePath,
 		"--key", "brakes", "--dir", "brakes", "--id-prefix", "DOORS-",
-		"--title", "Brakes Module", "--level", "stakeholder-requirements", "--external",
+		"--title", "Brakes Module", "--type", "stakeholder-requirements", "--external",
 		"--id-column", "Absolute Number", "--title-column", "Object Heading",
 		"--body-column", "Object Text", "--parent-column", "Parent",
 		"--trace-column", "Links", "--attr", "priority=Priority",
@@ -395,7 +395,7 @@ func TestE2E_ExportJSONFilter(t *testing.T) {
 	writeFile(t, root, "sys/sys.md", "# System\n\n"+
 		mdReq("SYS-001", "Platform", "status: approved\nvariant: [Premium]\n")+
 		mdReq("SYS-002", "Telemetry", "status: approved\nvariant: [Premium]\n"))
-	writeFile(t, root, "sw/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sw\n")
+	writeFile(t, root, "sw/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sw\n  type: software\n  upstream: [sys]\n")
 	writeFile(t, root, "sw/sw.md", "# Software\n\n"+
 		mdReq("SW-001", "Base client", "status: approved\nvariant: [Base]\ntrace: [sys/SYS-001]\n")+
 		mdReq("SW-002", "Premium client", "status: approved\nvariant: [Premium]\ntrace: [sys/SYS-002]\n"))
@@ -444,7 +444,7 @@ func TestE2E_ExportJSONResults(t *testing.T) {
 	writeFile(t, root, "sys/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sys\n")
 	writeFile(t, root, "sys/sys.md", "# System\n\n"+
 		mdReq("SYS-001", "Platform", "status: approved\nvariant: [Base]\n"))
-	writeFile(t, root, "sw/schema.yaml", verifySchema+"\nx-reqmd:\n  document-id: sw\n")
+	writeFile(t, root, "sw/schema.yaml", verifySchema+"\nx-reqmd:\n  document-id: sw\n  type: software\n  upstream: [sys]\n")
 	writeFile(t, root, "sw/sw.md", "# Software\n\n"+
 		mdReq("SW-001", "Base measure", "status: approved\nvariant: [Base]\nverify: Test\ntrace: [sys/SYS-001]\n"))
 	results := writeManualResult(t, "SW-001", "pass")
@@ -481,7 +481,7 @@ func TestE2E_ExportJSONResults(t *testing.T) {
 func TestE2E_ExportJSONDisjointFinding(t *testing.T) {
 	root := writeDisjointSpec(t)
 	// export json takes no --disjoint-check flag, so the schema declares it.
-	writeFile(t, root, "sw/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sw\n  disjoint-check: variant\n")
+	writeFile(t, root, "sw/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sw\n  type: software\n  upstream: [sys]\n  disjoint-check: variant\n")
 
 	outDir := filepath.Join(t.TempDir(), "ndjson")
 	if _, err := runCmd(t, NewRootCmd(""), "export", "json", root, "-o", outDir); err != nil {

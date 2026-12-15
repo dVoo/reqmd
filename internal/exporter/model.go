@@ -50,7 +50,7 @@ func (l traceLink) href() string {
 // representation and analytical views read them from the DOM.
 type pageNode struct {
 	ID       string         `json:"id"`
-	Type     string         `json:"type,omitempty"` // omitted for requirements
+	Kind     string         `json:"kind,omitempty"` // omitted for requirements
 	Title    string         `json:"title,omitempty"`
 	Attrs    map[string]any `json:"attrs,omitempty"`
 	Coverage string         `json:"coverage,omitempty"`
@@ -69,7 +69,7 @@ type pageDocMeta struct {
 	Title      string `json:"title"`
 	Dir        string `json:"dir"`
 	DocumentID string `json:"documentId,omitempty"`
-	Level      string `json:"level,omitempty"`
+	Type       string `json:"type,omitempty"`
 	// SearchDocID is the document's identity in the search index, so the palette
 	// can scope "This doc" without reconstructing the rel-path rule in JS.
 	SearchDocID string `json:"searchDocId,omitempty"`
@@ -252,7 +252,7 @@ func pageMeta(doc model.Document, rd *renderData, g graph.QueryGraph, propOrder 
 	}
 	if doc.XReqmd != nil {
 		p.Doc.DocumentID = doc.XReqmd.DocumentID
-		p.Doc.Level = doc.XReqmd.Level
+		p.Doc.Type = doc.XReqmd.Type
 	}
 	return p
 }
@@ -273,7 +273,7 @@ func modelHref(resolveLink func(string) string) func(string) string {
 func pageNodeFor(n *model.Node, anchor string, g graph.QueryGraph, href func(string) string) pageNode {
 	pn := pageNode{ID: anchor, Title: n.Title}
 	if n.Kind != model.KindRequirement {
-		pn.Type = n.Kind.String()
+		pn.Kind = n.Kind.String()
 		return pn
 	}
 	pn.ID = n.ID

@@ -331,6 +331,7 @@ func (s *serveData) buildSnapshot() (*serveSnapshot, error) {
 	if err != nil {
 		return nil, fmt.Errorf("building render context: %w", err)
 	}
+	rctx.LoadTraceGraph(g)
 	outPaths := exporter.OutputPaths(docs)
 	snap := &serveSnapshot{
 		graph:      g,
@@ -1145,7 +1146,7 @@ func (s *serveData) searchDoc(snap *serveSnapshot, docIdx uint32) search.Doc {
 	return search.Doc{
 		ID:    s.docID(summary, doc),
 		Title: docDisplayTitle(doc),
-		Level: summary.Level,
+		Type:  summary.Type,
 		Href:  func(reqID string) string { return snap.reqHref(docIdx, reqID) },
 		// The graph spells "no verdict" empty; search spells it "none".
 		Verdict: func(reqID string) string {
@@ -1166,7 +1167,7 @@ func refreshRecords(doc search.Doc, recs []search.Record) {
 		// The key names the record globally, so it follows the document identity
 		// too: a key still spelling the old document collides in the engine.
 		r.Key = recordKey(doc, r.ID)
-		r.DocID, r.DocTitle, r.Level = doc.ID, doc.Title, doc.Level
+		r.DocID, r.DocTitle, r.Type = doc.ID, doc.Title, doc.Type
 		r.Verdict = doc.VerdictOf(r.ID)
 		if doc.Href != nil {
 			r.Href = doc.Href(r.ID)
@@ -1227,7 +1228,7 @@ func searchQuery(r *http.Request) search.Query {
 	query := search.Query{
 		Q:       strings.TrimSpace(q.Get("q")),
 		Doc:     q.Get("doc"),
-		Level:   q.Get("level"),
+		Type:    q.Get("type"),
 		Status:  q.Get("status"),
 		Verdict: q.Get("verdict"),
 		Attrs:   q["attr"],

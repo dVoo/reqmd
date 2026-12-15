@@ -369,7 +369,7 @@
       title: (h && h.title) || '',
       docId: (h && h.docId) || '',
       docTitle: (h && h.docTitle) || '',
-      level: (h && h.level) || '',
+      type: (h && h.type) || '',
       status: (h && h.status) || '',
       verdict: (h && h.verdict) || '',
       snippet: (h && h.snippet) || '',
@@ -435,7 +435,7 @@
         title: rec.t,
         docId: rec.d,
         docTitle: rec.dt,
-        level: rec.l,
+        type: rec.ty,
         status: rec.s,
         verdict: rec.v,
         snippet: entry.tags.length ? entry.tags.join(' - ') : (rec.dt || ''),
@@ -830,8 +830,8 @@
     var sectionNodes = [];
     nodes.forEach(function (n) {
       byId[n.id] = n;
-      if (!n.type) reqNodes.push(n);
-      else if (n.type === 'section' && n.title) sectionNodes.push(n);
+      if (!n.kind) reqNodes.push(n);
+      else if (n.kind === 'section' && n.title) sectionNodes.push(n);
     });
 
     var state = {
@@ -1138,12 +1138,12 @@
         var descendantVisible = false;
         for (var i = 0; i < nested.length; i++) {
           var nid = nested[i].getAttribute('data-toc-for');
-          if (byId[nid] && !byId[nid].type) {
+          if (byId[nid] && !byId[nid].kind) {
             hasRequirements = true;
             if (visibleSet.has(nid)) { descendantVisible = true; break; }
           }
         }
-        if (byId[id] && !byId[id].type) return visibleSet.has(id) || descendantVisible;
+        if (byId[id] && !byId[id].kind) return visibleSet.has(id) || descendantVisible;
         // Section/prose items follow their requirements; leaf prose blocks are
         // structural and always visible.
         return descendantVisible || !hasRequirements;
@@ -1160,7 +1160,7 @@
       document.querySelectorAll('.toc__link').forEach(function (a) {
         a.addEventListener('click', function (e) {
           var id = a.getAttribute('href').slice(1);
-          if (!byId[id] || byId[id].type) return; // items keep plain anchors
+          if (!byId[id] || byId[id].kind) return; // items keep plain anchors
           if (state.view === 'document') {
             // Plain anchor navigation, but record the selection so it carries
             // over when the reader switches to the analytical views.
@@ -1194,7 +1194,7 @@
       var selected = state.selected;
       document.querySelectorAll('.toc__item').forEach(function (item) {
         var id = item.getAttribute('data-toc-for');
-        item.classList.toggle('is-selected', !!selected && id === selected && !!(byId[id] && !byId[id].type));
+        item.classList.toggle('is-selected', !!selected && id === selected && !!(byId[id] && !byId[id].kind));
       });
     }
 

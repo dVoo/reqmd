@@ -171,7 +171,7 @@ func TestRepinDeltas_UnpinnedPromote(t *testing.T) {
 
 func TestRepinDeltas_ExternalSkipped(t *testing.T) {
 	g, err := graph.New([]model.Document{
-		docWithXReqmd("/docs/up", &model.XReqmd{Level: "test", External: true},
+		docWithXReqmd("/docs/up", &model.XReqmd{Type: "test", External: true},
 			req("UP-001", "/docs/up/up.md", map[string]any{"version": 3}),
 		),
 		doc("/docs/down", req("DN-001", "/docs/down/dn.md", map[string]any{
@@ -234,7 +234,7 @@ func TestRepinDeltas_Suppressed(t *testing.T) {
 
 func TestRepinDeltas_QualifiedSourceRef(t *testing.T) {
 	g, err := graph.New([]model.Document{
-		docWithXReqmd("/docs/up", &model.XReqmd{Level: "test", DocumentID: "upstream"},
+		docWithXReqmd("/docs/up", &model.XReqmd{Type: "test", DocumentID: "upstream"},
 			req("UP-001", "/docs/up/up.md", map[string]any{"version": 2}),
 		),
 		doc("/docs/down", req("DN-001", "/docs/down/dn.md", map[string]any{

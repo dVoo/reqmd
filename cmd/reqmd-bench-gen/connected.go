@@ -147,16 +147,6 @@ func (o connectedOptions) testDir(c int) string {
 	return dir
 }
 
-// relSource renders an x-reqmd upstream source entry pointing from doc `from`
-// to doc `to`, relative to the declaring document and directory-terminated.
-func relSource(from, to string) string {
-	rel, err := filepath.Rel(from, to)
-	if err != nil {
-		panic(err)
-	}
-	return rel + "/"
-}
-
 // fileNames returns a document's .md file names: the given defaults, or N
 // numbered parts when -files-per-doc is set (zero padded, so file order is
 // lexical order).
@@ -569,7 +559,7 @@ properties:
 additionalProperties: false
 
 x-reqmd:
-  level: stakeholder-needs
+  type: stakeholder-needs
   document-id: stakeholder
   id-prefix: STK-
 `
@@ -587,29 +577,31 @@ properties:
 additionalProperties: false
 
 x-reqmd:
-  level: system-requirements
+  type: system-requirements
   document-id: system
   id-prefix: SYS-
-  upstream:
-    sources:
-      - ../01-stakeholder/
+  upstream: [stakeholder]
   requires-trace-from: [software-requirements]
 `
 
 // softwareSchema and testSchema render the c-th (0-based) component's schema;
-// {comp} is the zero-padded component number and {upstream} the upstream source
-// entry that points at the document this schema belongs to.
+// {comp} is the zero-padded component number and {upstream} the flat upstream
+// token list naming the documents this schema traces to.
 func (o connectedOptions) softwareSchema(c int) string {
 	return strings.NewReplacer(
 		"{comp}", fmt.Sprintf("%03d", c+1),
-		"{upstream}", relSource(o.softwareDir(c), "02-system"),
+		"{upstream}", "system",
 	).Replace(softwareSchemaTemplate)
 }
 
 func (o connectedOptions) testSchema(c int) string {
+	tokens := make([]string, o.components())
+	for i := range tokens {
+		tokens[i] = softwareDocID(i)
+	}
 	return strings.NewReplacer(
 		"{comp}", fmt.Sprintf("%03d", c+1),
-		"{upstream}", relSource(o.testDir(c), o.softwareDir(c)),
+		"{upstream}", strings.Join(tokens, ", "),
 	).Replace(testSchemaTemplate)
 }
 
@@ -628,12 +620,10 @@ properties:
 additionalProperties: false
 
 x-reqmd:
-  level: software-requirements
+  type: software-requirements
   document-id: software-comp-{comp}
   id-prefix: SW-{comp}-
-  upstream:
-    sources:
-      - {upstream}
+  upstream: [{upstream}]
   requires-trace-from: [test-specs]
 `
 
@@ -654,11 +644,9 @@ properties:
 additionalProperties: false
 
 x-reqmd:
-  level: test-specs
+  type: test-specs
   document-id: tests-comp-{comp}
   id-prefix: TST-{comp}-
   mandatory-disposition: true
-  upstream:
-    sources:
-      - {upstream}
+  upstream: [{upstream}]
 `

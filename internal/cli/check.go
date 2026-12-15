@@ -74,7 +74,7 @@ For a resident session that re-checks on every save, see "reqmd watch".`,
 	addRelaxedFilterFlag(cmd, &relaxedFilter)
 	addDisjointCheckFlag(cmd, &disjointChecks)
 	cmd.Flags().StringArrayVar(&ignoreCodes, "ignore", nil, "Drop findings with this graph check code (e.g. version-pin, unbound-result) before the report and the exit code. Repeatable.")
-	cmd.Flags().BoolVar(&strict, "strict", false, "Exit 1 on any WARNING-level finding (broken references, missing coverage, dangling upstream sources, ...). Use this as the CI gate.")
+	cmd.Flags().BoolVar(&strict, "strict", false, "Exit 1 on any WARNING-level finding (broken references, missing coverage, unknown upstream tokens, ...). Use this as the CI gate.")
 	return cmd
 }
 

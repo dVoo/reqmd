@@ -7,7 +7,7 @@ import "encoding/json"
 type Query struct {
 	Q       string
 	Doc     string
-	Level   string
+	Type    string
 	Status  string
 	Verdict string
 	Attrs   []string
@@ -20,7 +20,7 @@ type Hit struct {
 	ID        string `json:"id"`
 	DocID     string `json:"docId"`
 	DocTitle  string `json:"docTitle"`
-	Level     string `json:"level"`
+	Type      string `json:"type"`
 	Status    string `json:"status"`
 	Verdict   string `json:"verdict"`
 	Title     string `json:"title"`
@@ -38,7 +38,7 @@ type Semantic struct {
 	Indexed int    `json:"indexed,omitempty"`
 }
 
-// Facets holds the counts per facet dimension: doc, level, status, verdict.
+// Facets holds the counts per facet dimension: doc, type, status, verdict.
 type Facets map[string]map[string]int
 
 // Response is the /api/search envelope.
@@ -57,7 +57,7 @@ type CompactRecord struct {
 	Title    string   `json:"t"`
 	DocID    string   `json:"d"`
 	DocTitle string   `json:"dt"`
-	Level    string   `json:"l,omitempty"`
+	Type     string   `json:"ty,omitempty"`
 	Status   string   `json:"s,omitempty"`
 	Verdict  string   `json:"v,omitempty"`
 	AttrTags []string `json:"a,omitempty"`
@@ -81,7 +81,7 @@ func CompactScript(recs []Record) ([]byte, error) {
 			Title:    r.Title,
 			DocID:    r.DocID,
 			DocTitle: r.DocTitle,
-			Level:    r.Level,
+			Type:     r.Type,
 			Status:   r.Status,
 			Verdict:  r.Verdict,
 			AttrTags: r.AttrTags,

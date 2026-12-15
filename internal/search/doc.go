@@ -21,7 +21,7 @@ type Record struct {
 	ID        string
 	DocID     string
 	DocTitle  string
-	Level     string
+	Type      string
 	Status    string
 	Verdict   string
 	Title     string
@@ -37,7 +37,7 @@ type Record struct {
 type Doc struct {
 	ID      string
 	Title   string
-	Level   string
+	Type    string
 	Href    func(reqID string) string
 	Verdict func(reqID string) string
 }
@@ -95,7 +95,7 @@ func RecordFrom(d Doc, n *model.Node) (Record, bool) {
 		ID:        n.ID,
 		DocID:     d.ID,
 		DocTitle:  d.Title,
-		Level:     d.Level,
+		Type:      d.Type,
 		Status:    recordStatus(n.Attrs),
 		Verdict:   d.VerdictOf(n.ID),
 		Title:     n.Title,

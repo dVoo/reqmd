@@ -34,7 +34,7 @@ type: object
 allOf:
   - $ref: https://example.test/reqmd/results-base.json
 x-reqmd:
-  level: verify-results
+  type: verify-results
 `
 
 // manualResultDoc is one manual-results requirement.
@@ -123,7 +123,7 @@ properties:
   x-reqmd.outcome:
     type: string
 x-reqmd:
-  level: verify-results
+  type: verify-results
 `)
 	writeFixture(t, filepath.Join(results, "manual", "results.md"), manualResultDoc)
 

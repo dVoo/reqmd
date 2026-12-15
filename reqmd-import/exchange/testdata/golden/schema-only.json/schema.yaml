@@ -5,4 +5,4 @@ title: Umbrella
 type: object
 x-reqmd:
     id-prefix: IMP-
-    level: imported-requirements
+    type: imported-requirements

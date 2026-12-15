@@ -28,10 +28,12 @@ import (
 // Checks performed:
 //   - Broken reference (WARNING): trace target not found; also includes
 //     duplicate ID errors collected during edge creation.
+//   - Undeclared upstream (ERROR): a cross-document trace target whose
+//     document is not matched by any upstream token of the source document.
 //   - Circular dependency (ERROR): cycles detected via DFS.
 //   - Requires-trace-from coverage (WARNING): for each requirement that
 //     declares `requires-trace-from`, verifies that at least one requirement
-//     from each expected source (document-id or level) traces to it.
+//     from each expected source (document-id or type) traces to it.
 //   - Generic untraced / no-downstream (WARNING) — fallback for requirements
 //     that do NOT declare `requires-trace-from`: the boundary inference
 //     still applies so a single requirement stays clean when its document
@@ -53,7 +55,7 @@ func (g *Graph) CheckResults() []CheckResult {
 	// as it was when the checks ran serially, while the groups share the time.
 	// The verdict group stays on one goroutine because its three checks share
 	// the evidence and severity caches.
-	const nSlots = 8
+	const nSlots = 9
 	var slots [nSlots][]CheckResult
 	var wg sync.WaitGroup
 
@@ -71,6 +73,7 @@ func (g *Graph) CheckResults() []CheckResult {
 		slots[6] = append(res, g.checkVerdicts()...)
 	})
 	wg.Go(func() { slots[7] = g.checkDisjointAttribute() })
+	wg.Go(func() { slots[8] = g.checkUndeclaredUpstream() })
 	wg.Wait()
 
 	var results []CheckResult
@@ -358,6 +361,66 @@ func (g *Graph) checkRequiresTraceFromCoverage() []CheckResult {
 				continue
 			}
 			results = append(results, res)
+		}
+	})
+	return results
+}
+
+// matchesUpstream reports whether dstDoc is matched by at least one upstream
+// token of srcDoc. A document-id token matches exactly; a type token matches
+// every document declaring that type. Omitted/empty upstream matches nothing.
+func (g *Graph) matchesUpstream(srcDoc, dstDoc uint32) bool {
+	for _, token := range g.docMeta[srcDoc].upstream {
+		for _, idx := range g.resolveToken(token) {
+			if idx == dstDoc {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// checkUndeclaredUpstream enforces the outbound upstream declaration: every
+// cross-document trace edge must target a document matched by at least one token
+// in the source document's upstream. Same-document traces are always allowed.
+// Section nodes, synthetic documents and synthetic/result nodes are skipped;
+// each violation is blamed on the source requirement and is suppressible via
+// reqmd-suppress (and --ignore by code).
+func (g *Graph) checkUndeclaredUpstream() []CheckResult {
+	var results []CheckResult
+	g.eachInFilter(func(s uint32, reqID, file string) {
+		if g.suppressed(s, CodeUndeclaredUpstream) {
+			return
+		}
+		if g.hasFlag(s, flagSynthetic) || g.hasFlag(s, flagIsResult) {
+			return
+		}
+		srcDoc := g.nodes[s].docIdx
+		if g.docMeta[srcDoc].synthetic {
+			return
+		}
+		targets, meta := g.edges.outs(s)
+		for i, dst := range targets {
+			if !meta[i].isTrace() {
+				continue
+			}
+			if g.hasFlag(dst, flagSynthetic) || g.hasFlag(dst, flagIsResult) {
+				continue
+			}
+			dstDoc := g.nodes[dst].docIdx
+			if dstDoc == srcDoc || g.docMeta[dstDoc].synthetic {
+				continue
+			}
+			if g.matchesUpstream(srcDoc, dstDoc) {
+				continue
+			}
+			results = append(results, CheckResult{
+				Level:   LevelError,
+				Code:    CodeUndeclaredUpstream,
+				ReqID:   reqID,
+				File:    file,
+				Message: fmt.Sprintf("undeclared upstream: trace to %s (%s) is not covered by this document's upstream tokens", g.ids.str(dst), g.docMeta[dstDoc].dir),
+			})
 		}
 	})
 	return results

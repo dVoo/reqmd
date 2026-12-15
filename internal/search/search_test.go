@@ -16,7 +16,7 @@ func testDoc() Doc {
 	return Doc{
 		ID:    "system",
 		Title: "System Requirements",
-		Level: "system-requirements",
+		Type:  "system-requirements",
 		Href:  func(id string) string { return "02-system.html#" + id },
 		Verdict: func(string) string {
 			return "pass"
@@ -88,8 +88,8 @@ func TestRecordFromDefaults(t *testing.T) {
 	if rec.Key != "system/SYS-001" {
 		t.Errorf("Key = %q, want system/SYS-001", rec.Key)
 	}
-	if rec.DocTitle != "System Requirements" || rec.Level != "system-requirements" {
-		t.Errorf("DocTitle/Level = %q/%q", rec.DocTitle, rec.Level)
+	if rec.DocTitle != "System Requirements" || rec.Type != "system-requirements" {
+		t.Errorf("DocTitle/Type = %q/%q", rec.DocTitle, rec.Type)
 	}
 	if rec.Verdict != "pass" {
 		t.Errorf("Verdict = %q, want pass", rec.Verdict)
@@ -384,11 +384,11 @@ func sameRecords(a, b []Record) bool {
 // sampleRecords is a small cross-document record set, in canonical order.
 func sampleRecords() []Record {
 	return []Record{
-		{Key: "software/SW-001", ID: "SW-001", DocID: "software", DocTitle: "Software", Level: "software-requirements", Status: "approved", Verdict: "pass", Title: "Thermal sensor driver", Href: "03-software.html#SW-001", Body: "reads the thermal sensor", AttrTags: []string{"safety.asil=D"}},
-		{Key: "software/SW-002", ID: "SW-002", DocID: "software", DocTitle: "Software", Level: "software-requirements", Status: "draft", Verdict: "fail", Title: "Sensor calibration", Href: "03-software.html#SW-002", Body: "calibrates at boot", AttrTags: []string{"safety.asil=B"}},
-		{Key: "system/SYS-001", ID: "SYS-001", DocID: "system", DocTitle: "System", Level: "system-requirements", Status: "approved", Verdict: "pass", Title: "Thermal warning", Href: "02-system.html#SYS-001", Body: "shows a thermal warning", AttrTags: []string{"safety.asil=D"}},
-		{Key: "system/SYS-002", ID: "SYS-002", DocID: "system", DocTitle: "System", Level: "system-requirements", Status: "draft", Verdict: "skipped", Title: "Braking control", Href: "02-system.html#SYS-002", Body: "applies the brakes", AttrTags: nil},
-		{Key: "tests/TC-001", ID: "TC-001", DocID: "tests", DocTitle: "Tests", Level: "test-specs", Status: "approved", Verdict: "inconclusive", Title: "Thermal bench test", Href: "05-tests.html#TC-001", Body: "runs the thermal bench", AttrTags: []string{"safety.asil=D"}},
+		{Key: "software/SW-001", ID: "SW-001", DocID: "software", DocTitle: "Software", Type: "software-requirements", Status: "approved", Verdict: "pass", Title: "Thermal sensor driver", Href: "03-software.html#SW-001", Body: "reads the thermal sensor", AttrTags: []string{"safety.asil=D"}},
+		{Key: "software/SW-002", ID: "SW-002", DocID: "software", DocTitle: "Software", Type: "software-requirements", Status: "draft", Verdict: "fail", Title: "Sensor calibration", Href: "03-software.html#SW-002", Body: "calibrates at boot", AttrTags: []string{"safety.asil=B"}},
+		{Key: "system/SYS-001", ID: "SYS-001", DocID: "system", DocTitle: "System", Type: "system-requirements", Status: "approved", Verdict: "pass", Title: "Thermal warning", Href: "02-system.html#SYS-001", Body: "shows a thermal warning", AttrTags: []string{"safety.asil=D"}},
+		{Key: "system/SYS-002", ID: "SYS-002", DocID: "system", DocTitle: "System", Type: "system-requirements", Status: "draft", Verdict: "skipped", Title: "Braking control", Href: "02-system.html#SYS-002", Body: "applies the brakes", AttrTags: nil},
+		{Key: "tests/TC-001", ID: "TC-001", DocID: "tests", DocTitle: "Tests", Type: "test-specs", Status: "approved", Verdict: "inconclusive", Title: "Thermal bench test", Href: "05-tests.html#TC-001", Body: "runs the thermal bench", AttrTags: []string{"safety.asil=D"}},
 	}
 }
 
@@ -690,7 +690,7 @@ func TestSearchFiltersAndFacets(t *testing.T) {
 		want string
 	}{
 		{name: "doc", q: Query{Q: "thermal", Doc: "software"}, want: "SW-001"},
-		{name: "level", q: Query{Q: "thermal", Level: "test-specs"}, want: "TC-001"},
+		{name: "level", q: Query{Q: "thermal", Type: "test-specs"}, want: "TC-001"},
 		{name: "status", q: Query{Q: "calibration", Status: "draft"}, want: "SW-002"},
 		{name: "verdict", q: Query{Q: "brakes", Verdict: "skipped"}, want: "SYS-002"},
 		{name: "attr", q: Query{Q: "calibration", Attrs: []string{"safety.asil=B"}}, want: "SW-002"},
@@ -721,8 +721,8 @@ func TestSearchFiltersAndFacets(t *testing.T) {
 	if resp.Facets["verdict"]["pass"] != 1 || len(resp.Facets["verdict"]) != 1 {
 		t.Errorf("verdict facets = %v", resp.Facets["verdict"])
 	}
-	if resp.Facets["level"]["system-requirements"] != 1 {
-		t.Errorf("level facets = %v", resp.Facets["level"])
+	if resp.Facets["type"]["system-requirements"] != 1 {
+		t.Errorf("type facets = %v", resp.Facets["type"])
 	}
 
 	// A filter that matches nothing yields no hits and empty facet buckets.

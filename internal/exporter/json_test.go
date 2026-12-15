@@ -16,12 +16,9 @@ import (
 // exercise every table.
 func jsonDocs() []model.Document {
 	up := model.Document{
-		Path:  "/spec/up",
-		Title: "Upstream",
-		XReqmd: &model.XReqmd{
-			Level:      "upstream-level",
-			DocumentID: "upstream",
-		},
+		Path:   "/spec/up",
+		Title:  "Upstream",
+		XReqmd: &model.XReqmd{Type: "upstream-level", DocumentID: "upstream"},
 		Nodes: []*model.Node{
 			{
 				ID:     "UP-001",
@@ -33,12 +30,9 @@ func jsonDocs() []model.Document {
 		},
 	}
 	down := model.Document{
-		Path:  "/spec/down",
-		Title: "Downstream",
-		XReqmd: &model.XReqmd{
-			Level:      "downstream-level",
-			DocumentID: "downstream",
-		},
+		Path:   "/spec/down",
+		Title:  "Downstream",
+		XReqmd: &model.XReqmd{Type: "downstream-level", DocumentID: "downstream"},
 		Nodes: []*model.Node{
 			{
 				Title: "Brakes",
@@ -157,8 +151,8 @@ func TestJSONExportRequirements(t *testing.T) {
 	if dn == nil {
 		t.Fatal("DN-001 row missing")
 	}
-	if _, ok := dn["type"]; ok {
-		t.Error("the type column is gone: the table holds requirements only")
+	if _, ok := dn["type"]; !ok {
+		t.Error("the document type column is missing")
 	}
 	// section_path is empty for a top-level requirement; ordinal is the
 	// 1-based document order used to reproduce authoring order.
@@ -171,8 +165,8 @@ func TestJSONExportRequirements(t *testing.T) {
 	if dn["status"] != "approved" {
 		t.Errorf("DN-001 status = %v, want approved", dn["status"])
 	}
-	if dn["level"] != "downstream-level" {
-		t.Errorf("DN-001 level = %v, want downstream-level", dn["level"])
+	if dn["type"] != "downstream-level" {
+		t.Errorf("DN-001 type = %v, want downstream-level", dn["type"])
 	}
 	// Built-ins are promoted; trace is a top-level array.
 	trace, ok := dn["trace"].([]any)

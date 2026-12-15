@@ -43,12 +43,10 @@ func Document() (exchange.Document, error) {
 		}
 	}
 	if x, ok := raw["x-reqmd"].(map[string]any); ok {
-		d.XReqmd.Level = asString(x["level"])
+		d.XReqmd.Type = asString(x["type"])
 		d.XReqmd.IDPrefix = asString(x["id-prefix"])
-		if up, ok := x["upstream"].(map[string]any); ok {
-			d.XReqmd.Upstream = &exchange.Upstream{
-				Sources: asStrings(up["sources"]),
-			}
+		if up, ok := x["upstream"]; ok {
+			d.XReqmd.Upstream = asStrings(up)
 		}
 		// A declared requires-trace-from survives the projection, including
 		// the empty list: that is the document-wide opt-out, and collapsing
@@ -70,15 +68,17 @@ func asString(v any) string {
 }
 
 func asStrings(v any) []string {
-	items, ok := v.([]any)
-	if !ok {
-		return nil
-	}
-	out := make([]string, 0, len(items))
-	for _, it := range items {
-		if s, ok := it.(string); ok {
-			out = append(out, s)
+	switch items := v.(type) {
+	case []string:
+		return append([]string(nil), items...)
+	case []any:
+		out := make([]string, 0, len(items))
+		for _, it := range items {
+			if s, ok := it.(string); ok {
+				out = append(out, s)
+			}
 		}
+		return out
 	}
-	return out
+	return nil
 }

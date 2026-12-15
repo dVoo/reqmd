@@ -35,7 +35,33 @@ func wrapValidationError(attrs map[string]any, err error) error {
 	if _, hasStatus := attrs[model.AttrStatus]; hasStatus && isAbout(msg, model.AttrStatus) {
 		msg += "\n  → hint: did you mean \"draft\" or \"approved\"?"
 	}
+	if v, has := attrs[model.AttrRequiresTraceFrom]; has && isAbout(msg, model.AttrRequiresTraceFrom) && attrHasPathLikeToken(v) {
+		msg += "\n  → hint: path-based links are not supported; use a document-id or document type token"
+	}
 	return fmt.Errorf("validating attributes: %s", msg)
+}
+
+// attrHasPathLikeToken reports whether one attribute value (a scalar or a list
+// of scalars) carries a path-like token, so the requires-trace-from hint only
+// appears when the value really looks like a directory path.
+func attrHasPathLikeToken(v any) bool {
+	switch val := v.(type) {
+	case string:
+		return isPathLikeToken(strings.TrimSpace(val))
+	case []any:
+		for _, item := range val {
+			if s, ok := item.(string); ok && isPathLikeToken(strings.TrimSpace(s)) {
+				return true
+			}
+		}
+	case []string:
+		for _, s := range val {
+			if isPathLikeToken(strings.TrimSpace(s)) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // isAbout reports whether one rendered violation line is about the named
@@ -44,7 +70,7 @@ func wrapValidationError(attrs map[string]any, err error) error {
 // "status". A line at the instance root carries no path and never matches.
 func isAbout(msg, name string) bool {
 	for _, line := range strings.Split(msg, "; ") {
-		if strings.HasPrefix(line, name+":") || strings.HasPrefix(line, `["`+name+`"]`) {
+		if strings.HasPrefix(line, name+":") || strings.HasPrefix(line, name+"[") || strings.HasPrefix(line, `["`+name+`"]`) {
 			return true
 		}
 	}

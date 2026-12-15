@@ -31,7 +31,7 @@ allOf:
   - $ref: https://example.test/reqmd/base.json
 x-reqmd:
   document-id: sw
-  level: software
+  type: software
   id-prefix: SW-
 `
 
@@ -147,10 +147,8 @@ allOf:
   - $ref: https://example.test/reqmd/base.json
 x-reqmd:
   document-id: sw
-  level: software
-  upstream:
-    sources:
-      - ../sys/
+  type: software
+  upstream: [sys]
 `
 
 const staleSysDoc = `$schema: https://json-schema.org/draft/2020-12/schema
@@ -158,7 +156,7 @@ title: System
 type: object
 x-reqmd:
   document-id: sys
-  level: system
+  type: system
 `
 
 // writeStaleSpec writes a two-document V-model whose software schema composes a
@@ -175,8 +173,8 @@ func writeStaleSpec(t *testing.T) (root, basePath string) {
 }
 
 // TestApply_BrokenComposedSchemaDropsXReqmd: a schema that compiled once and
-// then fails must not keep the previous x-reqmd block. Its document-id, level,
-// upstream sources and disjoint-check names drive findings, so a stale block
+// then fails must not keep the previous x-reqmd block. Its document-id, type,
+// upstream tokens and disjoint-check names drive findings, so a stale block
 // makes the resident report disagree with a cold run over the same tree.
 func TestApply_BrokenComposedSchemaDropsXReqmd(t *testing.T) {
 	root, basePath := writeStaleSpec(t)

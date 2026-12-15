@@ -14,9 +14,7 @@ properties:
 additionalProperties: false
 x-reqmd:
   document-id: sw
-  level: software
+  type: software
   id-prefix: SW-
   requires-trace-from: [tests]
-  upstream:
-    sources:
-      - ../sys/
+  upstream: [sys]

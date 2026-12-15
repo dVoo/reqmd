@@ -41,6 +41,7 @@ type Options struct {
 	Dir             string
 	Lang            string
 	IDPrefix        string
+	Upstream        []string
 	HeuristicTraces bool
 	LinkTests       bool
 }

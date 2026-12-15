@@ -58,6 +58,11 @@ type RenderHooks struct {
 	// QueueHref, when set, is the deep link a project-home queue item points at
 	// (serve adds the page and keeps the queue's URL state).
 	QueueHref func(docPath, reqID, query string) string
+
+	// Filtered marks a view rendered under an active --filter expression.
+	// Planned chain cards (explicit document-id upstream targets with no real
+	// traces) are hidden in a filtered view; serve always leaves this false.
+	Filtered bool
 }
 
 // threshold is the requirement count above which a document paginates.
@@ -312,7 +317,11 @@ func RenderDocPage(w io.Writer, spec DocPageSpec) error {
 	}
 	renderToolbar(b, view, rd)
 	_, _ = b.WriteString("<main class=\"views\" id=\"main\">\n")
-	renderDocumentView(b, view, rd, spec.Properties, spec.Graph, spec.ResolveLink, spec.Chain, &diagram)
+	chain := spec.Chain
+	if spec.Hooks.Filtered {
+		chain = chain.withoutPlanned()
+	}
+	renderDocumentView(b, view, rd, spec.Properties, spec.Graph, spec.ResolveLink, chain, &diagram)
 	// Analytical views are empty shells filled on demand by the client.
 	_, _ = b.WriteString(`<section class="view" data-view-panel="table" hidden></section>` + "\n")
 	_, _ = b.WriteString(`<section class="view" data-view-panel="trace" hidden></section>` + "\n")

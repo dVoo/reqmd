@@ -10,19 +10,19 @@ import (
 // topology rules where the HTML export reads them.
 
 func TestComputeBoundaries_MixedTopology(t *testing.T) {
-	// Doc A: root (no upstream sources) — referenced by B → not leaf.
+	// Doc A: root (no upstream tokens) — referenced by B → not leaf.
 	// Doc B: has upstream pointing at A → not root. Referenced by C → not leaf.
 	// Doc C: has upstream pointing at B → not root. Not referenced → leaf.
 	// Doc X: external → forced root. Not referenced → leaf.
 	// Doc D: has upstream pointing at B (not root) AND referenced by E (not leaf).
 	// Doc E: has upstream pointing at D (not root) AND not referenced → leaf.
 	docs := []model.Document{
-		{Path: "/spec/A"},
-		{Path: "/spec/B", XReqmd: &model.XReqmd{Upstream: &model.TraceUpstream{Sources: []string{"../A/"}}}},
-		{Path: "/spec/C", XReqmd: &model.XReqmd{Upstream: &model.TraceUpstream{Sources: []string{"../B/"}}}},
-		{Path: "/spec/X", XReqmd: &model.XReqmd{External: true}},
-		{Path: "/spec/D", XReqmd: &model.XReqmd{Upstream: &model.TraceUpstream{Sources: []string{"../B/"}}}},
-		{Path: "/spec/E", XReqmd: &model.XReqmd{Upstream: &model.TraceUpstream{Sources: []string{"../D/"}}}},
+		{Path: "/spec/A", XReqmd: &model.XReqmd{DocumentID: "a", Type: "a-type"}},
+		{Path: "/spec/B", XReqmd: &model.XReqmd{DocumentID: "b", Type: "b-type", Upstream: []string{"a"}}},
+		{Path: "/spec/C", XReqmd: &model.XReqmd{DocumentID: "c", Type: "c-type", Upstream: []string{"b"}}},
+		{Path: "/spec/X", XReqmd: &model.XReqmd{DocumentID: "x", Type: "x-type", External: true}},
+		{Path: "/spec/D", XReqmd: &model.XReqmd{DocumentID: "d", Type: "d-type", Upstream: []string{"b"}}},
+		{Path: "/spec/E", XReqmd: &model.XReqmd{DocumentID: "e", Type: "e-type", Upstream: []string{"d"}}},
 	}
 
 	got := model.ComputeDocBoundaries(docs)
@@ -56,16 +56,16 @@ func TestComputeBoundaries_MixedTopology(t *testing.T) {
 }
 
 func TestComputeBoundaries_ExternalOverridesSources(t *testing.T) {
-	// External doc with sources should still be root.
+	// External doc with upstream tokens should still be root.
 	docs := []model.Document{
 		{Path: "/spec/ext", XReqmd: &model.XReqmd{
-			External: true,
-			Upstream: &model.TraceUpstream{Sources: []string{"../something/"}},
+			DocumentID: "ext", Type: "ext-type", External: true,
+			Upstream: []string{"something"},
 		}},
 	}
 	got := model.ComputeDocBoundaries(docs)
 	if got["/spec/ext"].IsRoot != true {
-		t.Errorf("external doc with sources should be root, got %+v", got["/spec/ext"])
+		t.Errorf("external doc with upstream tokens should be root, got %+v", got["/spec/ext"])
 	}
 }
 
@@ -82,12 +82,24 @@ func TestComputeBoundaries_NilXReqmd(t *testing.T) {
 }
 
 func TestComputeBoundaries_EmptySources(t *testing.T) {
-	// Doc with x-reqmd but no upstream sources: should still be root.
+	// Doc with x-reqmd but no upstream tokens: should still be root.
 	docs := []model.Document{
-		{Path: "/spec/empty", XReqmd: &model.XReqmd{Upstream: &model.TraceUpstream{Sources: []string{}}}},
+		{Path: "/spec/empty", XReqmd: &model.XReqmd{Upstream: []string{}}},
 	}
 	got := model.ComputeDocBoundaries(docs)
 	if got["/spec/empty"].IsRoot != true {
-		t.Errorf("empty-sources doc should be root, got %+v", got["/spec/empty"])
+		t.Errorf("empty-upstream doc should be root, got %+v", got["/spec/empty"])
+	}
+}
+
+func TestComputeBoundaries_TypeTokenMarksAllDeclaringDocs(t *testing.T) {
+	docs := []model.Document{
+		{Path: "/spec/a", XReqmd: &model.XReqmd{DocumentID: "a", Type: "shared-type"}},
+		{Path: "/spec/b", XReqmd: &model.XReqmd{DocumentID: "b", Type: "shared-type"}},
+		{Path: "/spec/c", XReqmd: &model.XReqmd{DocumentID: "c", Type: "c-type", Upstream: []string{"shared-type"}}},
+	}
+	got := model.ComputeDocBoundaries(docs)
+	if got["/spec/a"].IsLeaf || got["/spec/b"].IsLeaf {
+		t.Errorf("type-token targets should not be leaves: a=%+v b=%+v", got["/spec/a"], got["/spec/b"])
 	}
 }

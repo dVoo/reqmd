@@ -396,8 +396,8 @@ func (w *Workspace) loadSchema(entry *DocEntry) error {
 	entry.Compiled, entry.CompileErr = schema.Compile(entry.Schema, entry.Dir, w.registry)
 	if entry.CompileErr != nil {
 		// A failed compile leaves nothing the previous one produced. A stale
-		// x-reqmd block would keep the document's identity, its level and its
-		// upstream sources alive, so the resident report would carry findings a
+		// x-reqmd block would keep the document's identity, its type and its
+		// upstream tokens alive, so the resident report would carry findings a
 		// cold run over the same tree does not have.
 		entry.Compiled, entry.XReqmd, entry.Properties = nil, nil, nil
 		return nil // the schema error already covers a malformed x-reqmd block

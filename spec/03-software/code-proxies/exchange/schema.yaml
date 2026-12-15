@@ -40,8 +40,6 @@ x-reqmd:
     document-id: exchange
     id-prefix: CODE-exchange-
     imported-from: code-proxies
-    level: imported-requirements
+    type: imported-requirements
+    upstream: [software]
     requires-trace-from: []
-    upstream:
-        sources:
-            - ..

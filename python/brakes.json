@@ -47,7 +47,7 @@
       },
       "x-reqmd": {
         "id-prefix": "DOORS-",
-        "level": "stakeholder-requirements",
+        "type": "stakeholder-requirements",
         "external": true,
         "dir": "brakes"
       }

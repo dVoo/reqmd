@@ -40,8 +40,6 @@ x-reqmd:
     document-id: filter
     id-prefix: CODE-filter-
     imported-from: code-proxies
-    level: imported-requirements
+    type: imported-requirements
+    upstream: [software]
     requires-trace-from: []
-    upstream:
-        sources:
-            - ..

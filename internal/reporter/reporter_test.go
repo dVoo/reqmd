@@ -827,7 +827,7 @@ func TestFormatListTo_Golden(t *testing.T) {
 			}},
 			// A multi-line value is sanitized: the row stays one line with a
 			// fixed column count.
-			want: "=== spec/example ===\nType       | ID                       | note         | status       | \n----------------------------------------------------------------------\nsection    | Preamble                 |              |              | \nreq        | REQ-001: First           | line one line two | approved     | \nreq        | REQ-002                  |              | draft        | \n\n",
+			want: "=== spec/example ===\nKind       | ID                       | note         | status       | \n----------------------------------------------------------------------\nsection    | Preamble                 |              |              | \nreq        | REQ-001: First           | line one line two | approved     | \nreq        | REQ-002                  |              | draft        | \n\n",
 		},
 		{
 			name: "value wider than its column",
@@ -837,7 +837,7 @@ func TestFormatListTo_Golden(t *testing.T) {
 					{Kind: model.KindRequirement, ID: "REQ-WITH-A-VERY-LONG-IDENTIFIER-THAT-EXCEEDS-THE-COLUMN", Title: "A title that runs past the id column width", Attrs: map[string]any{"status": "approved"}},
 				},
 			}},
-			want: "=== spec/long ===\nType       | ID                       | status       | \n-------------------------------------------------------\nreq        | REQ-WITH-A-VERY-LONG-IDENTIFIER-THAT-EXCEEDS-THE-COLUMN: A title that runs past the id column width | approved     | \n\n",
+			want: "=== spec/long ===\nKind       | ID                       | status       | \n-------------------------------------------------------\nreq        | REQ-WITH-A-VERY-LONG-IDENTIFIER-THAT-EXCEEDS-THE-COLUMN: A title that runs past the id column width | approved     | \n\n",
 		},
 	}
 	for _, tc := range cases {
@@ -946,7 +946,7 @@ func TestFormatListTo_SanitizesIDTitleAndPropertyNames(t *testing.T) {
 		t.Fatalf("FormatListTo: %v", err)
 	}
 	want := "=== spec/plain ===\n" +
-		"Type       | ID                       | status       | \n" +
+		"Kind       | ID                       | status       | \n" +
 		"-------------------------------------------------------\n" +
 		"req        | REQ-001: First           | approved     | \n" +
 		"\n"

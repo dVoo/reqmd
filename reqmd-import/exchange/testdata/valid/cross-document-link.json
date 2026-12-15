@@ -20,7 +20,8 @@
       "key": "down",
       "title": "Down",
       "x-reqmd": {
-        "id-prefix": "DN-"
+        "id-prefix": "DN-",
+        "upstream": ["upstream"]
       },
       "items": [
         {

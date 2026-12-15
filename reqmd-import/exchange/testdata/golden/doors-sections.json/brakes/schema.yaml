@@ -14,4 +14,4 @@ type: object
 x-reqmd:
     external: true
     id-prefix: DOORS-
-    level: stakeholder-requirements
+    type: stakeholder-requirements

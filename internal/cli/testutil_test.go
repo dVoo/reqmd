@@ -106,7 +106,7 @@ func writeDisjointSpec(t *testing.T) string {
 	root := t.TempDir()
 	writeFile(t, root, "sys/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sys\n")
 	writeFile(t, root, "sys/sys.md", "# System\n\n"+mdReq("SYS-001", "Platform", "status: approved\nvariant: [Premium]\n"))
-	writeFile(t, root, "sw/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sw\n")
+	writeFile(t, root, "sw/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sw\n  upstream: [sys]\n")
 	writeFile(t, root, "sw/sw.md", "# Software\n\n"+mdReq("SW-001", "Base client", "status: approved\nvariant: [Base]\ntrace: [sys/SYS-001]\n"))
 	return root
 }
@@ -119,7 +119,7 @@ func writeDisjointCleanSpec(t *testing.T) string {
 	root := t.TempDir()
 	writeFile(t, root, "sys/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sys\n")
 	writeFile(t, root, "sys/sys.md", "# System\n\n"+mdReq("SYS-001", "Platform", "status: approved\nvariant: [Premium]\n"))
-	writeFile(t, root, "sw/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sw\n  disjoint-check: variant\n")
+	writeFile(t, root, "sw/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sw\n  type: software\n  upstream: [sys]\n  disjoint-check: variant\n")
 	writeFile(t, root, "sw/sw.md", "# Software\n\n"+mdReq("SW-001", "Premium client", "status: approved\nvariant: [Base, Premium]\ntrace: [sys/SYS-001]\n"))
 	return root
 }
@@ -130,9 +130,9 @@ func writeDisjointCleanSpec(t *testing.T) string {
 func writeCoverageSpec(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	writeFile(t, root, "sys/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sys\n  level: system\n")
+	writeFile(t, root, "sys/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sys\n  type: system\n")
 	writeFile(t, root, "sys/sys.md", "# System\n\n"+mdReq("SYS-001", "Platform", "status: approved\nvariant: [Base]\nrequires-trace-from: [software]\n"))
-	writeFile(t, root, "sw/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sw\n  level: software\n  upstream:\n    sources:\n      - ../sys/\n")
+	writeFile(t, root, "sw/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sw\n  type: software\n  upstream: [sys]\n")
 	writeFile(t, root, "sw/sw.md", "# Software\n\n"+mdReq("SW-001", "Premium client", "status: approved\nvariant: [Premium]\ntrace: [sys/SYS-001]\n"))
 	return root
 }

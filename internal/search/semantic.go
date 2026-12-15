@@ -373,7 +373,7 @@ func (e *SemanticEngine) hybrid(q Query, snap semanticSnapshot, query []int8, st
 			ID:        rec.ID,
 			DocID:     rec.DocID,
 			DocTitle:  rec.DocTitle,
-			Level:     rec.Level,
+			Type:      rec.Type,
 			Status:    rec.Status,
 			Verdict:   rec.Verdict,
 			Title:     rec.Title,
@@ -565,7 +565,7 @@ func (e *SemanticEngine) isClosed() bool {
 // countRecordFacets bumps the four facet dimensions for one record.
 func countRecordFacets(facets Facets, rec *Record) {
 	countFacet(facets["doc"], rec.DocID)
-	countFacet(facets["level"], rec.Level)
+	countFacet(facets["type"], rec.Type)
 	countFacet(facets["status"], rec.Status)
 	countFacet(facets["verdict"], rec.Verdict)
 }

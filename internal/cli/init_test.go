@@ -18,7 +18,7 @@ func TestInit_GenericPreset(t *testing.T) {
 	}
 
 	schema := readFileString(t, filepath.Join(dir, "schema.yaml"))
-	for _, want := range []string{`level: "requirements"`, `id-prefix: "REQ-"`, `title: "my-spec Requirements"`} {
+	for _, want := range []string{`type: "requirements"`, `document-id: "my-spec"`, `id-prefix: "REQ-"`, `title: "my-spec Requirements"`} {
 		if !strings.Contains(schema, want) {
 			t.Errorf("schema.yaml missing %q:\n%s", want, schema)
 		}
@@ -30,7 +30,7 @@ func TestInit_GenericPreset(t *testing.T) {
 	}
 }
 
-// TestInit_ResultsPreset checks the results preset overrides level and prefix
+// TestInit_ResultsPreset checks the results preset overrides type and prefix
 // so the scaffolded directory is a valid manual-results document.
 func TestInit_ResultsPreset(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "results")
@@ -41,7 +41,7 @@ func TestInit_ResultsPreset(t *testing.T) {
 	}
 
 	schema := readFileString(t, filepath.Join(dir, "schema.yaml"))
-	for _, want := range []string{"level: verify-results", `id-prefix: "VR"`, "x-reqmd.outcome"} {
+	for _, want := range []string{"type: verify-results", `id-prefix: "VR"`, "x-reqmd.outcome"} {
 		if !strings.Contains(schema, want) {
 			t.Errorf("results schema missing %q:\n%s", want, schema)
 		}
@@ -49,11 +49,11 @@ func TestInit_ResultsPreset(t *testing.T) {
 }
 
 // TestInit_CustomPresetDir checks a preset directory renders both templates
-// with the schema variables. The preset owns the level, so a custom preset
-// renders the default level rather than one supplied on the command line.
+// with the schema variables. The preset owns the type, so a custom preset
+// renders the default type rather than one supplied on the command line.
 func TestInit_CustomPresetDir(t *testing.T) {
 	preset := t.TempDir()
-	writeFile(t, preset, "schema.yaml.tmpl", "x-reqmd:\n  level: \"{{ .Level }}\"\n  id-prefix: {{ .IDPrefix }}\n")
+	writeFile(t, preset, "schema.yaml.tmpl", "x-reqmd:\n  type: \"{{ .Type }}\"\n  id-prefix: {{ .IDPrefix }}\n")
 	writeFile(t, preset, "example.md.tmpl", "# {{ .Title }}\n\n## {{ .IDPrefix }}001\n```reqmd\nstatus: draft\n```\n")
 
 	target := filepath.Join(t.TempDir(), "custom")
@@ -63,7 +63,7 @@ func TestInit_CustomPresetDir(t *testing.T) {
 	}
 
 	schema := readFileString(t, filepath.Join(target, "schema.yaml"))
-	if !strings.Contains(schema, "id-prefix: SC-") || !strings.Contains(schema, `level: "requirements"`) {
+	if !strings.Contains(schema, "id-prefix: SC-") || !strings.Contains(schema, `type: "requirements"`) {
 		t.Errorf("custom schema not rendered with variables:\n%s", schema)
 	}
 	example := readFileString(t, filepath.Join(target, "requirements.md"))
@@ -100,7 +100,7 @@ func readFileString(t *testing.T, path string) string {
 
 // minimalPresetSchema is a valid schema for custom-preset fixtures.
 const minimalPresetSchema = `x-reqmd:
-  level: requirements
+  type: requirements
 $schema: "https://json-schema.org/draft/2020-12/schema"
 $id: "p"
 title: "P"

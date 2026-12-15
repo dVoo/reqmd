@@ -628,6 +628,12 @@ func renderChainCard(b *bufio.Writer, card ChainCard) {
 	if card.IsExternal {
 		classes = append(classes, "chain-card--external")
 	}
+	if card.Planned {
+		classes = append(classes, "chain-card--planned")
+	}
+	if card.Violation {
+		classes = append(classes, "chain-card--violation")
+	}
 	display := card.Title
 	if display == "" {
 		display = card.DirName
@@ -636,10 +642,34 @@ func renderChainCard(b *bufio.Writer, card ChainCard) {
 	escapedDir := html.EscapeString(card.DirName)
 	escapedHref := html.EscapeString(PageHref(card.Path))
 
+	// state spans carry the hybrid card state (planned / violation) and the
+	// real cross-document trace count, so a reader sees why a card is present.
+	var state strings.Builder
+	if card.TraceCount > 0 {
+		fmt.Fprintf(&state, `<span class="chain-card-trace-count">%d %s</span>`, card.TraceCount, plural(card.TraceCount, "trace"))
+	}
+	if card.Planned {
+		state.WriteString(`<span class="chain-card-state">planned</span>`)
+	}
+	if card.Violation {
+		state.WriteString(`<span class="chain-card-state chain-card-state--violation">upstream violation</span>`)
+	}
+	stateHTML := state.String()
+
+	dataAttrs := fmt.Sprintf(` data-traces="%d"`, card.TraceCount)
+	if card.Planned {
+		dataAttrs += ` data-planned="true"`
+	}
+	if card.Violation {
+		dataAttrs += ` data-violation="true"`
+	}
+
 	if card.IsCurrent || card.Path == "" {
 		_, _ = b.WriteString("      <span class=\"")
 		_, _ = b.WriteString(strings.Join(classes, " "))
-		_, _ = b.WriteString("\" aria-current=\"page\">\n")
+		_, _ = b.WriteString("\" aria-current=\"page\"")
+		_, _ = b.WriteString(dataAttrs)
+		_, _ = b.WriteString(">\n")
 		if card.IsExternal {
 			_, _ = b.WriteString("        <span class=\"chain-card-glyph\" aria-hidden=\"true\">&#8599;</span>\n")
 		}
@@ -648,6 +678,10 @@ func renderChainCard(b *bufio.Writer, card ChainCard) {
 		_, _ = b.WriteString("</span>\n")
 		_, _ = b.WriteString("        <span class=\"chain-card-meta\">")
 		_, _ = b.WriteString(escapedDir)
+		if stateHTML != "" {
+			_, _ = b.WriteString(" · ")
+			_, _ = b.WriteString(stateHTML)
+		}
 		_, _ = b.WriteString("</span>\n")
 		_, _ = b.WriteString("      </span>\n")
 		return
@@ -657,7 +691,9 @@ func renderChainCard(b *bufio.Writer, card ChainCard) {
 	_, _ = b.WriteString(strings.Join(classes, " "))
 	_, _ = b.WriteString("\" href=\"")
 	_, _ = b.WriteString(escapedHref)
-	_, _ = b.WriteString("\">\n")
+	_, _ = b.WriteString("\"")
+	_, _ = b.WriteString(dataAttrs)
+	_, _ = b.WriteString(">\n")
 	if card.IsExternal {
 		_, _ = b.WriteString("        <span class=\"chain-card-glyph\" aria-hidden=\"true\">&#8599;</span>\n")
 	}
@@ -666,6 +702,10 @@ func renderChainCard(b *bufio.Writer, card ChainCard) {
 	_, _ = b.WriteString("</span>\n")
 	_, _ = b.WriteString("        <span class=\"chain-card-meta\">")
 	_, _ = b.WriteString(escapedDir)
+	if stateHTML != "" {
+		_, _ = b.WriteString(" · ")
+		_, _ = b.WriteString(stateHTML)
+	}
 	_, _ = b.WriteString("</span>\n")
 	_, _ = b.WriteString("      </a>\n")
 }

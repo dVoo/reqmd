@@ -40,8 +40,5 @@ x-reqmd:
     document-id: reqmd_io
     id-prefix: CODE-reqmd_io-
     imported-from: code-proxies
-    level: imported-requirements
+    type: imported-requirements
     requires-trace-from: []
-    upstream:
-        sources:
-            - ..

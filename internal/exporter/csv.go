@@ -36,10 +36,10 @@ func (c *CSV) Export(w io.Writer, doc model.Document, propOrder []string) (err e
 		}
 	}()
 
-	// Header: Type, ID, Title, properties..., Body, Rationale, [Verdict, Verdict Source, Verdict Cases]
+	// Header: Kind, ID, Title, properties..., Body, Rationale, [Verdict, Verdict Source, Verdict Cases]
 	hasVerdicts := c.verdicts != nil
 	header := make([]string, 0, 4+len(propOrder)+2+3)
-	header = append(header, "Type", "ID", "Title")
+	header = append(header, "Kind", "ID", "Title")
 	header = append(header, propertyColumns(propOrder, hasVerdicts)...)
 	header = append(header, "Body", "Rationale")
 	if hasVerdicts {
@@ -96,7 +96,7 @@ func (c *CSV) Export(w io.Writer, doc model.Document, propOrder []string) (err e
 // metaColumns are the fixed CSV headers, plus the verdict ones when they are
 // active. A schema may declare a property with one of these names.
 var metaColumns = map[string]struct{}{
-	"Type": {}, "ID": {}, "Title": {}, "Body": {}, "Rationale": {},
+	"Kind": {}, "ID": {}, "Title": {}, "Body": {}, "Rationale": {},
 	"Verdict": {}, "Verdict Source": {}, "Verdict Cases": {},
 }
 

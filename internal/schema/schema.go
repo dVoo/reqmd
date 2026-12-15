@@ -385,9 +385,9 @@ func depsUnchanged(deps map[string][32]byte) bool {
 	return true
 }
 
-// TokenPattern is the lowercase token shape shared by document-id values,
-// requires-trace-from coverage tokens (and its built-in item pattern) and
-// document defaults, which name document-ids or levels.
+// TokenPattern is the lowercase token shape shared by document-id, type,
+// upstream and requires-trace-from tokens (and its built-in item pattern),
+// which name document-ids or document types.
 const TokenPattern = `^[a-z0-9_-]+$`
 
 // StatusAdditionPattern matches x-reqmd.additional-status-values entries:
@@ -405,7 +405,7 @@ var (
 // understand, and would otherwise be dropped without a word.
 var xReqmdKeys = map[string]struct{}{
 	"document-id":              {},
-	"level":                    {},
+	"type":                     {},
 	"id-prefix":                {},
 	"external":                 {},
 	"mandatory-disposition":    {},
@@ -436,20 +436,25 @@ func validateXReqmd(normMap map[string]any, schemaPath string) error {
 	for _, key := range slices.Sorted(maps.Keys(xr)) {
 		val := xr[key]
 		if _, known := xReqmdKeys[key]; !known {
+			if key == "level" {
+				return fmt.Errorf("%s/schema.yaml: x-reqmd: unknown x-reqmd key %q (renamed to %q)", schemaPath, key, "type")
+			}
 			return fmt.Errorf("%s/schema.yaml: x-reqmd: unknown key %q", schemaPath, key)
 		}
 		var err error
 		switch key {
 		case "document-id":
 			err = requireToken(val)
-		case "level", "id-prefix", "imported-from":
+		case "type":
+			err = validateTypeToken(val)
+		case "id-prefix", "imported-from":
 			err = requireString(val)
 		case "external", "mandatory-disposition", "ignore-status":
 			if _, isBool := val.(bool); !isBool {
 				err = fmt.Errorf("must be a boolean, got %T", val)
 			}
 		case "upstream":
-			err = validateUpstream(val)
+			_, err = collectUpstream(normMap, schemaPath)
 		case "disjoint-check":
 			err = validateStringOrList(val)
 		case "requires-trace-from":
@@ -458,7 +463,7 @@ func validateXReqmd(normMap map[string]any, schemaPath string) error {
 			_, err = collectStatusAdditions(normMap, schemaPath)
 		}
 		if err != nil {
-			if key == "requires-trace-from" || key == "additional-status-values" {
+			if key == "upstream" || key == "requires-trace-from" || key == "additional-status-values" {
 				return err // collectors already name the file and field
 			}
 			return fmt.Errorf("%s/schema.yaml: x-reqmd.%s: %w", schemaPath, key, err)
@@ -479,6 +484,14 @@ func requireString(val any) error {
 	return nil
 }
 
+// isPathLikeToken reports whether a token looks like a filesystem path rather
+// than a document-id or type token. Path-like tokens get an explicit message
+// before the token pattern check runs, so "../system" is never reported as a
+// mere character-class violation.
+func isPathLikeToken(s string) bool {
+	return strings.ContainsAny(s, `/\`) || strings.Contains(s, "..") || strings.HasPrefix(s, ".")
+}
+
 // requireToken accepts a non-empty string matching the document-id token
 // pattern (it is used as a trace-ref prefix, so it must be predictable).
 func requireToken(val any) error {
@@ -486,8 +499,28 @@ func requireToken(val any) error {
 		return err
 	}
 	s := val.(string)
+	if isPathLikeToken(s) {
+		return fmt.Errorf("invalid token %q: path-based links are not supported; use a document-id or document type token", s)
+	}
 	if !tokenPattern.MatchString(s) {
 		return fmt.Errorf("invalid value %q: must be lowercase alphanumeric+hyphen+underscore, matching %s", s, TokenPattern)
+	}
+	return nil
+}
+
+// validateTypeToken validates x-reqmd.type: an optional non-empty token, with
+// the path-like check before the token pattern so a directory path gets the
+// explicit message.
+func validateTypeToken(val any) error {
+	if err := requireString(val); err != nil {
+		return err
+	}
+	s := val.(string)
+	if isPathLikeToken(s) {
+		return fmt.Errorf("invalid token %q: path-based links are not supported; use a document-id or document type token", s)
+	}
+	if !tokenPattern.MatchString(s) {
+		return fmt.Errorf("invalid token %q: must be lowercase alphanumeric+hyphen+underscore, matching %s", s, TokenPattern)
 	}
 	return nil
 }
@@ -512,38 +545,69 @@ func validateStringOrList(val any) error {
 	}
 }
 
-// validateUpstream type-checks the upstream block: a map with a non-empty
-// `sources` list of directory paths, and no other keys.
-func validateUpstream(val any) error {
-	m, ok := val.(map[string]any)
-	if !ok {
-		return fmt.Errorf("must be a map with a 'sources' list, got %T", val)
-	}
-	for key := range m {
-		if key != "sources" {
-			return fmt.Errorf("unknown key %q (only 'sources' is supported)", key)
+// upstreamShapeMessage is the explicit error a path-based upstream map gets:
+// the old shape was `upstream: {sources: [...]}` and silently accepting it (or
+// reporting only a type mismatch) would hide that path-based links are gone.
+const upstreamShapeMessage = `x-reqmd.upstream must be a list of document-id or type tokens (path-based upstream.sources was removed)`
+
+// validateTokenList validates one token list (upstream or requires-trace-from).
+// Tokens are trimmed, checked for the explicit path shape before the token
+// pattern, and rejected when duplicated.
+func validateTokenList(tokens []string, field, schemaPath string) ([]string, error) {
+	seen := make(map[string]bool, len(tokens))
+	out := make([]string, 0, len(tokens))
+	for _, s := range tokens {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			return nil, fmt.Errorf("%s/schema.yaml: x-reqmd.%s: empty/whitespace-only token rejected", schemaPath, field)
 		}
-	}
-	sources, ok := m["sources"]
-	if !ok {
-		return fmt.Errorf("must declare a 'sources' list")
-	}
-	list, ok := sources.([]any)
-	if !ok {
-		return fmt.Errorf("sources must be a list of directory paths, got %T", sources)
-	}
-	if len(list) == 0 {
-		// An empty list means the same as omitting the block (the document is a
-		// root), so it is almost always a truncated edit; say so instead of
-		// silently ignoring it.
-		return fmt.Errorf("sources must not be empty (omit the upstream block for a root document)")
-	}
-	for _, item := range list {
-		if err := requireString(item); err != nil {
-			return err
+		if isPathLikeToken(s) {
+			return nil, fmt.Errorf("%s/schema.yaml: x-reqmd.%s: invalid token %q: path-based links are not supported; use a document-id or document type token", schemaPath, field, s)
 		}
+		if !tokenPattern.MatchString(s) {
+			return nil, fmt.Errorf("%s/schema.yaml: x-reqmd.%s: invalid token %q: must be lowercase alphanumeric+hyphen+underscore, matching %s", schemaPath, field, s, TokenPattern)
+		}
+		if seen[s] {
+			return nil, fmt.Errorf("%s/schema.yaml: x-reqmd.%s: duplicate token %q", schemaPath, field, s)
+		}
+		seen[s] = true
+		out = append(out, s)
 	}
-	return nil
+	return out, nil
+}
+
+// collectUpstream reads x-reqmd.upstream: a flat list of document-id or type
+// tokens. An empty list is allowed and means the same strict top boundary as an
+// omitted upstream. A map/object shape (the removed path-based upstream.sources)
+// fails with the explicit path-removal message.
+func collectUpstream(normMap map[string]any, schemaPath string) ([]string, error) {
+	xr, ok := normMap["x-reqmd"].(map[string]any)
+	if !ok {
+		return nil, nil
+	}
+	raw, ok := xr["upstream"]
+	if !ok {
+		return nil, nil
+	}
+	if _, isMap := raw.(map[string]any); isMap {
+		return nil, fmt.Errorf("%s/schema.yaml: %s", schemaPath, upstreamShapeMessage)
+	}
+	var tokens []string
+	switch v := raw.(type) {
+	case []any:
+		for _, item := range v {
+			s, ok := item.(string)
+			if !ok {
+				return nil, fmt.Errorf("%s/schema.yaml: x-reqmd.upstream: every entry must be a string, got %T", schemaPath, item)
+			}
+			tokens = append(tokens, s)
+		}
+	case []string:
+		tokens = append(tokens, v...)
+	default:
+		return nil, fmt.Errorf("%s/schema.yaml: %s", schemaPath, upstreamShapeMessage)
+	}
+	return validateTokenList(tokens, "upstream", schemaPath)
 }
 
 // collectRequiresTraceFromDefault reads x-reqmd.requires-trace-from (the
@@ -580,23 +644,7 @@ func collectRequiresTraceFromDefault(normMap map[string]any, schemaPath string) 
 		return nil, fmt.Errorf("%s/schema.yaml: x-reqmd.requires-trace-from: must be an array of strings (or a single string), got %T", schemaPath, raw)
 	}
 
-	seen := make(map[string]bool, len(tokens))
-	out := make([]string, 0, len(tokens))
-	for _, s := range tokens {
-		s = strings.TrimSpace(s)
-		if s == "" {
-			return nil, fmt.Errorf("%s/schema.yaml: x-reqmd.requires-trace-from: empty/whitespace-only token rejected", schemaPath)
-		}
-		if !tokenPattern.MatchString(s) {
-			return nil, fmt.Errorf("%s/schema.yaml: x-reqmd.requires-trace-from: invalid token %q: must be lowercase alphanumeric+hyphen+underscore, matching %s", schemaPath, s, TokenPattern)
-		}
-		if seen[s] {
-			return nil, fmt.Errorf("%s/schema.yaml: x-reqmd.requires-trace-from: duplicate token %q", schemaPath, s)
-		}
-		seen[s] = true
-		out = append(out, s)
-	}
-	return out, nil
+	return validateTokenList(tokens, "requires-trace-from", schemaPath)
 }
 
 // collectStatusAdditions reads x-reqmd.additional-status-values from a
@@ -984,6 +1032,23 @@ func decodeXReqmd(m map[string]any) (*model.XReqmd, error) {
 			} else {
 				delete(xrMap, "disjoint-check")
 			}
+		}
+	}
+
+	// Normalize upstream to a plain string slice, preserving an explicit empty
+	// list as a non-nil empty slice (strict top boundary either way).
+	if up, ok := xrMap["upstream"]; ok {
+		switch v := up.(type) {
+		case []any:
+			strs := make([]string, 0, len(v))
+			for _, item := range v {
+				if s, ok := item.(string); ok {
+					strs = append(strs, s)
+				}
+			}
+			xrMap["upstream"] = strs
+		case []string:
+			xrMap["upstream"] = slices.Clone(v)
 		}
 	}
 

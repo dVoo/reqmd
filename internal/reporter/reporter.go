@@ -186,13 +186,13 @@ func (r *Report) resultFindings() []graph.CheckResult {
 }
 
 // docFindings returns graph checks that belong to a document rather than to a
-// requirement (duplicate document-id, dangling upstream source). They have no
-// ReqID, so they are rendered in their own section.
+// requirement (duplicate document-id, document-id/type collision, unknown
+// upstream token). They have no ReqID, so they are rendered in their own section.
 func (r *Report) docFindings() []graph.CheckResult {
 	var out []graph.CheckResult
 	for _, gc := range r.GraphChecks {
 		switch gc.Code {
-		case graph.CodeDuplicateDocumentID, graph.CodeDanglingUpstream:
+		case graph.CodeDuplicateDocumentID, graph.CodeDocTokenCollision, graph.CodeUnknownUpstream:
 			out = append(out, gc)
 		}
 	}
@@ -416,7 +416,7 @@ func FormatListTo(w io.Writer, docs []DocumentSummary) error {
 }
 
 const (
-	typeWidth = 10
+	kindWidth = 10
 	idWidth   = 24
 	attrWidth = 12
 )
@@ -425,7 +425,7 @@ func writeList(b *bufio.Writer, docs []DocumentSummary) {
 	for _, doc := range docs {
 		fmt.Fprintf(b, "=== %s ===\n", doc.Path)
 		// Header row
-		fmt.Fprintf(b, "%-*s", typeWidth, "Type")
+		fmt.Fprintf(b, "%-*s", kindWidth, "Kind")
 		b.WriteString(" | ")
 		fmt.Fprintf(b, "%-*s", idWidth, "ID")
 		b.WriteString(" | ")
@@ -434,11 +434,11 @@ func writeList(b *bufio.Writer, docs []DocumentSummary) {
 			b.WriteString(" | ")
 		}
 		b.WriteString("\n")
-		b.WriteString(strings.Repeat("-", typeWidth+3+idWidth+3+len(doc.Properties)*(attrWidth+3)))
+		b.WriteString(strings.Repeat("-", kindWidth+3+idWidth+3+len(doc.Properties)*(attrWidth+3)))
 		b.WriteString("\n")
 
 		for _, row := range doc.Rows {
-			fmt.Fprintf(b, "%-*s", typeWidth, row.Kind.String())
+			fmt.Fprintf(b, "%-*s", kindWidth, row.Kind.String())
 			b.WriteString(" | ")
 			displayID := row.ID
 			if row.Title != "" {
@@ -491,8 +491,8 @@ func sanitizeCell(v string) string {
 }
 
 // FormatStatsTo streams the stats breakdown to w: the per-document header
-// shows requirement and item counts, and a type breakdown section precedes the
-// attribute-value breakdowns.
+// shows requirement and item counts, and a node-kind breakdown section precedes
+// the attribute-value breakdowns.
 func FormatStatsTo(w io.Writer, docs []DocumentSummary, totalReqs int) error {
 	bw := bufio.NewWriter(w)
 	if err := writeStats(bw, docs, totalReqs); err != nil {
@@ -522,7 +522,7 @@ func writeStats(b *bufio.Writer, docs []DocumentSummary, totalReqs int) error {
 				counts[row.Kind.String()]++
 			}
 			if len(counts) > 0 {
-				b.WriteString("  type:\n")
+				b.WriteString("  kind:\n")
 				for _, val := range sortedKeys(counts) {
 					fmt.Fprintf(b, "    %-20s %d\n", val, counts[val])
 				}
@@ -641,7 +641,7 @@ type jsonParseErr struct {
 
 type jsonListRow struct {
 	Attrs map[string]any `json:"attrs,omitempty"`
-	Type  string         `json:"type"`
+	Kind  string         `json:"kind"`
 	ID    string         `json:"id,omitempty"`
 	Title string         `json:"title,omitempty"`
 }
@@ -861,7 +861,7 @@ func writeListJSON(b *bufio.Writer, docs []DocumentSummary) error {
 			if j > 0 {
 				b.WriteString(",")
 			}
-			jrow := jsonListRow{Type: row.Kind.String(), ID: row.ID, Title: row.Title}
+			jrow := jsonListRow{Kind: row.Kind.String(), ID: row.ID, Title: row.Title}
 			if row.Kind == model.KindRequirement {
 				jrow.Attrs = row.Attrs
 			}

@@ -16,7 +16,7 @@ const schemaURL = "https://reqmd.dev/exchange/v1/schema.json"
 const bundleJSON = `{
   "$schema": "` + schemaURL + `",
   "documents": [
-    {"key": "root", "title": "Imported proxies", "x-reqmd": {"id-prefix": "IMP-", "level": "imported-requirements", "dir": "."}},
+    {"key": "root", "title": "Imported proxies", "x-reqmd": {"id-prefix": "IMP-", "type": "imported-requirements", "dir": "."}},
     {"key": "alpha", "title": "Package: alpha",
      "x-reqmd": {"id-prefix": "IMP-alpha-", "dir": "alpha", "file": "package.md"},
      "properties": {"x-reqmd.imported": {"type": "boolean"}},
@@ -63,6 +63,33 @@ func TestRunFromFile(t *testing.T) {
 	}
 	if !strings.Contains(errBuf.String(), "wrote 3 file(s)") {
 		t.Errorf("summary should report file count; got %q", errBuf.String())
+	}
+}
+
+// TestRunUpstreamFlag pins the repeatable --upstream flag: every rendered
+// document receives the tokens in its schema.yaml.
+func TestRunUpstreamFlag(t *testing.T) {
+	out := t.TempDir()
+
+	var outBuf, errBuf bytes.Buffer
+	cmd := NewRootCmd("test")
+	cmd.SetIn(strings.NewReader(bundleJSON))
+	cmd.SetOut(&outBuf)
+	cmd.SetErr(&errBuf)
+	cmd.SetArgs([]string{"-o", out, "--upstream", "system-requirements", "--upstream", "stakeholder-needs"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("Execute: %v (stderr: %s)", err, errBuf.String())
+	}
+	for _, rel := range []string{"schema.yaml", filepath.Join("alpha", "schema.yaml")} {
+		schema, err := os.ReadFile(filepath.Join(out, rel))
+		if err != nil {
+			t.Fatalf("reading %s: %v", rel, err)
+		}
+		for _, want := range []string{"upstream:", "system-requirements", "stakeholder-needs"} {
+			if !strings.Contains(string(schema), want) {
+				t.Errorf("%s missing %q:\n%s", rel, want, schema)
+			}
+		}
 	}
 }
 

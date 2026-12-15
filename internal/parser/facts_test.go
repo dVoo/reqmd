@@ -27,7 +27,7 @@ sys/schema.yaml:
       items: {type: string}
   x-reqmd:
     document-id: sys
-    level: system
+    type: system
 sys/sys.md:
   # System
 
@@ -50,7 +50,8 @@ sw/schema.yaml:
       items: {type: string}
   x-reqmd:
     document-id: sw
-    level: software
+    type: software
+    upstream: [sys]
     requires-trace-from: [system]
     disjoint-check: variant
 sw/a.md:

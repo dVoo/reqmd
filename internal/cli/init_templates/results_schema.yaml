@@ -4,12 +4,13 @@
 # `disposition-reason`, `version`, and `requires-trace-from` attributes are
 # injected automatically.
 x-reqmd:
-  level: verify-results             # Fixed: marks this as a results document
+  type: verify-results             # Fixed: marks this as a results document
+  document-id: {{ q .DocumentID }}  # Stable document-id token, distinct from the type
 {{- if .IDPrefix }}
   id-prefix: {{ q .IDPrefix }}         # Prefix prepended to all result IDs
 {{- end }}
   # Optional x-reqmd fields (uncomment as needed):
-  # document-id: my-results           # Stable identifier for this results document
+  # upstream: [system-requirements]   # Flat list of upstream document-id or type tokens (no paths)
   # url: https://example.com/results  # Link to authoritative source
 $schema: "https://json-schema.org/draft/2020-12/schema"
 $id: {{ q .ID }}

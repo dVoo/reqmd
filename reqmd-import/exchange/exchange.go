@@ -3,8 +3,8 @@
 // renderer that turns it into reqmd documents (schema.yaml + .md).
 //
 // The format is neutral by design. A producer supplies its own stable keys and
-// its own vocabulary; every reqmd-specific decision (ID prefixes, V-model
-// levels, upstream wiring) lives in the document's x-reqmd block, which a
+// its own vocabulary; every reqmd-specific decision (ID prefixes, document
+// types, upstream tokens) lives in the document's x-reqmd block, which a
 // producer that is not reqmd-aware can omit entirely.
 package exchange
 
@@ -92,12 +92,12 @@ type XReqmd struct {
 	// IDPrefix is prepended to every requirement key to form the reqmd ID.
 	// Without it the ID is the bare key.
 	IDPrefix string `json:"id-prefix,omitempty"`
-	// Level is x-reqmd.level.
-	Level string `json:"level,omitempty"`
+	// Type is x-reqmd.type: the document's type token.
+	Type string `json:"type,omitempty"`
 	// DocumentID is x-reqmd.document-id; it qualifies emitted trace refs.
 	DocumentID string `json:"document-id,omitempty"`
-	// Upstream is x-reqmd.upstream.
-	Upstream *Upstream `json:"upstream,omitempty"`
+	// Upstream is x-reqmd.upstream: a flat list of document-id or type tokens.
+	Upstream []string `json:"upstream,omitempty"`
 	// RequiresTraceFrom is x-reqmd.requires-trace-from: the document-wide
 	// downstream coverage expectation. nil means "not declared". A non-nil
 	// pointer to an empty list is the explicit opt-out ("no downstream
@@ -114,11 +114,6 @@ type XReqmd struct {
 	// ImportedFrom names the import origin this document belongs to; the
 	// renderer defaults it from the output directory when a producer omits it.
 	ImportedFrom string `json:"imported-from,omitempty"`
-}
-
-// Upstream is a document's x-reqmd.upstream block.
-type Upstream struct {
-	Sources []string `json:"sources,omitempty"`
 }
 
 // Item is one content item. Nesting replaces a parent pointer entirely: a child

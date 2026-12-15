@@ -1089,29 +1089,45 @@ def test_función():
 	}
 }
 
-// TestRunExtract_RootDocumentHasNoUpstream pins the tree's upstream wiring: the
-// root document sits above every package document, so the package default ("..")
-// could never resolve there and every imported tree would carry a permanent
-// dangling-upstream warning (and fail `reqmd check --strict`).
-func TestRunExtract_RootDocumentHasNoUpstream(t *testing.T) {
+// TestRunExtract_UpstreamTokens pins the tree's upstream wiring: the root
+// document carries an explicit document-id distinct from the imported type and
+// never receives package upstream tokens; package documents get the repeated
+// --upstream tokens, and a package emitting a cross-package link automatically
+// declares the shared imported-requirements type token.
+func TestRunExtract_UpstreamTokens(t *testing.T) {
 	src := t.TempDir()
-	writeFile(t, src, "a.go", "package alpha\n\nfunc Foo() {}\n")
-	bundle, _, _ := runTestExtract(t, []string{src}, &extractFlags{idPrefix: "IMP-"})
+	writeFile(t, src, "alpha/a.go", "package alpha\n\nfunc Parse() {}\n")
+	writeFile(t, src, "gamma/g.go", "package gamma\n\n// reqmd:trace alpha/Parse\nfunc TestQualified() {}\n")
+	bundle, _, _ := runTestExtract(t, []string{src}, &extractFlags{idPrefix: "IMP-", upstream: []string{"system-requirements"}})
 
 	root := docByDir(t, bundle, ".")
 	if root.XReqmd.Upstream != nil {
-		t.Errorf("root document carries upstream sources %v, want none", root.XReqmd.Upstream.Sources)
+		t.Errorf("root document carries upstream tokens %v, want none", root.XReqmd.Upstream)
 	}
-	if up := docByDir(t, bundle, "alpha").XReqmd.Upstream; up == nil || !slices.Equal(up.Sources, []string{".."}) {
-		t.Errorf("package document upstream = %v, want [..]", up)
+	if root.XReqmd.DocumentID != "imported-root" || root.XReqmd.Type != "imported-requirements" {
+		t.Errorf("root identity = document-id %q type %q, want imported-root / imported-requirements", root.XReqmd.DocumentID, root.XReqmd.Type)
+	}
+	alpha := docByDir(t, bundle, "alpha")
+	if alpha.XReqmd.DocumentID != "alpha" || alpha.XReqmd.Type != "imported-requirements" {
+		t.Errorf("alpha identity = document-id %q type %q, want alpha / imported-requirements", alpha.XReqmd.DocumentID, alpha.XReqmd.Type)
+	}
+	if !slices.Equal(alpha.XReqmd.Upstream, []string{"system-requirements"}) {
+		t.Errorf("alpha upstream = %v, want [system-requirements]", alpha.XReqmd.Upstream)
+	}
+	gamma := docByDir(t, bundle, "gamma")
+	if !slices.Equal(gamma.XReqmd.Upstream, []string{"system-requirements", "imported-requirements"}) {
+		t.Errorf("gamma upstream = %v, want [system-requirements imported-requirements] (cross-package link adds the type token)", gamma.XReqmd.Upstream)
 	}
 
 	files := renderTo(t, bundle)
 	if strings.Contains(files["schema.yaml"], "upstream") {
 		t.Errorf("root schema.yaml declares upstream:\n%s", files["schema.yaml"])
 	}
-	if !strings.Contains(files["alpha/schema.yaml"], "upstream") {
-		t.Errorf("alpha schema.yaml lost its upstream:\n%s", files["alpha/schema.yaml"])
+	if !strings.Contains(files["alpha/schema.yaml"], "upstream:") || !strings.Contains(files["alpha/schema.yaml"], "- system-requirements") {
+		t.Errorf("alpha schema.yaml lost its upstream tokens:\n%s", files["alpha/schema.yaml"])
+	}
+	if !strings.Contains(files["gamma/schema.yaml"], "imported-requirements") {
+		t.Errorf("gamma schema.yaml missing the auto upstream token:\n%s", files["gamma/schema.yaml"])
 	}
 }
 

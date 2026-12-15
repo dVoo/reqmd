@@ -289,11 +289,11 @@ additionalProperties: false
 func writeSearchSpec(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	writeFile(t, root, "sys/schema.yaml", searchSchema+"\nx-reqmd:\n  document-id: sys\n  level: system\n")
+	writeFile(t, root, "sys/schema.yaml", searchSchema+"\nx-reqmd:\n  document-id: sys\n  type: system\n")
 	writeFile(t, root, "sys/sys.md", "# System\n\n"+
 		mdReq("SYS-001", "Platform temperature", "status: approved\nvariant: [Base]\n")+
 		mdReq("SYS-002", "Draft telemetry", "status: draft\nvariant: [Premium]\n"))
-	writeFile(t, root, "sw/schema.yaml", searchSchema+"\nx-reqmd:\n  document-id: sw\n  level: software\n  upstream:\n    sources:\n      - ../sys/\n")
+	writeFile(t, root, "sw/schema.yaml", searchSchema+"\nx-reqmd:\n  document-id: sw\n  type: software\n  upstream: [sys]\n")
 	writeFile(t, root, "sw/sw.md", "# Software\n\n"+
 		mdReq("SW-001", "Temperature client", "status: approved\nvariant: [Premium]\ntrace: [sys/SYS-001]\n")+
 		mdReq("IMP-001", "Imported proxy", "x-reqmd.imported: true\ntrace: [sys/SYS-001]\n"))
@@ -356,7 +356,7 @@ func TestServeSearchHandler(t *testing.T) {
 		ID:        "SYS-001",
 		DocID:     "sys",
 		DocTitle:  "System",
-		Level:     "system",
+		Type:      "system",
 		Status:    "approved",
 		Verdict:   "none",
 		Title:     "Platform temperature",
@@ -364,7 +364,7 @@ func TestServeSearchHandler(t *testing.T) {
 		MatchKind: "text",
 	}
 	if hit.ID != want.ID || hit.DocID != want.DocID || hit.DocTitle != want.DocTitle ||
-		hit.Level != want.Level || hit.Status != want.Status || hit.Verdict != want.Verdict ||
+		hit.Type != want.Type || hit.Status != want.Status || hit.Verdict != want.Verdict ||
 		hit.Title != want.Title || hit.Href != want.Href || hit.MatchKind != want.MatchKind {
 		t.Errorf("hit = %+v, want %+v", hit, want)
 	}
@@ -406,7 +406,7 @@ func TestServeSearchFilters(t *testing.T) {
 	}{
 		{"unfiltered", "/api/search?q=temperature", []string{"SW-001", "SYS-001"}},
 		{"doc", "/api/search?q=temperature&doc=sys", []string{"SYS-001"}},
-		{"level", "/api/search?q=temperature&level=system", []string{"SYS-001"}},
+		{"type", "/api/search?q=temperature&type=system", []string{"SYS-001"}},
 		{"verdict none", "/api/search?q=temperature&verdict=none", []string{"SW-001", "SYS-001"}},
 		{"verdict pass", "/api/search?q=temperature&verdict=pass", nil},
 		{"status draft", "/api/search?q=telemetry&status=draft", []string{"SYS-002"}},
@@ -473,7 +473,7 @@ func TestServeSearchExcludesImported(t *testing.T) {
 // TestServeSearchLimit covers the documented limit default and maximum.
 func TestServeSearchLimit(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, root, "many/schema.yaml", searchSchema+"\nx-reqmd:\n  document-id: many\n  level: many\n")
+	writeFile(t, root, "many/schema.yaml", searchSchema+"\nx-reqmd:\n  document-id: many\n  type: many-requirements\n")
 	var b strings.Builder
 	b.WriteString("# Many\n\n")
 	for i := 1; i <= 60; i++ {
@@ -801,7 +801,7 @@ func TestServeSearchRefreshesCachedDocFields(t *testing.T) {
 		t.Fatalf("newServeData: %v", err)
 	}
 	schemaPath := filepath.Join(root, "sys", "schema.yaml")
-	writeFile(t, root, "sys/schema.yaml", searchSchema+"\nx-reqmd:\n  document-id: sys2\n  level: system2-level\n")
+	writeFile(t, root, "sys/schema.yaml", searchSchema+"\nx-reqmd:\n  document-id: sys2\n  type: system2-level\n")
 	if err := srv.apply(workspace.ChangeSet{Paths: []string{schemaPath}}); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
@@ -811,8 +811,8 @@ func TestServeSearchRefreshesCachedDocFields(t *testing.T) {
 		t.Fatalf("hits = %v, want one SYS-001 hit", searchIDs(resp))
 	}
 	hit := resp.Hits[0]
-	if hit.DocID != "sys2" || hit.Level != "system2-level" {
-		t.Errorf("hit docId=%q level=%q, want the re-read schema's sys2/system2-level", hit.DocID, hit.Level)
+	if hit.DocID != "sys2" || hit.Type != "system2-level" {
+		t.Errorf("hit docId=%q type=%q, want the re-read schema's sys2/system2-level", hit.DocID, hit.Type)
 	}
 	if got := resp.Facets["doc"]["sys2"]; got != 1 {
 		t.Errorf("facets[doc][sys2] = %d, want 1: the doc facet must follow the schema too", got)
@@ -873,7 +873,7 @@ func TestServeSearchRefreshesCachedRecordKey(t *testing.T) {
 		t.Fatalf("newServeData: %v", err)
 	}
 	schemaPath := filepath.Join(root, "sys", "schema.yaml")
-	writeFile(t, root, "sys/schema.yaml", searchSchema+"\nx-reqmd:\n  document-id: sys2\n  level: system\n")
+	writeFile(t, root, "sys/schema.yaml", searchSchema+"\nx-reqmd:\n  document-id: sys2\n  type: system\n")
 	if err := srv.apply(workspace.ChangeSet{Paths: []string{schemaPath}}); err != nil {
 		t.Fatalf("apply: %v", err)
 	}

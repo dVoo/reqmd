@@ -31,6 +31,9 @@ type Options struct {
 	// back to the default). nil discards them. They are only emitted when the
 	// bundle validates, so a failing run stays readable.
 	Warn func(string)
+	// Upstream appends these document-id or type tokens to every rendered
+	// document's x-reqmd.upstream. The CLI --upstream flag feeds it.
+	Upstream []string
 }
 
 // provenanceAttr carries a source status that had no reqmd equivalent. The
@@ -228,7 +231,7 @@ func (v *validator) checkDocument(d *Document, di *docIndex) []File {
 		}
 	}
 
-	st := &docState{seen: make(map[string]string, len(d.Items))}
+	st := &docState{seen: make(map[string]string, len(d.Items)), upstream: v.opts.Upstream}
 	writeDocumentHead(&st.md, d.Title, d.Body)
 	v.checkItems(d, di, st, d.Items, nil, 0)
 
@@ -259,6 +262,8 @@ type docState struct {
 	// provenance records a status that fell back to the default: the rendered
 	// schema must then declare the attribute the requirement carries.
 	provenance bool
+	// upstream holds the extra upstream tokens supplied via --upstream.
+	upstream []string
 }
 
 // checkItems applies the content rules to an item tree and writes each item's
@@ -558,10 +563,11 @@ func renderSchema(d *Document, st *docState) (string, error) {
 	}
 
 	x := map[string]any{}
+	upstream := st.upstream
 	if d.XReqmd != nil {
 		xr := d.XReqmd
-		if xr.Level != "" {
-			x["level"] = xr.Level
+		if xr.Type != "" {
+			x["type"] = xr.Type
 		}
 		if xr.DocumentID != "" {
 			x["document-id"] = xr.DocumentID
@@ -578,9 +584,21 @@ func renderSchema(d *Document, st *docState) (string, error) {
 		if xr.RequiresTraceFrom != nil {
 			x["requires-trace-from"] = *xr.RequiresTraceFrom
 		}
-		if xr.Upstream != nil && len(xr.Upstream.Sources) > 0 {
-			x["upstream"] = map[string]any{"sources": xr.Upstream.Sources}
+		if xr.Upstream != nil {
+			upstream = append(slices.Clone(xr.Upstream), upstream...)
 		}
+	}
+	if upstream != nil {
+		tokens := make([]string, 0, len(upstream))
+		seen := make(map[string]struct{}, len(upstream))
+		for _, token := range upstream {
+			if _, dup := seen[token]; dup {
+				continue
+			}
+			seen[token] = struct{}{}
+			tokens = append(tokens, token)
+		}
+		x["upstream"] = tokens
 	}
 	if len(st.additions) > 0 {
 		seen := make(map[string]struct{}, len(builtinStatuses))

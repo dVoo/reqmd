@@ -48,7 +48,7 @@ type ProjectDoc struct {
 	Path         string
 	Href         string
 	Title        string
-	Level        string
+	Type         string
 	DocumentID   string
 	ImportedFrom string // import origin; empty for authored documents
 	Requirements int
@@ -85,7 +85,7 @@ func NewProjectIndex(g graph.QueryGraph, docs []model.Document, hrefFor func(str
 			Path:         doc.Path,
 			Href:         PageHref(hrefFor(doc.Path)),
 			Title:        docTitle(doc),
-			Level:        summary.Level,
+			Type:         summary.Type,
 			DocumentID:   summary.DocumentID,
 			ImportedFrom: docImportedFrom(doc),
 		}
@@ -442,7 +442,7 @@ var projectQueueSpecs = []queueSpec{
 	{
 		id:     "unresolved-coverage",
 		title:  "Unresolved coverage sources",
-		body:   "Requirements expecting coverage from a document-id or level that does not exist.",
+		body:   "Requirements expecting coverage from a document-id or type that does not exist.",
 		match:  unresolvedCoverageNote,
 		filter: &stateFilter{attr: "state.coverage", value: graph.CoverageUnresolved},
 		query:  "view=document&f=state.coverage%3Aunresolved",
@@ -486,7 +486,7 @@ func missingCoverageNote(facts nodeFacts) (string, bool) {
 }
 
 // unresolvedCoverageNote matches requirements expecting coverage from an
-// unknown document-id or level.
+// unknown document-id or type.
 func unresolvedCoverageNote(facts nodeFacts) (string, bool) {
 	if facts.Cov.State.String() != graph.CoverageUnresolved {
 		return "", false
@@ -559,7 +559,7 @@ func (p *ProjectIndex) renderDocTable(b *bufio.Writer, id string, docs []Project
 	} else {
 		_, _ = b.WriteString(`  <table class="grid">` + "\n")
 	}
-	_, _ = b.WriteString(`    <thead><tr><th scope="col">Document</th><th scope="col">Level</th><th scope="col" class="num">Requirements</th><th scope="col" class="num" title="Covered of requirements that expect coverage">Coverage</th><th scope="col" class="num" title="Eligible measures with a verdict">Verified</th><th scope="col" class="num" title="Unresolved trace references">Broken</th></tr></thead>` + "\n")
+	_, _ = b.WriteString(`    <thead><tr><th scope="col">Document</th><th scope="col">Type</th><th scope="col" class="num">Requirements</th><th scope="col" class="num" title="Covered of requirements that expect coverage">Coverage</th><th scope="col" class="num" title="Eligible measures with a verdict">Verified</th><th scope="col" class="num" title="Unresolved trace references">Broken</th></tr></thead>` + "\n")
 	_, _ = b.WriteString(`    <tbody>` + "\n")
 	for _, d := range docs {
 		if skipEmpty && d.Requirements == 0 {
@@ -590,14 +590,14 @@ func (p *ProjectIndex) renderDocRow(b *bufio.Writer, d ProjectDoc) {
 			verified += fmt.Sprintf(" · %d fail", d.Verdicts.Fail)
 		}
 	}
-	level := "—"
-	if d.Level != "" {
-		level = `<span class="catalog__level">` + html.EscapeString(d.Level) + `</span>`
+	typeCell := "—"
+	if d.Type != "" {
+		typeCell = `<span class="catalog__type">` + html.EscapeString(d.Type) + `</span>`
 	}
 	_, _ = fmt.Fprintf(b, `<tr data-href="%s"><td class="cell-title"><a href="%s">%s</a><span class="cell-sub">%s</span></td><td>%s</td><td class="num">%d</td><td class="num%s">%s%s</td><td class="num%s">%s</td><td class="num%s">%d</td></tr>`+"\n",
 		html.EscapeString(d.Href),
 		html.EscapeString(d.Href), html.EscapeString(d.Title), html.EscapeString(filepathBase(d.Path)),
-		level, d.Requirements,
+		typeCell, d.Requirements,
 		attentionClass(d.Coverage.Missing+d.Coverage.Unresolved > 0), covered, bar,
 		attentionClass(d.Verdicts.Fail > 0), verified,
 		attentionClass(d.Links.Unresolved > 0), d.Links.Unresolved)

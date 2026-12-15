@@ -11,8 +11,6 @@ properties:
 additionalProperties: false
 x-reqmd:
   document-id: tests
-  level: tests
+  type: test-specs
   id-prefix: TC-
-  upstream:
-    sources:
-      - ../sw/
+  upstream: [sw]

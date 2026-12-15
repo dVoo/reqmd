@@ -152,10 +152,10 @@ func TestListCmd_ItemsJSON(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ls --json failed: %v", err)
 	}
-	if !strings.Contains(out, `"type": "section"`) {
+	if !strings.Contains(out, `"kind": "section"`) {
 		t.Fatalf("ls --json should include the section row:\n%s", out)
 	}
-	if !strings.Contains(out, `"type": "req"`) {
+	if !strings.Contains(out, `"kind": "req"`) {
 		t.Fatalf("ls --json should include requirement rows:\n%s", out)
 	}
 }
@@ -172,8 +172,8 @@ func TestStatsCmd_ShowsItems(t *testing.T) {
 	if !strings.Contains(out, "1 reqs, 2 items") {
 		t.Fatalf("stats should count the section and the intro block:\n%s", out)
 	}
-	if !strings.Contains(out, "type:") || !strings.Contains(out, "section") {
-		t.Fatalf("stats should include a type breakdown:\n%s", out)
+	if !strings.Contains(out, "kind:") || !strings.Contains(out, "section") {
+		t.Fatalf("stats should include a kind breakdown:\n%s", out)
 	}
 }
 

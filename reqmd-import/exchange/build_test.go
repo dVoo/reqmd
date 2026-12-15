@@ -56,7 +56,7 @@ func TestBuild_RendersDocument(t *testing.T) {
 		Body:  "Preamble prose.",
 		XReqmd: &XReqmd{
 			IDPrefix: "X-",
-			Level:    "system-requirements",
+			Type:     "system-requirements",
 		},
 		Properties: map[string]any{"priority": map[string]any{"type": "string"}},
 		Items: []Item{
@@ -103,8 +103,8 @@ func TestBuild_RendersDocument(t *testing.T) {
 	if !ok {
 		t.Fatalf("schema has no x-reqmd block: %v", schema)
 	}
-	if xr["id-prefix"] != "X-" || xr["level"] != "system-requirements" {
-		t.Errorf("x-reqmd = %v, want id-prefix X- and level system-requirements", xr)
+	if xr["id-prefix"] != "X-" || xr["type"] != "system-requirements" {
+		t.Errorf("x-reqmd = %v, want id-prefix X- and type system-requirements", xr)
 	}
 }
 

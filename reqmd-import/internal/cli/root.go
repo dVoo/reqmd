@@ -19,6 +19,7 @@ func NewRootCmd(version string) *cobra.Command {
 	var outDir string
 	var validateOnly bool
 	var statusMapFlags []string
+	var upstreamFlags []string
 
 	if version == "" {
 		// A dev build sets no -ldflags, and cobra omits --version entirely
@@ -71,7 +72,7 @@ Examples:
 			if len(args) == 1 {
 				src = args[0]
 			}
-			return run(cmd, src, outDir, statusMapFlags, validateOnly)
+			return run(cmd, src, outDir, statusMapFlags, upstreamFlags, validateOnly)
 		},
 	}
 	usageOnArgError(cmd)
@@ -80,6 +81,7 @@ Examples:
 	cmd.Flags().StringVarP(&outDir, "output", "o", "", "directory to write the generated reqmd documents into (required unless --validate-only)")
 	cmd.Flags().BoolVar(&validateOnly, "validate-only", false, "validate the bundle and report every violation on stderr, without reading or writing the output directory")
 	cmd.Flags().StringArrayVar(&statusMapFlags, "status-map", nil, `map a source status onto a reqmd status ("In Review=review", repeatable)`)
+	cmd.Flags().StringArrayVar(&upstreamFlags, "upstream", nil, `append a document-id or type token to every rendered document's x-reqmd.upstream (repeatable)`)
 
 	return cmd
 }
@@ -130,7 +132,7 @@ func parseStatusMap(pairs []string) (map[string]string, error) {
 	return out, nil
 }
 
-func run(cmd *cobra.Command, src, outDir string, statusMapPairs []string, validateOnly bool) error {
+func run(cmd *cobra.Command, src, outDir string, statusMapPairs, upstreamTokens []string, validateOnly bool) error {
 	statusMap, err := parseStatusMap(statusMapPairs)
 	if err != nil {
 		return err
@@ -152,6 +154,7 @@ func run(cmd *cobra.Command, src, outDir string, statusMapPairs []string, valida
 	defaultImportedFrom(bundle, outDir, validateOnly)
 	files, err := bundle.BuildWith(exchange.Options{
 		StatusMap: statusMap,
+		Upstream:  upstreamTokens,
 		Warn: func(msg string) {
 			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "reqmd-import: warning: %s\n", msg)
 		},

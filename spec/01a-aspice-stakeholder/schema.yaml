@@ -23,10 +23,8 @@ properties:
 additionalProperties: false
 
 x-reqmd:
-  level: aspice-stakeholder
+  type: aspice-stakeholder-requirements
   document-id: aspice-stakeholder
-  upstream:
-    sources:
-      - ../00-aspice/
+  upstream: [aspice]
   mandatory-disposition: true
   id-prefix: ASP-SR-

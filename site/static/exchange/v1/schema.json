@@ -73,7 +73,7 @@
         "id-prefix": {
           "type": "string"
         },
-        "level": {
+        "type": {
           "type": "string"
         },
         "dir": {
@@ -84,15 +84,9 @@
           "type": "string"
         },
         "upstream": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "sources": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
+          "type": "array",
+          "items": {
+            "type": "string"
           }
         },
         "requires-trace-from": {

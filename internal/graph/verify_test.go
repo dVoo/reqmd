@@ -40,12 +40,12 @@ func resultDoc(reqs ...*model.Node) model.Document {
 	return model.Document{
 		Path:   "<verify-results>",
 		Nodes:  reqs,
-		XReqmd: &model.XReqmd{Level: "verify-results"},
+		XReqmd: &model.XReqmd{Type: "verify-results"},
 	}
 }
 
 func measureDoc(reqs ...*model.Node) model.Document {
-	return docWithXReqmd("/docs/test-specs", &model.XReqmd{Level: "test-specs"}, reqs...)
+	return docWithXReqmd("/docs/test-specs", &model.XReqmd{Type: "test-specs"}, reqs...)
 }
 
 // ---------------------------------------------------------------------------
@@ -280,7 +280,7 @@ func TestCaseKeyedResult_MeasureChecks(t *testing.T) {
 // missing-verdict fires (this is the roll-up behavior landed in the
 // evidence-set phase).
 func TestSynthChain_TCToRequirement_NoBrokenRefs(t *testing.T) {
-	req := docWithXReqmd("/docs/sys", &model.XReqmd{Level: "system-requirements"},
+	req := docWithXReqmd("/docs/sys", &model.XReqmd{Type: "system-requirements"},
 		req("SYS-001", "/docs/sys/sys.md", map[string]any{
 			"verify": "Test",
 		}),
@@ -326,10 +326,10 @@ func TestSynthChain_TCToRequirement_NoBrokenRefs(t *testing.T) {
 // Mixed evidence on one requirement: a direct passing result (A) plus a
 // failing case on an authored downstream test (C). Any fail → fail.
 func TestRollup_MixedEvidenceOneFailingFails(t *testing.T) {
-	sys := docWithXReqmd("/docs/sys", &model.XReqmd{Level: "system-requirements"},
+	sys := docWithXReqmd("/docs/sys", &model.XReqmd{Type: "system-requirements"},
 		req("SYS-001", "/docs/sys/sys.md", map[string]any{"verify": "Test"}),
 	)
-	tc := docWithXReqmd("/docs/tests", &model.XReqmd{Level: "test-specs"},
+	tc := docWithXReqmd("/docs/tests", &model.XReqmd{Type: "test-specs"},
 		req("TEST-001", "/docs/tests/t.md", map[string]any{"verify": "Test", "trace": []any{"SYS-001"}}),
 	)
 	results := resultDoc(
@@ -354,10 +354,10 @@ func TestRollup_MixedEvidenceOneFailingFails(t *testing.T) {
 // A draft downstream test case does not contribute evidence; the requirement
 // stays missing-verdict and the message reports the ignored draft.
 func TestRollup_DraftTCIgnored(t *testing.T) {
-	sys := docWithXReqmd("/docs/sys", &model.XReqmd{Level: "system-requirements"},
+	sys := docWithXReqmd("/docs/sys", &model.XReqmd{Type: "system-requirements"},
 		req("SYS-001", "/docs/sys/sys.md", map[string]any{"verify": "Test"}),
 	)
-	tc := docWithXReqmd("/docs/tests", &model.XReqmd{Level: "test-specs"},
+	tc := docWithXReqmd("/docs/tests", &model.XReqmd{Type: "test-specs"},
 		req("TEST-001", "/docs/tests/t.md", map[string]any{
 			"status": "draft",
 			"verify": "Test",
@@ -381,10 +381,10 @@ func TestRollup_DraftTCIgnored(t *testing.T) {
 // Under --filter, evidence is computed within the filtered subset: excluding
 // the tests document leaves the requirement uncovered without a false fail.
 func TestRollup_FilterExcludesTestsDoc(t *testing.T) {
-	sys := docWithXReqmd("/docs/sys", &model.XReqmd{Level: "system-requirements"},
+	sys := docWithXReqmd("/docs/sys", &model.XReqmd{Type: "system-requirements"},
 		req("SYS-001", "/docs/sys/sys.md", map[string]any{"verify": "Test"}),
 	)
-	tc := docWithXReqmd("/docs/tests", &model.XReqmd{Level: "test-specs"},
+	tc := docWithXReqmd("/docs/tests", &model.XReqmd{Type: "test-specs"},
 		req("TEST-001", "/docs/tests/t.md", map[string]any{"verify": "Test", "trace": []any{"SYS-001"}}),
 	)
 	results := resultDoc(casedResultReq("TEST-001", "fail"))
@@ -411,7 +411,7 @@ func TestRollup_FilterExcludesTestsDoc(t *testing.T) {
 // Deferred/rejected dispositions do not expect verification: neither
 // missing-verdict nor failing-verdict fires for them.
 func TestVerdict_DeferredDispositionSuppresses(t *testing.T) {
-	sys := docWithXReqmd("/docs/sys", &model.XReqmd{Level: "system-requirements"},
+	sys := docWithXReqmd("/docs/sys", &model.XReqmd{Type: "system-requirements"},
 		req("SYS-001", "/docs/sys/sys.md", map[string]any{
 			"verify":             "Test",
 			"disposition":        "deferred",
@@ -433,7 +433,7 @@ func TestVerdict_DeferredDispositionSuppresses(t *testing.T) {
 // The evidence items surfaced by MeasureVerdicts carry the synthesized test
 // case's Markdown description, so exporters can render it inline.
 func TestMeasureVerdicts_EvidenceCarriesDescription(t *testing.T) {
-	sys := docWithXReqmd("/docs/sys", &model.XReqmd{Level: "system-requirements"},
+	sys := docWithXReqmd("/docs/sys", &model.XReqmd{Type: "system-requirements"},
 		req("SYS-001", "/docs/sys/sys.md", map[string]any{"verify": "Test"}),
 	)
 	tc := &model.Node{

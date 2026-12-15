@@ -18,9 +18,7 @@ properties:
 additionalProperties: false
 
 x-reqmd:
-  level: software-requirements
+  type: software-requirements
   document-id: software
-  upstream:
-    sources:
-      - ../02-system/
+  upstream: [system]
   id-prefix: SW-

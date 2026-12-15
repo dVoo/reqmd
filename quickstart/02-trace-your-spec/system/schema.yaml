@@ -1,10 +1,8 @@
 x-reqmd:
-  level: system-requirements
+  type: system-requirements
   document-id: system
   requires-trace-from: [software, tests]
-  upstream:
-    sources:
-      - ../stakeholder/
+  upstream: [stakeholder]
 
 $schema: "https://json-schema.org/draft/2020-12/schema"
 $id: "system-requirements"

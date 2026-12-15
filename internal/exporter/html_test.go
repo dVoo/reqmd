@@ -248,7 +248,7 @@ func TestHTMLExportRequirementChildrenGrouped(t *testing.T) {
 // TestHTMLExportHeaderEyebrow pins the document identity line above the title.
 func TestHTMLExportHeaderEyebrow(t *testing.T) {
 	doc := basicDoc()
-	doc.XReqmd = &model.XReqmd{DocumentID: "doc", Level: "software"}
+	doc.XReqmd = &model.XReqmd{DocumentID: "doc", Type: "software"}
 	out := exportPage(t, doc, doc.Properties)
 
 	want := `class="doc-head__eyebrow"><span>software</span><span aria-hidden="true">·</span><code>doc</code></p>`
@@ -863,7 +863,7 @@ func TestHTMLExportItems(t *testing.T) {
 	m := pageModelOf(t, out)
 	var types []string
 	for _, n := range m.Nodes {
-		types = append(types, n.Type)
+		types = append(types, n.Kind)
 	}
 	// The client uses an empty type as "this is a requirement"; only
 	// non-requirement nodes carry a kind string.
@@ -917,7 +917,7 @@ func TestHTMLExportTraceLinkState(t *testing.T) {
 	up := model.Document{
 		Path:        "/test/up",
 		SchemaTitle: "Up",
-		XReqmd:      &model.XReqmd{DocumentID: "up", Level: "system"},
+		XReqmd:      &model.XReqmd{DocumentID: "up", Type: "system"},
 		Nodes: []*model.Node{{
 			ID: "UP-001", Source: "/test/up/up.md", Title: "Upstream requirement",
 			Attrs: map[string]any{"status": "approved", "version": 3},
@@ -928,7 +928,7 @@ func TestHTMLExportTraceLinkState(t *testing.T) {
 		Path:        "/test/down",
 		SchemaTitle: "Down",
 		Properties:  []string{"status", "trace"},
-		XReqmd:      &model.XReqmd{DocumentID: "down", Level: "software"},
+		XReqmd:      &model.XReqmd{DocumentID: "down", Type: "software"},
 		Nodes: []*model.Node{{
 			ID: "SW-001", Source: "/test/down/down.md", Title: "Downstream requirement",
 			Attrs: map[string]any{
@@ -974,7 +974,7 @@ func TestHTMLExportDownstreamLinkDirection(t *testing.T) {
 	doc := model.Document{
 		Path:        "/test/up",
 		SchemaTitle: "Up",
-		XReqmd:      &model.XReqmd{DocumentID: "up", Level: "system"},
+		XReqmd:      &model.XReqmd{DocumentID: "up", Type: "system"},
 		Nodes: []*model.Node{{
 			ID: "UP-001", Source: "/test/up/up.md", Title: "Upstream requirement",
 			Attrs: map[string]any{"status": "approved"},
@@ -984,7 +984,7 @@ func TestHTMLExportDownstreamLinkDirection(t *testing.T) {
 	child := model.Document{
 		Path:        "/test/down",
 		SchemaTitle: "Down",
-		XReqmd:      &model.XReqmd{DocumentID: "down", Level: "software"},
+		XReqmd:      &model.XReqmd{DocumentID: "down", Type: "software"},
 		Nodes: []*model.Node{{
 			ID: "SW-001", Source: "/test/down/down.md", Title: "Downstream requirement",
 			Attrs: map[string]any{"trace": []any{"up/UP-001"}},
@@ -1028,7 +1028,7 @@ func TestHTMLExportCoverageStates(t *testing.T) {
 	system := model.Document{
 		Path:        "/test/system",
 		SchemaTitle: "System",
-		XReqmd:      &model.XReqmd{DocumentID: "system", Level: "system", RequiresTraceFrom: []string{"software"}},
+		XReqmd:      &model.XReqmd{DocumentID: "system", Type: "system", RequiresTraceFrom: []string{"software"}},
 		Nodes: []*model.Node{
 			{ID: "SYS-COVERED", Source: "/test/system/a.md", Attrs: map[string]any{"status": "approved"}},
 			{ID: "SYS-MISSING", Source: "/test/system/b.md", Attrs: map[string]any{"status": "approved", "requires-trace-from": []any{"software"}}},
@@ -1037,7 +1037,7 @@ func TestHTMLExportCoverageStates(t *testing.T) {
 	software := model.Document{
 		Path:        "/test/software",
 		SchemaTitle: "Software",
-		XReqmd:      &model.XReqmd{DocumentID: "software", Level: "software"},
+		XReqmd:      &model.XReqmd{DocumentID: "software", Type: "software"},
 		Nodes: []*model.Node{
 			{ID: "SW-APPROVED", Source: "/test/software/a.md", Attrs: map[string]any{"status": "approved", "trace": []any{"system/SYS-COVERED"}}},
 			{ID: "SW-DRAFT", Source: "/test/software/b.md", Attrs: map[string]any{"status": "draft", "trace": []any{"system/SYS-MISSING"}}},
@@ -1178,7 +1178,7 @@ func TestProjectIndex(t *testing.T) {
 	system := model.Document{
 		Path:        "/spec/system",
 		SchemaTitle: "System",
-		XReqmd:      &model.XReqmd{DocumentID: "system", Level: "system", RequiresTraceFrom: []string{"software"}},
+		XReqmd:      &model.XReqmd{DocumentID: "system", Type: "system", RequiresTraceFrom: []string{"software"}},
 		Nodes: []*model.Node{
 			{ID: "SYS-001", Source: "/spec/system/a.md", Title: "Covered item", Attrs: map[string]any{"status": "approved"}},
 			{ID: "SYS-002", Source: "/spec/system/b.md", Title: "Uncovered item", Attrs: map[string]any{"status": "approved"}},
@@ -1188,7 +1188,7 @@ func TestProjectIndex(t *testing.T) {
 	software := model.Document{
 		Path:        "/spec/software",
 		SchemaTitle: "Software",
-		XReqmd:      &model.XReqmd{DocumentID: "software", Level: "software"},
+		XReqmd:      &model.XReqmd{DocumentID: "software", Type: "software"},
 		Nodes: []*model.Node{
 			{ID: "SW-001", Source: "/spec/software/a.md", Attrs: map[string]any{"status": "approved", "trace": []any{"system/SYS-001"}}},
 		},
@@ -1207,7 +1207,7 @@ func TestProjectIndex(t *testing.T) {
 		"Missing coverage", "Missing verdicts", "Unverified measure",
 		"page-system.html?view=document&amp;f=state.coverage%3Amissing-coverage#SYS-002",
 		`<script src="search-index.js" defer></script>`,
-		`class="tile__bar"`, `class="catalog__level">system<`, `class="cell-bar"`,
+		`class="tile__bar"`, `class="catalog__type">system<`, `class="cell-bar"`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("project page missing %q", want)
@@ -1225,7 +1225,7 @@ func TestProjectIndex(t *testing.T) {
 func TestProjectIndexImportedGroups(t *testing.T) {
 	system := model.Document{
 		Path: "/spec/system", SchemaTitle: "System",
-		XReqmd: &model.XReqmd{DocumentID: "system", Level: "system"},
+		XReqmd: &model.XReqmd{DocumentID: "system", Type: "system"},
 		Nodes: []*model.Node{
 			{ID: "SYS-001", Source: "/spec/system/a.md", Title: "Authored", Attrs: map[string]any{"status": "approved", "verify": "Test"}},
 		},
@@ -1419,7 +1419,7 @@ func TestHTMLExportFilteredTraceTargets(t *testing.T) {
 	up := model.Document{
 		Path:        "/test/up",
 		SchemaTitle: "Up",
-		XReqmd:      &model.XReqmd{DocumentID: "up", Level: "system"},
+		XReqmd:      &model.XReqmd{DocumentID: "up", Type: "system"},
 		Nodes: []*model.Node{
 			{ID: "UP-001", Source: "/test/up/a.md", Title: "Kept upstream", Attrs: map[string]any{"status": "approved"}},
 			{ID: "UP-002", Source: "/test/up/b.md", Title: "Filtered upstream", Attrs: map[string]any{"status": "approved"}},
@@ -1428,7 +1428,7 @@ func TestHTMLExportFilteredTraceTargets(t *testing.T) {
 	down := model.Document{
 		Path:        "/test/down",
 		SchemaTitle: "Down",
-		XReqmd:      &model.XReqmd{DocumentID: "down", Level: "software"},
+		XReqmd:      &model.XReqmd{DocumentID: "down", Type: "software"},
 		Nodes: []*model.Node{{
 			ID: "SW-001", Source: "/test/down/a.md", Title: "Consumer",
 			Attrs: map[string]any{"status": "approved", "trace": []any{"up/UP-001", "up/UP-002", "up/MISSING"}},
@@ -1498,7 +1498,7 @@ func TestProjectIndexFilterScope(t *testing.T) {
 	system := model.Document{
 		Path:        "/spec/system",
 		SchemaTitle: "System",
-		XReqmd:      &model.XReqmd{DocumentID: "system", Level: "system", RequiresTraceFrom: []string{"software"}},
+		XReqmd:      &model.XReqmd{DocumentID: "system", Type: "system", RequiresTraceFrom: []string{"software"}},
 		Nodes: []*model.Node{
 			{ID: "SYS-001", Source: "/spec/system/a.md", Title: "Covered item", Attrs: map[string]any{"status": "approved"}},
 			{ID: "SYS-002", Source: "/spec/system/b.md", Title: "Filtered uncovered item", Attrs: map[string]any{"status": "approved"}},
@@ -1508,7 +1508,7 @@ func TestProjectIndexFilterScope(t *testing.T) {
 	software := model.Document{
 		Path:        "/spec/software",
 		SchemaTitle: "Software",
-		XReqmd:      &model.XReqmd{DocumentID: "software", Level: "software"},
+		XReqmd:      &model.XReqmd{DocumentID: "software", Type: "software"},
 		Nodes: []*model.Node{
 			{ID: "SW-001", Source: "/spec/software/a.md", Attrs: map[string]any{"status": "approved", "trace": []any{"system/SYS-001"}}},
 		},

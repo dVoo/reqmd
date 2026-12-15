@@ -133,7 +133,7 @@ func TestDocFactsFromDocument_FlattensRequirements(t *testing.T) {
 	doc := Document{
 		Path:       "<verify-results>",
 		Synthetic:  true,
-		XReqmd:     &XReqmd{Level: "results"},
+		XReqmd:     &XReqmd{Type: "results"},
 		Title:      "Results",
 		Properties: []string{AttrResultOutcome},
 		Nodes: []*Node{

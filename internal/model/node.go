@@ -84,22 +84,17 @@ func ApplyAttrs(n *Node, attrs map[string]any) {
 // XReqmd holds reqmd-specific directory metadata from schema.yaml.
 // All fields map directly to the x-reqmd extension block.
 type XReqmd struct {
-	Upstream               *TraceUpstream `yaml:"upstream,omitempty" json:"upstream,omitempty"`
-	Level                  string         `yaml:"level,omitempty" json:"level,omitempty"`
-	DocumentID             string         `yaml:"document-id,omitempty" json:"document-id,omitempty"`
-	IDPrefix               string         `yaml:"id-prefix,omitempty" json:"id-prefix,omitempty"`
-	AdditionalStatusValues []string       `yaml:"additional-status-values,omitempty" json:"additional-status-values,omitempty"`
-	DisjointCheck          []string       `yaml:"disjoint-check,omitempty" json:"disjoint-check,omitempty"`
-	RequiresTraceFrom      []string       `yaml:"requires-trace-from,omitempty" json:"requires-trace-from,omitempty"`
-	MandatoryDisposition   bool           `yaml:"mandatory-disposition,omitempty" json:"mandatory-disposition,omitempty"`
-	External               bool           `yaml:"external,omitempty" json:"external,omitempty"`
-	IgnoreStatus           bool           `yaml:"ignore-status,omitempty" json:"ignore-status,omitempty"`
-	ImportedFrom           string         `yaml:"imported-from,omitempty" json:"imported-from,omitempty"`
-}
-
-// TraceUpstream declares the upstream source directories.
-type TraceUpstream struct {
-	Sources []string `yaml:"sources,omitempty" json:"sources,omitempty"`
+	Upstream               []string `yaml:"upstream,omitempty" json:"upstream,omitempty"`
+	Type                   string   `yaml:"type,omitempty" json:"type,omitempty"`
+	DocumentID             string   `yaml:"document-id,omitempty" json:"document-id,omitempty"`
+	IDPrefix               string   `yaml:"id-prefix,omitempty" json:"id-prefix,omitempty"`
+	AdditionalStatusValues []string `yaml:"additional-status-values,omitempty" json:"additional-status-values,omitempty"`
+	DisjointCheck          []string `yaml:"disjoint-check,omitempty" json:"disjoint-check,omitempty"`
+	RequiresTraceFrom      []string `yaml:"requires-trace-from,omitempty" json:"requires-trace-from,omitempty"`
+	MandatoryDisposition   bool     `yaml:"mandatory-disposition,omitempty" json:"mandatory-disposition,omitempty"`
+	External               bool     `yaml:"external,omitempty" json:"external,omitempty"`
+	IgnoreStatus           bool     `yaml:"ignore-status,omitempty" json:"ignore-status,omitempty"`
+	ImportedFrom           string   `yaml:"imported-from,omitempty" json:"imported-from,omitempty"`
 }
 
 // CollectSectionPaths returns, for every requirement in the tree, the titles of
@@ -180,58 +175,112 @@ func CollectRequirements(nodes []*Node) []*Node {
 }
 
 // DocBoundary describes a document directory's position in the V-model chain.
-// IsRoot is true when the document has no upstream sources (or is declared
-// external). IsLeaf is true when no other document references it as an
-// upstream source.
+// IsRoot is true when the document declares no upstream tokens (or is declared
+// external). IsLeaf is true when no other distinct document resolves one of
+// its upstream tokens to this document.
 type DocBoundary struct {
 	IsRoot bool
 	IsLeaf bool
 }
 
-// ResolveUpstreamSource resolves one `x-reqmd.upstream.sources` entry declared
-// by the document in docDir to the directory path it names. Relative sources
-// are resolved against docDir ("../00-aspice/"); absolute sources name a
-// directory directly. The result is cleaned so it compares equal to
-// Document.Path.
-func ResolveUpstreamSource(docDir, src string) string {
-	if filepath.IsAbs(src) {
-		return filepath.Clean(src)
+// TokenIndex resolves document-id and type tokens to document indices. Only
+// declared document-id values participate in token-id resolution; a type token
+// resolves to every document declaring that type. The first declaration of a
+// document-id wins, matching the graph's reference resolution.
+type TokenIndex struct {
+	byID   map[string]int
+	byType map[string][]int
+}
+
+// NewTokenIndex builds a token resolver over docs.
+func NewTokenIndex(docs []Document) *TokenIndex {
+	ti := &TokenIndex{
+		byID:   make(map[string]int, len(docs)),
+		byType: make(map[string][]int, len(docs)),
 	}
-	return filepath.Clean(filepath.Join(filepath.Clean(docDir), src))
+	for i := range docs {
+		xr := docs[i].XReqmd
+		if xr == nil {
+			continue
+		}
+		if id := xr.DocumentID; id != "" {
+			if _, exists := ti.byID[id]; !exists {
+				ti.byID[id] = i
+			}
+		}
+		if typ := xr.Type; typ != "" {
+			ti.byType[typ] = append(ti.byType[typ], i)
+		}
+	}
+	return ti
+}
+
+// IsDocumentID reports whether token names a declared document-id (as opposed
+// to a type token).
+func (ti *TokenIndex) IsDocumentID(token string) bool {
+	if ti == nil {
+		return false
+	}
+	_, ok := ti.byID[token]
+	return ok
+}
+
+// Resolve returns the document indices matched by one token: the exact
+// document-id first, otherwise every document declaring that type. Nil means
+// the token is unresolved.
+func (ti *TokenIndex) Resolve(token string) []int {
+	if ti == nil {
+		return nil
+	}
+	if idx, ok := ti.byID[token]; ok {
+		return []int{idx}
+	}
+	if docs := ti.byType[token]; len(docs) > 0 {
+		return docs
+	}
+	return nil
 }
 
 // ComputeDocBoundaries returns the boundary for each document directory path.
-// A document is a root boundary when it has no upstream sources, or is
-// declared external. A document is a leaf boundary when it is not referenced
-// as an upstream source by any other document.
+// A document is a root boundary when it declares no upstream tokens, or is
+// declared external; unresolved tokens do not turn a document into a root. A
+// document is a leaf boundary when no other distinct document resolves one of
+// its upstream tokens to it (self-edges are excluded).
 //
 // This is the single implementation of boundary inference: the Pass 2 trace
 // checks and the HTML export both read it, so they can never disagree. Keys
 // are cleaned directory paths, matching Document.Path.
 func ComputeDocBoundaries(docs []Document) map[string]DocBoundary {
+	index := NewTokenIndex(docs)
 	referenced := make(map[string]bool)
-	for _, d := range docs {
-		if d.XReqmd == nil || d.XReqmd.Upstream == nil {
+	for i := range docs {
+		d := &docs[i]
+		if d.XReqmd == nil {
 			continue
 		}
-		for _, src := range d.XReqmd.Upstream.Sources {
-			referenced[ResolveUpstreamSource(d.Path, src)] = true
+		selfDir := filepath.Clean(d.Path)
+		for _, token := range d.XReqmd.Upstream {
+			for _, target := range index.Resolve(token) {
+				dir := filepath.Clean(docs[target].Path)
+				if dir == selfDir {
+					continue
+				}
+				referenced[dir] = true
+			}
 		}
 	}
 	out := make(map[string]DocBoundary, len(docs))
-	for _, d := range docs {
+	for i := range docs {
+		d := &docs[i]
 		dir := filepath.Clean(d.Path)
-		b := DocBoundary{IsRoot: true, IsLeaf: true}
+		b := DocBoundary{IsRoot: true, IsLeaf: !referenced[dir]}
 		if d.XReqmd != nil {
-			if d.XReqmd.Upstream != nil && len(d.XReqmd.Upstream.Sources) > 0 {
+			if len(d.XReqmd.Upstream) > 0 {
 				b.IsRoot = false
 			}
 			if d.XReqmd.External {
 				b.IsRoot = true
 			}
-		}
-		if referenced[dir] {
-			b.IsLeaf = false
 		}
 		out[dir] = b
 	}

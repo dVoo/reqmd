@@ -9,11 +9,9 @@ import (
 	"github.com/dVoo/reqmd/internal/model"
 )
 
-// resultDocLevel is the x-reqmd level assigned to synthesized
-// verification-result documents. The graph uses levels to infer V-model
-// boundaries; results are the bottom of the V (leaves), so they must not
-// be treated as roots.
-const resultDocLevel = "verify-results"
+// resultDocType is the x-reqmd type assigned to synthesized
+// verification-result documents.
+const resultDocType = "verify-results"
 
 // testCasePrefix prefixes the ID of a synthesized test-case node
 // ("TC:<case-key>"). Case-keyed CTRF entries (patterns D/E) synthesize one
@@ -74,7 +72,7 @@ func Synthesize(merged map[ResultKey]Result) model.Document {
 	return model.Document{
 		Path:       "<verify-results>", // synthetic; not a real dir
 		Nodes:      nodes,
-		XReqmd:     &model.XReqmd{Level: resultDocLevel},
+		XReqmd:     &model.XReqmd{Type: resultDocType},
 		Properties: []string{model.AttrResultOutcome, model.AttrTrace, model.AttrStatus, model.AttrResultVerifier, model.AttrResultEvidence, model.AttrResultVerifiedAt},
 		Synthetic:  true,
 	}

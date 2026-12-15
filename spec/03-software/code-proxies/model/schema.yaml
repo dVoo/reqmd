@@ -40,8 +40,5 @@ x-reqmd:
     document-id: model
     id-prefix: CODE-model-
     imported-from: code-proxies
-    level: imported-requirements
+    type: imported-requirements
     requires-trace-from: []
-    upstream:
-        sources:
-            - ..

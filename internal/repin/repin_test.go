@@ -897,7 +897,7 @@ func TestBuild_ComposedSchemaCompiles(t *testing.T) {
 type: object
 x-reqmd:
   document-id: up
-  level: system-requirements
+  type: system-requirements
   id-prefix: UP-
 `)
 	writeFile(t, root, "upstream/up.md", "## UP-001\n```reqmd\nversion: 3\n```\nThe upstream.\n")
@@ -907,7 +907,8 @@ allOf:
   - $ref: https://example.test/repin/base.json
 x-reqmd:
   document-id: dn
-  level: software-requirements
+  type: software-requirements
+  upstream: [up]
   id-prefix: DN-
 `)
 	writeFile(t, root, "downstream/dn.md",

@@ -79,7 +79,7 @@ func TestFormatTo_DocumentFindings(t *testing.T) {
 		},
 		{
 			Level:   graph.LevelWarning,
-			Code:    graph.CodeDanglingUpstream,
+			Code:    graph.CodeUnknownUpstream,
 			File:    "spec/c/schema.yaml",
 			Message: `upstream source "../02-systm/" does not resolve to a discovered document`,
 		},

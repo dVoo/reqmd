@@ -49,7 +49,7 @@ properties:
 additionalProperties: false
 
 x-reqmd:
-  level: imported-requirements
+  type: imported-requirements
   id-prefix: "IMP-"
   # A generated source-code proxy is an implementation artifact, not a
   # V-model layer: nothing is expected to trace up to it, and it carries no
@@ -57,6 +57,3 @@ x-reqmd:
   # the explicit opt-out, so the generic boundary checks do not demand either
   # edge for the ~1600 proxies a single run produces.
   requires-trace-from: []
-  upstream:
-    sources:
-      - ".."

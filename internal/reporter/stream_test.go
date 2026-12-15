@@ -308,7 +308,7 @@ func referenceListJSON(t *testing.T, docs []DocumentSummary) string {
 			Rows:       make([]jsonListRow, 0, len(doc.Rows)),
 		}
 		for _, row := range doc.Rows {
-			jrow := jsonListRow{Type: row.Kind.String(), ID: row.ID, Title: row.Title}
+			jrow := jsonListRow{Kind: row.Kind.String(), ID: row.ID, Title: row.Title}
 			if row.Kind == model.KindRequirement {
 				jrow.Attrs = row.Attrs
 			}

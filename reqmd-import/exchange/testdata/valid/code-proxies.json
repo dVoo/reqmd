@@ -6,7 +6,7 @@
       "title": "Imported proxies",
       "x-reqmd": {
         "id-prefix": "IMP-",
-        "level": "software-requirements",
+        "type": "software-requirements",
         "dir": "."
       }
     },

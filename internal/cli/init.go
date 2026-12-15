@@ -56,7 +56,8 @@ Built-in presets:
 Custom presets:
   --preset <dir>   Use a directory containing schema.yaml.tmpl + example.md.tmpl
                    (or schema.yaml + any .md file). Templates support Go template
-                   syntax with .ID, .Title, .Level, and .IDPrefix variables.`,
+                   syntax with .ID, .Title, .Type, .DocumentID, and .IDPrefix
+                   variables.`,
 		Example: `  reqmd init my-project/
   reqmd init my-project/ --preset aspice
   reqmd init my-project/ --preset aspice --id-prefix REQ
@@ -119,14 +120,16 @@ func runInit(cfg initConfig) error {
 	}
 
 	// Fill template data. The preset owns the schema identity: the id is the
-	// directory basename, the level is the preset's, and the title is
+	// directory basename, the type is the preset's, and the title is
 	// "<dir> Requirements" ("<dir> Verification Results" for the results
 	// preset). Each built-in preset also has a default prefix matching the
 	// example's IDs, so `--id-prefix` overrides a scaffold that already passes
-	// its own prefix check.
+	// its own prefix check. document-id is a stable token derived from the
+	// directory name and distinct from the type token, so the scaffold never
+	// collides the document-id and type namespaces.
 	dirName := filepath.Base(cfg.Dir)
 	idPrefix := cfg.IDPrefix
-	level := "requirements"
+	docType := "requirements"
 	title := dirName + " Requirements"
 	switch cfg.Preset {
 	case "generic":
@@ -141,19 +144,22 @@ func runInit(cfg initConfig) error {
 		if idPrefix == "" {
 			idPrefix = "VR"
 		}
-		level = "verify-results"
+		docType = "verify-results"
 		title = dirName + " Verification Results"
 	}
+	documentID := initDocumentID(dirName, docType)
 	data := struct {
-		ID       string
-		Title    string
-		Level    string
-		IDPrefix string
+		ID         string
+		Title      string
+		Type       string
+		DocumentID string
+		IDPrefix   string
 	}{
-		ID:       dirName,
-		Title:    title,
-		Level:    level,
-		IDPrefix: idPrefix,
+		ID:         dirName,
+		Title:      title,
+		Type:       docType,
+		DocumentID: documentID,
+		IDPrefix:   idPrefix,
 	}
 
 	// Render both files before writing either: a template failure must not leave
@@ -183,6 +189,40 @@ func runInit(cfg initConfig) error {
 	fmt.Fprintf(os.Stderr, "  %s\n", examplePath)
 	fmt.Fprintf(os.Stderr, "Run: reqmd check %s/\n", displayDir)
 	return nil
+}
+
+// initDocumentID derives a valid document-id token from a directory name that
+// is guaranteed distinct from the preset's type token: invalid characters are
+// collapsed to '-', the token is lowercased, and a collision with docType gets
+// a '-doc' suffix.
+func initDocumentID(dirName, docType string) string {
+	var b strings.Builder
+	lastDash := false
+	for _, r := range strings.ToLower(dirName) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '_':
+			b.WriteRune(r)
+			lastDash = false
+		case r == '-':
+			if !lastDash && b.Len() > 0 {
+				b.WriteByte('-')
+				lastDash = true
+			}
+		default:
+			if !lastDash && b.Len() > 0 {
+				b.WriteByte('-')
+				lastDash = true
+			}
+		}
+	}
+	id := strings.Trim(b.String(), "-")
+	if id == "" {
+		id = "doc"
+	}
+	if id == docType {
+		id += "-doc"
+	}
+	return id
 }
 
 // resolveInitPreset maps a preset name to its templates. Built-in names win

@@ -39,7 +39,7 @@ func fastTestSchema() map[string]any {
 			"u":    map[string]any{},
 		},
 		"additionalProperties": false,
-		"x-reqmd":              map[string]any{"document-id": "fast", "level": "fast", "id-prefix": "FAST-"},
+		"x-reqmd":              map[string]any{"document-id": "fast", "type": "fast", "id-prefix": "FAST-"},
 	}
 }
 
@@ -211,7 +211,7 @@ func TestFastValidatorErrorCorpus(t *testing.T) {
 		},
 		"additionalProperties": false,
 		"x-reqmd": map[string]any{
-			"level": "error-corpus", "document-id": "err", "id-prefix": "ERR-",
+			"type": "error-corpus", "document-id": "err", "id-prefix": "ERR-",
 			"additional-status-values": []any{"review"},
 		},
 	}

@@ -17,10 +17,8 @@ properties:
 additionalProperties: false
 
 x-reqmd:
-  level: test-specs
+  type: test-specs
   document-id: tests
-  upstream:
-    sources:
-      - ../03-software/
+  upstream: [software, system]
   mandatory-disposition: true
   id-prefix: TST-

@@ -25,7 +25,7 @@ func fuzzDocs() []model.Document {
 
 	up := model.Document{
 		Path:   "/spec/01-stakeholder",
-		XReqmd: &model.XReqmd{DocumentID: "stakeholder", Level: "stakeholder-needs", IDPrefix: "STK-"},
+		XReqmd: &model.XReqmd{DocumentID: "stakeholder", Type: "stakeholder-needs", IDPrefix: "STK-"},
 		Nodes: []*model.Node{
 			node("STK-001", "/spec/01-stakeholder/needs.md", map[string]any{
 				"version": 2,
@@ -39,9 +39,9 @@ func fuzzDocs() []model.Document {
 		Path: "/spec/02-system",
 		XReqmd: &model.XReqmd{
 			DocumentID:           "system",
-			Level:                "system-requirements",
+			Type:                 "system-requirements",
 			IDPrefix:             "SYS-",
-			Upstream:             &model.TraceUpstream{Sources: []string{"../01-stakeholder/"}},
+			Upstream:             []string{"stakeholder"},
 			RequiresTraceFrom:    []string{"software-requirements"},
 			MandatoryDisposition: true,
 		},
@@ -61,9 +61,9 @@ func fuzzDocs() []model.Document {
 		Path: "/spec/03-software",
 		XReqmd: &model.XReqmd{
 			DocumentID: "software",
-			Level:      "software-requirements",
+			Type:       "software-requirements",
 			IDPrefix:   "SW-",
-			Upstream:   &model.TraceUpstream{Sources: []string{"../02-system/"}},
+			Upstream:   []string{"system"},
 		},
 		Nodes: []*model.Node{
 			node("SW-001", "/spec/03-software/sw.md", map[string]any{
@@ -89,7 +89,7 @@ func parityFixtures() map[string][]model.Document {
 	}
 	dup := model.Document{
 		Path:   "/spec/04-tests",
-		XReqmd: &model.XReqmd{DocumentID: "tests", Level: "tests", IDPrefix: "TST-"},
+		XReqmd: &model.XReqmd{DocumentID: "tests", Type: "test-specs", IDPrefix: "TST-", Upstream: []string{"system", "stakeholder"}},
 		Nodes: []*model.Node{
 			req("TST-001", "/spec/04-tests/t.md", map[string]any{"trace": []any{"SYS-001~2"}}),
 			// A second claim on SYS-001's ID: a duplicate-id error, and the one
@@ -200,7 +200,7 @@ func TestBuild_Messages(t *testing.T) {
 		XReqmd: &model.XReqmd{
 			DocumentID: "downstream",
 			IDPrefix:   "DN-",
-			Upstream:   &model.TraceUpstream{Sources: []string{"../nowhere/"}},
+			Upstream:   []string{"nowhere-token"},
 		},
 		Nodes: []*model.Node{
 			req("DN-001", "/spec/down/dn.md", map[string]any{"trace": []any{
@@ -214,8 +214,8 @@ func TestBuild_Messages(t *testing.T) {
 	}}
 
 	want := []graph.CheckResult{
-		{Level: graph.LevelWarning, Code: graph.CodeDanglingUpstream, ReqID: "",
-			File: "/spec/down/schema.yaml", Message: `upstream source "../nowhere/" does not resolve to a discovered document (/spec/nowhere)`},
+		{Level: graph.LevelWarning, Code: graph.CodeUnknownUpstream, ReqID: "",
+			File: "/spec/down/schema.yaml", Message: `unknown upstream token "nowhere-token": no document declares that document-id or type`},
 		{Level: graph.LevelError, Code: graph.CodeDuplicateID, ReqID: "UP-001",
 			File: "/spec/up/up.md", Message: "duplicate requirement ID: already defined in /spec/up/up.md"},
 		{Level: graph.LevelWarning, Code: graph.CodeBrokenRef, ReqID: "DN-001",
@@ -241,7 +241,7 @@ func TestBuild_Messages(t *testing.T) {
 		var got []graph.CheckResult
 		for _, r := range g.CheckResults() {
 			switch r.Code {
-			case graph.CodeDanglingUpstream, graph.CodeDuplicateID, graph.CodeBrokenRef, graph.CodeMissingParent:
+			case graph.CodeUnknownUpstream, graph.CodeDuplicateID, graph.CodeBrokenRef, graph.CodeMissingParent:
 				got = append(got, r)
 			}
 		}
@@ -298,7 +298,7 @@ func bigDocs(n int) []model.Document {
 	}
 	return []model.Document{{
 		Path:   "/spec/big",
-		XReqmd: &model.XReqmd{DocumentID: "big", Level: "big", IDPrefix: "BIG-"},
+		XReqmd: &model.XReqmd{DocumentID: "big", Type: "big", IDPrefix: "BIG-"},
 		Nodes:  reqs,
 	}}
 }
@@ -380,13 +380,13 @@ func TestNew_QualifiedRefResolvesByDocumentIDOnly(t *testing.T) {
 	for _, root := range []string{".", "/spec"} {
 		t.Run(root, func(t *testing.T) {
 			docs := []model.Document{
-				docWithXReqmd(root+"/dir-a", &model.XReqmd{Level: "sys", DocumentID: "sys"},
+				docWithXReqmd(root+"/dir-a", &model.XReqmd{Type: "type-a", DocumentID: "sys"},
 					req("SYS-100", root+"/dir-a/a.md", map[string]any{}),
 				),
-				docWithXReqmd(root+"/sys", &model.XReqmd{Level: "other", DocumentID: "other"},
+				docWithXReqmd(root+"/sys", &model.XReqmd{Type: "type-b", DocumentID: "other"},
 					req("SYS-200", root+"/sys/s.md", map[string]any{}),
 				),
-				docWithXReqmd(root+"/tests", &model.XReqmd{Level: "tests"},
+				docWithXReqmd(root+"/tests", &model.XReqmd{Type: "tests"},
 					req("TST-001", root+"/tests/t.md", map[string]any{
 						"trace": []any{"sys/SYS-200"},
 					}),
@@ -416,12 +416,12 @@ func TestNew_QualifiedRefResolvesByDocumentIDOnly(t *testing.T) {
 // check.
 func TestNew_LargeVersionAndPinAreNotTruncated(t *testing.T) {
 	docs := []model.Document{
-		docWithXReqmd("/spec/up", &model.XReqmd{Level: "up", DocumentID: "up"},
+		docWithXReqmd("/spec/up", &model.XReqmd{Type: "up-type", DocumentID: "up"},
 			req("UP-BIG", "/spec/up/big.md", map[string]any{"version": 3000000000}),
 			req("UP-WRAP", "/spec/up/wrap.md", map[string]any{"version": 4294967297}),
 			req("UP-SMALL", "/spec/up/small.md", map[string]any{"version": 5}),
 		),
-		docWithXReqmd("/spec/dn", &model.XReqmd{Level: "dn", DocumentID: "dn"},
+		docWithXReqmd("/spec/dn", &model.XReqmd{Type: "dn-type", DocumentID: "dn", Upstream: []string{"up"}},
 			req("DN-BIG", "/spec/dn/dn.md", map[string]any{
 				"trace": []any{"up/UP-BIG~3"},
 			}),
@@ -491,7 +491,7 @@ func TestDuplicateIDFindingKeepsItsOwnLine(t *testing.T) {
 	doc := func(dir, file string, line int) model.Document {
 		return model.Document{
 			Path:   "/spec/" + dir,
-			XReqmd: &model.XReqmd{DocumentID: dir, Level: "demo", IDPrefix: "DUP-"},
+			XReqmd: &model.XReqmd{DocumentID: dir, Type: "demo", IDPrefix: "DUP-"},
 			Nodes: []*model.Node{{
 				Kind:   model.KindRequirement,
 				ID:     "DUP-001",

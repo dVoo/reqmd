@@ -3,78 +3,265 @@ package exporter
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 
+	"github.com/dVoo/reqmd/internal/graph"
 	"github.com/dVoo/reqmd/internal/model"
 )
 
 // RenderContext holds precomputed document chain and link resolution data
 // for cross-document HTML traceability. It is shared by the export and serve commands.
 type RenderContext struct {
-	absMap       map[string]absDocInfo
-	downstreamOf map[string][]string
-	root         string
-	docs         []model.Document
-	docLinks     []docLinkInfo
-	absPaths     []string
+	root       string
+	docs       []model.Document
+	pathIndex  map[string]int
+	titles     []string
+	dirNames   []string
+	paths      []string
+	tokenIndex *model.TokenIndex
+	traces     map[tracePair]int
 }
 
-type docLinkInfo struct {
-	id    string // dirName (basename of doc.Path)
-	title string
-	path  string // full output path
-}
+type tracePair struct{ src, dst int }
 
-type absDocInfo struct {
-	info docLinkInfo
-	doc  model.Document
+type chainRel struct {
+	other     int
+	declared  bool
+	explicit  bool
+	count     int
+	violation bool
+	planned   bool
 }
 
 // NewRenderContext precomputes the cross-document chain data. Page names come
 // from OutputPaths, so the chain and the written files always agree about
-// collision-triggered disambiguation.
+// collision-triggered disambiguation. Upstream relations resolve through the
+// document-id/type token index; real cross-document trace pairs are read from
+// the documents' requirement attributes when the content tree is present.
 func NewRenderContext(docs []model.Document, root string) (*RenderContext, error) {
-	rctx := &RenderContext{
-		docs:   docs,
-		root:   root,
-		absMap: make(map[string]absDocInfo),
-	}
 	outPaths := OutputPaths(docs)
-
-	for _, doc := range docs {
-		dirName := filepath.Base(doc.Path)
-		htmlPath := outPaths[doc.Path]
-
-		info := docLinkInfo{
-			id:    dirName,
-			title: docTitle(doc),
-			path:  htmlPath,
-		}
-		rctx.docLinks = append(rctx.docLinks, info)
-
-		absPath, err := filepath.Abs(doc.Path)
-		if err != nil {
-			return nil, fmt.Errorf("resolving %s: %w", doc.Path, err)
-		}
-		rctx.absMap[absPath] = absDocInfo{info: info, doc: doc}
-		rctx.absPaths = append(rctx.absPaths, absPath)
+	rctx := &RenderContext{
+		root:       root,
+		docs:       docs,
+		pathIndex:  make(map[string]int, len(docs)),
+		titles:     make([]string, len(docs)),
+		dirNames:   make([]string, len(docs)),
+		paths:      make([]string, len(docs)),
+		tokenIndex: model.NewTokenIndex(docs),
 	}
+	for i := range docs {
+		doc := &docs[i]
+		rctx.pathIndex[filepath.Clean(doc.Path)] = i
+		rctx.titles[i] = docTitle(*doc)
+		rctx.dirNames[i] = filepath.Base(doc.Path)
+		rctx.paths[i] = outPaths[doc.Path]
+	}
+	rctx.traces = rctx.computeDocTraces()
+	return rctx, nil
+}
 
-	rctx.downstreamOf = make(map[string][]string, len(rctx.absPaths))
-	for _, abs := range rctx.absPaths {
-		info := rctx.absMap[abs]
-		if info.doc.XReqmd == nil || info.doc.XReqmd.Upstream == nil {
+// LoadTraceGraph overwrites the real cross-document trace pair counts with the
+// graph's resolved trace edges. It lets serve (whose documents carry no content
+// tree) and filtered exports show the same trace counts the graph checks see.
+func (r *RenderContext) LoadTraceGraph(g graph.QueryGraph) {
+	if r == nil || g == nil {
+		return
+	}
+	docCount := g.DocCount()
+	graphToDoc := make([]int, docCount)
+	for i := range graphToDoc {
+		graphToDoc[i] = -1
+	}
+	for i := 0; i < docCount; i++ {
+		summary := g.DocSummary(uint32(i))
+		if idx, ok := r.pathIndex[filepath.Clean(summary.Dir)]; ok {
+			graphToDoc[i] = idx
+		}
+	}
+	traces := make(map[tracePair]int)
+	for i := 0; i < docCount; i++ {
+		src := graphToDoc[i]
+		if src < 0 || r.docs[src].Synthetic {
 			continue
 		}
-		for _, src := range info.doc.XReqmd.Upstream.Sources {
-			target := model.ResolveUpstreamSource(abs, src)
-			if _, ok := rctx.absMap[target]; !ok {
+		start, count := g.DocNodeRange(uint32(i))
+		for slot := start; slot < start+count; slot++ {
+			if g.Synthetic(slot) || !g.InFilter(slot) {
 				continue
 			}
-			rctx.downstreamOf[target] = append(rctx.downstreamOf[target], abs)
+			for _, edge := range g.Outbound(slot) {
+				if edge.Parent || g.Synthetic(edge.Node) {
+					continue
+				}
+				dstGraph := g.DocIndex(edge.Node)
+				if int(dstGraph) >= docCount {
+					continue
+				}
+				dst := graphToDoc[dstGraph]
+				if dst < 0 || dst == src {
+					continue
+				}
+				traces[tracePair{src: src, dst: dst}]++
+			}
+		}
+	}
+	r.traces = traces
+}
+
+// computeDocTraces counts real cross-document trace pairs directly from the
+// parsed documents: for every requirement's trace attribute, resolve the target
+// requirement and increment the (source document, target document) pair when
+// the two differ.
+func (r *RenderContext) computeDocTraces() map[tracePair]int {
+	traces := make(map[tracePair]int)
+	byDocID := make(map[string]int)
+	byReqID := make(map[string]int)
+	reqIDs := make([]map[string]bool, len(r.docs))
+	for i := range r.docs {
+		doc := &r.docs[i]
+		if doc.Synthetic {
+			continue
+		}
+		if doc.XReqmd != nil && doc.XReqmd.DocumentID != "" {
+			if _, exists := byDocID[doc.XReqmd.DocumentID]; !exists {
+				byDocID[doc.XReqmd.DocumentID] = i
+			}
+		}
+		reqIDs[i] = make(map[string]bool)
+		for _, req := range doc.Requirements() {
+			reqIDs[i][req.ID] = true
+			if _, exists := byReqID[req.ID]; !exists {
+				byReqID[req.ID] = i
+			}
+		}
+	}
+	for i := range r.docs {
+		doc := &r.docs[i]
+		if doc.Synthetic {
+			continue
+		}
+		for _, req := range doc.Requirements() {
+			for _, ref := range model.AttrStrings(req.Attrs, model.AttrTrace) {
+				bare, _, _ := model.StripPin(ref)
+				target := -1
+				if prefix, id, found := strings.Cut(bare, "/"); found {
+					if di, ok := byDocID[prefix]; ok && reqIDs[di][id] {
+						target = di
+					}
+				} else if di, ok := byReqID[bare]; ok {
+					target = di
+				}
+				if target >= 0 && target != i {
+					traces[tracePair{src: i, dst: target}]++
+				}
+			}
+		}
+	}
+	return traces
+}
+
+// matchesUpstream reports whether dst is matched by at least one upstream token
+// of src.
+func (r *RenderContext) matchesUpstream(src, dst int) bool {
+	xr := r.docs[src].XReqmd
+	if xr == nil {
+		return false
+	}
+	for _, token := range xr.Upstream {
+		for _, idx := range r.tokenIndex.Resolve(token) {
+			if idx == dst {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// relations builds the declared-token and real-trace relations between the
+// frontier document and its neighbours, filtered by the hybrid card rules:
+// real trace pairs are kept with their count; explicit document-id upstream
+// targets with zero real traces are kept as planned; type tokens with zero real
+// traces are omitted. upstream=true returns docs that are upstream of src;
+// upstream=false returns docs downstream of dst (whose upstream tokens point at
+// dst, or that trace to dst).
+func (r *RenderContext) relations(src int, upstream bool) []chainRel {
+	byOther := make(map[int]*chainRel)
+	var order []int
+	add := func(other int, declared, explicit bool) *chainRel {
+		rel := byOther[other]
+		if rel == nil {
+			rel = &chainRel{other: other}
+			byOther[other] = rel
+			order = append(order, other)
+		}
+		rel.declared = rel.declared || declared
+		rel.explicit = rel.explicit || explicit
+		return rel
+	}
+
+	if upstream {
+		if xr := r.docs[src].XReqmd; xr != nil {
+			for _, token := range xr.Upstream {
+				explicit := r.tokenIndex.IsDocumentID(token)
+				for _, other := range r.tokenIndex.Resolve(token) {
+					if other == src {
+						continue
+					}
+					add(other, true, explicit)
+				}
+			}
+		}
+		for other := range r.docs {
+			if other == src {
+				continue
+			}
+			if r.traces[tracePair{src: src, dst: other}] > 0 {
+				add(other, false, false)
+			}
+		}
+	} else {
+		for other := range r.docs {
+			if other == src {
+				continue
+			}
+			xr := r.docs[other].XReqmd
+			if xr != nil {
+				for _, token := range xr.Upstream {
+					explicit := r.tokenIndex.IsDocumentID(token)
+					for _, target := range r.tokenIndex.Resolve(token) {
+						if target == src {
+							add(other, true, explicit)
+						}
+					}
+				}
+			}
+			if r.traces[tracePair{src: other, dst: src}] > 0 {
+				add(other, false, false)
+			}
 		}
 	}
 
-	return rctx, nil
+	out := make([]chainRel, 0, len(order))
+	for _, other := range order {
+		rel := *byOther[other]
+		if upstream {
+			rel.count = r.traces[tracePair{src: src, dst: other}]
+		} else {
+			rel.count = r.traces[tracePair{src: other, dst: src}]
+		}
+		if rel.count > 0 {
+			if upstream {
+				rel.violation = !r.matchesUpstream(src, other)
+			} else {
+				rel.violation = !r.matchesUpstream(other, src)
+			}
+		}
+		rel.planned = rel.count == 0 && rel.declared && rel.explicit
+		if rel.count > 0 || rel.planned {
+			out = append(out, rel)
+		}
+	}
+	return out
 }
 
 // ChainCard represents a single document in the chain graph visualization.
@@ -85,6 +272,15 @@ type ChainCard struct {
 	DocDir     string // full document directory path, the identity used to resolve Path
 	IsCurrent  bool   // true for the doc this graph was built for
 	IsExternal bool   // true for docs marked x-reqmd.external: true
+	// TraceCount is the number of real cross-document trace pairs along the
+	// relation that placed this card in the chain.
+	TraceCount int
+	// Violation marks real traces that violate the source document's upstream
+	// declaration.
+	Violation bool
+	// Planned marks an explicit document-id upstream target with zero real
+	// traces: shown muted, and hidden while a filter is active.
+	Planned bool
 }
 
 // ChainTier is a horizontal row of docs at the same trace distance.
@@ -107,79 +303,81 @@ func (g DocChainGraph) HasContent() bool {
 	return len(g.Upstream) > 0 || len(g.Downstream) > 0
 }
 
+// withoutPlanned returns a copy with planned cards removed and tiers emptied by
+// that removal dropped. A filtered view hides planned cards because they
+// describe documents outside the filter's real trace evidence.
+func (g DocChainGraph) withoutPlanned() DocChainGraph {
+	filter := func(tiers []ChainTier) []ChainTier {
+		var out []ChainTier
+		for _, tier := range tiers {
+			cards := make([]ChainCard, 0, len(tier.Cards))
+			for _, card := range tier.Cards {
+				if card.Planned {
+					continue
+				}
+				cards = append(cards, card)
+			}
+			if len(cards) == 0 {
+				continue
+			}
+			tier.Cards = cards
+			out = append(out, tier)
+		}
+		return out
+	}
+	g.Upstream = filter(g.Upstream)
+	g.Downstream = filter(g.Downstream)
+	return g
+}
+
 // BuildChainGraph constructs the tiered document trace graph for the given doc.
 //
 // Upstream tiers (negative levels) are computed by BFS outward from the current
-// doc following upstream.sources references. Docs at the same shortest
-// distance are grouped into a single horizontal tier so parallel branches at
-// the same level render side-by-side. External docs (x-reqmd.external: true)
-// are flagged so the renderer can mark them.
+// doc following resolved upstream tokens and real cross-document traces. Docs at
+// the same shortest distance are grouped into a single horizontal tier so
+// parallel branches at the same level render side-by-side. External docs are
+// flagged so the renderer can mark them.
 //
 // Downstream tiers are computed symmetrically by BFS following inverted
-// references (docs whose upstream.sources point at the current doc, or any
-// other already-reached downstream doc).
+// relations (docs whose upstream tokens resolve to the current doc, or any
+// other already-reached downstream doc, plus real traces toward it).
 //
 // Self-references and visited nodes are tracked globally to terminate cycles.
 func (r *RenderContext) BuildChainGraph(doc model.Document) DocChainGraph {
-	docAbsPath, err := filepath.Abs(doc.Path)
-	if err != nil {
+	idx, ok := r.pathIndex[filepath.Clean(doc.Path)]
+	if !ok {
 		return DocChainGraph{}
 	}
-
-	selfInfo := r.absMap[docAbsPath]
 	current := ChainCard{
-		Title:     selfInfo.info.title,
+		Title:     r.titles[idx],
 		Path:      "",
-		DirName:   selfInfo.info.id,
-		DocDir:    doc.Path,
+		DirName:   r.dirNames[idx],
+		DocDir:    r.docs[idx].Path,
 		IsCurrent: true,
 	}
 
 	g := DocChainGraph{Current: current}
 
 	// ── Upstream BFS ──
-	// visited tracks every absolute path we have already added to any tier.
-	// current doc is in visited so we never include it in upstream tiers.
-	visited := map[string]bool{docAbsPath: true}
-	// frontier holds the abs paths at the current BFS depth.
-	frontier := []string{docAbsPath}
+	visited := make([]bool, len(r.docs))
+	visited[idx] = true
+	frontier := []int{idx}
 	distance := 0
-
 	for len(frontier) > 0 {
 		distance--
-		nextFrontier := []string{}
+		nextFrontier := []int{}
 		tier := ChainTier{
 			Level: distance,
 			Label: upstreamTierLabel(distance),
 		}
-		for _, abs := range frontier {
-			info, ok := r.absMap[abs]
-			if !ok {
-				continue
-			}
-			if info.doc.XReqmd == nil || info.doc.XReqmd.Upstream == nil {
-				continue
-			}
-			for _, src := range info.doc.XReqmd.Upstream.Sources {
-				resolved := model.ResolveUpstreamSource(abs, src)
-				if visited[resolved] {
+		for _, cur := range frontier {
+			for _, rel := range r.relations(cur, true) {
+				if visited[rel.other] {
 					continue
 				}
-				targetInfo, ok := r.absMap[resolved]
-				if !ok {
-					continue
-				}
-				visited[resolved] = true
-				nextFrontier = append(nextFrontier, resolved)
-				card := ChainCard{
-					Title:      targetInfo.info.title,
-					Path:       targetInfo.info.path,
-					DirName:    targetInfo.info.id,
-					DocDir:     targetInfo.doc.Path,
-					IsCurrent:  false,
-					IsExternal: targetInfo.doc.XReqmd != nil && targetInfo.doc.XReqmd.External,
-				}
-				tier.Cards = append(tier.Cards, card)
+				visited[rel.other] = true
+				nextFrontier = append(nextFrontier, rel.other)
+				tier.Cards = append(tier.Cards, r.chainCard(rel))
 			}
 		}
 		if len(tier.Cards) > 0 {
@@ -188,43 +386,32 @@ func (r *RenderContext) BuildChainGraph(doc model.Document) DocChainGraph {
 		frontier = nextFrontier
 	}
 
-	// Upstream tiers currently read [closest tier first, farthest tier last].
-	// We want the visual order to be [farthest at top, closest just above current].
+	// Upstream tiers read closest-first; render farthest at top, closest just
+	// above the current document.
 	for i, j := 0, len(g.Upstream)-1; i < j; i, j = i+1, j-1 {
 		g.Upstream[i], g.Upstream[j] = g.Upstream[j], g.Upstream[i]
 	}
 
 	// ── Downstream BFS ──
-	visited = map[string]bool{docAbsPath: true}
-	frontier = []string{docAbsPath}
+	visited = make([]bool, len(r.docs))
+	visited[idx] = true
+	frontier = []int{idx}
 	distance = 0
-
 	for len(frontier) > 0 {
 		distance++
-		nextFrontier := []string{}
+		nextFrontier := []int{}
 		tier := ChainTier{
 			Level: distance,
 			Label: downstreamTierLabel(distance),
 		}
-		for _, abs := range frontier {
-			// Direct adjacency lookup: downstreamOf[abs] is exactly the set of
-			// docs whose upstream.sources resolve to abs.
-			for _, otherAbs := range r.downstreamOf[abs] {
-				if visited[otherAbs] {
+		for _, cur := range frontier {
+			for _, rel := range r.relations(cur, false) {
+				if visited[rel.other] {
 					continue
 				}
-				otherInfo := r.absMap[otherAbs]
-				visited[otherAbs] = true
-				nextFrontier = append(nextFrontier, otherAbs)
-				card := ChainCard{
-					Title:      otherInfo.info.title,
-					Path:       otherInfo.info.path,
-					DirName:    otherInfo.info.id,
-					DocDir:     otherInfo.doc.Path,
-					IsCurrent:  false,
-					IsExternal: otherInfo.doc.XReqmd != nil && otherInfo.doc.XReqmd.External,
-				}
-				tier.Cards = append(tier.Cards, card)
+				visited[rel.other] = true
+				nextFrontier = append(nextFrontier, rel.other)
+				tier.Cards = append(tier.Cards, r.chainCard(rel))
 			}
 		}
 		if len(tier.Cards) > 0 {
@@ -234,6 +421,21 @@ func (r *RenderContext) BuildChainGraph(doc model.Document) DocChainGraph {
 	}
 
 	return g
+}
+
+func (r *RenderContext) chainCard(rel chainRel) ChainCard {
+	doc := &r.docs[rel.other]
+	return ChainCard{
+		Title:      r.titles[rel.other],
+		Path:       r.paths[rel.other],
+		DirName:    r.dirNames[rel.other],
+		DocDir:     doc.Path,
+		IsCurrent:  false,
+		IsExternal: doc.XReqmd != nil && doc.XReqmd.External,
+		TraceCount: rel.count,
+		Violation:  rel.violation,
+		Planned:    rel.planned,
+	}
 }
 
 func upstreamTierLabel(level int) string {

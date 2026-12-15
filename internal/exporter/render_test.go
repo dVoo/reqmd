@@ -43,7 +43,7 @@ func testDoc() model.Document {
 		Title:       "Test Document",
 		SchemaTitle: "Schema Title",
 		Nodes:       []*model.Node{container, info},
-		XReqmd:      &model.XReqmd{DocumentID: "test", Level: "system"},
+		XReqmd:      &model.XReqmd{DocumentID: "test", Type: "system"},
 	}
 }
 
@@ -324,7 +324,7 @@ func TestBuildPageModel(t *testing.T) {
 	if m.Doc.Title != "Test Document" {
 		t.Errorf("doc title = %q", m.Doc.Title)
 	}
-	if m.Doc.Level != "system" || m.Doc.DocumentID != "test" {
+	if m.Doc.Type != "system" || m.Doc.DocumentID != "test" {
 		t.Errorf("doc meta = %+v", m.Doc)
 	}
 	if m.DefaultStatus != model.StatusApproved {
@@ -347,8 +347,8 @@ func TestBuildPageModel(t *testing.T) {
 			container = &m.Nodes[i]
 		}
 	}
-	if container == nil || container.Type != "section" {
-		t.Errorf("section node = %+v, want type section", container)
+	if container == nil || container.Kind != "section" {
+		t.Errorf("section node = %+v, want kind section", container)
 	}
 	// The model deliberately carries no body: the Document view is the single
 	// representation of requirement prose.

@@ -24,7 +24,7 @@ func browserFixture(t *testing.T) (model.Document, graph.QueryGraph) {
 		Path:        "/test/system",
 		SchemaTitle: "Browser Fixture",
 		Properties:  []string{"status", "priority", "note"},
-		XReqmd:      &model.XReqmd{DocumentID: "system", Level: "system", RequiresTraceFrom: []string{"software"}},
+		XReqmd:      &model.XReqmd{DocumentID: "system", Type: "system", RequiresTraceFrom: []string{"software"}},
 		Nodes: []*model.Node{
 			{Kind: model.KindRequirement, ID: "SYS-001", Source: "/test/system/a.md", Title: "Covered requirement", Attrs: map[string]any{"status": "approved", "priority": "High", "note": "x"}, Body: "The system shall be covered."},
 			{Kind: model.KindRequirement, ID: "SYS-002", Source: "/test/system/b.md", Title: "Uncovered requirement", Attrs: map[string]any{"status": "approved", "priority": "Low", "note": "a,b:c", "trace": []any{"remote/REMOTE-001"}}, Body: "The system shall be uncovered."},
@@ -36,7 +36,7 @@ func browserFixture(t *testing.T) (model.Document, graph.QueryGraph) {
 	software := model.Document{
 		Path:        "/test/software",
 		SchemaTitle: "Software Fixture",
-		XReqmd:      &model.XReqmd{DocumentID: "software", Level: "software"},
+		XReqmd:      &model.XReqmd{DocumentID: "software", Type: "software"},
 		Nodes: []*model.Node{
 			{Kind: model.KindRequirement, ID: "SW-001", Source: "/test/software/a.md", Attrs: map[string]any{"status": "approved", "trace": []any{"system/SYS-001"}}},
 		},
@@ -51,7 +51,7 @@ func browserFixture(t *testing.T) (model.Document, graph.QueryGraph) {
 	remote := model.Document{
 		Path:        "/test/remote",
 		SchemaTitle: "Remote Fixture",
-		XReqmd:      &model.XReqmd{DocumentID: "remote", Level: "stakeholder"},
+		XReqmd:      &model.XReqmd{DocumentID: "remote", Type: "stakeholder"},
 		Nodes: []*model.Node{
 			{Kind: model.KindRequirement, ID: "REMOTE-001", Source: "/test/remote/a.md", Title: "Remote requirement", Attrs: map[string]any{"status": "approved"}, Body: "remote"},
 		},
@@ -294,7 +294,7 @@ func crossDocExportIndex(t *testing.T, records []compactRecord) string {
 	system := model.Document{
 		Path:        "/test/01-system",
 		SchemaTitle: "System Fixture",
-		XReqmd:      &model.XReqmd{DocumentID: "system", Level: "system"},
+		XReqmd:      &model.XReqmd{DocumentID: "system", Type: "system"},
 		Nodes: []*model.Node{
 			{Kind: model.KindRequirement, ID: "SYS-001", Source: "/test/01-system/a.md", Title: "Covered item",
 				Attrs: map[string]any{"status": "approved"}, Body: "The system shall be covered."},
@@ -303,7 +303,7 @@ func crossDocExportIndex(t *testing.T, records []compactRecord) string {
 	software := model.Document{
 		Path:        "/test/02-software",
 		SchemaTitle: "Software Fixture",
-		XReqmd:      &model.XReqmd{DocumentID: "software", Level: "software"},
+		XReqmd:      &model.XReqmd{DocumentID: "software", Type: "software"},
 		Nodes: []*model.Node{
 			{Kind: model.KindRequirement, ID: "SW-001", Source: "/test/02-software/a.md", Title: "Ledger reconciliation",
 				Attrs: map[string]any{"status": "approved"}, Body: "Nightly reconciliation compares every posted entry."},
@@ -365,7 +365,7 @@ func crossDocExportIndex(t *testing.T, records []compactRecord) string {
 			d := search.Doc{
 				ID:    doc.XReqmd.DocumentID,
 				Title: docTitle(doc),
-				Level: doc.XReqmd.Level,
+				Type:  doc.XReqmd.Type,
 				Href:  func(reqID string) string { return hrefFor(doc.Path) + "#" + reqID },
 			}
 			for _, node := range doc.Nodes {
@@ -816,7 +816,7 @@ func exportNestedFilterFixture(t *testing.T) string {
 	doc := model.Document{
 		Path:        "/test/tree",
 		SchemaTitle: "Tree",
-		XReqmd:      &model.XReqmd{DocumentID: "tree", Level: "system"},
+		XReqmd:      &model.XReqmd{DocumentID: "tree", Type: "system"},
 		Nodes: []*model.Node{
 			{Kind: model.KindSection, Title: "Group", Level: 2, Children: []*model.Node{
 				{Kind: model.KindRequirement, ID: "PARENT-001", Level: 3,
@@ -940,12 +940,12 @@ func TestHTMLExportBrowserMatrixBound(t *testing.T) {
 	}
 	up := model.Document{
 		Path: "/test/up", SchemaTitle: "Up",
-		XReqmd: &model.XReqmd{DocumentID: "up", Level: "system"},
+		XReqmd: &model.XReqmd{DocumentID: "up", Type: "system"},
 		Nodes:  upReqs,
 	}
 	down := model.Document{
 		Path: "/test/down", SchemaTitle: "Down",
-		XReqmd: &model.XReqmd{DocumentID: "down", Level: "software"},
+		XReqmd: &model.XReqmd{DocumentID: "down", Type: "software"},
 		Nodes:  downReqs,
 	}
 	pagePath := filepath.Join(t.TempDir(), "down-requirements.html")
@@ -1596,7 +1596,7 @@ func exportNestedAttrFixture(t *testing.T) string {
 	doc := model.Document{
 		Path:        "/test/shapes",
 		SchemaTitle: "Shapes",
-		XReqmd:      &model.XReqmd{DocumentID: "shapes", Level: "system"},
+		XReqmd:      &model.XReqmd{DocumentID: "shapes", Type: "system"},
 		Properties:  []string{"status", "metadata", "interfaces", "tags"},
 		Nodes: []*model.Node{
 			{Kind: model.KindRequirement, ID: "VIEW-001", Level: 3, Title: "Nested shapes", Body: "Body.",
@@ -1698,7 +1698,7 @@ func exportStructuredAttrFixture(t *testing.T) string {
 	doc := model.Document{
 		Path:        "/test/structured",
 		SchemaTitle: "Structured",
-		XReqmd:      &model.XReqmd{DocumentID: "structured", Level: "system"},
+		XReqmd:      &model.XReqmd{DocumentID: "structured", Type: "system"},
 		Properties:  []string{"meta", "risks", "tags", "fixes", "details"},
 		Nodes: []*model.Node{
 			{Kind: model.KindRequirement, ID: "REQ-001", Level: 3, Title: "Billing export", Body: "The export is the only place account names leave the system.",
@@ -2650,7 +2650,7 @@ func TestHTMLExportBrowserHostileIDs(t *testing.T) {
 	doc := model.Document{
 		Path:        "/test/hostile",
 		SchemaTitle: "Hostile IDs",
-		XReqmd:      &model.XReqmd{DocumentID: "hostile", Level: "system"},
+		XReqmd:      &model.XReqmd{DocumentID: "hostile", Type: "system"},
 		Nodes: []*model.Node{
 			{Kind: model.KindRequirement, ID: `ODD-"ONE"`, Source: "/test/hostile/a.md", Title: "Quoted", Attrs: map[string]any{"status": "approved"}, Body: "Body."},
 			{Kind: model.KindRequirement, ID: `ODD\TWO`, Source: "/test/hostile/b.md", Title: "Backslash", Attrs: map[string]any{"status": "approved"}, Body: "Body."},

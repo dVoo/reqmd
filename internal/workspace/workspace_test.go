@@ -36,9 +36,9 @@ additionalProperties: false
 func writeSpec(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	write(t, root, "sys/schema.yaml", testSchema+"x-reqmd:\n  document-id: sys\n  level: system\n  id-prefix: SYS-\n")
+	write(t, root, "sys/schema.yaml", testSchema+"x-reqmd:\n  document-id: sys\n  type: system\n  id-prefix: SYS-\n")
 	write(t, root, "sys/sys.md", "# System\n\n## SYS-001: Platform\n```reqmd\npriority: High\n```\nProse.\n")
-	write(t, root, "sw/schema.yaml", testSchema+"x-reqmd:\n  document-id: sw\n  level: software\n  id-prefix: SW-\n  upstream:\n    sources:\n      - ../sys/\n")
+	write(t, root, "sw/schema.yaml", testSchema+"x-reqmd:\n  document-id: sw\n  type: software\n  id-prefix: SW-\n  upstream: [sys]\n")
 	write(t, root, "sw/sw.md", "# Software\n\n## SW-001: Client\n```reqmd\npriority: Low\ntrace: [sys/SYS-001]\n```\nProse.\n")
 	return root
 }
@@ -126,7 +126,7 @@ func TestApply_MatchesColdRun(t *testing.T) {
 		{
 			name: "change the document schema",
 			mutate: func() {
-				write(t, root, "sw/schema.yaml", testSchema+"x-reqmd:\n  document-id: sw\n  level: software\n  id-prefix: SW-\n  upstream:\n    sources:\n      - ../sys/\n  requires-trace-from: []\n")
+				write(t, root, "sw/schema.yaml", testSchema+"x-reqmd:\n  document-id: sw\n  type: software\n  id-prefix: SW-\n  upstream: [sys]\n  requires-trace-from: []\n")
 			},
 		},
 		{
@@ -359,11 +359,9 @@ properties:
 additionalProperties: false
 x-reqmd:
   document-id: sw
-  level: software
+  type: software
   id-prefix: SW-
-  upstream:
-    sources:
-      - ../sys/
+  upstream: [sys]
 `
 	write(t, root, "sw/schema.yaml", measureSchema)
 	write(t, root, "sw/sw.md", "# Software\n\n## SW-001: Client\n```reqmd\npriority: Low\nverify: Test\ntrace: [sys/SYS-001]\n```\n")
@@ -644,7 +642,7 @@ type fuzzDoc struct {
 	requiresTraceFrom    []string // nil = undeclared, empty = explicit opt-out
 	dir                  string
 	docID                string
-	level                string
+	docType              string
 	prefix               string
 	title                string
 	upstream             []string
@@ -678,7 +676,7 @@ const fuzzProperties = `  priority:
 func seedTree() []*fuzzDoc {
 	return []*fuzzDoc{
 		{
-			dir: "01-stakeholder", docID: "stakeholder", level: "stakeholder-needs",
+			dir: "01-stakeholder", docID: "stakeholder", docType: "stakeholder-needs",
 			prefix: "STK-", title: "Stakeholder Needs",
 			files: []*fuzzFile{{name: "needs.md", reqs: []*fuzzReq{
 				{id: "STK-001", title: "Need one", attrs: map[string]any{
@@ -690,9 +688,9 @@ func seedTree() []*fuzzDoc {
 			}}},
 		},
 		{
-			dir: "02-system", docID: "system", level: "system-requirements",
+			dir: "02-system", docID: "system", docType: "system-requirements",
 			prefix: "SYS-", title: "System Requirements",
-			upstream:             []string{"../01-stakeholder/"},
+			upstream:             []string{"stakeholder"},
 			requiresTraceFrom:    []string{"software-requirements"},
 			mandatoryDisposition: true,
 			files: []*fuzzFile{{name: "sys.md", reqs: []*fuzzReq{
@@ -706,9 +704,9 @@ func seedTree() []*fuzzDoc {
 			}}},
 		},
 		{
-			dir: "03-software", docID: "software", level: "software-requirements",
+			dir: "03-software", docID: "software", docType: "software-requirements",
 			prefix: "SW-", title: "Software Requirements",
-			upstream:      []string{"../02-system/"},
+			upstream:      []string{"system"},
 			disjointCheck: []string{"variant"},
 			files: []*fuzzFile{
 				{name: "sw.md", reqs: []*fuzzReq{
@@ -744,12 +742,9 @@ func (d *fuzzDoc) schema() string {
 	fmt.Fprintf(&b, "$schema: \"https://json-schema.org/draft/2020-12/schema\"\n")
 	fmt.Fprintf(&b, "$id: %q\n", d.docID+"-fuzz")
 	fmt.Fprintf(&b, "title: %q\ntype: object\nrequired: [priority]\nproperties:\n%s", d.title, fuzzProperties)
-	fmt.Fprintf(&b, "x-reqmd:\n  document-id: %s\n  level: %s\n  id-prefix: %s\n", d.docID, d.level, d.prefix)
+	fmt.Fprintf(&b, "x-reqmd:\n  document-id: %s\n  type: %s\n  id-prefix: %s\n", d.docID, d.docType, d.prefix)
 	if len(d.upstream) > 0 {
-		b.WriteString("  upstream:\n    sources:\n")
-		for _, src := range d.upstream {
-			fmt.Fprintf(&b, "      - %s\n", src)
-		}
+		fmt.Fprintf(&b, "  upstream: %s\n", flowList(d.upstream))
 	}
 	if d.requiresTraceFrom != nil {
 		fmt.Fprintf(&b, "  requires-trace-from: %s\n", flowList(d.requiresTraceFrom))
@@ -1061,7 +1056,7 @@ func TestApply_FuzzMatchesColdCheck(t *testing.T) {
 func TestOpen_FilterScopesDuplicateIDSurvivor(t *testing.T) {
 	root := t.TempDir()
 	for _, doc := range []struct{ dir, priority string }{{"a", "High"}, {"b", "Low"}} {
-		write(t, root, doc.dir+"/schema.yaml", testSchema+"x-reqmd:\n  document-id: "+doc.dir+"\n  level: software\n  id-prefix: DUP-\n  requires-trace-from: []\n")
+		write(t, root, doc.dir+"/schema.yaml", testSchema+"x-reqmd:\n  document-id: "+doc.dir+"\n  type: software\n  id-prefix: DUP-\n  requires-trace-from: []\n")
 		write(t, root, doc.dir+"/"+doc.dir+".md", "# "+doc.dir+"\n\n## DUP-001: dup\n```reqmd\npriority: "+doc.priority+"\n```\nProse.\n")
 	}
 
@@ -1270,7 +1265,7 @@ func TestWatch_PreExistingDirGainsSchema(t *testing.T) {
 		t.Fatalf("Watch: %v", err)
 	}
 
-	write(t, root, "hw/schema.yaml", testSchema+"x-reqmd:\n  document-id: hw\n  level: hardware\n  id-prefix: HW-\n")
+	write(t, root, "hw/schema.yaml", testSchema+"x-reqmd:\n  document-id: hw\n  type: hardware\n  id-prefix: HW-\n")
 
 	if _, err := ws.Apply(waitRescan(t, changes)); err != nil {
 		t.Fatalf("Apply: %v", err)
@@ -1332,7 +1327,7 @@ func TestWatch_ReplacedRootStaysCurrent(t *testing.T) {
 	if err := os.Rename(root, root+"-moved"); err != nil {
 		t.Fatal(err)
 	}
-	write(t, root, "sys/schema.yaml", testSchema+"x-reqmd:\n  document-id: sys\n  level: system\n  id-prefix: SYS-\n")
+	write(t, root, "sys/schema.yaml", testSchema+"x-reqmd:\n  document-id: sys\n  type: system\n  id-prefix: SYS-\n")
 	write(t, root, "sys/sys.md", "# System\n\n## SYS-900: Replaced\n```reqmd\npriority: High\n```\nProse.\n")
 
 	applyUntilParity(t, ws, changes, root)
@@ -1702,7 +1697,7 @@ properties:
     enum: [Low, High]
 x-reqmd:
   document-id: hw
-  level: hardware
+  type: hardware
 `)
 	write(t, root, "hw/hw.md", "# Hardware\n\n## HW-001: Board\n```reqmd\npriority: High\n```\n")
 	// The runner rewrites its report in the same debounce window.

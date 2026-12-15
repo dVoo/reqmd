@@ -50,7 +50,7 @@ func TestCSVExport(t *testing.T) {
 
 	// Header
 	header := lines[0]
-	wantHeader := "Type,ID,Title,status,asil,maturity,verify,Body,Rationale"
+	wantHeader := "Kind,ID,Title,status,asil,maturity,verify,Body,Rationale"
 	if header != wantHeader {
 		t.Errorf("header = %q, want %q", header, wantHeader)
 	}
@@ -102,7 +102,7 @@ func TestCSVExportSpecialTypes(t *testing.T) {
 	}
 
 	header := lines[0]
-	wantHeader := "Type,ID,Title,status,safety_relevant,level,trace,counter,Body,Rationale"
+	wantHeader := "Kind,ID,Title,status,safety_relevant,level,trace,counter,Body,Rationale"
 	if header != wantHeader {
 		t.Errorf("header = %q, want %q", header, wantHeader)
 	}
@@ -484,7 +484,7 @@ func TestCSVExportVerdicts(t *testing.T) {
 }
 
 // TestCSVExport_MetaColumnNameCollision: a schema may declare a property named
-// like a fixed CSV column (`Type`, `Body`, ...). Two identical headers make every
+// like a fixed CSV column (`Kind`, `Body`, ...). Two identical headers make every
 // consumer's column selection ambiguous, so the property column is qualified —
 // without renaming any non-colliding column.
 func TestCSVExport_MetaColumnNameCollision(t *testing.T) {
@@ -492,19 +492,19 @@ func TestCSVExport_MetaColumnNameCollision(t *testing.T) {
 		Path: "/test/doc",
 		Nodes: []*model.Node{{
 			ID:    "REQ-001",
-			Attrs: map[string]any{"Type": "software", "owner": "alice"},
+			Attrs: map[string]any{"Kind": "software", "owner": "alice"},
 			Body:  "Body text.",
 		}},
 	}
 	var buf strings.Builder
-	if err := (&CSV{}).Export(&buf, doc, []string{"Type", "owner", "Body"}); err != nil {
+	if err := (&CSV{}).Export(&buf, doc, []string{"Kind", "owner", "Body"}); err != nil {
 		t.Fatalf("CSV export failed: %v", err)
 	}
 	lines := strings.Split(strings.TrimRight(buf.String(), "\n"), "\n")
 	if len(lines) != 2 {
 		t.Fatalf("lines = %d, want header + 1 row", len(lines))
 	}
-	wantHeader := "Type,ID,Title,attr:Type,owner,attr:Body,Body,Rationale"
+	wantHeader := "Kind,ID,Title,attr:Kind,owner,attr:Body,Body,Rationale"
 	if lines[0] != wantHeader {
 		t.Errorf("header = %q, want %q", lines[0], wantHeader)
 	}

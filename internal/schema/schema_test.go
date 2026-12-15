@@ -317,6 +317,11 @@ func TestCompile_RequiresTraceFromDefaultRejected(t *testing.T) {
 		"non-string-entry":     {[]any{"software", 7}, "every entry must be a string"},
 		"uppercase-token":      {[]any{"System"}, "invalid token \"System\""},
 		"invalid-char-token":   {[]any{"software req"}, "invalid token"},
+		"path-token":           {[]any{"../software"}, "path-based links are not supported; use a document-id or document type token"},
+		"slash-token":          {[]any{"software/tests"}, "path-based links are not supported"},
+		"dot-prefix-token":     {[]any{".hidden"}, "path-based links are not supported"},
+		"backslash-token":      {[]any{"software\\tests"}, "path-based links are not supported"},
+		"dotdot-token":         {[]any{"soft..ware"}, "path-based links are not supported"},
 		"empty-token":          {[]any{""}, "empty/whitespace-only token"},
 		"duplicate-token":      {[]any{"software", "software"}, "duplicate token \"software\""},
 	}
@@ -358,7 +363,7 @@ func TestParseXReqmd_RequiresTraceFromEmptyStaysDistinct(t *testing.T) {
 }
 
 func TestParseXReqmd_RequiresTraceFromAbsentIsNil(t *testing.T) {
-	raw := map[string]any{"x-reqmd": map[string]any{"level": "system-requirements"}}
+	raw := map[string]any{"x-reqmd": map[string]any{"type": "system-requirements"}}
 	xr, _, err := ParseXReqmd(raw, "test")
 	if err != nil {
 		t.Fatalf("ParseXReqmd: %v", err)
@@ -370,12 +375,12 @@ func TestParseXReqmd_RequiresTraceFromAbsentIsNil(t *testing.T) {
 
 func TestParseXReqmd_MalformedBlockIsAnError(t *testing.T) {
 	// A malformed x-reqmd block must be reported, never silently dropped: a
-	// dropped block loses document-id, level, id-prefix and every other
+	// dropped block loses document-id, type, id-prefix and every other
 	// declaration with it.
 	raw := map[string]any{
 		"x-reqmd": map[string]any{
 			"requires-trace-from": 42,
-			"level":               "system-requirements",
+			"type":                "system-requirements",
 			"document-id":         "system",
 		},
 	}

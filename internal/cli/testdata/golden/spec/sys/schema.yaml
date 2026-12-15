@@ -14,5 +14,5 @@ properties:
 additionalProperties: false
 x-reqmd:
   document-id: sys
-  level: system
+  type: system
   id-prefix: SYS-

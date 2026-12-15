@@ -1,6 +1,7 @@
 package schema
 
 import (
+	"strings"
 	"testing"
 
 	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
@@ -363,5 +364,35 @@ func TestViolationNestedUnevaluatedCascadeIsSuppressed(t *testing.T) {
 	want := "validating attributes: nested.a-val: got number, want string; nested.junk: properties/nested/unevaluatedProperties: not allowed"
 	if got := err.Error(); got != want {
 		t.Errorf("nested cascade message:\n got: %s\nwant: %s", got, want)
+	}
+}
+
+// TestViolationRequiresTraceFromPathHint: a path-like requires-trace-from
+// attribute value gets the explicit path hint, gated on the attribute being
+// present and the violation being about it.
+func TestViolationRequiresTraceFromPathHint(t *testing.T) {
+	const hint = "\n  → hint: path-based links are not supported; use a document-id or document type token"
+	withHint := wrapValidationError(
+		map[string]any{model.AttrRequiresTraceFrom: []any{"../software"}},
+		&jsonschema.ValidationError{
+			InstanceLocation: []string{model.AttrRequiresTraceFrom, "0"},
+			ErrorKind:        &kind.Pattern{Want: TokenPattern, Got: "../software"},
+		},
+	)
+	if got, want := withHint.Error(),
+		"validating attributes: "+model.AttrRequiresTraceFrom+"[0]: '../software' does not match pattern '^[a-z0-9_-]+$'"+hint; got != want {
+		t.Errorf("path-hinted message:\n got: %s\nwant: %s", got, want)
+	}
+	// A token-shaped value fails its enum/shape for another reason, so the path
+	// hint stays away.
+	unhinted := wrapValidationError(
+		map[string]any{model.AttrRequiresTraceFrom: []any{"System"}},
+		&jsonschema.ValidationError{
+			InstanceLocation: []string{model.AttrRequiresTraceFrom, "0"},
+			ErrorKind:        &kind.Pattern{Want: TokenPattern, Got: "System"},
+		},
+	)
+	if got := unhinted.Error(); strings.Contains(got, "path-based links") {
+		t.Errorf("non-path value got the path hint: %s", got)
 	}
 }

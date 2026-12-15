@@ -452,7 +452,7 @@ func renderDocHeader(b *bufio.Writer, doc model.Document, title string, isRoot, 
 	if isRoot || isLeaf {
 		_, _ = b.WriteString(`<span class="doc-head__badges">`)
 		if isRoot {
-			_, _ = b.WriteString(`<span class="badge" title="Root boundary — this document has no upstream sources">Root</span>`)
+			_, _ = b.WriteString(`<span class="badge" title="Root boundary — this document declares no upstream tokens">Root</span>`)
 		}
 		if isLeaf {
 			_, _ = b.WriteString(`<span class="badge" title="Leaf boundary — this document is not referenced as upstream by any other document">Leaf</span>`)
@@ -495,14 +495,14 @@ func renderStatusBar(b *bufio.Writer, breakdown []statusBreakdownItem) {
 }
 
 // docEyebrow identifies the document's position in the spec tree above the
-// title: the declared level and document-id when present.
+// title: the declared type and document-id when present.
 func docEyebrow(doc model.Document) string {
 	if doc.XReqmd == nil {
 		return ""
 	}
 	var parts []string
-	if doc.XReqmd.Level != "" {
-		parts = append(parts, `<span>`+html.EscapeString(doc.XReqmd.Level)+`</span>`)
+	if doc.XReqmd.Type != "" {
+		parts = append(parts, `<span>`+html.EscapeString(doc.XReqmd.Type)+`</span>`)
 	}
 	if doc.XReqmd.DocumentID != "" {
 		parts = append(parts, `<code>`+html.EscapeString(doc.XReqmd.DocumentID)+`</code>`)

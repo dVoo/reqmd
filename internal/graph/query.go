@@ -100,25 +100,25 @@ func verificationCode(outcome string) VerificationState {
 // DocSummary is one document's graph-side identity and position: what the
 // project home and the document pages need without the parsed model.
 //
-// IgnoreStatus, AdditionalStatusValues, UpstreamSources and SchemaTitle are the
+// IgnoreStatus, AdditionalStatusValues, UpstreamTokens and SchemaTitle are the
 // authored document metadata the HTML export renders. They need the retained
 // model, which the export path always builds; a facts build (`check`) reports
 // the zero value.
 type DocSummary struct {
 	Dir                    string
 	DocumentID             string
-	Level                  string
+	Type                   string
 	IDPrefix               string
 	Title                  string
 	SchemaTitle            string // fallback title when the file has no h1
 	Count                  uint32 // requirement nodes owned by the document
-	IsRoot                 bool   // V-model top (no upstream sources, or declared external)
-	IsLeaf                 bool   // V-model bottom (no document names it as upstream)
+	IsRoot                 bool   // V-model top (no upstream tokens, or declared external)
+	IsLeaf                 bool   // V-model bottom (no other document names it as upstream)
 	External               bool
 	Synthetic              bool
 	IgnoreStatus           bool
 	AdditionalStatusValues []string // x-reqmd.additional-status-values
-	UpstreamSources        []string // raw x-reqmd.upstream.sources entries
+	UpstreamTokens         []string // raw x-reqmd.upstream tokens
 }
 
 // CoverageDetail is a requirement's coverage conclusion together with the
@@ -273,19 +273,19 @@ func (g *Graph) docSummaries() []DocSummary {
 	for i := range g.docMeta {
 		m := &g.docMeta[i]
 		out[i] = DocSummary{
-			Dir:             m.dir,
-			DocumentID:      m.documentID,
-			Level:           m.level,
-			IDPrefix:        m.idPrefix,
-			Title:           g.docTitle(i),
-			SchemaTitle:     g.docSchemaTitle(i),
-			Count:           uint32(m.count),
-			IsRoot:          g.cachedRootDirs[m.dir],
-			IsLeaf:          g.cachedLeafDirs[m.dir],
-			External:        m.external,
-			Synthetic:       m.synthetic,
-			IgnoreStatus:    m.ignoreStatus,
-			UpstreamSources: m.upstream,
+			Dir:            m.dir,
+			DocumentID:     m.documentID,
+			Type:           m.typeName,
+			IDPrefix:       m.idPrefix,
+			Title:          g.docTitle(i),
+			SchemaTitle:    g.docSchemaTitle(i),
+			Count:          uint32(m.count),
+			IsRoot:         g.cachedRootDirs[m.dir],
+			IsLeaf:         g.cachedLeafDirs[m.dir],
+			External:       m.external,
+			Synthetic:      m.synthetic,
+			IgnoreStatus:   m.ignoreStatus,
+			UpstreamTokens: m.upstream,
 			// A synthetic document has no schema, hence no status additions.
 			AdditionalStatusValues: g.docStatusAdditions(i),
 		}
@@ -322,19 +322,25 @@ func (g *Graph) docTitle(docIdx int) string {
 	return ""
 }
 
-// buildUpstream resolves every document's `x-reqmd.upstream.sources` onto
-// document indices, once, in declaration order.
+// buildUpstream resolves every document's `x-reqmd.upstream` tokens onto
+// document indices, once, in declaration order. Duplicate resolved targets are
+// kept once, and unresolved tokens are omitted (they are reported separately as
+// unknown-upstream findings).
 func (g *Graph) buildUpstream(q *queryState) {
-	docByDir := make(map[string]uint32, len(g.docMeta))
-	for i := range g.docMeta {
-		docByDir[g.docMeta[i].dir] = uint32(i)
-	}
 	targets := make([]uint32, 0, len(g.docMeta))
 	offsets := make([]uint32, len(g.docMeta)+1)
 	for i := range g.docMeta {
 		offsets[i] = uint32(len(targets))
-		for _, src := range g.docMeta[i].upstream {
-			if idx, ok := docByDir[model.ResolveUpstreamSource(g.docMeta[i].dir, src)]; ok {
+		var added map[uint32]bool
+		for _, token := range g.docMeta[i].upstream {
+			for _, idx := range g.resolveToken(token) {
+				if added == nil {
+					added = make(map[uint32]bool)
+				}
+				if added[idx] {
+					continue
+				}
+				added[idx] = true
 				targets = append(targets, idx)
 			}
 		}
@@ -545,8 +551,8 @@ func (g *Graph) Inbound(idx uint32) []EdgeView {
 }
 
 // DocUpstream returns the document indices this document names as upstream
-// sources, resolved and in declaration order. Unresolvable sources are omitted
-// (they are already a dangling-upstream finding).
+// tokens, resolved and in declaration order. Unresolvable tokens are omitted
+// (they are already an unknown-upstream finding).
 func (g *Graph) DocUpstream(docIdx uint32) []uint32 {
 	q := g.ensureDocs()
 	if int(docIdx)+1 >= len(q.upOffsets) {

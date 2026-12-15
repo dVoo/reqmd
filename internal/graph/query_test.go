@@ -16,7 +16,7 @@ import (
 // draft inbound (missing coverage with a draft count), a cycle, an unresolved
 // reference, a version pin, a duplicate ID and a parent-child edge.
 func queryFixture() []model.Document {
-	up := docWithXReqmd("/docs/up", &model.XReqmd{DocumentID: "up", Level: "up"},
+	up := docWithXReqmd("/docs/up", &model.XReqmd{DocumentID: "up", Type: "up-goals"},
 		req("UP-001", "/docs/up/up.md", map[string]any{
 			"version": 2, "requires-trace-from": []any{"mid"},
 		}),
@@ -29,8 +29,8 @@ func queryFixture() []model.Document {
 	up.Title = "Upstream"
 
 	mid := docWithXReqmd("/docs/mid", &model.XReqmd{
-		DocumentID: "mid", Level: "mid",
-		Upstream: &model.TraceUpstream{Sources: []string{"../up"}},
+		DocumentID: "mid", Type: "mid-requirements",
+		Upstream: []string{"up"},
 	},
 		// Covered upstream, and a version-pinned link that is outdated (UP-001
 		// is at v2).
@@ -49,8 +49,8 @@ func queryFixture() []model.Document {
 	mid.Title = "Middle"
 
 	leaf := docWithXReqmd("/docs/leaf", &model.XReqmd{
-		DocumentID: "leaf", Level: "leaf",
-		Upstream: &model.TraceUpstream{Sources: []string{"../mid"}},
+		DocumentID: "leaf", Type: "leaf-tests",
+		Upstream: []string{"mid"},
 	},
 		req("LEAF-001", "/docs/leaf/leaf.md", map[string]any{"trace": []any{"MID-001"}}),
 		req("LEAF-002", "/docs/leaf/leaf.md", map[string]any{"trace": []any{"LEAF-003"}}),
@@ -66,7 +66,7 @@ func queryFixture() []model.Document {
 // dense verification state has a verdict to report.
 func resultDocs() []model.Document {
 	docs := queryFixture()
-	res := docWithXReqmd("/docs/results", &model.XReqmd{DocumentID: "results", Level: "results"},
+	res := docWithXReqmd("/docs/results", &model.XReqmd{DocumentID: "results", Type: "verify-results"},
 		req("RESULT:R1", "/docs/results/results.md", map[string]any{
 			"trace": []any{"MID-001"}, "verify": "test", "x-reqmd.outcome": "pass",
 		}),
@@ -153,7 +153,7 @@ func TestQueryGraph_StatesAreSpecific(t *testing.T) {
 	if s := g.DocSummary(upIdx); !s.IsRoot || s.IsLeaf {
 		t.Errorf("up summary = %+v, want root, not leaf", s)
 	}
-	if s := g.DocSummary(upIdx); s.DocumentID != "up" || s.Level != "up" || s.Title != "Upstream" {
+	if s := g.DocSummary(upIdx); s.DocumentID != "up" || s.Type != "up-goals" || s.Title != "Upstream" {
 		t.Errorf("up summary identity = %+v", s)
 	}
 	leafIdx := docIndex(t, g, "/docs/leaf")
@@ -254,13 +254,13 @@ func docIndex(t *testing.T, g *graph.Graph, dir string) uint32 {
 // unknown, and the draft count.
 func TestQueryGraph_CoverageDetailMisses(t *testing.T) {
 	docs := []model.Document{
-		docWithXReqmd("/docs/a", &model.XReqmd{DocumentID: "a", Level: "a"},
+		docWithXReqmd("/docs/a", &model.XReqmd{DocumentID: "a", Type: "type-a"},
 			req("A-1", "/docs/a/a.md", map[string]any{"requires-trace-from": []any{"b"}}),
 			req("A-2", "/docs/a/a.md", map[string]any{"requires-trace-from": []any{"ghost"}}),
 			req("A-3", "/docs/a/a.md", map[string]any{"requires-trace-from": []any{"b"}}),
 		),
-		docWithXReqmd("/docs/b", &model.XReqmd{DocumentID: "b", Level: "b",
-			Upstream: &model.TraceUpstream{Sources: []string{"../a"}}},
+		docWithXReqmd("/docs/b", &model.XReqmd{DocumentID: "b", Type: "type-b",
+			Upstream: []string{"a"}},
 			req("B-1", "/docs/b/b.md", map[string]any{"status": "draft", "trace": []any{"A-1"}}),
 			req("B-2", "/docs/b/b.md", map[string]any{"trace": []any{"A-3"}}),
 		),
@@ -306,7 +306,7 @@ func TestQueryGraph_CoverageDetailMisses(t *testing.T) {
 // document whose schema declares only `$id`: the summary names it, exactly as
 // the report does, instead of showing nothing.
 func TestQueryGraph_DocSchemaTitleFallsBackToID(t *testing.T) {
-	doc := docWithXReqmd("/docs/id-only", &model.XReqmd{DocumentID: "id-only", Level: "id-only"},
+	doc := docWithXReqmd("/docs/id-only", &model.XReqmd{DocumentID: "id-only", Type: "id-only-type"},
 		req("IO-1", "/docs/id-only/io.md", map[string]any{}))
 	doc.SchemaTitle = "/docs/id-only/schema.yaml"
 	g := buildFixture(t, []model.Document{doc})
@@ -351,13 +351,13 @@ func TestQueryGraph_DocSummaryMetadata(t *testing.T) {
 	docs := []model.Document{
 		docWithXReqmd("/docs/a", &model.XReqmd{
 			DocumentID:             "a",
-			Level:                  "a",
+			Type:                   "type-a",
 			IDPrefix:               "A-",
 			IgnoreStatus:           true,
 			AdditionalStatusValues: []string{"review"},
 		}, req("A-1", "/docs/a/a.md", map[string]any{})),
-		docWithXReqmd("/docs/b", &model.XReqmd{DocumentID: "b", Level: "b",
-			Upstream: &model.TraceUpstream{Sources: []string{"../a"}}},
+		docWithXReqmd("/docs/b", &model.XReqmd{DocumentID: "b", Type: "type-b",
+			Upstream: []string{"a"}},
 			req("B-1", "/docs/b/b.md", map[string]any{})),
 	}
 	g := buildFixture(t, docs)
@@ -377,8 +377,8 @@ func TestQueryGraph_DocSummaryMetadata(t *testing.T) {
 	}
 
 	b := g.DocSummary(docIndex(t, g, "/docs/b"))
-	if !reflect.DeepEqual(b.UpstreamSources, []string{"../a"}) {
-		t.Errorf("doc b upstream = %v, want [../a]", b.UpstreamSources)
+	if !reflect.DeepEqual(b.UpstreamTokens, []string{"a"}) {
+		t.Errorf("doc b upstream = %v, want [a]", b.UpstreamTokens)
 	}
 	if b.IgnoreStatus || len(b.AdditionalStatusValues) != 0 {
 		t.Errorf("doc b = %+v, want no status extensions", b)

@@ -17,7 +17,7 @@ func evidenceChain(t *testing.T, testStatus string) *Graph {
 	sys := model.Document{
 		Path:   "/docs/sys",
 		Nodes:  []*model.Node{evidenceReq("SYS-001", "/docs/sys/sys.md", map[string]any{"verify": "Test"})},
-		XReqmd: &model.XReqmd{Level: "system-requirements"},
+		XReqmd: &model.XReqmd{Type: "system-requirements"},
 	}
 	tests := model.Document{
 		Path: "/docs/tests",
@@ -26,7 +26,7 @@ func evidenceChain(t *testing.T, testStatus string) *Graph {
 			"status": testStatus,
 			"trace":  []any{"SYS-001"},
 		})},
-		XReqmd: &model.XReqmd{Level: "test-specs"},
+		XReqmd: &model.XReqmd{Type: "test-specs"},
 	}
 	results := model.Document{
 		Path: "<verify-results>",
@@ -40,7 +40,7 @@ func evidenceChain(t *testing.T, testStatus string) *Graph {
 				model.AttrTrace:         []any{"TEST-001"},
 			}),
 		},
-		XReqmd: &model.XReqmd{Level: "verify-results"},
+		XReqmd: &model.XReqmd{Type: "verify-results"},
 	}
 	g, err := New([]model.Document{sys, tests, results}, nil)
 	if err != nil {
@@ -135,7 +135,7 @@ func TestMeasureVerdicts_NoResultsSkipsRollup(t *testing.T) {
 	g, err := New([]model.Document{{
 		Path:   "/docs/sys",
 		Nodes:  []*model.Node{evidenceReq("SYS-001", "/docs/sys/sys.md", map[string]any{"verify": "Test"})},
-		XReqmd: &model.XReqmd{Level: "system-requirements"},
+		XReqmd: &model.XReqmd{Type: "system-requirements"},
 	}}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -172,7 +172,7 @@ func TestMeasureEvidence_DiamondDraftCountedOnce(t *testing.T) {
 	sys := model.Document{
 		Path:   "/docs/sys",
 		Nodes:  []*model.Node{evidenceReq("SYS-001", "/docs/sys/sys.md", map[string]any{"verify": "Test"})},
-		XReqmd: &model.XReqmd{Level: "system-requirements"},
+		XReqmd: &model.XReqmd{Type: "system-requirements"},
 	}
 	tests := model.Document{
 		Path: "/docs/tests",
@@ -185,7 +185,7 @@ func TestMeasureEvidence_DiamondDraftCountedOnce(t *testing.T) {
 				"trace": []any{"TEST-A", "TEST-B"},
 			}),
 		},
-		XReqmd: &model.XReqmd{Level: "test-specs"},
+		XReqmd: &model.XReqmd{Type: "test-specs"},
 	}
 	g, err := New([]model.Document{sys, tests, evidenceResultDoc(resultNode("RESULT:DRAFT-C", "pass", "c.ctrf.json", "DRAFT-C"))}, nil)
 	if err != nil {
@@ -205,7 +205,7 @@ func TestMeasureEvidence_CycleTerminates(t *testing.T) {
 			evidenceReq("SYS-001", "/docs/sys/sys.md", map[string]any{"verify": "Test", "trace": []any{"SYS-002"}}),
 			evidenceReq("SYS-002", "/docs/sys/sys.md", map[string]any{"verify": "Test", "trace": []any{"SYS-001"}}),
 		},
-		XReqmd: &model.XReqmd{Level: "system-requirements"},
+		XReqmd: &model.XReqmd{Type: "system-requirements"},
 	}
 	g, err := New([]model.Document{sys, evidenceResultDoc(resultNode("RESULT:SYS-002", "fail", "b.ctrf.json", "SYS-002"))}, nil)
 	if err != nil {
@@ -238,7 +238,7 @@ func longChain(n int) (*Graph, error) {
 		{
 			Path:   "/docs/chain",
 			Nodes:  nodes,
-			XReqmd: &model.XReqmd{Level: "system-requirements", IgnoreStatus: true},
+			XReqmd: &model.XReqmd{Type: "system-requirements", IgnoreStatus: true},
 		},
 		evidenceResultDoc(resultNode("RESULT:R-TOP", "pass", "chain.ctrf.json", "R-"+strconv.Itoa(n-1))),
 	}
@@ -298,7 +298,7 @@ func TestMeasureVerdicts_ScopedToFilter(t *testing.T) {
 			evidenceReq("SYS-001", "/docs/sys/sys.md", map[string]any{"verify": "Test"}),
 			evidenceReq("SYS-002", "/docs/sys/sys.md", map[string]any{"verify": "Test"}),
 		},
-		XReqmd: &model.XReqmd{Level: "system-requirements"},
+		XReqmd: &model.XReqmd{Type: "system-requirements"},
 	}
 	results := model.Document{
 		Path: "<verify-results>",
@@ -312,7 +312,7 @@ func TestMeasureVerdicts_ScopedToFilter(t *testing.T) {
 				model.AttrTrace:         []any{"SYS-002"},
 			}),
 		},
-		XReqmd: &model.XReqmd{Level: "verify-results"},
+		XReqmd: &model.XReqmd{Type: "verify-results"},
 	}
 	g, err := New([]model.Document{sys, results}, nil)
 	if err != nil {

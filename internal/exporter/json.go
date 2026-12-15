@@ -57,7 +57,7 @@ type jsonRequirement struct {
 	Title             string         `json:"title"`
 	DocPath           string         `json:"doc_path"`
 	DocTitle          string         `json:"doc_title"`
-	Level             string         `json:"level"`
+	Type              string         `json:"type"`
 	SectionPath       string         `json:"section_path"`
 	Ordinal           int            `json:"ordinal"`
 	Status            string         `json:"status"`
@@ -93,16 +93,16 @@ func (j *JSON) ExportRequirements(w io.Writer, docs []model.Document, ordinals m
 		if doc.Synthetic {
 			continue
 		}
-		level := ""
+		docType := ""
 		if doc.XReqmd != nil {
-			level = doc.XReqmd.Level
+			docType = doc.XReqmd.Type
 		}
 		sectionPaths := model.CollectSectionPaths(doc.Nodes)
 		for _, n := range doc.Requirements() {
 			row := jsonRequirement{
 				DocPath:           doc.Path,
 				DocTitle:          doc.Title,
-				Level:             level,
+				Type:              docType,
 				ID:                n.ID,
 				Title:             n.Title,
 				SectionPath:       sectionPaths[n.ID],

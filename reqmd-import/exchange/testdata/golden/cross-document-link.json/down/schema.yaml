@@ -5,3 +5,5 @@ title: Down
 type: object
 x-reqmd:
     id-prefix: DN-
+    upstream:
+        - upstream

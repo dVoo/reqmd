@@ -46,7 +46,7 @@ allOf:
   - $ref: ` + ref + `
 x-reqmd:
   document-id: ` + docID + `
-  level: software
+  type: software
   id-prefix: ` + strings.ToUpper(docID) + `-
 `
 }

@@ -34,7 +34,7 @@ func newHTMLCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return runExportHTML(args[0], res, outputDir)
+			return runExportHTML(args[0], res, outputDir, flags.filterExpr != "")
 		},
 	}
 
@@ -46,7 +46,7 @@ func newHTMLCmd() *cobra.Command {
 }
 
 // runExportHTML writes one page per document plus the project home.
-func runExportHTML(root string, res *spec.Result, outputDir string) error {
+func runExportHTML(root string, res *spec.Result, outputDir string, filtered bool) error {
 	// Fill the graph's dense query state once, serially, before the page
 	// workers start: every later query is then a read.
 	res.Graph.Prewarm()
@@ -54,13 +54,14 @@ func runExportHTML(root string, res *spec.Result, outputDir string) error {
 	if err != nil {
 		return fmt.Errorf("building render context: %w", err)
 	}
+	rctx.LoadTraceGraph(res.Graph)
 	if outputDir != "" {
 		if err := os.MkdirAll(outputDir, outputDirPerm); err != nil {
 			return fmt.Errorf("creating output directory: %w", err)
 		}
 	}
 
-	out := newHTMLOutput(root, res.Docs, res.ExportDocs, outputDir)
+	out := newHTMLOutput(root, res.Docs, res.ExportDocs, outputDir, filtered)
 	if err := out.preflightOutputs(); err != nil {
 		return err
 	}
@@ -93,12 +94,13 @@ type htmlOutput struct {
 // collide, and from exporter.DocumentPages, which maps each requirement to the
 // page file that holds it. Both the names and the requirement map are built from
 // the exported document set, so a page that is not written never gets an href.
-func newHTMLOutput(root string, docs, exportDocs []model.Document, outputDir string) *htmlOutput {
+func newHTMLOutput(root string, docs, exportDocs []model.Document, outputDir string, filtered bool) *htmlOutput {
 	hooks := exporter.RenderHooks{
 		// The page's own href, from the file name the export writes.
 		PageURL: func(slug string, page int) string {
 			return exporter.PageHref(exporter.PageOutputPath(slug, page))
 		},
+		Filtered: filtered,
 	}
 	names := exporter.OutputPaths(exportDocs)
 	outPathFor := func(docPath string) string {
@@ -381,7 +383,7 @@ func (o *htmlOutput) searchDoc(g graph.QueryGraph, docIdx uint32, doc model.Docu
 	return search.Doc{
 		ID:    o.docID(summary, doc),
 		Title: title,
-		Level: summary.Level,
+		Type:  summary.Type,
 		Href:  o.hrefForIndex,
 		// The graph spells "no verdict" empty; the record spells it "none".
 		Verdict: func(reqID string) string {

@@ -19,6 +19,6 @@ properties:
 additionalProperties: false
 
 x-reqmd:
-  level: stakeholder-needs
+  type: stakeholder-needs
   document-id: stakeholder
   id-prefix: STK-GOAL-

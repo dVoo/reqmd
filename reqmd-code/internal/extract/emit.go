@@ -3,6 +3,7 @@ package extract
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/dVoo/reqmd/reqmd-code/internal/model"
@@ -33,16 +34,14 @@ func newEmitter(opt Options, base exchange.Document, index *symbolIndex, pool ma
 // in the given order.
 func (e *emitter) documents(pkgNames []string, pkgSymbols map[string][]packagedSymbol, nativeIDs map[string]map[string]string) []exchange.Document {
 	// The root document carries only the umbrella schema.yaml (no .md): it
-	// declares the tree's level and the shared id-prefix, and is the parent
-	// every per-package document points upstream at.
+	// declares the tree's type and the shared id-prefix. Its document-id is
+	// explicit and distinct from the type token; it never receives package
+	// upstream tokens, so it stays a strict top boundary.
 	root := withXReqmd(e.base)
 	root.Key = "root"
 	root.Title = "Imported proxies"
 	root.XReqmd.Dir = "."
-	// The root sits above every package document, so the ".." upstream source
-	// the package documents inherit would point outside the import root and
-	// could never resolve: a freshly imported tree would carry a permanent
-	// dangling-upstream warning and fail `check --strict`.
+	root.XReqmd.DocumentID = "imported-root"
 	root.XReqmd.Upstream = nil
 	docs := []exchange.Document{root}
 	for _, pkgName := range pkgNames {
@@ -110,6 +109,14 @@ func (e *emitter) packageDoc(pkgName string, kept []packagedSymbol, nativeIDs ma
 	// <idPrefix><pkg>-<name>-<hash>.
 	doc.XReqmd.IDPrefix = e.opt.IDPrefix + pkgName + "-"
 	doc.Items = sections
+	// Upstream tokens: the repeated --upstream tokens, plus the shared
+	// imported-requirements type token when the package emits any cross-package
+	// trace link (a link containing '/'). Duplicates are kept once.
+	tokens := slices.Clone(e.opt.Upstream)
+	if !slices.Contains(tokens, "imported-requirements") && hasCrossPackageLinks(sections) {
+		tokens = append(tokens, "imported-requirements")
+	}
+	doc.XReqmd.Upstream = tokens
 	return doc
 }
 
@@ -197,11 +204,26 @@ func withXReqmd(doc exchange.Document) exchange.Document {
 	}
 	xr := *doc.XReqmd
 	if doc.XReqmd.Upstream != nil {
-		up := *doc.XReqmd.Upstream
-		xr.Upstream = &up
+		xr.Upstream = slices.Clone(doc.XReqmd.Upstream)
 	}
 	doc.XReqmd = &xr
 	return doc
+}
+
+// hasCrossPackageLinks reports whether any item (at any depth) carries a link
+// containing '/', the form a cross-document link takes.
+func hasCrossPackageLinks(items []exchange.Item) bool {
+	for i := range items {
+		for _, link := range items[i].Links {
+			if strings.Contains(link, "/") {
+				return true
+			}
+		}
+		if hasCrossPackageLinks(items[i].Children) {
+			return true
+		}
+	}
+	return false
 }
 
 // nestMethods attaches collected methods to their type, preserving source order.

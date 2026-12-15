@@ -1,10 +1,9 @@
 x-reqmd:
   document-id: system
-  level: system-requirements
+  type: system-requirements
   id-prefix: SYS-
   requires-trace-from: [software]
-  # upstream.sources is intentionally omitted; the integration repository
-  # chooses the path (see README)
+  upstream: [stakeholder]
 
 $schema: "https://json-schema.org/draft/2020-12/schema"
 $id: "https://example.com/reqmd/schema/system"

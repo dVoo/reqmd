@@ -3,16 +3,15 @@
 # `requires-trace-from` are injected automatically. See README for the full
 # list of built-in attributes and x-reqmd fields.
 x-reqmd:
-  level: {{ q .Level }}              # Top-level requirement level
+  type: {{ q .Type }}              # Document type token (also usable as an upstream token)
+  document-id: {{ q .DocumentID }}  # Stable document-id token, distinct from the type
 {{- if .IDPrefix }}
   id-prefix: {{ q .IDPrefix }}         # Prefix prepended to all requirement IDs
 {{- end }}
   mandatory-disposition: true        # ASPICE requires disposition on every requirement
   # Optional x-reqmd fields (uncomment as needed):
-  # document-id: my-doc              # Stable identifier for this document
-  # upstream:                         # Upstream tracing configuration
-  #   sources:
-  #     - ../00-base/                 # Path(s) to upstream document directories
+  # upstream: [base-doc, system-requirements]  # Flat list of upstream document-id or type tokens (no paths)
+  # requires-trace-from: [software-requirements, system-requirements]  # Inbound coverage expectation tokens
   # ignore-status: true               # All reqs are coverage providers (status filter disabled)
   # additional-status-values:         # Add custom status values (lowercase, no built-ins)
   #   - review

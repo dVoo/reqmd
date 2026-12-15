@@ -40,8 +40,6 @@ x-reqmd:
     document-id: parser_test
     id-prefix: CODE-parser_test-
     imported-from: code-proxies
-    level: imported-requirements
+    type: imported-requirements
     requires-trace-from: []
-    upstream:
-        sources:
-            - ..
+    upstream: [imported-requirements]

@@ -9,7 +9,7 @@ Example:
 
     python examples/csv_import.py doors-brakes.csv -o brakes.json \\
         --dir brakes --id-prefix DOORS- --title "Brakes Module" \\
-        --level stakeholder-requirements \\
+        --type stakeholder-requirements \\
         --id-column "Absolute Number" --title-column "Object Heading" \\
         --body-column "Object Text" --parent-column Parent \\
         --trace-column Links --attr priority=Priority
@@ -47,7 +47,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--dir", default="", help="output document directory (default: the document key)")
     p.add_argument("--id-prefix", required=True, help='reqmd ID prefix, e.g. "DOORS-"')
     p.add_argument("--title", default="", help="document title")
-    p.add_argument("--level", default="", help="x-reqmd.level for the document")
+    p.add_argument("--type", default="", help="x-reqmd.type for the document")
     p.add_argument("--external", action="store_true", help="mark the document x-reqmd.external (a proxy for the ALM)")
     p.add_argument("--id-column", default="ID", help="column holding the item's stable id")
     p.add_argument("--title-column", default="Name", help="column holding the heading")
@@ -88,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
         title=args.title or "Imported requirements",
         x_reqmd=XReqmd(
             id_prefix=args.id_prefix,
-            level=args.level,
+            type=args.type,
             external=args.external,
             dir=args.dir,
             file="package.md",

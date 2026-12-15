@@ -30,7 +30,7 @@ from reqmd_io import Bundle, Document, Requirement, Section, XReqmd
 doc = Document(
     key="brakes",
     title="Brakes Module",
-    x_reqmd=XReqmd(id_prefix="DOORS-", level="stakeholder-requirements",
+    x_reqmd=XReqmd(id_prefix="DOORS-", type="stakeholder-requirements",
                    external=True, dir="brakes"),
     properties={"priority": {"type": "string", "enum": ["High", "Low"]}},
 )
@@ -58,9 +58,9 @@ Key points:
   is validated, traced and counted; `Section` is a heading with prose and
   children. Both are the same wire `kind` — folder-versus-leaf is derived from
   whether a section has children, so adding a subsection never changes a type.
-- `x_reqmd` is an `XReqmd` (with an optional `Upstream`), mirroring the Go
-  renderer's types field for field: `id_prefix`, `level`, `document_id`,
-  `upstream`, `requires_trace_from`, `external`, `dir`, `file`. A producer that
+- `x_reqmd` is an `XReqmd`, mirroring the Go renderer's types field for
+  field: `id_prefix`, `type`, `document_id`, `upstream` (a flat list of
+  document-id or type tokens), `requires_trace_from`, `external`, `dir`, `file`. A producer that
   knows nothing about reqmd leaves it out. `requires_trace_from=[]` is the
   explicit "no downstream coverage expected" opt-out and is emitted, unlike the
   empty strings and lists the builder otherwise drops.

@@ -28,7 +28,7 @@ func doc(path string, reqs ...*model.Node) model.Document {
 		Path:        path,
 		SchemaTitle: path + "/schema.yaml — Test",
 		Nodes:       reqs,
-		XReqmd:      &model.XReqmd{Level: "test"},
+		XReqmd:      &model.XReqmd{Type: "test"},
 	}
 }
 
@@ -316,19 +316,13 @@ func TestNew_OrphanDetection(t *testing.T) {
 // was added to the check: a requirement at the bottom of the V has no possible
 // downstream tracer, so generic untraced must stay silent there.
 func TestNew_LeafBoundarySuppressesUntraced(t *testing.T) {
-	root := docWithXReqmd("/docs/root", &model.XReqmd{Level: "root"},
+	root := docWithXReqmd("/docs/root", &model.XReqmd{Type: "root"},
 		req("ROOT", "/docs/root/root.md", map[string]any{"trace": []any{"MID"}}),
 	)
-	mid := docWithXReqmd("/docs/mid", &model.XReqmd{
-		Level:    "mid",
-		Upstream: &model.TraceUpstream{Sources: []string{"/docs/root"}},
-	},
+	mid := docWithXReqmd("/docs/mid", &model.XReqmd{Type: "mid", Upstream: []string{"root"}},
 		req("MID", "/docs/mid/mid.md", map[string]any{"trace": []any{"LEAF"}}),
 	)
-	leaf := docWithXReqmd("/docs/leaf", &model.XReqmd{
-		Level:    "leaf",
-		Upstream: &model.TraceUpstream{Sources: []string{"/docs/mid"}},
-	},
+	leaf := docWithXReqmd("/docs/leaf", &model.XReqmd{Type: "leaf", Upstream: []string{"mid"}},
 		req("LEAF", "/docs/leaf/leaf.md", map[string]any{}),
 	)
 
@@ -346,15 +340,12 @@ func TestNew_LeafBoundarySuppressesUntraced(t *testing.T) {
 func TestNew_RootBoundarySuppressesOrphan(t *testing.T) {
 	// Two docs: root doc (no upstream) and child doc (traces to root).
 	// Root doc's requirements should not get orphan warnings.
-	rootDoc := docWithXReqmd("/docs/root", &model.XReqmd{Level: "root"},
+	rootDoc := docWithXReqmd("/docs/root", &model.XReqmd{Type: "root"},
 		req("ROOT", "/docs/root/root.md", map[string]any{
 			"trace": []any{"CHILD"},
 		}),
 	)
-	childDoc := docWithXReqmd("/docs/child", &model.XReqmd{
-		Level:    "child",
-		Upstream: &model.TraceUpstream{Sources: []string{"/docs/root"}},
-	},
+	childDoc := docWithXReqmd("/docs/child", &model.XReqmd{Type: "child", Upstream: []string{"root"}},
 		req("CHILD", "/docs/child/child.md", map[string]any{}),
 	)
 
@@ -394,13 +385,10 @@ func TestNew_RootBoundarySuppressesOrphan(t *testing.T) {
 func TestNew_NonBoundaryOrphanAndMissing(t *testing.T) {
 	// Middle doc in a 3-layer chain should NOT be a boundary.
 	// Requirements in it without connections should get warnings.
-	upDoc := docWithXReqmd("/docs/up", &model.XReqmd{Level: "up"},
+	upDoc := docWithXReqmd("/docs/up", &model.XReqmd{Type: "up"},
 		req("UP-001", "/docs/up/up.md", map[string]any{}),
 	)
-	midDoc := docWithXReqmd("/docs/mid", &model.XReqmd{
-		Level:    "mid",
-		Upstream: &model.TraceUpstream{Sources: []string{"../up"}},
-	},
+	midDoc := docWithXReqmd("/docs/mid", &model.XReqmd{Type: "mid", Upstream: []string{"up"}},
 		req("MID-001", "/docs/mid/mid.md", map[string]any{
 			"trace": []any{"UP-001"},
 		}),
@@ -408,10 +396,7 @@ func TestNew_NonBoundaryOrphanAndMissing(t *testing.T) {
 		// it must trace somewhere, and nothing traces to it either.
 		req("MID-002", "/docs/mid/mid.md", map[string]any{}),
 	)
-	leafDoc := docWithXReqmd("/docs/leaf", &model.XReqmd{
-		Level:    "leaf",
-		Upstream: &model.TraceUpstream{Sources: []string{"../mid"}},
-	},
+	leafDoc := docWithXReqmd("/docs/leaf", &model.XReqmd{Type: "leaf", Upstream: []string{"mid"}},
 		req("LEAF-001", "/docs/leaf/leaf.md", map[string]any{
 			"trace": []any{"MID-001"},
 		}),
@@ -548,35 +533,22 @@ func TestNew_DispositionWithoutRationale(t *testing.T) {
 func TestNew_NeedsCoverageSatisfied(t *testing.T) {
 	// Top-level stakeholder requirement declares needs: [system, software] —
 	// both documents are present and contain requirements that trace to it.
-	stkDoc := docWithXReqmd("/docs/stakeholder", &model.XReqmd{
-		Level:      "stakeholder-needs",
-		DocumentID: "stakeholder",
-		IDPrefix:   "STK-",
-	},
+	stkDoc := docWithXReqmd("/docs/stakeholder", &model.XReqmd{Type: "stakeholder-needs", DocumentID: "stakeholder",
+		IDPrefix: "STK-"},
 		req("STK-001", "/docs/stakeholder/needs.md", map[string]any{
 			"requires-trace-from": []any{"system", "software"},
 		}),
 	)
-	sysDoc := docWithXReqmd("/docs/system", &model.XReqmd{
-		Level:      "system-requirements",
-		DocumentID: "system",
-		Upstream: &model.TraceUpstream{
-			Sources: []string{"/docs/stakeholder"},
-		},
-		IDPrefix: "SYS-",
-	},
+	sysDoc := docWithXReqmd("/docs/system", &model.XReqmd{Type: "system-requirements", DocumentID: "system",
+		Upstream: []string{"stakeholder"},
+		IDPrefix: "SYS-"},
 		req("SYS-001", "/docs/system/features.md", map[string]any{
 			"trace": []any{"stakeholder/STK-001"},
 		}),
 	)
-	swDoc := docWithXReqmd("/docs/software", &model.XReqmd{
-		Level:      "software-requirements",
-		DocumentID: "software",
-		Upstream: &model.TraceUpstream{
-			Sources: []string{"/docs/system"},
-		},
-		IDPrefix: "SW-",
-	},
+	swDoc := docWithXReqmd("/docs/software", &model.XReqmd{Type: "software-requirements", DocumentID: "software",
+		Upstream: []string{"system"},
+		IDPrefix: "SW-"},
 		req("SW-001", "/docs/software/components.md", map[string]any{
 			"trace": []any{"stakeholder/STK-001"},
 		}),
@@ -598,21 +570,15 @@ func TestNew_NeedsCoverageSatisfied(t *testing.T) {
 func TestNew_NeedsCoverageMissing(t *testing.T) {
 	// STK-001 declares needs: [system] but no requirement from the
 	// system document traces to it → WARNING.
-	stkDoc := docWithXReqmd("/docs/stakeholder", &model.XReqmd{
-		Level:      "stakeholder-needs",
-		DocumentID: "stakeholder",
-		IDPrefix:   "STK-",
-	},
+	stkDoc := docWithXReqmd("/docs/stakeholder", &model.XReqmd{Type: "stakeholder-needs", DocumentID: "stakeholder",
+		IDPrefix: "STK-"},
 		req("STK-001", "/docs/stakeholder/needs.md", map[string]any{
 			"requires-trace-from": []any{"system"},
 		}),
 	)
 	// system doc exists but does NOT trace to STK-001.
-	sysDoc := docWithXReqmd("/docs/system", &model.XReqmd{
-		Level:      "system-requirements",
-		DocumentID: "system",
-		IDPrefix:   "SYS-",
-	},
+	sysDoc := docWithXReqmd("/docs/system", &model.XReqmd{Type: "system-requirements", DocumentID: "system",
+		IDPrefix: "SYS-"},
 		req("SYS-001", "/docs/system/features.md", map[string]any{
 			"title": "Unrelated",
 		}),
@@ -637,11 +603,8 @@ func TestNew_NeedsCoverageMissing(t *testing.T) {
 
 func TestNew_NeedsCoverageUnknownTarget(t *testing.T) {
 	// STK-001 declares needs: [nonexistent] — neither a document-id nor a level.
-	stkDoc := docWithXReqmd("/docs/stakeholder", &model.XReqmd{
-		Level:      "stakeholder-needs",
-		DocumentID: "stakeholder",
-		IDPrefix:   "STK-",
-	},
+	stkDoc := docWithXReqmd("/docs/stakeholder", &model.XReqmd{Type: "stakeholder-needs", DocumentID: "stakeholder",
+		IDPrefix: "STK-"},
 		req("STK-001", "/docs/stakeholder/needs.md", map[string]any{
 			"requires-trace-from": []any{"nonexistent"},
 		}),
@@ -666,11 +629,8 @@ func TestNew_NeedsCoverageUnknownTarget(t *testing.T) {
 func TestNew_NeedsEmptySaysNoCoverageExpected(t *testing.T) {
 	// STK-001 declares needs: [] (explicitly empty) — no coverage warning,
 	// even when the document has no downstream requirements.
-	stkDoc := docWithXReqmd("/docs/stakeholder", &model.XReqmd{
-		Level:      "stakeholder-needs",
-		DocumentID: "stakeholder",
-		IDPrefix:   "STK-",
-	},
+	stkDoc := docWithXReqmd("/docs/stakeholder", &model.XReqmd{Type: "stakeholder-needs", DocumentID: "stakeholder",
+		IDPrefix: "STK-"},
 		req("STK-001", "/docs/stakeholder/needs.md", map[string]any{
 			"requires-trace-from": []any{},
 		}),
@@ -692,20 +652,14 @@ func TestNew_NeedsSuppressesGenericOrphan(t *testing.T) {
 	// STK-001 declares needs: [system], which IS satisfied (system doc has
 	// a req that traces to STK-001). The generic orphan check should NOT
 	// fire because the needs check covers it.
-	stkDoc := docWithXReqmd("/docs/stakeholder", &model.XReqmd{
-		Level:      "stakeholder-needs",
-		DocumentID: "stakeholder",
-		IDPrefix:   "STK-",
-	},
+	stkDoc := docWithXReqmd("/docs/stakeholder", &model.XReqmd{Type: "stakeholder-needs", DocumentID: "stakeholder",
+		IDPrefix: "STK-"},
 		req("STK-001", "/docs/stakeholder/needs.md", map[string]any{
 			"requires-trace-from": []any{"system"},
 		}),
 	)
-	sysDoc := docWithXReqmd("/docs/system", &model.XReqmd{
-		Level:      "system-requirements",
-		DocumentID: "system",
-		IDPrefix:   "SYS-",
-	},
+	sysDoc := docWithXReqmd("/docs/system", &model.XReqmd{Type: "system-requirements", DocumentID: "system",
+		IDPrefix: "SYS-"},
 		req("SYS-001", "/docs/system/features.md", map[string]any{
 			"trace": []any{"stakeholder/STK-001"},
 		}),
@@ -730,17 +684,11 @@ func TestNew_NeedsSuppressesGenericOrphan(t *testing.T) {
 func TestXReqmdDefault_InheritedAndSatisfied(t *testing.T) {
 	// STK-001 does not declare requires-trace-from; the stakeholder
 	// document's default [system] is inherited and satisfied by SYS-001.
-	stkDoc := docWithXReqmd("/docs/stk", &model.XReqmd{
-		Level:             "stakeholder-needs",
-		DocumentID:        "stakeholder",
-		RequiresTraceFrom: []string{"system"},
-	},
+	stkDoc := docWithXReqmd("/docs/stk", &model.XReqmd{Type: "stakeholder-needs", DocumentID: "stakeholder",
+		RequiresTraceFrom: []string{"system"}},
 		req("STK-001", "/docs/stk/needs.md", map[string]any{}),
 	)
-	sysDoc := docWithXReqmd("/docs/sys", &model.XReqmd{
-		Level:      "system-requirements",
-		DocumentID: "system",
-	},
+	sysDoc := docWithXReqmd("/docs/sys", &model.XReqmd{Type: "system-requirements", DocumentID: "system"},
 		req("SYS-001", "/docs/sys/features.md", map[string]any{
 			"trace": []any{"stakeholder/STK-001"},
 		}),
@@ -757,18 +705,12 @@ func TestXReqmdDefault_InheritedAndSatisfied(t *testing.T) {
 func TestXReqmdDefault_InheritedMissingCoverageWarns(t *testing.T) {
 	// Two requirements inherit the [system] default; the system doc does
 	// not trace to either, so both report missing coverage.
-	stkDoc := docWithXReqmd("/docs/stk", &model.XReqmd{
-		Level:             "stakeholder-needs",
-		DocumentID:        "stakeholder",
-		RequiresTraceFrom: []string{"system"},
-	},
+	stkDoc := docWithXReqmd("/docs/stk", &model.XReqmd{Type: "stakeholder-needs", DocumentID: "stakeholder",
+		RequiresTraceFrom: []string{"system"}},
 		req("STK-001", "/docs/stk/needs.md", map[string]any{}),
 		req("STK-002", "/docs/stk/needs.md", map[string]any{}),
 	)
-	sysDoc := docWithXReqmd("/docs/sys", &model.XReqmd{
-		Level:      "system-requirements",
-		DocumentID: "system",
-	},
+	sysDoc := docWithXReqmd("/docs/sys", &model.XReqmd{Type: "system-requirements", DocumentID: "system"},
 		req("SYS-001", "/docs/sys/features.md", map[string]any{}),
 	)
 	g, err := graph.New([]model.Document{stkDoc, sysDoc}, nil)
@@ -789,15 +731,9 @@ func TestSuppress_UsesFindingCode(t *testing.T) {
 	// explicitCoverageFixture: STK-001 expects coverage from "system", which
 	// never traces to it -> exactly one missing-coverage finding.
 	explicitCoverage := func(suppress ...string) *graph.Graph {
-		stkDoc := docWithXReqmd("/docs/stk", &model.XReqmd{
-			Level:             "stakeholder-needs",
-			DocumentID:        "stakeholder",
-			RequiresTraceFrom: []string{"system"},
-		}, req("STK-001", "/docs/stk/needs.md", map[string]any{}))
-		sysDoc := docWithXReqmd("/docs/sys", &model.XReqmd{
-			Level:      "system-requirements",
-			DocumentID: "system",
-		}, req("SYS-001", "/docs/sys/features.md", map[string]any{}))
+		stkDoc := docWithXReqmd("/docs/stk", &model.XReqmd{Type: "stakeholder-needs", DocumentID: "stakeholder",
+			RequiresTraceFrom: []string{"system"}}, req("STK-001", "/docs/stk/needs.md", map[string]any{}))
+		sysDoc := docWithXReqmd("/docs/sys", &model.XReqmd{Type: "system-requirements", DocumentID: "system"}, req("SYS-001", "/docs/sys/features.md", map[string]any{}))
 		stkDoc.Nodes[0].Suppressions = suppress
 		g, err := graph.New([]model.Document{stkDoc, sysDoc}, nil)
 		if err != nil {
@@ -810,16 +746,10 @@ func TestSuppress_UsesFindingCode(t *testing.T) {
 	// in neither a root nor a leaf boundary, so it reports untraced AND
 	// no-downstream.
 	genericCoverage := func(suppress ...string) *graph.Graph {
-		root := docWithXReqmd("/docs/root", &model.XReqmd{Level: "root"},
+		root := docWithXReqmd("/docs/root", &model.XReqmd{Type: "root"},
 			req("ROOT", "/docs/root/root.md", map[string]any{}))
-		mid := docWithXReqmd("/docs/mid", &model.XReqmd{
-			Level:    "mid",
-			Upstream: &model.TraceUpstream{Sources: []string{"/docs/root"}},
-		}, req("MID", "/docs/mid/mid.md", map[string]any{}))
-		leaf := docWithXReqmd("/docs/leaf", &model.XReqmd{
-			Level:    "leaf",
-			Upstream: &model.TraceUpstream{Sources: []string{"/docs/mid"}},
-		}, req("LEAF", "/docs/leaf/leaf.md", map[string]any{}))
+		mid := docWithXReqmd("/docs/mid", &model.XReqmd{Type: "mid", Upstream: []string{"root"}}, req("MID", "/docs/mid/mid.md", map[string]any{}))
+		leaf := docWithXReqmd("/docs/leaf", &model.XReqmd{Type: "leaf", Upstream: []string{"mid"}}, req("LEAF", "/docs/leaf/leaf.md", map[string]any{}))
 		mid.Nodes[0].Suppressions = suppress
 		g, err := graph.New([]model.Document{root, mid, leaf}, nil)
 		if err != nil {
@@ -879,11 +809,8 @@ func TestXReqmdDefault_EmptyDefaultOptsOutDocument(t *testing.T) {
 	// An empty document default means every requirement in the document
 	// expects no downstream coverage: neither coverage warnings nor the
 	// generic boundary fallback fire, even with no inbound/outbound.
-	stkDoc := docWithXReqmd("/docs/stk", &model.XReqmd{
-		Level:             "stakeholder-needs",
-		DocumentID:        "stakeholder",
-		RequiresTraceFrom: []string{},
-	},
+	stkDoc := docWithXReqmd("/docs/stk", &model.XReqmd{Type: "stakeholder-needs", DocumentID: "stakeholder",
+		RequiresTraceFrom: []string{}},
 		req("STK-001", "/docs/stk/needs.md", map[string]any{}),
 		req("STK-002", "/docs/stk/needs.md", map[string]any{}),
 	)
@@ -906,20 +833,14 @@ func TestXReqmdDefault_EmptyDefaultOptsOutDocument(t *testing.T) {
 func TestXReqmdDefault_RequirementEmptyOverridesDefault(t *testing.T) {
 	// STK-002 declares requires-trace-from: [] — it opts out of the [system]
 	// document default. Only STK-001 (which inherits) reports missing coverage.
-	stkDoc := docWithXReqmd("/docs/stk", &model.XReqmd{
-		Level:             "stakeholder-needs",
-		DocumentID:        "stakeholder",
-		RequiresTraceFrom: []string{"system"},
-	},
+	stkDoc := docWithXReqmd("/docs/stk", &model.XReqmd{Type: "stakeholder-needs", DocumentID: "stakeholder",
+		RequiresTraceFrom: []string{"system"}},
 		req("STK-001", "/docs/stk/needs.md", map[string]any{}),
 		req("STK-002", "/docs/stk/needs.md", map[string]any{
 			"requires-trace-from": []any{},
 		}),
 	)
-	sysDoc := docWithXReqmd("/docs/sys", &model.XReqmd{
-		Level:      "system-requirements",
-		DocumentID: "system",
-	},
+	sysDoc := docWithXReqmd("/docs/sys", &model.XReqmd{Type: "system-requirements", DocumentID: "system"},
 		req("SYS-001", "/docs/sys/features.md", map[string]any{}),
 	)
 	g, err := graph.New([]model.Document{stkDoc, sysDoc}, nil)
@@ -939,28 +860,19 @@ func TestXReqmdDefault_RequirementTokensOverrideDefault(t *testing.T) {
 	// STK-002 overrides the [system] document default with [software]. Its
 	// coverage is satisfied by a software-level inbound; STK-001 inherits the
 	// default and is satisfied by a system-level inbound.
-	stkDoc := docWithXReqmd("/docs/stk", &model.XReqmd{
-		Level:             "stakeholder-needs",
-		DocumentID:        "stakeholder",
-		RequiresTraceFrom: []string{"system"},
-	},
+	stkDoc := docWithXReqmd("/docs/stk", &model.XReqmd{Type: "stakeholder-needs", DocumentID: "stakeholder",
+		RequiresTraceFrom: []string{"system"}},
 		req("STK-001", "/docs/stk/needs.md", map[string]any{}),
 		req("STK-002", "/docs/stk/needs.md", map[string]any{
 			"requires-trace-from": []any{"software"},
 		}),
 	)
-	sysDoc := docWithXReqmd("/docs/sys", &model.XReqmd{
-		Level:      "system-requirements",
-		DocumentID: "system",
-	},
+	sysDoc := docWithXReqmd("/docs/sys", &model.XReqmd{Type: "system-requirements", DocumentID: "system"},
 		req("SYS-001", "/docs/sys/features.md", map[string]any{
 			"trace": []any{"stakeholder/STK-001"},
 		}),
 	)
-	swDoc := docWithXReqmd("/docs/sw", &model.XReqmd{
-		Level:      "software-requirements",
-		DocumentID: "software",
-	},
+	swDoc := docWithXReqmd("/docs/sw", &model.XReqmd{Type: "software-requirements", DocumentID: "software"},
 		req("SW-001", "/docs/sw/components.md", map[string]any{
 			"trace": []any{"stakeholder/STK-002"},
 		}),
@@ -977,25 +889,16 @@ func TestXReqmdDefault_RequirementTokensOverrideDefault(t *testing.T) {
 func TestXReqmdDefault_LevelTokenResolves(t *testing.T) {
 	// The document default may name a level; it expands to every document
 	// declaring that level (two software docs at the same level here).
-	stkDoc := docWithXReqmd("/docs/stk", &model.XReqmd{
-		Level:             "stakeholder-needs",
-		DocumentID:        "stakeholder",
-		RequiresTraceFrom: []string{"software-requirements"},
-	},
+	stkDoc := docWithXReqmd("/docs/stk", &model.XReqmd{Type: "stakeholder-needs", DocumentID: "stakeholder",
+		RequiresTraceFrom: []string{"software-requirements"}},
 		req("STK-001", "/docs/stk/needs.md", map[string]any{}),
 	)
-	swDocA := docWithXReqmd("/docs/sw-a", &model.XReqmd{
-		Level:      "software-requirements",
-		DocumentID: "software-a",
-	},
+	swDocA := docWithXReqmd("/docs/sw-a", &model.XReqmd{Type: "software-requirements", DocumentID: "software-a"},
 		req("SW-A-001", "/docs/sw-a/components.md", map[string]any{
 			"trace": []any{"stakeholder/STK-001"},
 		}),
 	)
-	swDocB := docWithXReqmd("/docs/sw-b", &model.XReqmd{
-		Level:      "software-requirements",
-		DocumentID: "software-b",
-	},
+	swDocB := docWithXReqmd("/docs/sw-b", &model.XReqmd{Type: "software-requirements", DocumentID: "software-b"},
 		req("SW-B-001", "/docs/sw-b/components.md", map[string]any{}),
 	)
 	g, err := graph.New([]model.Document{stkDoc, swDocA, swDocB}, nil)
@@ -1008,11 +911,8 @@ func TestXReqmdDefault_LevelTokenResolves(t *testing.T) {
 }
 
 func TestXReqmdDefault_UnknownTokenWarns(t *testing.T) {
-	stkDoc := docWithXReqmd("/docs/stk", &model.XReqmd{
-		Level:             "stakeholder-needs",
-		DocumentID:        "stakeholder",
-		RequiresTraceFrom: []string{"nonexistent"},
-	},
+	stkDoc := docWithXReqmd("/docs/stk", &model.XReqmd{Type: "stakeholder-needs", DocumentID: "stakeholder",
+		RequiresTraceFrom: []string{"nonexistent"}},
 		req("STK-001", "/docs/stk/needs.md", map[string]any{}),
 	)
 	g, err := graph.New([]model.Document{stkDoc}, nil)
@@ -1028,17 +928,11 @@ func TestXReqmdDefault_UnknownTokenWarns(t *testing.T) {
 func TestXReqmdDefault_StatusGateAppliesToInheritedDefault(t *testing.T) {
 	// STK-001 inherits the [system] default. Its only inbound, SYS-001, is
 	// draft — so coverage is missing and the message reports the draft ignored.
-	stkDoc := docWithXReqmd("/docs/stk", &model.XReqmd{
-		Level:             "stakeholder-needs",
-		DocumentID:        "stakeholder",
-		RequiresTraceFrom: []string{"system"},
-	},
+	stkDoc := docWithXReqmd("/docs/stk", &model.XReqmd{Type: "stakeholder-needs", DocumentID: "stakeholder",
+		RequiresTraceFrom: []string{"system"}},
 		req("STK-001", "/docs/stk/needs.md", map[string]any{}),
 	)
-	sysDoc := docWithXReqmd("/docs/sys", &model.XReqmd{
-		Level:      "system-requirements",
-		DocumentID: "system",
-	},
+	sysDoc := docWithXReqmd("/docs/sys", &model.XReqmd{Type: "system-requirements", DocumentID: "system"},
 		req("SYS-001", "/docs/sys/features.md", map[string]any{
 			"status": "draft",
 			"trace":  []any{"stakeholder/STK-001"},
@@ -1060,18 +954,12 @@ func TestXReqmdDefault_StatusGateAppliesToInheritedDefault(t *testing.T) {
 func TestNew_QualifiedTraceByDocumentID(t *testing.T) {
 	// Reference uses document-id (not directory path) to disambiguate
 	// the trace target.
-	stkDoc := docWithXReqmd("/docs/stakeholder", &model.XReqmd{
-		Level:      "stakeholder-needs",
-		DocumentID: "stakeholder",
-		IDPrefix:   "STK-",
-	},
+	stkDoc := docWithXReqmd("/docs/stakeholder", &model.XReqmd{Type: "stakeholder-needs", DocumentID: "stakeholder",
+		IDPrefix: "STK-"},
 		req("STK-001", "/docs/stakeholder/needs.md", map[string]any{}),
 	)
-	sysDoc := docWithXReqmd("/docs/system", &model.XReqmd{
-		Level:      "system-requirements",
-		DocumentID: "system",
-		IDPrefix:   "SYS-",
-	},
+	sysDoc := docWithXReqmd("/docs/system", &model.XReqmd{Type: "system-requirements", DocumentID: "system",
+		IDPrefix: "SYS-"},
 		req("SYS-001", "/docs/system/features.md", map[string]any{
 			"trace": []any{"stakeholder/STK-001"},
 		}),
@@ -1264,11 +1152,8 @@ func TestNew_MultipleBrokenRefs(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestNew_ExternalSuppressesOrphan(t *testing.T) {
-	extDoc := docWithXReqmd("/docs/aspice", &model.XReqmd{
-		Level:    "external",
-		External: true,
-		IDPrefix: "ASP-",
-	},
+	extDoc := docWithXReqmd("/docs/aspice", &model.XReqmd{Type: "external", External: true,
+		IDPrefix: "ASP-"},
 		req("ASP-BP-001", "/docs/aspice/bp.md", map[string]any{
 			"title": "Base practice",
 		}),
@@ -1301,7 +1186,7 @@ func TestNew_ChildSuppressesOrphan(t *testing.T) {
 				{ID: "SYS-001", Source: "/docs/sys/sys.md", Attrs: map[string]any{"title": "Parent"}},
 				{ID: "SYS-001-001", ParentID: "SYS-001", Source: "/docs/sys/sys.md", Attrs: map[string]any{"title": "Child"}},
 			},
-			XReqmd: &model.XReqmd{Level: "test"},
+			XReqmd: &model.XReqmd{Type: "test"},
 		},
 	}
 	g2, err := graph.New(g2docs, nil)
@@ -1324,10 +1209,10 @@ func TestNew_ChildSuppressesOrphan(t *testing.T) {
 
 func TestNew_DuplicateIDAcrossDocuments(t *testing.T) {
 	// Two documents both have STK-001 — this is a data integrity violation
-	docA := docWithXReqmd("/docs/a", &model.XReqmd{Level: "stakeholder", IDPrefix: "STK-"},
+	docA := docWithXReqmd("/docs/a", &model.XReqmd{Type: "stakeholder", IDPrefix: "STK-"},
 		req("STK-001", "/docs/a/needs.md", map[string]any{}),
 	)
-	docB := docWithXReqmd("/docs/b", &model.XReqmd{Level: "stakeholder", IDPrefix: "STK-"},
+	docB := docWithXReqmd("/docs/b", &model.XReqmd{Type: "stakeholder", IDPrefix: "STK-"},
 		req("STK-001", "/docs/b/needs.md", map[string]any{}),
 	)
 
@@ -1357,10 +1242,10 @@ func TestNew_DuplicateIDAcrossDocuments(t *testing.T) {
 
 func TestNew_PrefixCollisionIsError(t *testing.T) {
 	// Two documents with same prefix but different IDs — prefix collision is ERROR
-	docA := docWithXReqmd("/docs/a", &model.XReqmd{Level: "stakeholder-a", IDPrefix: "STK-"},
+	docA := docWithXReqmd("/docs/a", &model.XReqmd{Type: "stakeholder-a", IDPrefix: "STK-"},
 		req("STK-001", "/docs/a/needs.md", map[string]any{}),
 	)
-	docB := docWithXReqmd("/docs/b", &model.XReqmd{Level: "stakeholder-b", IDPrefix: "STK-"},
+	docB := docWithXReqmd("/docs/b", &model.XReqmd{Type: "stakeholder-b", IDPrefix: "STK-"},
 		req("STK-002", "/docs/b/needs.md", map[string]any{}),
 	)
 
@@ -1602,10 +1487,7 @@ func TestNew_VersionPinUpstreamNoVersionIsClean(t *testing.T) {
 
 func TestNew_VersionPinExternalUpstreamIsClean(t *testing.T) {
 	// External upstream: version is out of our control → skip the check.
-	upDoc := docWithXReqmd("/docs/ext", &model.XReqmd{
-		Level:    "external",
-		External: true,
-	},
+	upDoc := docWithXReqmd("/docs/ext", &model.XReqmd{Type: "external", External: true},
 		req("UP-001", "/docs/ext/up.md", map[string]any{
 			"version": 1,
 		}),
@@ -1667,7 +1549,7 @@ func TestNew_VersionPinChildWithPin(t *testing.T) {
 					"trace": []any{"PARENT~2"},
 				}},
 			},
-			XReqmd: &model.XReqmd{Level: "test"},
+			XReqmd: &model.XReqmd{Type: "test"},
 		},
 	}
 	g, err := graph.New(docs, nil)
@@ -1695,20 +1577,14 @@ func TestNew_VersionPinChildWithPin(t *testing.T) {
 func TestNew_VersionPinQualifiedRef(t *testing.T) {
 	// Qualified ref "doc-id/ID~N" must have the pin extracted and the
 	// doc-id prefix resolved normally.
-	upDoc := docWithXReqmd("/docs/up", &model.XReqmd{
-		Level:      "up",
-		DocumentID: "upstream",
-		IDPrefix:   "UP-",
-	},
+	upDoc := docWithXReqmd("/docs/up", &model.XReqmd{Type: "up", DocumentID: "upstream",
+		IDPrefix: "UP-"},
 		req("UP-001", "/docs/up/up.md", map[string]any{
 			"version": 7,
 		}),
 	)
-	dnDoc := docWithXReqmd("/docs/down", &model.XReqmd{
-		Level:      "down",
-		DocumentID: "downstream",
-		IDPrefix:   "DN-",
-	},
+	dnDoc := docWithXReqmd("/docs/down", &model.XReqmd{Type: "down", DocumentID: "downstream",
+		IDPrefix: "DN-"},
 		req("DN-001", "/docs/down/down.md", map[string]any{
 			"trace": []any{"upstream/UP-001~3"},
 		}),
@@ -1743,19 +1619,13 @@ func TestNew_VersionPinQualifiedRef(t *testing.T) {
 // attr is treated as approved, so it counts as a coverage provider.
 func TestStatus_DefaultIsApproved(t *testing.T) {
 	g, err := graph.New([]model.Document{
-		docWithXReqmd("/docs/sys", &model.XReqmd{
-			Level:      "system-requirements",
-			DocumentID: "system",
-		},
+		docWithXReqmd("/docs/sys", &model.XReqmd{Type: "system-requirements", DocumentID: "system"},
 			req("SYS-001", "/docs/sys/sys.md", map[string]any{
 				// no `status` attribute
 				"trace": []any{"STK-001"},
 			}),
 		),
-		docWithXReqmd("/docs/stk", &model.XReqmd{
-			Level:      "stakeholder-needs",
-			DocumentID: "stakeholder",
-		},
+		docWithXReqmd("/docs/stk", &model.XReqmd{Type: "stakeholder-needs", DocumentID: "stakeholder"},
 			req("STK-001", "/docs/stk/stk.md", map[string]any{
 				"requires-trace-from": []any{"system"},
 			}),
@@ -1777,19 +1647,13 @@ func TestStatus_DefaultIsApproved(t *testing.T) {
 // but the only system doc is draft → missing-coverage warning.
 func TestStatus_DraftDoesNotProvideCoverage(t *testing.T) {
 	g, err := graph.New([]model.Document{
-		docWithXReqmd("/docs/sys", &model.XReqmd{
-			Level:      "system-requirements",
-			DocumentID: "system",
-		},
+		docWithXReqmd("/docs/sys", &model.XReqmd{Type: "system-requirements", DocumentID: "system"},
 			req("SYS-001", "/docs/sys/sys.md", map[string]any{
 				"status": "draft",
 				"trace":  []any{"STK-001"},
 			}),
 		),
-		docWithXReqmd("/docs/stk", &model.XReqmd{
-			Level:      "stakeholder-needs",
-			DocumentID: "stakeholder",
-		},
+		docWithXReqmd("/docs/stk", &model.XReqmd{Type: "stakeholder-needs", DocumentID: "stakeholder"},
 			req("STK-001", "/docs/stk/stk.md", map[string]any{
 				"requires-trace-from": []any{"system"},
 			}),
@@ -1812,19 +1676,13 @@ func TestStatus_DraftDoesNotProvideCoverage(t *testing.T) {
 // T5: an approved inbound DOES satisfy coverage.
 func TestStatus_ApprovedProvidesCoverage(t *testing.T) {
 	g, err := graph.New([]model.Document{
-		docWithXReqmd("/docs/sys", &model.XReqmd{
-			Level:      "system-requirements",
-			DocumentID: "system",
-		},
+		docWithXReqmd("/docs/sys", &model.XReqmd{Type: "system-requirements", DocumentID: "system"},
 			req("SYS-001", "/docs/sys/sys.md", map[string]any{
 				"status": "approved",
 				"trace":  []any{"STK-001"},
 			}),
 		),
-		docWithXReqmd("/docs/stk", &model.XReqmd{
-			Level:      "stakeholder-needs",
-			DocumentID: "stakeholder",
-		},
+		docWithXReqmd("/docs/stk", &model.XReqmd{Type: "stakeholder-needs", DocumentID: "stakeholder"},
 			req("STK-001", "/docs/stk/stk.md", map[string]any{
 				"requires-trace-from": []any{"system"},
 			}),
@@ -1843,19 +1701,13 @@ func TestStatus_ApprovedProvidesCoverage(t *testing.T) {
 // T6: case-insensitive — "APPROVED" still counts as approved.
 func TestStatus_ApprovedIsCaseInsensitive(t *testing.T) {
 	g, err := graph.New([]model.Document{
-		docWithXReqmd("/docs/sys", &model.XReqmd{
-			Level:      "system-requirements",
-			DocumentID: "system",
-		},
+		docWithXReqmd("/docs/sys", &model.XReqmd{Type: "system-requirements", DocumentID: "system"},
 			req("SYS-001", "/docs/sys/sys.md", map[string]any{
 				"status": "APPROVED",
 				"trace":  []any{"STK-001"},
 			}),
 		),
-		docWithXReqmd("/docs/stk", &model.XReqmd{
-			Level:      "stakeholder-needs",
-			DocumentID: "stakeholder",
-		},
+		docWithXReqmd("/docs/stk", &model.XReqmd{Type: "stakeholder-needs", DocumentID: "stakeholder"},
 			req("STK-001", "/docs/stk/stk.md", map[string]any{
 				"requires-trace-from": []any{"system"},
 			}),
@@ -1875,20 +1727,14 @@ func TestStatus_ApprovedIsCaseInsensitive(t *testing.T) {
 // providers regardless of their `status` value (even draft).
 func TestStatus_IgnoreStatusOptsOut(t *testing.T) {
 	g, err := graph.New([]model.Document{
-		docWithXReqmd("/docs/sys", &model.XReqmd{
-			Level:        "system-requirements",
-			DocumentID:   "system",
-			IgnoreStatus: true,
-		},
+		docWithXReqmd("/docs/sys", &model.XReqmd{Type: "system-requirements", DocumentID: "system",
+			IgnoreStatus: true},
 			req("SYS-001", "/docs/sys/sys.md", map[string]any{
 				"status": "draft", // would normally be filtered out
 				"trace":  []any{"STK-001"},
 			}),
 		),
-		docWithXReqmd("/docs/stk", &model.XReqmd{
-			Level:      "stakeholder-needs",
-			DocumentID: "stakeholder",
-		},
+		docWithXReqmd("/docs/stk", &model.XReqmd{Type: "stakeholder-needs", DocumentID: "stakeholder"},
 			req("STK-001", "/docs/stk/stk.md", map[string]any{
 				"requires-trace-from": []any{"system"},
 			}),
@@ -1908,10 +1754,7 @@ func TestStatus_IgnoreStatusOptsOut(t *testing.T) {
 // ignored)" when at least one inbound is filtered by the status gate.
 func TestStatus_MessageMentionsDraftCount(t *testing.T) {
 	g, err := graph.New([]model.Document{
-		docWithXReqmd("/docs/sys", &model.XReqmd{
-			Level:      "system-requirements",
-			DocumentID: "system",
-		},
+		docWithXReqmd("/docs/sys", &model.XReqmd{Type: "system-requirements", DocumentID: "system"},
 			// Two inbounds — both draft → no coverage, draftCount=2.
 			req("SYS-A", "/docs/sys/a.md", map[string]any{
 				"status": "draft",
@@ -1922,10 +1765,7 @@ func TestStatus_MessageMentionsDraftCount(t *testing.T) {
 				"trace":  []any{"STK-001"},
 			}),
 		),
-		docWithXReqmd("/docs/stk", &model.XReqmd{
-			Level:      "stakeholder-needs",
-			DocumentID: "stakeholder",
-		},
+		docWithXReqmd("/docs/stk", &model.XReqmd{Type: "stakeholder-needs", DocumentID: "stakeholder"},
 			req("STK-001", "/docs/stk/stk.md", map[string]any{
 				"requires-trace-from": []any{"system"},
 			}),
@@ -1955,17 +1795,10 @@ func TestStatus_MessageHasNoParentheticalWhenZeroDrafts(t *testing.T) {
 	// so it isn't a root dir. We use two docs: an upstream dir with no
 	// requirements (so no inbound exists) and the test target.
 	g, err := graph.New([]model.Document{
-		docWithXReqmd("/docs/sys", &model.XReqmd{
-			Level:      "system-requirements",
-			DocumentID: "system",
-		},
-		// no requirements at all in the system dir
-		),
-		docWithXReqmd("/docs/stk", &model.XReqmd{
-			Level:      "stakeholder-needs",
-			DocumentID: "stakeholder",
-			Upstream:   &model.TraceUpstream{Sources: []string{"/docs/sys"}},
-		},
+		docWithXReqmd("/docs/sys", &model.XReqmd{Type: "system-requirements", DocumentID: "system"}), // no requirements at all in the system dir
+
+		docWithXReqmd("/docs/stk", &model.XReqmd{Type: "stakeholder-needs", DocumentID: "stakeholder",
+			Upstream: []string{"sys"}},
 			req("STK-001", "/docs/stk/stk.md", map[string]any{
 				"requires-trace-from": []any{"system"},
 			}),
@@ -1995,9 +1828,7 @@ func TestStatus_MessageHasNoParentheticalWhenZeroDrafts(t *testing.T) {
 // extension value.
 func TestStatus_IgnoreAndAdditionsCombination(t *testing.T) {
 	g, err := graph.New([]model.Document{
-		docWithXReqmd("/docs/sys", &model.XReqmd{
-			Level:        "system-requirements",
-			DocumentID:   "system",
+		docWithXReqmd("/docs/sys", &model.XReqmd{Type: "system-requirements", DocumentID: "system",
 			IgnoreStatus: true,
 			// the model doesn't carry additional-status-values into the
 			// graph — that's a compile-time concern. The graph just
@@ -2009,10 +1840,7 @@ func TestStatus_IgnoreAndAdditionsCombination(t *testing.T) {
 				"trace":  []any{"STK-001"},
 			}),
 		),
-		docWithXReqmd("/docs/stk", &model.XReqmd{
-			Level:      "stakeholder-needs",
-			DocumentID: "stakeholder",
-		},
+		docWithXReqmd("/docs/stk", &model.XReqmd{Type: "stakeholder-needs", DocumentID: "stakeholder"},
 			req("STK-001", "/docs/stk/stk.md", map[string]any{
 				"requires-trace-from": []any{"system"},
 			}),
@@ -2035,19 +1863,13 @@ func TestStatus_IgnoreAndAdditionsCombination(t *testing.T) {
 // treated as a non-coverage provider because it's not "approved".)
 func TestStatus_UnknownValueIsNotApproved(t *testing.T) {
 	g, err := graph.New([]model.Document{
-		docWithXReqmd("/docs/sys", &model.XReqmd{
-			Level:      "system-requirements",
-			DocumentID: "system",
-		},
+		docWithXReqmd("/docs/sys", &model.XReqmd{Type: "system-requirements", DocumentID: "system"},
 			req("SYS-001", "/docs/sys/sys.md", map[string]any{
 				"status": "Implemented", // legacy value — not in [draft, approved]
 				"trace":  []any{"STK-001"},
 			}),
 		),
-		docWithXReqmd("/docs/stk", &model.XReqmd{
-			Level:      "stakeholder-needs",
-			DocumentID: "stakeholder",
-		},
+		docWithXReqmd("/docs/stk", &model.XReqmd{Type: "stakeholder-needs", DocumentID: "stakeholder"},
 			req("STK-001", "/docs/stk/stk.md", map[string]any{
 				"requires-trace-from": []any{"system"},
 			}),
@@ -2086,7 +1908,7 @@ func TestStatus_AdditionalPropertiesFalseGraphBuilds(t *testing.T) {
 					"status": "approved",
 				}},
 			},
-			XReqmd: &model.XReqmd{Level: "x"},
+			XReqmd: &model.XReqmd{Type: "x"},
 		},
 	}, nil)
 	if err != nil {
@@ -2173,7 +1995,7 @@ func TestNew_HeadingParentEdgeIsNotATraceRef(t *testing.T) {
 							"trace": []any{"SYS-002"},
 						}},
 				},
-				XReqmd: &model.XReqmd{Level: "software"},
+				XReqmd: &model.XReqmd{Type: "software"},
 			},
 			doc("/spec/system",
 				req("SYS-002", "/spec/system/system.md", map[string]any{"trace": []any{}}),
@@ -2202,7 +2024,7 @@ func TestNew_HeadingParentEdgeIsNotATraceRef(t *testing.T) {
 							"variant": []any{"Sport"},
 						}},
 				},
-				XReqmd: &model.XReqmd{Level: "sys"},
+				XReqmd: &model.XReqmd{Type: "sys"},
 			},
 		}
 		g, err := graph.New(docs, nil)
@@ -2229,7 +2051,7 @@ func TestNew_HeadingParentEdgeIsNotATraceRef(t *testing.T) {
 					{Kind: model.KindRequirement, ID: "SYS-001-001", ParentID: "SYS-001",
 						Source: "/spec/sys/sys.md", Attrs: map[string]any{}},
 				},
-				XReqmd: &model.XReqmd{Level: "sys", DocumentID: "sys"},
+				XReqmd: &model.XReqmd{Type: "sys", DocumentID: "sys"},
 			},
 		}
 		g, err := graph.New(docs, nil)
@@ -2249,19 +2071,19 @@ func TestNew_HeadingParentEdgeIsNotATraceRef(t *testing.T) {
 // token names. Before, the tokens produced byte-identical findings and the
 // draft count was a per-node running total across every token.
 func TestNew_CoverageTokensDedupedAndDraftsScoped(t *testing.T) {
-	top := docWithXReqmd("/spec/top", &model.XReqmd{Level: "top", DocumentID: "top"},
+	top := docWithXReqmd("/spec/top", &model.XReqmd{Type: "top", DocumentID: "top"},
 		req("TOP-001", "/spec/top/t.md", map[string]any{
 			"requires-trace-from": []any{"mid", "other", "mid"},
 		}),
 	)
 	// One draft downstream, naming TOP-001 twice.
-	mid := docWithXReqmd("/spec/mid", &model.XReqmd{Level: "mid", DocumentID: "mid"},
+	mid := docWithXReqmd("/spec/mid", &model.XReqmd{Type: "mid", DocumentID: "mid"},
 		req("MID-001", "/spec/mid/m.md", map[string]any{
 			"status": "draft",
 			"trace":  []any{"top/TOP-001", "top/TOP-001"},
 		}),
 	)
-	other := docWithXReqmd("/spec/other", &model.XReqmd{Level: "other", DocumentID: "other"})
+	other := docWithXReqmd("/spec/other", &model.XReqmd{Type: "other", DocumentID: "other"})
 	g, err := graph.New([]model.Document{top, mid, other}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)

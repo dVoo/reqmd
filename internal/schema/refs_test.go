@@ -405,7 +405,7 @@ func TestCompile_RefTargetContentRules(t *testing.T) {
 	}{
 		{
 			name: "x-reqmd in a ref target",
-			base: "$schema: https://json-schema.org/draft/2020-12/schema\ntype: object\nx-reqmd:\n  level: system-requirements\n",
+			base: "$schema: https://json-schema.org/draft/2020-12/schema\ntype: object\nx-reqmd:\n  type: system-requirements\n",
 			want: "x-reqmd is only allowed in a document's schema.yaml",
 		},
 		{

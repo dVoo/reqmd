@@ -40,7 +40,9 @@ const (
 	CodeMissingParent         = "missing-parent"
 	CodeDuplicateID           = "duplicate-id"
 	CodeDuplicateDocumentID   = "duplicate-document-id"
-	CodeDanglingUpstream      = "dangling-upstream"
+	CodeDocTokenCollision     = "doc-token-collision"
+	CodeUnknownUpstream       = "unknown-upstream"
+	CodeUndeclaredUpstream    = "undeclared-upstream"
 	CodeCircular              = "circular"
 	CodeUnknownCoverageSource = "unknown-coverage-source"
 	CodeMissingCoverage       = "missing-coverage"
@@ -81,9 +83,9 @@ type CheckResult struct {
 type docMeta struct {
 	dir          string // cleaned document directory
 	documentID   string
-	level        string
+	typeName     string
 	idPrefix     string
-	upstream     []string // raw x-reqmd.upstream.sources entries
+	upstream     []string // raw x-reqmd.upstream token entries
 	start        int      // first node slot owned by this document
 	count        int      // number of node slots owned by this document
 	ignoreStatus bool
@@ -152,7 +154,7 @@ type Graph struct {
 	filter           map[string]struct{}
 	ignoreStatusDirs map[string]bool
 	docByID          map[string]uint32   // document-id → docMeta index
-	docByLevel       map[string][]uint32 // level → docMeta indices
+	docByType        map[string][]uint32 // type → docMeta indices
 	ids              idIndex             // requirement ID arena + slot index
 	sevCache         map[string]severity
 	evidenceCache    map[string]evidenceResult

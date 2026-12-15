@@ -14,7 +14,7 @@ Typical importer::
 
     doc = Document(key="brakes", title="Brakes Module",
                    x_reqmd=XReqmd(id_prefix="DOORS-",
-                                  level="stakeholder-requirements"),
+                                  type="stakeholder-requirements"),
                    properties={"priority": {"type": "string"}},
                    required=["priority"])
 
@@ -68,7 +68,6 @@ __all__ = [
     "Item",
     "Requirement",
     "Section",
-    "Upstream",
     "XReqmd",
     "is_trace_ref",
 ]
@@ -91,16 +90,6 @@ def _clean(data: dict[str, Any]) -> dict[str, Any]:
 
 
 @dataclass
-class Upstream:
-    """A document's ``x-reqmd.upstream`` block."""
-
-    sources: list[str] = field(default_factory=list)
-
-    def to_dict(self) -> dict[str, Any]:
-        return _clean({"sources": self.sources})
-
-
-@dataclass
 class XReqmd:
     """Every reqmd-specific decision for one document.
 
@@ -111,11 +100,12 @@ class XReqmd:
 
     # Prepended to every requirement key to form the reqmd ID.
     id_prefix: str = ""
-    # x-reqmd.level: the document's V-model level.
-    level: str = ""
+    # x-reqmd.type: the document's type token.
+    type: str = ""
     # x-reqmd.document-id: qualifies emitted trace refs.
     document_id: str = ""
-    upstream: Upstream | None = None
+    # x-reqmd.upstream: flat list of document-id or type tokens.
+    upstream: list[str] | None = None
     # x-reqmd.requires-trace-from: the document-wide downstream coverage
     # expectation. None means "not declared"; an empty list is the explicit
     # opt-out ("no downstream coverage expected"), which is why the two states
@@ -134,9 +124,9 @@ class XReqmd:
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
             "id-prefix": self.id_prefix,
-            "level": self.level,
+            "type": self.type,
             "document-id": self.document_id,
-            "upstream": self.upstream.to_dict() if self.upstream is not None else None,
+            "upstream": None if self.upstream is None else list(self.upstream),
             "requires-trace-from": None
             if self.requires_trace_from is None
             else list(self.requires_trace_from),

@@ -32,7 +32,7 @@ func writeFactCorpus(t *testing.T) string {
 	block := func(id, title, attrs string) string {
 		return "## " + id + ": " + title + "\n\n```reqmd\n" + attrs + "```\n\n"
 	}
-	schema := func(id, prefix, level, extra string) string {
+	schema := func(id, prefix, docType, extra string) string {
 		return `$schema: "https://json-schema.org/draft/2020-12/schema"
 $id: ` + id + `
 title: ` + id + ` requirements
@@ -45,7 +45,7 @@ properties:
 x-reqmd:
   document-id: ` + id + `
   id-prefix: ` + prefix + `
-  level: ` + level + `
+  type: ` + docType + `
 ` + extra
 	}
 
@@ -55,11 +55,9 @@ x-reqmd:
 		block("SYS-002", "Pinned downstream", "status: approved\nvariant: [Base]\ntrace: [sw/SW-002~1]\nverify: test\n")+
 		block("SYS-003", "Broken bare ref", "status: approved\nvariant: [Base]\ntrace: [NOPE-1]\n"))
 
-	write("mid/schema.yaml", schema("mid", "MID-", "mid", `  requires-trace-from: [system]
+	write("mid/schema.yaml", schema("mid", "MID-", "mid-requirements", `  requires-trace-from: [system]
   disjoint-check: variant
-  upstream:
-    sources:
-      - ../sys/
+  upstream: [sys]
 `))
 	write("mid/mid.md", "# Mid\n\n"+
 		block("MID-001", "Cycle A", "status: approved\nvariant: [Premium]\ntrace: [MID-002]\n")+
@@ -68,10 +66,7 @@ x-reqmd:
 		// A nested child requirement: ParentID must survive the projection.
 		"### MID-004: Child\n\n```reqmd\nstatus: approved\nvariant: [Base]\n```\n\n")
 
-	write("sw/schema.yaml", schema("sw", "SW-", "software", `  upstream:
-    sources:
-      - ../mid/
-      - ../nowhere/
+	write("sw/schema.yaml", schema("sw", "SW-", "software", `  upstream: [mid, nowhere-token]
 `))
 	write("sw/a.md", "# Software A\n\n"+
 		block("SW-001", "Client", "status: approved\nvariant: [Base]\nversion: 3\ntrace: [mid/MID-001~1]\n"))
@@ -83,7 +78,7 @@ x-reqmd:
 
 	// A second document claiming the same document-id, so the duplicate
 	// document-id finding has to survive the facts path too.
-	write("dup/schema.yaml", schema("sys", "DUP-", "dup", ""))
+	write("dup/schema.yaml", schema("sys", "DUP-", "dup-type", ""))
 	write("dup/dup.md", "# Dup\n\n"+block("DUP-001", "Dup", "status: approved\n"))
 	return root
 }
@@ -249,7 +244,7 @@ func TestNewFromFacts_ResultDocumentJoinsGraph(t *testing.T) {
 	synth := model.DocFactsFromDocument(model.Document{
 		Path:      "<verify-results>",
 		Synthetic: true,
-		XReqmd:    &model.XReqmd{Level: "results"},
+		XReqmd:    &model.XReqmd{Type: "results"},
 		Nodes: []*model.Node{{
 			Kind:   model.KindRequirement,
 			ID:     "RESULT:SYS-001",

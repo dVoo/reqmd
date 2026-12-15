@@ -136,7 +136,7 @@ func TestCheckCmd_DisjointCheckSchemaDecl(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "sys/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sys\n  disjoint-check: variant\n")
 	writeFile(t, root, "sys/sys.md", "# System\n\n"+mdReq("SYS-001", "Platform", "status: approved\nvariant: [Premium]\n"))
-	writeFile(t, root, "sw/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sw\n  disjoint-check: variant\n")
+	writeFile(t, root, "sw/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sw\n  type: software\n  upstream: [sys]\n  disjoint-check: variant\n")
 	writeFile(t, root, "sw/sw.md", "# Software\n\n"+mdReq("SW-001", "Base client", "status: approved\nvariant: [Base]\ntrace: [sys/SYS-001]\n"))
 
 	_, err := runCmd(t, newCheckCmd(), root)
@@ -187,11 +187,11 @@ func TestCheckCmd_FilterWithResults(t *testing.T) {
 func TestCheckCmd_RequiresTraceFromDocumentDefault(t *testing.T) {
 	writeSpec := func(traceToSystem bool) string {
 		root := t.TempDir()
-		writeFile(t, root, "sys/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sys\n  level: system\n  requires-trace-from: [software]\n")
+		writeFile(t, root, "sys/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sys\n  type: system\n  requires-trace-from: [software]\n")
 		// SYS-001 declares no requires-trace-from; it inherits [software]
 		// from the document default.
 		writeFile(t, root, "sys/sys.md", "# System\n\n"+mdReq("SYS-001", "Platform", "status: approved\n"))
-		writeFile(t, root, "sw/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sw\n  level: software\n  upstream:\n    sources:\n      - ../sys/\n")
+		writeFile(t, root, "sw/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sw\n  type: software\n  upstream: [sys]\n")
 		trace := ""
 		if traceToSystem {
 			trace = "trace: [sys/SYS-001]\n"
@@ -322,7 +322,7 @@ func writeWarningOnlySpec(t *testing.T) string {
 	root := t.TempDir()
 	writeFile(t, root, "sys/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sys\n  id-prefix: SYS-\n")
 	writeFile(t, root, "sys/sys.md", "# System\n\n"+mdReq("SYS-001", "Platform", "status: approved\nvariant: [Base]\n"))
-	writeFile(t, root, "sw/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sw\n  id-prefix: SW-\n  upstream:\n    sources:\n      - ../sys/\n")
+	writeFile(t, root, "sw/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sw\n  id-prefix: SW-\n  upstream: [sys]\n")
 	writeFile(t, root, "sw/sw.md", "# Software\n\n"+mdReq("SW-001", "Client", "status: approved\nvariant: [Base]\ntrace: [sys/SYS-001, sys/SYS-999]\n"))
 	return root
 }
@@ -633,13 +633,13 @@ func TestRepinCmd_ParseErrorEmitsEnvelope(t *testing.T) {
 func writeDuplicateUnderFilterSpec(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	writeFile(t, root, "sys/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sys\n  level: system\n  requires-trace-from: []\n")
+	writeFile(t, root, "sys/schema.yaml", variantSchema+"\nx-reqmd:\n  document-id: sys\n  type: system\n  requires-trace-from: []\n")
 	writeFile(t, root, "sys/sys.md", "# System\n\n"+
 		mdReq("SYS-001", "Platform", "status: approved\nvariant: [Base]\n"))
-	writeFile(t, root, "a/schema.yaml", dupPrioritySchema+"\n  document-id: a\n  level: software\n  requires-trace-from: []\n")
+	writeFile(t, root, "a/schema.yaml", dupPrioritySchema+"\n  document-id: a\n  type: software\n  upstream: [sys]\n  requires-trace-from: []\n")
 	writeFile(t, root, "a/a.md", "# A\n\n"+
 		mdReq("DUP-001", "first", "status: approved\npriority: low\ntrace: [sys/GONE-001]\n"))
-	writeFile(t, root, "b/schema.yaml", dupPrioritySchema+"\n  document-id: b\n  level: software\n  requires-trace-from: []\n")
+	writeFile(t, root, "b/schema.yaml", dupPrioritySchema+"\n  document-id: b\n  type: software\n  upstream: [sys]\n  requires-trace-from: []\n")
 	writeFile(t, root, "b/b.md", "# B\n\n"+
 		mdReq("DUP-001", "second", "status: approved\npriority: high\ntrace: [sys/SYS-001]\n"))
 	return root
@@ -720,7 +720,7 @@ func TestCheckCmd_FilterScopesDuplicateIDDeclarations(t *testing.T) {
 	var list struct {
 		Documents []struct {
 			Rows []struct {
-				Type string `json:"type"`
+				Kind string `json:"kind"`
 				ID   string `json:"id"`
 			} `json:"rows"`
 		} `json:"documents"`
@@ -731,7 +731,7 @@ func TestCheckCmd_FilterScopesDuplicateIDDeclarations(t *testing.T) {
 	listed := 0
 	for _, doc := range list.Documents {
 		for _, row := range doc.Rows {
-			if row.Type == "req" {
+			if row.Kind == "req" {
 				listed++
 			}
 		}

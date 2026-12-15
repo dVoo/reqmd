@@ -166,13 +166,11 @@ func newDocMeta(doc model.Document) docMeta {
 		return meta
 	}
 	meta.documentID = doc.XReqmd.DocumentID
-	meta.level = doc.XReqmd.Level
+	meta.typeName = doc.XReqmd.Type
 	meta.idPrefix = doc.XReqmd.IDPrefix
 	meta.ignoreStatus = doc.XReqmd.IgnoreStatus
 	meta.external = doc.XReqmd.External
-	if doc.XReqmd.Upstream != nil {
-		meta.upstream = doc.XReqmd.Upstream.Sources
-	}
+	meta.upstream = doc.XReqmd.Upstream
 	return meta
 }
 
@@ -497,21 +495,16 @@ func (b *buildState) wireSlot(slot uint32, id string, file uint32, refs []model.
 }
 
 // indexDocuments (re)builds every document-level index and the document-level
-// findings (a duplicate document-id, an upstream source that resolves to no
-// discovered document) from g.docMeta.
+// findings: a duplicate document-id, a document-id colliding with a document
+// type, and an upstream token that resolves to no discovered document.
 func (g *Graph) indexDocuments() {
 	g.docByID = make(map[string]uint32, len(g.docMeta))
-	g.docByLevel = make(map[string][]uint32, len(g.docMeta))
+	g.docByType = make(map[string][]uint32, len(g.docMeta))
 	g.ignoreStatusDirs = make(map[string]bool, len(g.docMeta))
 	g.docErrors = nil
-	// Build document-id → document index, level → documents, and the
-	// ignoreStatusDirs opt-out set. Directory keys are the cleaned document
-	// paths, so boundary inference, `upstream.sources` resolution and directory
-	// lookups all agree regardless of how the root argument was spelled.
-	knownDocs := make(map[string]struct{}, len(g.docMeta))
-	for i := range g.docMeta {
-		knownDocs[g.docMeta[i].dir] = struct{}{}
-	}
+
+	// First pass: the declaration namespaces. A type token resolves to every
+	// document sharing that type; document-id is exact.
 	for i := range g.docMeta {
 		meta := &g.docMeta[i]
 		idx := uint32(i)
@@ -531,37 +524,60 @@ func (g *Graph) indexDocuments() {
 				g.docByID[id] = idx
 			}
 		}
-		if meta.level != "" {
-			g.docByLevel[meta.level] = append(g.docByLevel[meta.level], idx)
+		if meta.typeName != "" {
+			g.docByType[meta.typeName] = append(g.docByType[meta.typeName], idx)
 		}
 		if meta.ignoreStatus {
 			g.ignoreStatusDirs[dir] = true
 		}
+	}
 
-		// An `upstream.sources` entry that resolves to no discovered document
-		// is almost always a typo, and it silently changes the inferred
-		// V-model boundaries. Report it; it stays a WARNING so submodule
-		// setups and partially-present upstreams keep working.
-		for _, src := range meta.upstream {
-			resolved := model.ResolveUpstreamSource(dir, src)
-			if _, ok := knownDocs[resolved]; ok {
+	// Second pass: the document-id and type namespaces must be strictly
+	// disjoint globally. A collision would make a token mean two different
+	// things depending on the resolver, so it is an ERROR on each colliding
+	// declaration's schema.yaml.
+	typeNames := make(map[string]struct{}, len(g.docByType))
+	for typ := range g.docByType {
+		typeNames[typ] = struct{}{}
+	}
+	for i := range g.docMeta {
+		meta := &g.docMeta[i]
+		if id := meta.documentID; id != "" {
+			if _, collides := typeNames[id]; collides {
+				g.docErrors = append(g.docErrors, CheckResult{
+					Level:   LevelError,
+					Code:    CodeDocTokenCollision,
+					File:    filepath.Join(meta.dir, "schema.yaml"),
+					Message: fmt.Sprintf("document-id %q collides with document type %q (document-id and type namespaces must be disjoint)", id, id),
+				})
+			}
+		}
+	}
+
+	// Third pass: an upstream token that resolves to no declared document-id or
+	// type is almost always a typo. It stays a WARNING so partially-present
+	// trees keep working; unresolved tokens still prevent a root boundary.
+	for i := range g.docMeta {
+		meta := &g.docMeta[i]
+		for _, token := range meta.upstream {
+			if len(g.resolveToken(token)) > 0 {
 				continue
 			}
 			g.docErrors = append(g.docErrors, CheckResult{
 				Level:   LevelWarning,
-				Code:    CodeDanglingUpstream,
-				File:    filepath.Join(dir, "schema.yaml"),
-				Message: fmt.Sprintf("upstream source %q does not resolve to a discovered document (%s)", src, resolved),
+				Code:    CodeUnknownUpstream,
+				File:    filepath.Join(meta.dir, "schema.yaml"),
+				Message: fmt.Sprintf("unknown upstream token %q: no document declares that document-id or type", token),
 			})
 		}
 	}
 }
 
 // inferBoundaries returns two maps describing the V-model topology:
-//   - rootDirs: directories that are at the top (have no upstream sources,
+//   - rootDirs: directories that are at the top (declare no upstream tokens,
 //     or are declared external).
-//   - leafDirs: directories that are at the bottom (are not referenced as
-//     upstream sources by any other document).
+//   - leafDirs: directories that are at the bottom (no other document resolves
+//     an upstream token to them).
 //
 // It is a projection of model.ComputeDocBoundaries, the same computation the
 // HTML export uses, so the two can never disagree. The returned maps are pure
@@ -591,30 +607,35 @@ func (g *Graph) boundaryDocs() []model.Document {
 		meta := &g.docMeta[i]
 		xr := &model.XReqmd{
 			DocumentID:   meta.documentID,
-			Level:        meta.level,
+			Type:         meta.typeName,
 			IDPrefix:     meta.idPrefix,
 			IgnoreStatus: meta.ignoreStatus,
 			External:     meta.external,
-		}
-		if meta.upstream != nil {
-			xr.Upstream = &model.TraceUpstream{Sources: meta.upstream}
+			Upstream:     meta.upstream,
 		}
 		docs[i] = model.Document{Path: meta.dir, XReqmd: xr}
 	}
 	return docs
 }
 
-// resolveCoverageSource resolves a coverage-expectation token (a document-id or
-// a level name) to the set of documents that satisfy it. Returns nil/empty
-// when nothing matches.
-func (g *Graph) resolveCoverageSource(from string) []uint32 {
-	if idx, ok := g.docByID[from]; ok {
+// resolveToken resolves one document-id/type token to the documents it names.
+// A declared document-id wins over a type of the same name (the schema rejects
+// that collision, but the resolver stays deterministic on a broken tree).
+func (g *Graph) resolveToken(token string) []uint32 {
+	if idx, ok := g.docByID[token]; ok {
 		return []uint32{idx}
 	}
-	if docs, ok := g.docByLevel[from]; ok {
+	if docs, ok := g.docByType[token]; ok {
 		// Return the map's slice directly. Callers only read it (len/range),
 		// and the map is not mutated after build.
 		return docs
 	}
 	return nil
+}
+
+// resolveCoverageSource resolves a coverage-expectation token (a document-id or
+// a type name) to the set of documents that satisfy it. Returns nil/empty when
+// nothing matches.
+func (g *Graph) resolveCoverageSource(from string) []uint32 {
+	return g.resolveToken(from)
 }

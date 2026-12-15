@@ -17,6 +17,7 @@ type extractFlags struct {
 	lang            string
 	output          string
 	idPrefix        string
+	upstream        []string
 	heuristicTraces bool
 	linkTests       bool
 }
@@ -76,6 +77,7 @@ Examples:
 	cmd.Flags().BoolVar(&f.heuristicTraces, "heuristic-traces", false, "also extract bare requirement IDs from prose (not just explicit reqmd:trace markers)")
 	cmd.Flags().BoolVar(&f.linkTests, "link-tests", false, "link unit tests to the symbols their names refer to (TestParse/test_parse); explicit reqmd:trace markers win")
 	cmd.Flags().StringVar(&f.idPrefix, "id-prefix", "IMP-", "prefix of every generated requirement ID: the effective ID is <prefix><package>-<key>")
+	cmd.Flags().StringArrayVar(&f.upstream, "upstream", nil, "upstream document-id or type token applied to every package document (repeatable; the umbrella root stays strict top)")
 	cmd.Flags().StringVarP(&f.output, "output", "o", "", "write the bundle to this file instead of stdout: one JSON document, \"-\" means stdout")
 
 	return cmd
@@ -111,6 +113,7 @@ func runExtract(cmd *cobra.Command, args []string, f *extractFlags) error {
 		Dir:             args[0],
 		Lang:            f.lang,
 		IDPrefix:        f.idPrefix,
+		Upstream:        f.upstream,
 		HeuristicTraces: f.heuristicTraces,
 		LinkTests:       f.linkTests,
 	})

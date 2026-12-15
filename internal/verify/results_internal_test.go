@@ -21,7 +21,7 @@ func TestLoadManualDir_ResultFields(t *testing.T) {
 	dir := t.TempDir()
 
 	schema := `x-reqmd:
-  level: verify-results
+  type: verify-results
 $id: "results/schema.yaml"
 title: "Manual Results"
 type: object

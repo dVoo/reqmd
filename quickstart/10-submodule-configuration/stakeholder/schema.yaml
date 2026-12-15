@@ -1,6 +1,6 @@
 x-reqmd:
   document-id: stakeholder
-  level: stakeholder-needs
+  type: stakeholder-needs
   id-prefix: STK-
   requires-trace-from: [system]
 

@@ -116,7 +116,7 @@ func runListRows(t *testing.T, root, filter string) []string {
 		Documents []struct {
 			Path string `json:"path"`
 			Rows []struct {
-				Type string `json:"type"`
+				Kind string `json:"kind"`
 				ID   string `json:"id"`
 			} `json:"rows"`
 		} `json:"documents"`
@@ -127,7 +127,7 @@ func runListRows(t *testing.T, root, filter string) []string {
 	var rows []string
 	for _, doc := range list.Documents {
 		for _, row := range doc.Rows {
-			if row.Type == "req" {
+			if row.Kind == "req" {
 				rows = append(rows, filepath.Base(doc.Path)+"/"+row.ID)
 			}
 		}
