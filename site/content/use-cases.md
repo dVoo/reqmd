@@ -53,7 +53,7 @@ You write requirements the way you already write documentation: in a text editor
 <article class="usecase">
 <h3>Assemble and reuse specs across repos</h3>
 <p>Compose team-owned specs with git submodules, vendor a foreign spec you need to edit with <code>git subtree</code>, or fork one into an independent product. One <code>reqmd check</code> validates the assembled tree, and <code>baseline diff</code> shows what changed between tags. Pick the mechanism by intent, not by habit.</p>
-<a href="/structure/">Structure →</a>
+<a href="/structure/">Organizing your spec →</a>
 </article>
 <article class="usecase">
 <h3>Source-code traceability</h3>

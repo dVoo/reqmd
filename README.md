@@ -45,8 +45,7 @@ Summary: 5 total, 5 valid, 0 invalid, 0 parse errors
 - [Commands](#commands)
 - [Baseline diff](#baseline-diff)
 - [Trace validation in detail](#trace-validation-in-detail)
-- [Best practices](#best-practices)
-- [FAQ](#faq)
+- [Learn more](#learn-more)
 - [Disposition workflow](#disposition-workflow)
 - [Importing requirements](#importing-requirements)
 - [Verification & validation results](#verification--validation-results)
@@ -1343,61 +1342,14 @@ on a requirement cannot silence them — only `reqmd check --ignore <code>` does
 > The coverage finding reports the JSON code `missing-coverage` but is suppressed
 > as `requires-trace-from-coverage`; the other names match their codes exactly.
 
-## Best practices
+## Learn more
 
-Five rules that keep a real multi-team spec tree sound — the [site page](https://reqmd.dev/best-practices/) expands each with examples:
+The full documentation is at [reqmd.dev](https://reqmd.dev/):
 
-1. **Keep `document-id` and `type` globally disjoint.** Give every independently maintained document a unique `document-id` (never derived from its folder) and a `type` shared by documents that play the same role; a collision is ERROR `doc-token-collision`.
-2. **Use asymmetric multi-subsystem linking with a two-line contract.** A downstream document pins an exact parent via an explicit `document-id` in `upstream` (e.g. `upstream: [system-brake]`), while the upstream document stays decoupled with a type token in `requires-trace-from` (e.g. `requires-trace-from: [software-requirements]`). Remember that multiple tokens in a list are ANDed and multiple documents sharing a type are ORed; use an explicit `document-id` when a specific document is mandatory.
-3. **Separate test levels as the V-model does.** Follow ASPICE 4.0 / ISO 29119-2: unit tests verify software requirements, integration tests verify interfaces/system requirements, and qualification tests verify stakeholder needs — one test specification document per level, with explicit `trace` edges to the measures it verifies.
-4. **Handle derived items explicitly.** A requirement with no upper-level parent shall either name its originating analysis or architecture document in `upstream` or declare `reqmd-suppress: [untraced]` with a mandatory `*Rationale:*` explaining the derivation.
-5. **Keep vertical and horizontal traceability separate.** Vertical fulfillment uses `trace` (enforced upstream, audited for coverage and cycles). Horizontal relationships such as `depends-on` or `superseded-by` use JSON Schema `format: item-ref` — checked for broken references and stale pins, shown in HTML with forward links and reverse backlinks, and never mixed into vertical checks.
-
-## FAQ
-
-### How do I trace to a parent document when its path is unknown?
-
-Paths are never required. Declare tokens in the parent and child schemas and trace by `document-id` or document `type`:
-
-```yaml
-# system/schema.yaml
-x-reqmd:
-  document-id: system
-  type: system-requirements
-  upstream: [stakeholder-needs]   # type token: any document declaring this type is an allowed parent
-```
-
-```yaml
-# stakeholder/schema.yaml
-x-reqmd:
-  document-id: stakeholder
-  type: stakeholder-needs
-  requires-trace-from: [system]   # exact document-id: this specific document must trace up
-```
-
-Reference the parent by document ID in Markdown attributes:
-
-```yaml
-trace:
-  - stakeholder/STK-001
-```
-
-Use the same tokens in `requires-trace-from`, for example
-`requires-trace-from: [system-requirements]` (a type token matches every document declaring that type; multiple tokens are ANDed while documents sharing a type are ORed). When the documents are assembled, run `reqmd check` from a common root containing all submodules. ReqMD discovers all schemas below that root and resolves `document-id/requirement-id` references.
-
-An `upstream` token that matches no declared document-id or type is WARNING
-`unknown-upstream` with a fuzzy did-you-mean hint; a cross-document trace to a
-document not matched by the source document's `upstream` is ERROR
-`undeclared-upstream`. Omitted or empty `upstream` is a strict top boundary, and
-same-document traces are always allowed. The HTML chain cards show real
-cross-document trace pairs with counts, planned explicit document-id upstream
-targets (muted, hidden when `--filter` is active), omit zero-trace type tokens,
-and highlight traces that violate upstream as violations. `external: true` is
-not a path workaround; it changes the document's validation and boundary
-semantics.
-
-See [`quickstart/10-submodule-configuration/`](quickstart/10-submodule-configuration/)
-for a complete three-level example.
+- [Quickstart](https://reqmd.dev/quickstart/) — build and validate a traced spec step by step.
+- [Organizing your spec](https://reqmd.dev/structure/) — repos, branches, variants, forks, and submodules, plus how to structure document IDs, links, and test levels.
+- [Cheat sheet](https://reqmd.dev/cheat-sheet/) — every command, flag, and `x-reqmd` option.
+- [FAQ](https://reqmd.dev/faq/) — short answers to common questions.
 
 ## Disposition workflow
 

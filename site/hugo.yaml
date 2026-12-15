@@ -127,13 +127,9 @@ menu:
       pageRef: "/quickstart"
       weight: 20
       params: {group: "Learn"}
-    - name: "Structure"
+    - name: "Organizing your spec"
       pageRef: "/structure"
       weight: 30
-      params: {group: "Learn"}
-    - name: "Best practices"
-      pageRef: "/best-practices"
-      weight: 35
       params: {group: "Learn"}
     - name: "Cheat sheet"
       pageRef: "/cheat-sheet"

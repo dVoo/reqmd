@@ -60,7 +60,7 @@ takes only `--preset`, `--id-prefix` and `--force`.
 
 ## Horizontal links: `depends-on` and `superseded-by`
 
-Add horizontal relationships to a custom preset's schema as ordinary JSON Schema properties marked `format: item-ref`. They use the same reference grammar as `trace` (`ID`, `document-id/ID`, `~N` pin) but are not trace edges — they are excluded from upstream enforcement, coverage, cycles, `--disjoint-check`, vertical HTML document chains and verdict rollup:
+Add horizontal relationships to a custom preset's schema as ordinary JSON Schema properties marked `format: item-ref`. They use the same reference syntax as `trace` but are not trace edges:
 
 ```yaml
 properties:
@@ -77,11 +77,11 @@ properties:
 In a requirement block:
 
 ```yaml
-depends-on: [system/REQ-004~2]   # horizontal dependency, pins at v2
+depends-on: [system/REQ-004~2]   # horizontal dependency, pinned at v2
 superseded-by: legacy/OLD-007    # horizontal replacement link
 ```
 
-An unresolved value is ERROR `broken-ref` naming the field; an outdated or predated pin is WARNING `version-pin` naming the field. `reqmd repin` rewrites top-level scalar and array item-ref pins (nested-object repin is deferred). In HTML, each value renders as a clickable forward link carrying its pin/stale/broken state, and the target card shows reverse backlinks grouped by field (`Referenced by (depends-on): ...`).
+An unresolved value is an error (`broken-ref`); an outdated or predated pin is a warning (`version-pin`). `reqmd repin` updates top-level item-ref pins. How item-refs behave, and what they are not checked for: [Keep vertical traces separate from horizontal links](/structure/#keep-vertical-traces-separate-from-horizontal-links); exact codes and HTML rendering: [cheat sheet](/cheat-sheet/#horizontal-links-format-item-ref).
 
 ## Create your own preset
 

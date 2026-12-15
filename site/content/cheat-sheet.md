@@ -432,7 +432,10 @@ behind any server path.
 
 - **Document** — requirement cards with status/coverage/verdict chips, a
   collapsible detail block (attributes, rationale, evidence, traces),
-  collapsible parent sections, and the document chain.
+  collapsible parent sections, and the document chain. Chain cards show real
+  cross-document trace counts, planned explicit `document-id` upstream targets
+  (hidden when `--filter` is active), and upstream violations; `type` tokens
+  with zero traces are omitted.
 - **Table** — a dense sortable grid with a column chooser, type-aware sorting,
   and expandable rows that reuse the server-rendered card content.
 - **Trace** — a selected-requirement explorer with upstream and downstream
@@ -824,7 +827,7 @@ x-reqmd:
 
 | Option | Type | Description |
 |--------|------|-------------|
-| `type` | string | Document type token (`^[a-z0-9_-]+$`). Used as a selector in `upstream` and `requires-trace-from`: matches every document declaring that type. Must be globally disjoint from every declared `document-id`; a collision is ERROR `doc-token-collision`. See the [type FAQ](/faq/#what-is-the-type-directive-in-x-reqmd-for). |
+| `type` | string | Document type token (`^[a-z0-9_-]+$`). Used as a selector in `upstream` and `requires-trace-from`: matches every document declaring that type. Must be globally disjoint from every declared `document-id`; a collision is ERROR `doc-token-collision`. See [Give each document a unique ID and a shared role](/structure/#give-each-document-a-unique-id-and-a-shared-role). |
 | `document-id` | string | Exact document identifier (`^[a-z0-9_-]+$`) for this document (e.g. `system`, `stakeholder`, `tests`). Used in qualified references (`document-id/ID`) and as an exact upstream/coverage selector. Only explicitly declared values participate (never folder-name derived) and must not collide with any declared `type`. |
 | `id-prefix` | string | The ID prefix for requirements in this directory (e.g. `SYS-`, `STK-GOAL-`, `TST-`). Requirements get IDs like `SYS-001`, `SYS-002`. |
 | `upstream` | array | Flat list of `document-id` or `type` tokens naming the documents this document's cross-document traces may target. Omitted or `[]` is a strict top boundary (`undeclared-upstream` on cross-document traces; same-document traces always allowed). An unresolved token warns `unknown-upstream` with a fuzzy did-you-mean hint and never suppresses `undeclared-upstream`; path-like/duplicate tokens and a map/object shape are schema compile errors. Drives boundary inference and the hybrid HTML chain cards. |

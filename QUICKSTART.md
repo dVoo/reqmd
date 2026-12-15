@@ -114,7 +114,7 @@ show real trace pairs with counts, planned explicit document-id upstream targets
 |---|---|
 | Walk every feature, step by step | [reqmd.dev/quickstart](https://reqmd.dev/quickstart/) (15 steps) |
 | Look up a flag or built-in attribute | [README.md](README.md) |
-| Follow the five best practices | [Best practices](https://reqmd.dev/best-practices/) |
+| Organize repos, documents, links, and test levels | [Organizing your spec](https://reqmd.dev/structure/) |
 | Wire `reqmd check` into CI | [Step 6 — CI integration](quickstart/06-ci-integration/) |
 | Compare two baselines | [Step 9 — Baseline diff](quickstart/09-baseline-diff/) |
 | Load test results and gate on verdicts | [Step 11 — Verification results (CTRF)](quickstart/11-verification-results-ctrf/) |

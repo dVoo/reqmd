@@ -1,12 +1,12 @@
 ---
-title: "Structure"
-description: "Use-case first: which git/reqmd mechanism fits what you're trying to do, and the everyday commands for each."
+title: "Organizing your spec"
+description: "How to organize repos, branches, variants, documents, links, and test levels in a reqmd spec tree."
 weight: 9
 ---
 
-reqmd lives on top of git. Four git primitives — **branches, forks, submodules, subtrees** — plus one reqmd-native primitive, **variant attributes**, cover the ways a specification splits, assembles, and is reused. This page is *use-case first*: find what you're trying to do, and it hands you the mechanism and the everyday commands.
+You have two questions to answer when you set up a spec tree: **how do our repos and versions split up?** and **how do the documents inside one tree link together?** Part 1 covers the first: branches, variants, forks, submodules, and subtrees, with the everyday commands for each. Part 2 covers the second: document IDs and roles, upstream and coverage tokens, test levels, derived requirements, and horizontal links.
 
-## At a glance
+## Quick guide: pick your setup
 
 | You want to… | Use | Every day |
 |---|---|---|
@@ -17,7 +17,7 @@ reqmd lives on top of git. Four git primitives — **branches, forks, submodules
 | Own a derived product, independent of the original | **Fork** | `git fetch upstream` · `git merge upstream/main` |
 | Assemble several teams' specs into one tree | **Submodules** (or **subtrees**) | `git submodule update` · `reqmd check` |
 
-## Divergence: how one spec splits
+## Branches, variants, or forks?
 
 Two questions pick the mechanism: *same or separate repo?* and *temporary or permanent?*
 
@@ -36,7 +36,7 @@ Two questions pick the mechanism: *same or separate repo?* and *temporary or per
 </div>
 
 - **Branch** (same repo, temporary) — change-in-progress that reconciles: it merges back or is discarded. See [Branches](#branches).
-- **Variant attribute** (same repo, permanent) — coexisting configurations that ship together from one commit and share one `reqmd check`. See [Variant attributes](#variant-attributes).
+- **Variant attribute** (same repo, permanent) — coexisting configurations that ship together from one commit and share one `reqmd check`. See [Variants: one tree, many configurations](#variants-one-tree-many-configurations).
 - **Fork** (separate repo, permanent) — a permanently independent repo with its own release cadence and review. See [Forks](#forks).
 - **Wrong tool** (separate repo, temporary) — the empty cell. A branch that never merges and never dies is a fork or a variant, not a branch.
 
@@ -63,9 +63,9 @@ flowchart TD
 
 **Primary discriminator — the independence test.** If the two things release and review independently (separate cadence, no shared `check`), they're a fork. If they must ship together from one commit and share one review, they're variants. **The validation test** is the reqmd-native corollary: variants must pass `check` against each other in one tree ("A adds over B" must be answerable from one commit); forks are validated separately.
 
-Submodules and subtrees aren't on this grid — they're the orthogonal *ownership/assembly* layer, covered under [Reuse](#reuse-using-someone-elses-spec) and [Submodules and subtrees](#submodules-and-subtrees).
+Submodules and subtrees aren't on this grid — they're the orthogonal *ownership/assembly* layer, covered under [Reusing another team's spec](#reusing-another-teams-spec) and [Submodules and subtrees](#submodules-and-subtrees).
 
-## Reuse: using someone else's spec
+## Reusing another team's spec
 
 The first question is **intent**: do you just want to depend on it, do you need to change it, or do you want to own a fork? Each path has a different everyday flow.
 
@@ -118,12 +118,12 @@ git switch main && git merge feat/login-2fa
 
 **Don't use it when** the difference is permanent:
 
-- **Long-lived branches for variants** never merge and lose single-tree validation and review — use a `variant` attribute instead ([Variant attributes](#variant-attributes)).
+- **Long-lived branches for variants** never merge and lose single-tree validation and review — use a `variant` attribute instead ([Variants: one tree, many configurations](#variants-one-tree-many-configurations)).
 - **Long-lived branches that are really a separate product** bit-rot and can't release independently — that's a fork ([Forks](#forks)).
 
 The one-line rule: **if your branch will never merge and never die, it isn't a branch.**
 
-## Variant attributes
+## Variants: one tree, many configurations
 
 **Use when** coexisting configurations ship together from one commit: Base/Premium/Sport, platforms, regions, owners. You declare a `variant` array attribute in `schema.yaml` like any other custom attribute, tag each requirement, and scope every reporting command with `--filter "<expr>"` (the live preview always serves the whole tree and filters in the browser). One tree serves any number of configurations with no extra files, branches, or vocabulary.
 
@@ -173,7 +173,7 @@ reqmd baseline diff <upstream-tag> HEAD    # see how far you've diverged
 
 **Fork** if you own and evolve a copy. **Submodule** if you consume at a pinned commit and don't modify it. **Subtree** if you modify it but want the changes tracked in your own repo without hosting a fork — see [Subtrees](#subtrees).
 
-See the [submodule FAQ entry](/faq/#how-do-i-use-git-submodules-for-configuration-management), [Step 10 — Submodule-friendly configuration](/quickstart/10-submodule-configuration/) for the document-id tracing pattern, and [Best practices](/best-practices/) for the two-line upstream/coverage contract.
+See [Step 10 — Submodule-friendly configuration](/quickstart/10-submodule-configuration/) for a worked example, and [Pin the parent downstream and keep upstream open](#pin-the-parent-downstream-and-keep-upstream-open) for how `upstream` and `requires-trace-from` work together.
 
 ## Submodules and subtrees
 
@@ -231,13 +231,168 @@ Because the upstream history is preserved (don't use `--squash`), `git subtree p
 | Edit upstream content locally | not intended | yes — edits live in your history |
 | reqmd diff surface | `baseline diff` reports pin changes | vendored files diff as normal content |
 
-## How they compose
+## How they fit together
 
-Branches, variants, and forks are orthogonal axes that compose; submodules and subtrees add the ownership/assembly layer on top:
+The patterns above combine:
 
-- **Branches** are the temporal axis: you branch to develop, merge into a tree.
-- **Variants** live *inside* the merged tree as attributes for coexisting configs.
-- **Forks** are separate repos; each fork has its own branches and its own variants.
-- **Submodules and subtrees** assemble owned/foreign repos into one validated tree.
+- **Branches** are for work in progress: you develop on a branch and merge it back.
+- **Variants** live inside the merged tree as attributes for coexisting configurations.
+- **Forks** are separate repos; each fork has its own branches and variants.
+- **Submodules and subtrees** assemble owned or foreign repos into one validated tree.
 
-A mature setup: team-owned spec repos assembled at a top-level repo (submodules for ownership, subtrees for vendored foreign specs), each carrying `variant` attributes for coexisting configs, all evolving through short-lived feature branches, with genuinely independent products split off as forks.
+A typical mature setup: each team owns its spec repo, a top-level repo assembles them (submodules for the repos you depend on, subtrees for foreign specs you edit), every tree carries `variant` attributes for its configurations, changes arrive on short-lived branches, and genuinely independent products live in forks.
+
+## Part 2: Documents, links, and test levels
+
+### Give each document a unique ID and a shared role
+
+Every document's `schema.yaml` can declare two tokens:
+
+- `type` — the role the document plays, such as `system-requirements` or `test-specs`. A `type` token used in `upstream` or `requires-trace-from` matches **every** document with that role.
+- `document-id` — the document's own name, such as `system-brake`. It matches only that document. reqmd uses only the `document-id` you declare and never derives one from the directory name.
+
+Keep the two namespaces separate across the loaded tree: a `document-id` that equals a declared `type` is an error (`doc-token-collision`):
+
+```text
+document-id "system-requirements" collides with document type "system-requirements" (document-id and type namespaces must be disjoint)
+```
+
+```yaml
+# system/schema.yaml
+x-reqmd:
+  type: system-requirements     # shared role
+  document-id: system-brake     # unique identity for this document
+```
+
+### Pin the parent downstream and keep upstream open
+
+When several teams maintain their own documents, let each child point at the exact parent document it implements, and let the parent stay open to any child of the right role.
+
+- In the **downstream** document, put the parent's exact `document-id` in `upstream`:
+  ```yaml
+  # software/schema.yaml
+  x-reqmd:
+    type: software-requirements
+    document-id: software-brake
+    upstream: [system-brake]          # only this system document is allowed
+    requires-trace-from: [test-specs]
+  ```
+- In the **upstream** document, use a `type` token in `requires-trace-from`:
+  ```yaml
+  # system/schema.yaml
+  x-reqmd:
+    type: system-requirements
+    document-id: system-brake
+    upstream: [stakeholder-needs]
+    requires-trace-from: [software-requirements]  # any software-requirements document may cover this
+  ```
+
+The two keys do different jobs:
+
+- `upstream` says which documents this document's cross-document traces may target. Leave it out or set it to `[]` for a top-level document: cross-document traces are then rejected (`undeclared-upstream`), while traces inside the same document are still allowed.
+- `requires-trace-from` says which downstream documents are expected to trace back to this one.
+
+Two rules to remember:
+
+- **Multiple tokens in one `requires-trace-from` list must all be covered** (AND). Use this when two documents are both required:
+  ```yaml
+  x-reqmd:
+    requires-trace-from: [system-brake, safety-analysis]  # both must cover
+  ```
+- **Documents that share a `type` count as alternatives** (OR). An approved trace from any one of them satisfies that `type` token. Use a `document-id` when one specific document is mandatory, and a `type` when any document in that role will do.
+
+A token that matches no declared `document-id` or `type` is a warning (`unknown-upstream` or `unknown-coverage-source`) with a did-you-mean suggestion. It never hides an `undeclared-upstream` error.
+
+### Put each test level in its own document
+
+Follow the test levels of your process (for example ASPICE 4.0 or ISO/IEC/IEEE 29119-2): each level verifies the requirements one step above it on the V, and lives in its own test specification document with a clear `type`.
+
+| Test level | Verifies | Typical `type` |
+|---|---|---|
+| Unit / component test | Software requirements | `unit-test-specs` |
+| Integration / interface test | System requirements and interfaces | `integration-test-specs` |
+| Qualification / system test | Stakeholder needs and system-level goals | `qualification-test-specs` |
+
+```yaml
+# tests/unit/schema.yaml
+x-reqmd:
+  type: unit-test-specs
+  document-id: tests-unit
+  upstream: [software-brake, software-cluster]
+  requires-trace-from: []
+```
+
+````markdown
+## TC-UNIT-001: Brake pressure calculation
+```reqmd
+status: approved
+verify: Test
+test-type: unit
+trace: [software-brake/SW-014]
+```
+````
+
+Keep different test levels in separate documents: each level traces to its own upstream targets, sets `requires-trace-from: []` at the bottom of the V, and has its own verification measures and results.
+
+### Explain requirements with no parent
+
+A requirement sometimes has no upper-level parent: it comes from a safety analysis, an architecture decision, or a platform constraint. Do not leave it unexplained — either point to where it came from, or suppress the untraced warning and say why. Pick one of the two patterns:
+
+1. **Name the originating document in `upstream` and trace to it.**
+   ```yaml
+   # system/schema.yaml
+   x-reqmd:
+     type: system-requirements
+     document-id: system
+     upstream: [stakeholder-needs, safety-analysis]
+   ```
+   ```yaml
+   # features.md
+   trace: [safety-analysis/AN-007]
+   ```
+2. **Suppress `untraced` and write a rationale** when no originating requirement exists:
+   ````markdown
+   ## SYS-042: Diagnostic heartbeat
+   ```reqmd
+   status: approved
+   reqmd-suppress: [untraced]
+   ```
+   The system shall emit a diagnostic heartbeat every 500 ms.
+
+   *Rationale:* Derived from the platform diagnostic specification (EXT-DIAG-3),
+   which is not modelled as a reqmd document. Reviewed in CCB 2026-05-04.*
+   ````
+
+`reqmd-suppress: [untraced]` only silences the generic missing-coverage warning for a requirement with no inbound trace. Use it sparingly, and always add a `*Rationale:*` paragraph so a reviewer can see where the requirement came from.
+
+### Keep vertical traces separate from horizontal links
+
+Use `trace` for **vertical** V-model fulfillment. This is the graph that `upstream`, `requires-trace-from` coverage, cycle checks, version pins, and verdict rollup all check.
+
+Use a JSON Schema property with `format: item-ref` for **horizontal** relationships such as `depends-on`, `superseded-by`, or a link to a peer interface. They use the same reference syntax as `trace` but are not trace edges:
+
+```yaml
+# schema.yaml properties
+properties:
+  depends-on:
+    type: array
+    items:
+      type: string
+      format: item-ref
+  superseded-by:
+    type: string
+    format: item-ref
+```
+
+```yaml
+# requirement block
+depends-on: [system/REQ-004~2]
+superseded-by: legacy/OLD-007
+```
+
+Item-ref values accept `ID`, `document-id/ID`, `ID~N`, or `document-id/ID~N`, in a scalar, an array, or a nested object field. They are checked only for:
+
+- `broken-ref` (ERROR, naming the field) when the target does not resolve;
+- `version-pin` (WARNING, naming the field) when a `~N` pin is outdated or predated.
+
+They are not included in `undeclared-upstream`, `requires-trace-from` coverage, `circular`, `--disjoint-check`, the HTML document chain, or verdict rollup. `reqmd repin` updates top-level scalar and array item-ref pins; nested-object pins are not rewritten yet. In HTML, each value is a clickable forward link with its pin/stale/broken state, the target card lists reverse references grouped by field (`Referenced by (depends-on): ...`), and the values can still be searched.

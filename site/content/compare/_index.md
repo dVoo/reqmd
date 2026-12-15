@@ -20,7 +20,7 @@ This page compares reqmd against the tools teams reach for instead. Two families
 
 ### Choosing your structure
 
-Once you have picked reqmd, a second choice is how to structure the spec across axes of divergence: **branches** (change-in-progress that reconciles), **variant attributes** (coexisting configurations in one tree, validated together), and **forks** (permanently independent repos). **Submodules and subtrees** are orthogonal ownership/assembly mechanisms. See the [Structure page](/structure/) for the decision guide.
+Once you have picked reqmd, a second choice is how to structure the spec across axes of divergence: **branches** (change-in-progress that reconciles), **variant attributes** (coexisting configurations in one tree, validated together), and **forks** (permanently independent repos). **Submodules and subtrees** are orthogonal ownership/assembly mechanisms. See [Organizing your spec](/structure/) for the decision guide.
 
 ## reqmd vs sphinx-needs
 
@@ -150,7 +150,7 @@ Ordered by what you notice first.
 
 ## See also
 
-- [Structure](/structure/) — branches, variant attributes, forks, submodules, and subtrees together.
+- [Organizing your spec](/structure/) — repos, branches, variants, documents, links, and test levels.
 - [FAQ](/faq/) — short answers, with pointers back to the sections above.
 - [Use cases](/use-cases/) — what reqmd is designed for, in detail.
 - [Benchmarks](/benchmarks/) — the performance numbers behind the claims above.

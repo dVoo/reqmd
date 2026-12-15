@@ -59,9 +59,11 @@
 
 "/faq/": "faq questions answers common problems troubleshooting document type type directive document-id upstream tokens undeclared-upstream item-ref depends-on"
 
-"/structure/": "structure repo layout branches variants forks submodules subtrees organization document-id type upstream tokens best practices"
-
-"/best-practices/": "best practices document-id type disjoint namespaces asymmetric linking two-line contract AND OR tokens test levels ASPICE ISO 29119 derived items untraced rationale vertical trace horizontal item-ref depends-on superseded-by oblique traceability undeclared-upstream"
+"/structure/": >-
+  structure organizing your spec repo layout branches variants forks submodules
+  subtrees organization document-id type upstream tokens best practices disjoint
+  namespaces asymmetric linking pin the parent AND OR test levels ASPICE ISO
+  29119 derived items untraced rationale vertical trace horizontal item-ref
+  depends-on superseded-by undeclared-upstream
 
 "/use-cases/": "use cases scenarios automotive aspice iso 26262 safety compliance examples"
-

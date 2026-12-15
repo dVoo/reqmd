@@ -53,16 +53,17 @@ reqmd check 10-submodule-configuration/
 
 The command discovers all three schemas below one root and resolves their qualified trace references. If a submodule is validated by itself, references to documents outside that checkout cannot resolve; validate the assembled tree for cross-document checks.
 
-## Boundary, enforcement, and HTML navigation
+## What the tokens verify
 
-Removing the old path-based upstream map does not weaken submodule configurations: `x-reqmd.upstream` token lists still enforce outbound traceability (`undeclared-upstream` on any cross-document trace outside the declared tokens, strict top boundary when omitted or `[]`) and still drive boundary inference and the HTML document chains without hardcoded relative paths. The overview chain cards show real cross-document trace pairs with counts, explicit `document-id` upstream targets with zero real traces as muted/planned cards (hidden under `--filter`), omit type tokens with zero real traces, and highlight traces that violate `upstream` as violations. An unresolved `upstream` token warns as `unknown-upstream` with a fuzzy did-you-mean hint.
+With no path configuration, `upstream` still decides which cross-document traces are allowed: a trace outside the declared tokens is an error (`undeclared-upstream`), and an omitted or empty `upstream` allows no cross-document traces at all. A token that matches no document warns as `unknown-upstream`. The same tokens drive the HTML document chain, without any hardcoded relative paths.
 
 ## Where to look things up
 
 - The `document-id`, `type`, and flat `upstream` schema fields: [x-reqmd options in the cheat sheet](/cheat-sheet/#x-reqmd-options)
+- How to choose tokens and organize links: [Organizing your spec](/structure/#pin-the-parent-downstream-and-keep-upstream-open)
 
 ## What's next
 
 Continue the V-model tour — load verification results for the boot tests. Go to [Step 11](/quickstart/11-verification-results-ctrf/).
 
-For branches, variants, forks, submodules, and subtrees side by side, see [Structure](/structure/).
+For branches, variants, forks, submodules, and subtrees side by side, see [Organizing your spec](/structure/).

@@ -43,7 +43,7 @@ x-reqmd:
 
 Declared `document-id` and `type` values must be globally disjoint (`doc-token-collision` otherwise). A requirement may override the coverage default by declaring the attribute itself, and `requires-trace-from: []` opts a single requirement out. Here the `tests/` layer sets an empty document default — a bottom-of-V layer expects no further downstream coverage. reqmd checks coverage both ways, and enforces that every cross-document trace targets a document matched by the source's `upstream` tokens (omitted or `[]` `upstream` is a strict top boundary; same-document traces are always allowed).
 
-> **Hint:** The tokens above (`stakeholder`, `software`, `tests`) are `document-id`s; `upstream`/`requires-trace-from` can also name a document `type` (e.g. `software-requirements`) to match every document declaring that type. Multiple tokens in a list are ANDed, while documents sharing a type are ORed. An unknown token is WARNING `unknown-upstream`/`unknown-coverage-source` with a fuzzy did-you-mean hint — see the [x-reqmd options](/cheat-sheet/#x-reqmd-options) and the [type FAQ](/faq/#what-is-the-type-directive-in-x-reqmd-for).
+> **Hint:** The tokens above (`stakeholder`, `software`, `tests`) are `document-id`s; `upstream`/`requires-trace-from` can also name a document `type` (e.g. `software-requirements`) to match every document declaring that type. Multiple tokens in a list are ANDed, while documents sharing a type are ORed. An unknown token is WARNING `unknown-upstream`/`unknown-coverage-source` with a fuzzy did-you-mean hint — see the [x-reqmd options](/cheat-sheet/#x-reqmd-options) and [Give each document a unique ID and a shared role](/structure/#give-each-document-a-unique-id-and-a-shared-role).
 
 ## Validate the full tree
 
