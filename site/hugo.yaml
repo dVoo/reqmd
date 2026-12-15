@@ -109,9 +109,6 @@ menu:
     - name: "Cheat sheet"
       pageRef: "/cheat-sheet"
       weight: 30
-    - name: "Best practices"
-      pageRef: "/best-practices"
-      weight: 35
     - name: "Code & import"
       pageRef: "/import"
       weight: 40
